@@ -134,5 +134,41 @@ try {
   await preview();await until("!document.querySelector('[data-layout-preview]')");sameGeometry(treeBefore,await surface());
   assert.equal(await recoveryState(),recoveryBefore,'preview adds no design-history step or data mutation');
   await check('return retains a disjoint input surface and the complete real report header',"(()=>{const e=document.querySelector('.base-form-editor').getBoundingClientRect(),g=document.querySelector('.laboratory-grid').getBoundingClientRect();return g.top>=e.bottom&&[...document.querySelectorAll('.laboratory-grid th[data-column]')].every(n=>n.getBoundingClientRect().height>20)})()");
+
+  const manageForms = '('+node('مدیریت فرم‌ها')+' ?? '+node('مدیریت فرم‌ها و انتخاب فرم فعال')+')';
+  await until('!!'+manageForms,'Laboratory form management');
+  await evaluate(manageForms+'.click()');
+  await until('!!('+node('ثبت خرید نخ — دموی جدید')+')');
+  await evaluate(node('ثبت خرید نخ — دموی جدید')+'.click()');
+  const openPurchase = node('بازکردن','[data-design-id="form.new.yarn-purchase-demo-20261115-9f36c2"] button');
+  await until('!!('+openPurchase+')','the purchase design was saved');
+  await evaluate('('+openPurchase+').click()');
+  const purchasePair = "document.querySelector('.form-composition-split:has(>[data-document-section-id=\"demo.items\"])')";
+  await until('!!('+purchasePair+')','the actual invoice editor, splitter and invoice items are mounted');
+  const purchaseMeasure = () => evaluate(`(()=>{const pair=${purchasePair},[editor,handle,grid]=pair.children,r=e=>e.getBoundingClientRect();return {editor:r(editor).height,grid:r(grid).height,total:r(pair).height,grip:{x:r(handle).x+r(handle).width/2,y:r(handle).y+r(handle).height/2},hit:handle.contains(document.elementFromPoint(r(handle).x+r(handle).width/2,r(handle).y+r(handle).height/2)),rows:grid.querySelectorAll('tbody tr').length}})()`);
+  const dragPurchase = async (dy) => {
+    await evaluate(purchasePair+".querySelector('.base-form-splitter').scrollIntoView({block:'nearest'})");
+    const {grip,hit}=await purchaseMeasure();assert.ok(hit,'invoice divider is visibly interactive');
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',...grip,button:'left',clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x,y:grip.y+dy,button:'left',buttons:1});
+    const live=await purchaseMeasure();
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:grip.x,y:grip.y+dy,button:'left',clickCount:1});
+    return live;
+  };
+  await evaluate(`window.invoiceTable=(${purchasePair}).querySelector('table');true`);
+  const invoiceBefore=await purchaseMeasure();
+  assert.ok(invoiceBefore.rows>0);
+  const invoiceGrown=await dragPurchase(42);
+  assert.ok(invoiceGrown.editor>=invoiceBefore.editor+25 && invoiceGrown.grid<=invoiceBefore.grid-25,'downward drag grows the fields and reduces the table live');
+  const invoiceRestored=await dragPurchase(-42);
+  assert.ok(Math.abs(invoiceRestored.editor-invoiceBefore.editor)<1,'upward drag restores the original editor height');
+  assert.ok(Math.abs(invoiceRestored.total-invoiceBefore.total)<1,'the pair keeps the same external height');
+  await check('purchase invoice splitter resizes both panes without remounting the table',`window.invoiceTable===(${purchasePair}).querySelector('table')`);
+  await evaluate("document.querySelector('.laboratory-operational-preview-toggle').click()");
+  await until("!!document.querySelector('[data-operational-preview]')",'purchase design enters visual preview');
+  const previewInvoice=await purchaseMeasure();
+  const previewGrown=await dragPurchase(25);
+  assert.ok(previewGrown.editor>=previewInvoice.editor+20 && previewGrown.grid<=previewInvoice.grid-20,'the purchase splitter also resizes in visual preview');
+  await check('purchase preview keeps the same invoice table and rows',`window.invoiceTable===(${purchasePair}).querySelector('table') && (${purchasePair}).querySelectorAll('tbody tr').length===${invoiceBefore.rows}`);
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:results.length,results}));
 } catch(error){console.error(error);process.exitCode=1} finally {socket?.close();browser.kill();await new Promise(resolve=>browser.exitCode!==null?resolve():browser.once('exit',resolve));assert.equal(dirname(resolve(profile)),resolve(tmpdir()),'cleanup stays in its temporary directory');await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { gridValueKey, type GridValue } from './excelGrid'
 import { BaseFormGridBoundary, type BaseFormGridBoundaryProps, type GridColumn } from './BaseFormGridBoundary'
 import { BaseFormShell } from './BaseFormShell'
+import { FormCompositionSplitter } from './FormCompositionSplitter'
 import { designerAppearanceStyle, type DesignerDraft } from './designer'
 import type { FormSchemaDraft, FormSchemaSection } from './formSchema'
 import { formSectionChildren, usesFormComposition } from './formDocumentStructure'
@@ -172,6 +173,18 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
       return <>{id==='demo.containers'&&demo&&table&&<InvoiceContainerDetails demo={demo} language={language} readOnly={table.settings?.demoReadOnly===true} onChange={value=>onTableDemoChange?.(table.id,value)}/>} {renderSection({...selected,title:undefined,settings:{...selected.settings,collapsible:false}})}</>
     }}/>
   }
+  const renderComposedSections = () => {
+    if (schema.layout?.direction === 'horizontal') return roots.map(renderRoot)
+    const hasDivider = (upper?: FormSchemaSection, lower?: FormSchemaSection) =>
+      upper?.kind === 'editor' && lower?.kind === 'grid' && !upper.settings?.collapsible && !lower.settings?.collapsible &&
+      !detailTabs.includes(upper) && !detailTabs.includes(lower)
+    return roots.flatMap((section, index) => {
+      if (hasDivider(roots[index - 1], section)) return []
+      const next = roots[index + 1]
+      if (!hasDivider(section, next)) return [renderRoot(section)]
+      return [<FormCompositionSplitter key={section.id + ':' + next.id} editor={renderSection(section)} grid={renderSection(next)} language={language} />]
+    })
+  }
   const treeEditor = roots.find(section => section.kind === 'editor')
   const treeFooter = roots.find(section => section.kind === 'footer')
   const treeSplit = schema.fields?.some(field => field.componentId === 'base-form.cascading-tree-panels') && roots.length === 3 && Boolean(treeEditor && treeFooter && roots.some(section => section.kind === 'grid')) && schema.tables?.length === 1
@@ -180,6 +193,6 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
     editor={treeSplit && treeEditor ? renderEditor?.(treeEditor) ?? editor : editor}
     grid={tableGrid(schema.tables?.[0]?.id)}
     footer={treeSplit && treeFooter ? renderFooter?.(treeFooter) ?? footer : footer}
-    sections={composition ? <div className="form-document-composition" style={{ flexDirection: schema.layout?.direction === 'horizontal' ? 'row' : 'column', gap: schema.layout?.gap ?? 12 }}>{roots.map(renderRoot)}</div> : undefined}
+    sections={composition ? <div className="form-document-composition" style={{ flexDirection: schema.layout?.direction === 'horizontal' ? 'row' : 'column', gap: schema.layout?.gap ?? 12 }}>{renderComposedSections()}</div> : undefined}
   />
 }

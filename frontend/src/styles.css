@@ -1131,6 +1131,12 @@ body.is-designer-column-grab-pressed,body.is-designer-column-grab-pressed *{curs
 /* Schema-owned section composition shares the existing editor, grid and action components. */
 .base-form-shell.has-form-composition{display:flex;min-width:0;overflow:auto}
 .form-document-composition{display:flex;flex:1 1 0;width:100%;max-width:100%;min-width:0;min-height:0;box-sizing:border-box;padding:8px}
+.form-composition-split{display:grid;grid-template-rows:auto 12px auto;min-width:0;flex:none}
+.form-composition-split>.base-form-splitter{height:12px;width:100%}
+.form-composition-split>.base-form-splitter span{background:#91aaa5}
+.form-composition-split>.base-form-splitter:is(:hover,:focus-visible) span{background:var(--teal)}
+.form-composition-split[data-split-adjusted]{grid-template-rows:var(--composition-editor-height) 12px var(--composition-grid-height)}
+.form-composition-split[data-split-adjusted]>.form-document-section{height:auto!important;min-height:0!important}
 .form-document-section{display:flex;flex-direction:column;min-width:0;box-sizing:border-box;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--lab-form-bg,var(--paper))}
 .form-document-section>h3{flex:none;margin:0;padding:6px 10px;font-size:14px;border-bottom:1px solid var(--line)}
 .form-document-section-children{display:flex;flex:1;min-width:0;min-height:0;width:100%;box-sizing:border-box;padding:6px;overflow:auto}

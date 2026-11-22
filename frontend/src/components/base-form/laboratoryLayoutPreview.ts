@@ -41,6 +41,9 @@ export function captureLaboratoryPreview(frame: HTMLElement | null) {
   // instead, leaving native scrolling on the very same virtual table available.
   const blockedEvents=['pointerdown','click','dblclick','contextmenu','keydown'] as const
   const blockEditing=(event:Event)=>{
+    // This grip only redistributes a fixed pair of viewports; it cannot edit the design.
+    const grip = (event.target as Element).closest('.form-composition-split > .base-form-splitter')
+    if (grip && (event.type === 'pointerdown' || event.type === 'keydown' && event instanceof KeyboardEvent && ['ArrowUp', 'ArrowDown'].includes(event.key) && !event.ctrlKey && !event.metaKey)) return
     event.stopImmediatePropagation()
     if(event.type!=='pointerdown'||(event.target as Element).closest('button,input,select,textarea,a,[contenteditable="true"]'))event.preventDefault()
   }
