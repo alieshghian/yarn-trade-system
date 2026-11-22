@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { checkOperationalHeaderSizing } from './operational-header-sizing.scenarios.mjs'
 import { checkPersonsYarnGridParity } from './persons-yarn-grid-parity.scenarios.mjs'
 import { captureVisualCandidate } from './pending-form-visual-candidates.mjs'
 import { connectChromeDevTools } from './chrome-devtools.mjs'
@@ -199,6 +200,7 @@ try {
   console.log('PASS optional blank choice and first result highlight, ArrowUp/Down, single Enter, visible create button, Insert from search; actual Persons lookup: standard height, blank choice, code/name, Insert real Brands create, save/select, preserved draft');
     await checkOperationalTools({ base, send, evaluate, until, profile })
     await checkPersonsYarnGridParity({ base, send, evaluate, until })
+    await checkOperationalHeaderSizing({ base, send, evaluate, until })
     assert.deepEqual(errors, [])
   }
 } catch(error){console.error(error);process.exitCode=1}

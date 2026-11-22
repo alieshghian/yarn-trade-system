@@ -86,7 +86,7 @@ function WarehouseContent(p:{restoreReady:boolean;bulkDeleteRows:(rows:Report[])
    })}
   </div>
  </div>
- const footer=<div className="shortcut-bar laboratory-footer">
+ const footer=<div className="shortcut-bar laboratory-footer" data-operational-action-bar>
   {schema.actions?.filter(a=>formActionVisible(p.editing?'edit':'view',a)).map(a=>{const op=a.id.split('.').at(-1)!;const permission=op==='new'||op.startsWith('copy')?'create':op==='save'?p.editing==='new'?'create':'edit':op;return <Shortcut key={a.id} code={a.code??''} label={a.label[p.language]} primary={a.primary} runtimeAction={op==='save'?'save':undefined} danger={op==='delete'} disabled={p.saving||op!=='close'&&!p.can(permission)||['edit','delete','copyLast','copySelected'].includes(op)&&!p.selected} onClick={()=>p.action(a.id)}/>})}
   {!p.editing&&<><button type="button" disabled={!p.selected} onClick={()=>p.onDialog('zones')}>{fa?'زون‌ها':'Zones'}</button><button type="button" disabled={!p.selected} onClick={()=>p.onDialog('history')}>{fa?'سوابق انباردار':'Custodian history'}</button></>}
  </div>

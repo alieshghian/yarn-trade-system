@@ -94,3 +94,20 @@
 }
 
 .persons-grid-shared { flex: 1; height: auto; min-width: 0; }
+
+.persons-page .person-section-head.form-document-header {
+  box-sizing: border-box;
+  margin-inline: var(--form-frame-content-inset-inline, 12px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  flex-wrap: nowrap;
+  align-items: center;
+  padding-block: 8px;
+}
+.persons-page .form-document-header > .persons-settings-controls {
+  flex-direction: row;
+  gap: 8px;
+}
+.persons-page .form-document-header .laboratory-banner-title strong {
+  font-size: 14px;
+}

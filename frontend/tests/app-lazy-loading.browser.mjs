@@ -140,9 +140,11 @@ try {
           footerBottomInset: origin.bottom - footer.bottom
         };
       })()`)
-      const editorMetrics = ['formHeaderOffset','formHeaderHeight','editorHeight','modeBadgeInlineEndInset','fieldHeight','fieldOffset','fieldLabelFontSize','footerVisible','footerBottomInset']
+      const editorMetrics = ['formHeaderOffset','formHeaderHeight','editorHeight','fieldHeight','fieldOffset','fieldLabelFontSize','footerVisible','footerBottomInset']
       const preserved = geometry => Object.fromEntries(editorMetrics.map(key => [key, geometry[key]]))
-      assert.deepEqual(preserved(await measure()), preserved(golden.measurements), 'Golden Persons desktop geometry')
+      const currentEditor = await measure()
+      assert.deepEqual(preserved(currentEditor), preserved(golden.measurements), 'Golden Persons desktop geometry')
+      assert.ok(currentEditor.modeBadgeInlineEndInset > golden.measurements.modeBadgeInlineEndInset && await evaluate(`!!document.querySelector('${persons} [data-form-document-header] .mode-badge')`), 'Mode badge stays inside the shared inset header')
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('${persons} .base-grid-boundary :is([data-toolbar-part=columns],[data-toolbar-part=expand],[data-toolbar-part=reset],[data-grid-tool=export]) :is(button,summary)')].filter(tool => {
         const r = tool.getBoundingClientRect();
         return !tool.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));

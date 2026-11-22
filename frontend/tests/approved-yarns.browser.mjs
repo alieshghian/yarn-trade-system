@@ -79,7 +79,9 @@ try {
  const origin=visual.find(x=>x.id==='code'&&x.part==='input');
  for(const r of visual){for(const key of ['width','height'])assert.ok(Math.abs(r.actual[key]-r.expected[key])<0.11,r.id+' '+r.part+' saved '+key);for(const key of ['left','top'])assert.ok(Math.abs((r.actual[key]-origin.actual[key])-(r.expected[key]-origin.expected[key]))<0.11,r.id+' '+r.part+' section-relative '+key)}
  assert.equal(await evaluate("document.querySelectorAll('[data-derived-field]').length"),1,'derived name uses the Laboratory output instead of an input box');
+ assert.equal(await evaluate("(()=>{const label=document.querySelector('output[data-derived-field]')?.closest('.laboratory-designer-field')?.querySelector('.designer-label-part');return !!label&&getComputedStyle(label).visibility==='hidden'&&label.getAttribute('aria-hidden')==='true'})()"),true,'The read-only name keeps only its accessible output visible');
  console.log('PASS all 18 fields and labels match the owner section Canvas within 0.1px; derived display uses the Laboratory output');
+ console.log('PASS the full-name label is hidden while its derived output remains accessible');
 
  await evaluate("document.querySelector('.excel-filter-trigger').click()");
  await until("document.querySelector('.shared-excel-filter-menu')",'operational filter overlays form');

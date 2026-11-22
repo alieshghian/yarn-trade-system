@@ -201,7 +201,7 @@ export async function checkPersonsToolbar({ base, send, evaluate, until, profile
   await key('Escape', 27)
   assert.equal(await evaluate(`${shortcut}===document.activeElement && ${shortcut}.getAttribute('aria-expanded')==='false'`), true, 'Escape dismisses and returns focus')
   await click('میان‌برهای صفحه‌کلید')
-  await mouse(find(panel + ' .person-section-head h2'))
+  await mouse(find(panel + ' [data-form-document-header] .laboratory-banner-title strong'))
   assert.equal(await evaluate(`${shortcut}.getAttribute('aria-expanded')`), 'false', 'Outside pointer dismisses')
   await evaluate(`${shortcut}.focus()`)
   await key('Enter', 13)

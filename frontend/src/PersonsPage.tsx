@@ -1,6 +1,7 @@
 import {useDefinitionRowSelection,deleteSelectedDefinitionRows} from './components/base-form/useDefinitionRowSelection'
 import {BaseFormGridBoundary, type GridNavigationRequest} from './components/base-form/BaseFormGridBoundary'
 import type {GridToolbarSettings} from './components/base-form/gridToolbarLayout'
+import {FormDocumentHeader} from './components/base-form/FormDocumentHeader'
 import {OperationalFormFrame, type OperationalSettingsControls} from './components/base-form/OperationalFormFrame'
 import { personsDefaultGridColumns, personsEditorTrackSizing, personsFieldPlacement, personsOperationalLayout } from './personsOperationalLayout'
 import {useFieldValidation} from './components/base-form/useFieldValidation'
@@ -20,7 +21,7 @@ import type { Language } from './i18n'
 import { suggestSerial } from './sequences'
 import './personsToolbar.css'
 
-const personsAppearance = { colors: true, typography: true, formSize: false, tablePresentation: false }
+const personsAppearance = { colors: true, typography: true, formSize: true, tablePresentation: true }
 const personsGridOptions = { clearColumnFilters: true, preserveSelectionOnRefresh: true, protectExportSnapshot: true, bulkSelectionOnly: true, intrinsicToolbarHeight: true }
 // Use the approved Yarn title/counter typography with the shared intrinsic layout.
 const personsGridToolbar: GridToolbarSettings = {title: {fontSize: 11, bold: true}, counter: {fontSize: 12, bold: false}}
@@ -659,11 +660,9 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   const shortcutLabel = fa ? 'میان‌برهای صفحه‌کلید' : 'Keyboard shortcuts'
   const resetFilters = () => { setFilters({}); setGridPage(1) }
   const place = (id: string) => standalone ? personsFieldPlacement(id, organization) : undefined
-  const renderPage = (settings?: OperationalSettingsControls) => <div className={`persons-page${!contractCreation ? ' person-layout-five' : ''}`} ref={frameRef} data-operational-design={standalone ? personsOperationalLayout.id : undefined} data-record-presentation={mode!=='view'?'entry':selectedId?'view':'empty'} style={{ gridTemplateRows: `${topHeight}px 9px minmax(230px, 1fr)` }}>
-    <section className="person-editor panel">
-      <div className="person-section-head">
-        <div><h2>{fa ? 'اطلاعات کامل شخص' : 'Person details'}</h2><p>{mode === 'new' ? (fa ? 'تعریف شخص جدید' : 'New person') : mode === 'edit' ? (fa ? 'اصلاح اطلاعات' : 'Edit person') : (fa ? 'حالت مشاهده' : 'View mode')}</p></div>
-        <div className="persons-settings-controls" onClickCapture={event => {
+  const detailsTitle = fa ? 'اطلاعات کامل شخص' : 'Person details'
+  const formModeLabel = mode === 'new' ? (fa ? 'تعریف شخص جدید' : 'New person') : mode === 'edit' ? (fa ? 'اصلاح اطلاعات' : 'Edit person') : (fa ? 'حالت مشاهده' : 'View mode')
+  const renderHeaderActions = (settings?: OperationalSettingsControls) => <div className="persons-settings-controls" onClickCapture={event => {
           if (event.target instanceof Node && !shortcutsHost.current?.contains(event.target)) setShortcutsOpen(false)
         }}>
           {settings?.actions}
@@ -676,7 +675,11 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
           </div>}
           <span className={`mode-badge ${mode}`}>{mode === 'view' ? (fa ? 'مشاهده' : 'View') : mode === 'new' ? (fa ? 'جدید' : 'New') : (fa ? 'ویرایش' : 'Edit')}</span>
         </div>
-      </div>
+  const renderPage = (settings?: OperationalSettingsControls) => <div className={`persons-page${!contractCreation ? ' person-layout-five' : ''}`} ref={frameRef} data-operational-design={standalone ? personsOperationalLayout.id : undefined} data-record-presentation={mode!=='view'?'entry':selectedId?'view':'empty'} style={{ gridTemplateRows: `${topHeight}px 9px minmax(230px, 1fr)` }}>
+    <section className="person-editor panel">
+      {settings
+        ? <FormDocumentHeader className="person-section-head" title={detailsTitle} description={formModeLabel} style={settings.headerStyle} actions={renderHeaderActions(settings)} />
+        : <div className="person-section-head"><div><h2>{detailsTitle}</h2><p>{formModeLabel}</p></div>{renderHeaderActions()}</div>}
       {settings?.tools}
       {error && <div className="form-message error-message">{error}</div>}{message && <div className="form-message success-message">{message}</div>}
       <div className={`person-form-grid ${mode !== 'view' ? 'editing' : ''}`} ref={formRef} style={standalone ? { '--persons-editor-tracks': personsEditorTrackSizing } as React.CSSProperties : undefined} onKeyDown={formKeyDown} onBlur={formBlur}>
@@ -725,7 +728,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
       </thead><tbody>
         {loading || gridLoading ? <tr><td colSpan={visibleColumns.length}>{fa ? 'در حال دریافت…' : 'Loading…'}</td></tr> : filtered.length ? filtered.map((person,index) => <tr key={person.id} data-person-id={person.id} className={(bulk.selection.size?bulk.selection.has(person.id):person.id===selectedId)?'selected'+(bulk.blocked.has(person.id)?' bulk-delete-blocked':''):bulk.blocked.has(person.id)?'bulk-delete-blocked':''} onClick={event=>{if(mode!=='view'||bulk.busy)return;(event.currentTarget.closest('.person-table-wrap') as HTMLElement)?.focus({preventScroll:true});void bulk.select(person,(gridPage-1)*100+index,event);if(event.ctrlKey||event.metaKey||event.shiftKey){event.preventDefault();return}setSelectedId(person.id)}} onDoubleClick={beginEdit}>{visibleColumns.map(column => <td key={column.key}>{cell(person, column.key)}</td>)}</tr>) : <tr><td colSpan={visibleColumns.length}>{fa ? 'رکوردی یافت نشد.' : 'No records found.'}</td></tr>}
       </tbody></table></ExcelGridFilterScope></div></>}
-      <div className="shortcut-bar">
+      <div className="shortcut-bar" data-operational-action-bar={settings ? true : undefined}>
         {mode === 'view' ? <>
           <Shortcut code={shortcuts.new} label={fa ? 'شخص جدید' : 'New'} onClick={beginNew} primary disabled={!hasPermission('persons.create')} />
           <Shortcut code={shortcuts.edit} label={fa ? 'ویرایش' : 'Edit'} onClick={beginEdit} disabled={!hasPermission('persons.edit') || selected?.isContractPartner && !contractCreation} />

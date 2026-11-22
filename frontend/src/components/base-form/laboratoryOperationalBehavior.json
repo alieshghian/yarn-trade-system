@@ -409,6 +409,7 @@
     ],
     "resizableTargets": {
       "form-header": "formHeaderHeight",
+      "action-bar": "actionBarHeight",
       "form-editor": "editorRatio",
       "grid-toolbar": "toolbarHeight",
       "table-header:{columnId}": "headerHeight"
@@ -430,6 +431,14 @@
           "permission": "customization.formSize",
           "minimum": 48,
           "maximum": 180
+        },
+        "action-bar": {
+          "preference": "actionBarHeight",
+          "permission": "customization.tablePresentation or customization.formSize",
+          "handle": "visible-top-grip",
+          "keyboard": { "decrease": "ArrowDown", "increase": "ArrowUp" },
+          "minimum": 36,
+          "maximum": 160
         },
         "grid-toolbar": {
           "preference": "gridLayouts.toolbarHeight",
@@ -490,6 +499,16 @@
         },
         "positionEditable": false,
         "resize": "editorRatio"
+      },
+      {
+        "id": "action-bar",
+        "selector": "[data-operational-action-bar]",
+        "label": {
+          "fa": "نوار دکمه‌های پایین فرم",
+          "en": "Form action bar"
+        },
+        "positionEditable": false,
+        "resize": "actionBarHeight"
       },
       {
         "id": "form-fields",
