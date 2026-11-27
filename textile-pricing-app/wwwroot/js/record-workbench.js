@@ -15,6 +15,12 @@ export function attachRecordWorkbench(form, actions) {
                 (Number(b.closest("[data-focus-order]")?.dataset.focusOrder) || 0));
     }
 
+    function focusField(field) {
+        if (!field) return;
+        field.focus();
+        if (field instanceof HTMLInputElement && field.type === "number" && field.value !== "") field.select();
+    }
+
     form.addEventListener("keydown", event => {
         const editor = event.target.closest("[data-record-fields], .record-workbench-fields");
         if (!editor || form.dataset.recordMode !== "entry") return;
@@ -22,7 +28,7 @@ export function attachRecordWorkbench(form, actions) {
         if (field instanceof HTMLSelectElement && !field.disabled && !event.defaultPrevented && !event.isComposing) {
             const plainEnter = event.key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
             const openShortcut = event.key === "ArrowDown" && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-            if (plainEnter && !field.value || openShortcut) {
+            if ((plainEnter && (!field.value || form.hasAttribute("data-enter-opens-selects"))) || openShortcut) {
                 try {
                     field.showPicker();
                     event.preventDefault();
@@ -52,7 +58,7 @@ export function attachRecordWorkbench(form, actions) {
         event.preventDefault();
         if ((!backward || index === 0) && field.reportValidity && !field.reportValidity()) return;
         const adjacent = backward ? fields.slice(0, index).reverse() : fields.slice(index + 1);
-        adjacent.find(field => eligible.includes(field))?.focus();
+        focusField(adjacent.find(field => eligible.includes(field)));
     });
 
     form.addEventListener("keydown", event => {
@@ -75,7 +81,7 @@ export function attachRecordWorkbench(form, actions) {
             if (!editor) return;
             const fields = orderedFields(editor);
             const index = fields.indexOf(field);
-            if (index >= 0) fields.slice(index + 1).find(next => !next.closest('[data-enter-enabled="false"]'))?.focus();
+            if (index >= 0) focusField(fields.slice(index + 1).find(next => !next.closest('[data-enter-enabled="false"]')));
         },
         setMode(mode) {
             form.dataset.recordMode = mode;

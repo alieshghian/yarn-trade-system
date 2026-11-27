@@ -169,6 +169,10 @@ public sealed class ProductionAnalysisRepository(
             throw new ArgumentException("تعداد یا ترتیب ردیف‌های چله و پود معتبر نیست.");
         }
 
+        if (ProductionEstimator.WidthConflict(input.ReedCm, input.RawWidthCm) is { } widthError)
+            throw new ArgumentException(widthError);
+
+        input.WeftWastePercent = ProductionEstimator.EffectiveWeftWastePercent(input);
         var yarns = Yarns();
         var calculation = ProductionEstimator.Calculate(input, yarns);
         using var db = Open();

@@ -8,6 +8,11 @@ import { attachRecordWorkbench } from "./record-workbench.js";
 
     const editorHost = form.querySelector(".record-workbench-editor");
     const fieldGroups = [...editorHost.querySelector("[data-record-fields]").children];
+    if (form.dataset.blankZeroDefaults === "true") {
+        for (const field of form.querySelectorAll("[data-default-zero]")) {
+            if (field.value !== "" && Number(field.value) === 0) field.value = "";
+        }
+    }
     const canEdit = form.dataset.editable === "true";
     let entry = false;
     let editor;
@@ -92,6 +97,37 @@ import { attachRecordWorkbench } from "./record-workbench.js";
     const errors = document.querySelector("#production-errors");
     const result = document.querySelector("#production-result");
     const cycle = document.querySelector("#production-cycle");
+    const reed = form.elements.namedItem("Input.ReedCm");
+    const raw = form.elements.namedItem("Input.RawWidthCm");
+    const extra = form.elements.namedItem("Input.PickExtraCm");
+    const waste = form.elements.namedItem("Input.WeftWastePercent");
+    const automaticWaste = form.elements.namedItem("Input.UseSuggestedWeftWaste");
+
+    function updateDimensions() {
+        const reedWidth = reed.valueAsNumber;
+        const rawWidth = raw.valueAsNumber;
+        const extraLength = extra.valueAsNumber;
+        raw.setCustomValidity(reedWidth > 0 && rawWidth > 0
+            ? rawWidth > reedWidth
+                ? "عرض خام نمی‌تواند از عرض شانه بیشتر باشد."
+                : reedWidth - rawWidth > 15 + 1e-9
+                    ? "اختلاف عرض شانه و عرض خام نباید از ۱۵ سانتی‌متر بیشتر باشد."
+                    : ""
+            : "");
+        if (automaticWaste.value.toLowerCase() !== "true") return;
+        const suggested = reedWidth > 0 && reedWidth <= 2000 && extraLength >= 0 && extraLength <= 3000
+            ? Math.round(100000 * extraLength / (reedWidth + extraLength)) / 1000
+            : null;
+        waste.value = suggested ?? "";
+    }
+
+    waste.addEventListener("input", () => { automaticWaste.value = "false"; });
+    waste.addEventListener("blur", () => {
+        if (waste.value === "" && !waste.validity.badInput && automaticWaste.value === "false") {
+            automaticWaste.value = "true";
+            schedule();
+        }
+    });
     const titles = { Single: "چلهٔ تکی", Upper: "چلهٔ بالا", Lower: "چلهٔ پایین", Weft: "پود" };
     const format = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
     const previewUrl = new URL(form.action);
@@ -168,6 +204,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
     function schedule() {
         if (!entry) return;
         dirty = true;
+        updateDimensions();
         reindex();
         updateCycle();
         clearTimeout(timer);
@@ -317,9 +354,9 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         });
 
         function position() {
-            const rect = trigger.getBoundingClientRect();
+            const rect = search.getBoundingClientRect();
             const viewportWidth = document.documentElement.clientWidth;
-            const width = Math.min(Math.max(rect.width, 320), viewportWidth - 16);
+            const width = Math.min(rect.width, viewportWidth - 16);
             const below = window.innerHeight - rect.bottom;
             const above = rect.top;
             const placeAbove = below < 240 && above > below;
@@ -471,6 +508,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         pending?.abort();
         reindex();
     });
+    updateDimensions();
     reindex();
     updateCycle();
 })();

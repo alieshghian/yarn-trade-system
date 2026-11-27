@@ -174,16 +174,32 @@ Run("fresh production schema, yarn units, plies, two beams, ordered weft and est
     };
     var draft = SampleProduction(1, 2);
     var estimate = ProductionEstimator.Calculate(draft, yarns).Estimate!;
-    Equal(33.5m, estimate.WarpDensity);
-    Equal(33m, decimal.Truncate(estimate.WarpDensity));
+    Equal(3350m / 145m, estimate.WarpDensity);
+    Equal(23m, decimal.Truncate(estimate.WarpDensity));
     Equal(170m, estimate.PickLengthCm);
     Equal(1334, estimate.Lines[0].Count);
     Equal(666, estimate.Lines[1].Count);
     Equal("Lower", estimate.Lines[2].Field);
     Equal("2,1,2", string.Join(",", estimate.Lines.Skip(3).Select(line => line.Count)));
     Equal(53.762m, estimate.GramsPerMeter);
-    Equal(53.762m, estimate.Gsm);
+    Equal(53.762m / 1.45m, estimate.Gsm);
     Equal(5.3864m, estimate.PlannedWasteGrams);
+    draft.ReedCm = 165;
+    draft.RawWidthCm = 150;
+    draft.PickExtraCm = 15;
+    draft.UseSuggestedWeftWaste = true;
+    var suggested = ProductionEstimator.Calculate(draft, yarns).Estimate!;
+    Equal(180m, suggested.PickLengthCm);
+    Equal(8.333m, ProductionEstimator.EffectiveWeftWastePercent(draft));
+    var weft = suggested.Lines.First(line => line.Field == "Weft");
+    Equal(weft.Grams * 0.08333m, weft.PlannedWasteGrams);
+    draft.UseSuggestedWeftWaste = false;
+    draft.WeftWastePercent = 7;
+    var manual = ProductionEstimator.Calculate(draft, yarns).Estimate!.Lines.First(line => line.Field == "Weft");
+    Equal(weft.Grams * 0.07m, manual.PlannedWasteGrams);
+    draft.RawWidthCm = 149.99m;
+    Equal(true, ProductionEstimator.Calculate(draft, yarns).Errors.ContainsKey("Input.RawWidthCm"));
+    draft.RawWidthCm = 150;
     draft.CycleCapacity = 3;
     if (!ProductionEstimator.Calculate(draft, yarns).Errors.ContainsKey("Input.Weft"))
     {
@@ -415,7 +431,7 @@ Console.WriteLine("All 14 pricing and production regressions passed.");
 static ProductionAnalysisInput SampleProduction(int yarnA, int yarnB) => new()
 {
     Code = "P1-DRAFT", Description = "Phase one test", Group = "Synthetic",
-    ReedCm = 160, RawWidthCm = 100, WeftPerCm = 0.05m, StartPick = 4,
+    ReedCm = 160, RawWidthCm = 145, WeftPerCm = 0.05m, StartPick = 4,
     WarpWastePercent = 10, WeftWastePercent = 20,
     Beams = [
         new() { Slot = ProductionBeamSlot.Upper, Ends = 2000, Steps = [new() { YarnId = yarnA, Repeat = 2 }, new() { YarnId = yarnB, Repeat = 1 }] },

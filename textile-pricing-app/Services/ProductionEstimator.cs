@@ -4,6 +4,27 @@ namespace TextilePricingApp.Services;
 
 public static class ProductionEstimator
 {
+    public const decimal MaximumWidthDifferenceCm = 15;
+
+    public static string? WidthConflict(decimal reedWidth, decimal rawWidth)
+    {
+        if (reedWidth <= 0 || rawWidth <= 0) return null;
+        if (rawWidth > reedWidth) return "عرض خام نمی‌تواند از عرض شانه بیشتر باشد.";
+        return reedWidth - rawWidth > MaximumWidthDifferenceCm
+            ? "اختلاف عرض شانه و عرض خام نباید از ۱۵ سانتی‌متر بیشتر باشد."
+            : null;
+    }
+
+    public static decimal? SuggestedWeftWastePercent(decimal reedWidth, decimal extraLength) =>
+        reedWidth is > 0 and <= 2000 && extraLength is >= 0 and <= 3000
+            ? decimal.Round(extraLength * 100 / (reedWidth + extraLength), 3, MidpointRounding.AwayFromZero)
+            : null;
+
+    public static decimal EffectiveWeftWastePercent(ProductionAnalysisInput input) =>
+        input.UseSuggestedWeftWaste
+            ? SuggestedWeftWastePercent(input.ReedCm, input.PickExtraCm) ?? 0
+            : input.WeftWastePercent;
+
     public static decimal Tex(YarnCountSystem system, decimal count, int plies, bool singlePly)
     {
         if (count is < 0.000001m or > 1_000_000 || plies is < 1 or > 100)
@@ -35,12 +56,15 @@ public static class ProductionEstimator
         }
 
         Check(nameof(input.ReedCm), input.ReedCm is > 0 and <= 2000, "عرض شانه باید مثبت و حداکثر ۲۰۰۰ سانتی‌متر باشد.");
-        Check(nameof(input.RawWidthCm), input.RawWidthCm >= 0.000001m && input.RawWidthCm <= input.ReedCm, "عرض خام باید مثبت و حداکثر برابر عرض شانه باشد.");
+        Check(nameof(input.RawWidthCm), input.RawWidthCm >= 0.000001m, "عرض خام باید مثبت باشد.");
+        if (WidthConflict(input.ReedCm, input.RawWidthCm) is { } widthError)
+            Check(nameof(input.RawWidthCm), false, widthError);
         Check(nameof(input.WeftPerCm), input.WeftPerCm is >= 0.005m and <= 2000, "تراکم پود باید دست‌کم یک پود در الگوی یک‌متری ایجاد کند.");
         Check(nameof(input.PickExtraCm), input.PickExtraCm is >= 0 and <= 3000, "اضافه‌طول پود معتبر نیست.");
         Check(nameof(input.WarpExtraPercent), Percent(input.WarpExtraPercent), "اضافه‌طول تار باید بین صفر تا صد باشد.");
         Check(nameof(input.WarpWastePercent), Percent(input.WarpWastePercent), "ضایعات برنامه‌ریزی‌شدهٔ تار باید بین صفر تا صد باشد.");
-        Check(nameof(input.WeftWastePercent), Percent(input.WeftWastePercent), "ضایعات برنامه‌ریزی‌شدهٔ پود باید بین صفر تا صد باشد.");
+        var weftWastePercent = EffectiveWeftWastePercent(input);
+        Check(nameof(input.WeftWastePercent), Percent(weftWastePercent), "ضایعات برنامه‌ریزی‌شدهٔ پود باید بین صفر تا صد باشد.");
         Check(nameof(input.CycleCapacity), input.CycleCapacity is >= 1 and <= 12, "ظرفیت پود باید بین ۱ و ۱۲ باشد.");
         var slots = input.Beams.Select(beam => beam.Slot).ToHashSet();
         var validSlots = input.Beams.Count == 1 && slots.SetEquals([ProductionBeamSlot.Single]) ||
@@ -107,7 +131,7 @@ public static class ProductionEstimator
         var pickLength = input.ReedCm + input.PickExtraCm;
         for (var i = 0; i < input.Weft.Count; i++)
         {
-            lines.Add(Line("Weft", input.Weft[i].YarnId!.Value, stepPicks[i], stepPicks[i] * pickLength / 100, input.WeftWastePercent, yarns));
+            lines.Add(Line("Weft", input.Weft[i].YarnId!.Value, stepPicks[i], stepPicks[i] * pickLength / 100, weftWastePercent, yarns));
         }
 
         var grams = lines.Sum(line => line.Grams);

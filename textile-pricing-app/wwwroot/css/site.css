@@ -268,7 +268,7 @@ body.app-embedded [data-app-main-panel] {
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
   padding-bottom: 0 !important;
 }
 
@@ -4767,16 +4767,16 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .assignment-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 .assignment-actions[hidden] { display: none; }
 .production-code-control { position: relative; }
-.production-code-control > input { padding-inline-end: 46px; }
+.production-code-control > input { padding-inline-end: 34px; }
 .production-code-arrow {
-    position: absolute; inset-block: 1px; inset-inline-end: 1px; width: 42px;
-    border: 0; border-radius: 6px; background: transparent; color: #285950;
-    font-size: 2rem; line-height: 1; display: grid; place-items: center;
+    position: absolute; inset-block: 1px; inset-inline-end: 1px; width: 32px;
+    border: 0; border-radius: 6px; background: transparent; color: #343a40;
+    display: grid; place-items: center;
 }
 .production-code-arrow:hover:not(:disabled) { background: #e7f2ef; }
 .production-code-arrow:disabled { opacity: .5; }
 .production-analysis-workbench .form-select {
-    background-size: 32px 24px; padding-inline-end: 48px;
+    background-size: 16px 12px; padding-inline-end: 32px;
 }
 .production-analysis-workbench .record-workbench-editor:has(.system-date-input.open) { overflow: visible; }
 .production-lookup-popup {
@@ -4797,30 +4797,33 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
     border: 0; border-radius: 8px; background: #fff; color: #203837; text-align: start; font-size: 16px; padding: 6px 8px;
 }
 .production-lookup-results [role=option] > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.production-option-identity { display: block; direction: rtl; }
+.production-option-identity bdi:first-child { white-space: nowrap; }
 .production-lookup-results [role=option]:is(:hover,[data-highlighted=true],[aria-selected=true]) { background: #e7f2ef; }
 .production-lookup-results [aria-selected=true] { font-weight: 700; color: #14594b; }
 .production-lookup-results :is([role=option][hidden], [aria-selected=false] [data-catalog-check]) { display: none; }
 .production-lookup-results small { display: block; font-size: 13px; color: #426361; }
 .production-lookup-results p { padding: 6px 8px; margin: 0; }
-.production-lookup-actions { display: flex; gap: 6px; flex: none; border-top: 1px solid #d7e2e6; padding-top: 5px; }
+.production-lookup-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: none; border-top: 1px solid #d7e2e6; padding-top: 5px; }
 .production-lookup-actions button { border: 1px solid #d5e7e2; border-radius: 8px; padding: 6px 10px; background: #e7f2ef; color: #285950; font-weight: 700; }
 .production-lookup-actions button:last-child { background: #fff; }
 .production-lookup-actions kbd { background: transparent; color: inherit; }
 .standard-record-workbench {
     --record-line: #d6e3e7; --record-paper: #fff; --record-frame: #f0f5f6; --record-ink: #172537;
-    box-sizing: border-box; width: min(47rem, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px);
-    padding: 12px; border: 1px solid var(--record-line); border-radius: 13px; background: var(--record-frame); color: var(--record-ink);
+    box-sizing: border-box; width: max(78cqw, min(100cqw, 44rem)); max-width: none;
+    margin-inline: auto; padding: 12px; border: 1px solid var(--record-line); border-radius: 13px; background: var(--record-frame); color: var(--record-ink);
 }
 .standard-record-workbench::backdrop { background: #102a2a70; }
-.app-shell > main:has(> .fabric-catalog-page, > #production-catalog-dialog) { container-type: inline-size; }
-:is(.fabric-catalog-page, #production-catalog-dialog) {
-    width: max(78cqw, min(100cqw, 44rem));
-    margin-inline: auto;
+.app-shell > main:has(> .standard-record-workbench) {
+    container-type: inline-size;
+    scroll-padding-block-end: 72px;
 }
-.fabric-catalog-page { max-height: none; }
-#production-catalog-dialog { max-width: calc(100% - 16px); }
+dialog.standard-record-workbench {
+    max-width: calc(100% - 16px);
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+}
 .record-workbench-layout { display: grid; gap: 10px; min-width: 0; }
-.production-analysis-workbench { width: 100%; max-height: none; }
 .production-analysis-workbench .record-editor-surface .layout-field-content > div > :is(.col-md-2,.col-md-3,.col-md-6,.col-12) {
     width: 100%;
 }

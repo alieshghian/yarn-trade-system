@@ -27,7 +27,15 @@ export function makeFabricOption(row) {
         name: row.name, group: row.group, type: row.type, typeLabel: row.typeLabel, unit: row.unit
     });
     const label = document.createElement("span");
-    label.textContent = row.name + " · " + row.code;
+    const identity = document.createElement("span");
+    identity.className = "production-option-identity";
+    const code = document.createElement("bdi");
+    code.dir = "ltr";
+    code.textContent = row.code;
+    const name = document.createElement("bdi");
+    name.textContent = row.name;
+    identity.append(code, " — ", name);
+    label.append(identity);
     const group = document.createElement("small");
     group.textContent = row.group;
     label.append(group);

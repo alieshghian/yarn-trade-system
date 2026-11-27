@@ -16,6 +16,13 @@ public sealed class ProductionDecimalBinder : IModelBinder
 
         context.ModelState.SetModelValue(context.ModelName, input);
         var text = input.FirstValue?.Trim() ?? "";
+        if (text.Length == 0)
+        {
+            // Optional percentages display as blanks. Required dimensions still go through estimator validation.
+            context.Result = ModelBindingResult.Success(0m);
+            return Task.CompletedTask;
+        }
+
         var normalized = string.Concat(text.Select(ch => ch switch
         {
             >= '۰' and <= '۹' => (char)('0' + ch - '۰'),

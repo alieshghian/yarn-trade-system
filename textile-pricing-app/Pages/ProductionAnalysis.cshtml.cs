@@ -39,6 +39,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
 
         Input = saved ?? new()
         {
+            UseSuggestedWeftWaste = true,
             AnalysisDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Tehran").DateTime),
             CycleCapacity = Math.Clamp(config.GetValue("ProductionAnalysis:CycleCapacity", 8), 1, 12),
             PickExtraCm = Math.Clamp(config.GetValue("ProductionAnalysis:PickExtraCm", 10m), 0, 3000),

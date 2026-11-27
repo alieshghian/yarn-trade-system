@@ -5,6 +5,7 @@
 @{
     ViewData["Title"] = "ثبت آنالیز تولید";
     var currentProduct = Model.CurrentProduct;
+    var blankZeroDefaults = HttpMethods.IsGet(Model.HttpContext.Request.Method) && !Model.Input.DraftProductId.HasValue;
     List<RecordAction> actions = [];
     if (Model.CanEdit)
     {
@@ -42,7 +43,8 @@
             <button type="submit" class="btn btn-outline-secondary text-nowrap">باز کردن</button>
         </form>
     }
-    <form method="post" asp-page-handler="Save" asp-route-returnDraft="@Model.ReturnDraftId" id="production-estimate" class="record-workbench-layout" tabindex="0" data-form-navigation data-enter-submit data-no-f3 data-no-ajax-post="true"
+    <form method="post" asp-page-handler="Save" asp-route-returnDraft="@Model.ReturnDraftId" id="production-estimate" class="record-workbench-layout" tabindex="0" data-form-navigation data-enter-submit data-no-f3 data-enter-opens-selects
+          data-blank-zero-defaults="@(blankZeroDefaults ? "true" : "false")" data-no-ajax-post="true"
           data-fabric-grid-url="@Url.Page("/FabricCatalog", "Grid")" data-editable="@(Model.CanEdit ? "true" : "false")"
           data-start-entry="@(Model.StartInEntry ? "true" : "false")"
           data-preferences-key="pricing.production-analysis.@Model.EditorUserId"
@@ -51,6 +53,7 @@
           data-exit-url="@Url.Page("/Home")">
         <input type="hidden" asp-for="Input.DraftProductId" />
         <input type="hidden" asp-for="Input.BaseVersion" />
+        <input type="hidden" asp-for="Input.UseSuggestedWeftWaste" />
         <div asp-validation-summary="All" class="text-danger"></div>
         <fieldset disabled="@(!Model.CanEdit)" class="record-workbench-editor">
             <h2 id="production-analysis-title">ثبت آنالیز تولید</h2>
@@ -67,7 +70,9 @@
                                    data-production-code-picker placeholder="کد یا نام پارچه" />
                             <button id="production-catalog-trigger" type="button" class="production-code-arrow"
                                     aria-label="باز کردن فهرست پارچه‌ها" aria-expanded="false" aria-controls="production-catalog-options">
-                                <span aria-hidden="true">▾</span>
+                                <svg aria-hidden="true" width="16" height="12" viewBox="0 0 16 16" fill="none">
+                                    <path d="m2 5 6 6 6-6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+                                </svg>
                             </button>
                         </div>
                         <div id="production-catalog-popup" class="production-lookup-popup" popover="auto">
@@ -115,13 +120,13 @@
                     }
                 </select>
             </div>
-            <div class="col-md-3"><label asp-for="Input.ReedCm" class="form-label">عرض شانه (سانتی‌متر)</label><input asp-for="Input.ReedCm" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3"><label asp-for="Input.RawWidthCm" class="form-label">عرض خام (سانتی‌متر)</label><input asp-for="Input.RawWidthCm" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3"><label asp-for="Input.WeftPerCm" class="form-label">تراکم پود در سانتی‌متر</label><input asp-for="Input.WeftPerCm" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.ReedCm" class="form-label">عرض شانه (سانتی‌متر)</label><input asp-for="Input.ReedCm" data-default-zero type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.RawWidthCm" class="form-label">عرض خام (سانتی‌متر)</label><input asp-for="Input.RawWidthCm" data-default-zero type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.WeftPerCm" class="form-label">تراکم پود در سانتی‌متر</label><input asp-for="Input.WeftPerCm" data-default-zero type="number" step="any" class="form-control" /></div>
             <div class="col-md-3"><label asp-for="Input.PickExtraCm" class="form-label">اضافه‌طول هر پود (سانتی‌متر)</label><input asp-for="Input.PickExtraCm" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WarpExtraPercent" class="form-label">اضافه‌طول عمومی تار ٪</label><input asp-for="Input.WarpExtraPercent" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WarpWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ تار ٪</label><input asp-for="Input.WarpWastePercent" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WeftWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ پود ٪</label><input asp-for="Input.WeftWastePercent" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WarpExtraPercent" class="form-label">اضافه‌طول عمومی تار ٪</label><input asp-for="Input.WarpExtraPercent" data-default-zero type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WarpWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ تار ٪</label><input asp-for="Input.WarpWastePercent" data-default-zero type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WeftWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ پود ٪</label><input asp-for="Input.WeftWastePercent" data-default-zero type="number" step="any" class="form-control" /></div>
             <div class="col-md-2"><label asp-for="Input.CycleCapacity" class="form-label">ظرفیت سیکل پود</label><input asp-for="Input.CycleCapacity" type="number" min="1" max="12" class="form-control" /></div>
             <div class="col-md-2"><label asp-for="Input.StartPick" class="form-label">شروع سیکل</label><input asp-for="Input.StartPick" type="number" min="1" max="12" class="form-control" /></div>
             <div class="col-12" data-layout-control="production-beams" data-layout-label="چله‌ها">
@@ -155,7 +160,7 @@
                                                 </select>
                                             </label>
                                             <label class="col-md-2">تکرار<input name="Input.Beams[@i].Steps[@j].Repeat" data-warp-field="Repeat" type="number" min="1" class="form-control" value="@step.Repeat" /></label>
-                                            <label class="col-md-3">اضافه‌طول ٪<input name="Input.Beams[@i].Steps[@j].ExtraPercent" data-warp-field="ExtraPercent" type="number" step="any" class="form-control" value="@Number(step.ExtraPercent)" /></label>
+                                            <label class="col-md-3">اضافه‌طول ٪<input name="Input.Beams[@i].Steps[@j].ExtraPercent" data-warp-field="ExtraPercent" type="number" step="any" class="form-control" value="@(blankZeroDefaults && step.ExtraPercent == 0 ? "" : Number(step.ExtraPercent))" /></label>
                                             <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
                                         </div>
                                     }
@@ -259,7 +264,7 @@
             }
         </select></label>
         <label class="col-md-2">تکرار<input data-warp-field="Repeat" type="number" min="1" class="form-control" /></label>
-        <label class="col-md-3">اضافه‌طول ٪<input data-warp-field="ExtraPercent" type="number" step="any" class="form-control" value="0" /></label>
+        <label class="col-md-3">اضافه‌طول ٪<input data-warp-field="ExtraPercent" type="number" step="any" class="form-control" /></label>
         <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
     </div>
 </template>

@@ -30,6 +30,7 @@ public sealed class ProductionAnalysisInput
     public decimal WarpWastePercent { get; set; }
     [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
     public decimal WeftWastePercent { get; set; }
+    public bool UseSuggestedWeftWaste { get; set; }
     public int CycleCapacity { get; set; } = 8;
     public int StartPick { get; set; } = 1;
     public List<ProductionBeamInput> Beams { get; set; } = [];
