@@ -4801,7 +4801,13 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
     padding: 12px; border: 1px solid var(--record-line); border-radius: 13px; background: var(--record-frame); color: var(--record-ink);
 }
 .standard-record-workbench::backdrop { background: #102a2a70; }
-.fabric-catalog-page { width: max(78%, min(100%, 44rem)); max-height: none; margin-inline: auto; }
+.app-shell > main:has(> .fabric-catalog-page, > #production-catalog-dialog) { container-type: inline-size; }
+:is(.fabric-catalog-page, #production-catalog-dialog) {
+    width: max(78cqw, min(100cqw, 44rem));
+    margin-inline: auto;
+}
+.fabric-catalog-page { max-height: none; }
+#production-catalog-dialog { max-width: calc(100% - 16px); }
 .record-workbench-layout { display: grid; gap: 10px; min-width: 0; }
 .production-analysis-workbench { width: 100%; max-height: none; }
 .production-analysis-workbench .record-editor-surface .layout-field-content > div > :is(.col-md-2,.col-md-3,.col-md-6,.col-12) {
