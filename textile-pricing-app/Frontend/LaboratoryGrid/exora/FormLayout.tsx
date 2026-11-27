@@ -8,6 +8,7 @@ import { readDraft, removeDraft, writeDraft } from './entryDraft'
 import { arrangeRows, arrangeSingleRow, assignOrders, byPosition, defaultInlineGap, inlineGeometry, inlineSpacing, maxInlineGap, maxRowGap, maxRows, minimumTracks,
   positionField, reorderWithinRow, resizedFields, setInlineSpacing, setRowSpacing, tracks,
   type AutoLayoutSettings, type Layout, type PositionedField } from './layoutGeometry'
+import { trackLayoutPointer, type LayoutPointer } from '../layout-pointer-drag'
 import './form-layout.css'
 
 type Preferences={organization?:Layout;canPublish:boolean}
@@ -18,12 +19,12 @@ type History={past:PositionedField[][];fields:PositionedField[];future:Positione
 type LayoutDraft={base:string;fields:PositionedField[]}
 type DraftSession={baseline:PositionedField[];scope:string;base:string}
 type Design={preview:boolean;busy:boolean;selected:ReadonlySet<string>;ranks:Map<string,number>;drop?:Drop;source?:string;
-  select:(id:string,toggle?:boolean)=>void;drag:(id?:string,offset?:number)=>void;hover:(event:DragEvent<HTMLDivElement>,append?:boolean)=>void;
+  pointerDrag:(id:string,event:PointerEvent<HTMLElement>,offset:number)=>void;select:(id:string,toggle?:boolean)=>void;drag:(id?:string,offset?:number)=>void;hover:(event:DragEvent<HTMLDivElement>,append?:boolean)=>void;
   release:(event:DragEvent<HTMLDivElement>,append?:boolean)=>void;resize:(id:string,event:PointerEvent<HTMLElement>)=>void
   space:(id:string,event:PointerEvent<HTMLElement>,axis:'inline'|'row')=>void}
 const LayoutContext=createContext<Layout|undefined>(undefined)
 const DesignContext=createContext<Design|undefined>(undefined)
-const GridContext=createContext({columns:1,adapted:false,group:'main',replica:false,newFields:new Map<string,number>(),
+const GridContext=createContext({columns:1,adapted:false,group:'main',replica:false,compact:false,newFields:new Map<string,number>(),
   gutter:defaultInlineGap,offsets:new Map<string,number>()})
 const FieldWidthContext=createContext(230)
 const fieldSelector=':scope > [data-layout-id], :scope > .layout-entry > [data-layout-id]'
@@ -109,7 +110,7 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
   const markerGeometry=markerFields?inlineGeometry(markerFields):{gutter,offsets}
   const markerOffset=markerGeometry.offsets.get(design?.source??'')??0
   const newRow=explicit&&source&&lastRow<maxRows&&!design?.preview
-  return <GridContext.Provider value={{columns,adapted,group,replica,newFields:missingRows(ids,positioned),gutter,offsets}}>
+  return <GridContext.Provider value={{columns,adapted,group,replica,compact,newFields:missingRows(ids,positioned),gutter,offsets}}>
     {adapted&&<p className="layout-responsive-notice" role="status">عرض پنل برای چیدمان ذخیره‌شده کافی نیست. این نمایش موقت است.</p>}
     <div ref={grid} className={'fields layout-grid '+className} data-layout-group={group} data-layout-replica={replica||undefined} data-layout-group-title={title} data-layout-compact={compact||undefined} data-layout-columns={explicit?tracks:adapted?1:columns}
       data-custom-layout={Boolean(layout)||undefined} data-layout-positioned={explicit||undefined} data-layout-adapted={adapted||undefined}
@@ -133,7 +134,7 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
 export function LayoutField({id,title,children,enter=true,hidden=false,hideable=false,section=false}:{id:string;title:string;children:ReactNode;enter?:boolean;hidden?:boolean;hideable?:boolean;section?:boolean}) {
   const layout=useContext(LayoutContext)
   const design=useContext(DesignContext)
-  const {columns,adapted,group,replica,newFields,gutter,offsets}=useContext(GridContext)
+  const {columns,adapted,group,replica,compact,newFields,gutter,offsets}=useContext(GridContext)
   const index=layout?.fields.findIndex(field=>field.id===id)??-1
   const field=layout&&index>=0?layout.fields[index]:undefined
   const position=field&&'row' in field&&field.group===group?field:undefined
@@ -158,11 +159,12 @@ export function LayoutField({id,title,children,enter=true,hidden=false,hideable=
     {editing&&!hidden&&!layoutHidden&&<>
       <span className="layout-hit-area" aria-hidden="true" onClick={event=>design.select(id,event.ctrlKey||event.metaKey)} onContextMenu={event=>{event.preventDefault();design.select(id)}}/>
       <span className="layout-field-select" role="button" tabIndex={0} aria-label={'انتخاب فیلد '+title}
-        aria-pressed={selected} draggable={!design.busy&&!adapted}
+        aria-pressed={selected} draggable={!compact&&!design.busy&&!adapted} data-layout-pointer-grip={compact&&!design.busy&&!adapted||undefined}
         onPointerDown={event=>{
           const field=event.currentTarget.parentElement!
           const bounds=field.getBoundingClientRect()
           dragOffset.current=getComputedStyle(field).direction==='rtl'?bounds.right-event.clientX:event.clientX-bounds.left
+          if(compact&&!adapted)design.pointerDrag(id,event,dragOffset.current)
         }}
         onClick={event=>design.select(id,event.ctrlKey||event.metaKey)} onKeyDown={event=>{
           if(event.key==='Enter'||event.key===' '){event.preventDefault();design.select(id,event.ctrlKey||event.metaKey)}
@@ -374,8 +376,42 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     dragging.current=id?{id,offset}:undefined;setSource(id);setDrop(undefined)
     if(id)select(id)
   }
+  function pointerDrag(id:string,event:PointerEvent<HTMLElement>,offset:number){
+    if(event.button!==0||event.ctrlKey||event.metaKey||busy)return
+    const handle=event.currentTarget
+    const grid=handle.closest<HTMLElement>('.layout-grid[data-layout-compact]')
+    if(!grid)return
+    const candidate=(point:LayoutPointer)=>{
+      const bounds=grid.getBoundingClientRect()
+      const zone=grid.querySelector<HTMLElement>(':scope > [data-layout-new-row]')
+      const lane=zone?.getBoundingClientRect()
+      if(point.clientX<bounds.left||point.clientX>bounds.right||point.clientY<bounds.top)return
+      let row=lane&&point.clientY>=lane.top&&point.clientY<=lane.bottom?Number(zone!.dataset.layoutNewRow):undefined
+      if(row===undefined&&point.clientY>bounds.bottom){
+        if(lane||point.clientY>bounds.bottom+30)return
+        const last=Math.max(0,...draft.filter(field=>field.group===grid.dataset.layoutGroup).map(field=>field.row))
+        if(last>=maxRows)return
+        row=last+1
+      }
+      if(row===undefined){
+        const tracks=getComputedStyle(grid).gridTemplateRows.split(/\s+/).map(Number.parseFloat)
+        let bottom=bounds.top
+        const index=tracks.findIndex(height=>(bottom+=height)>point.clientY)
+        if(index>=0&&!draft.some(field=>field.group===grid.dataset.layoutGroup&&field.row===index+1))row=index+1
+      }
+      return targetPosition(grid,point.clientX,point.clientY,row)
+    }
+    trackLayoutPointer(handle,event.nativeEvent,{
+      start:()=>drag(id,offset),
+      move:point=>setDrop(candidate(point)),
+      finish:point=>finishDrop(point?candidate(point):undefined)
+    })
+  }
   function targetDrop(event:DragEvent<HTMLDivElement>,append:boolean):Drop|undefined{
     const grid=append?event.currentTarget.parentElement!:event.currentTarget
+    return targetPosition(grid,event.clientX,event.clientY,append?Number(event.currentTarget.dataset.layoutNewRow):undefined)
+  }
+  function targetPosition(grid:HTMLElement,clientX:number,clientY:number,appendRow?:number):Drop|undefined{
     const group=grid.dataset.layoutGroup
     const source=dragging.current
     const field=draft.find(item=>item.id===source?.id&&item.group===group)
@@ -384,7 +420,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const rtl=getComputedStyle(grid).direction==='rtl'
     const inline=(coordinate:number)=>rtl?bounds.right-coordinate:coordinate-bounds.left
     const unit=grid.clientWidth/tracks
-    const x=inline(event.clientX)
+    const x=inline(clientX)
     const fields=[...grid.querySelectorAll<HTMLElement>(fieldSelector)].filter(item=>!item.hidden&&item.dataset.row)
     const rows=new Map<number,{top:number;bottom:number}>()
     const boxes=new Map<string,{start:number;end:number}>()
@@ -393,8 +429,8 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       boxes.set(item.dataset.layoutId!,{start:inline(rtl?box.right:box.left),end:inline(rtl?box.left:box.right)})
       rows.set(row,{top:Math.min(previous?.top??Infinity,box.top),bottom:Math.max(previous?.bottom??0,box.bottom)})
     }
-    const row=append?Number(event.currentTarget.dataset.layoutNewRow):[...rows].sort(([,a],[,b])=>
-      Math.max(a.top-event.clientY,event.clientY-a.bottom,0)-Math.max(b.top-event.clientY,event.clientY-b.bottom,0))[0]?.[0]
+    const row=appendRow??[...rows].sort(([,a],[,b])=>
+      Math.max(a.top-clientY,clientY-a.bottom,0)-Math.max(b.top-clientY,clientY-b.bottom,0))[0]?.[0]
     if(!row)return
     const peers=draft.filter(peer=>peer.group===group)
     const occupant=peers.find(peer=>{
@@ -450,8 +486,11 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const candidate=targetDrop(event,append)
     if(!candidate)return
     event.preventDefault()
-    if(candidate.fields){commit(()=>candidate.fields!);setNotice('')}
-    else setNotice('در این موقعیت فضای کافی نیست. محل دیگری را انتخاب کنید.')
+    finishDrop(candidate)
+  }
+  function finishDrop(candidate?:Drop){
+    if(candidate?.fields){commit(()=>candidate.fields!);setNotice('')}
+    else if(candidate)setNotice('در این موقعیت فضای کافی نیست. محل دیگری را انتخاب کنید.')
     drag()
   }
 
@@ -520,6 +559,17 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     if(result){commit(()=>result);setNotice('')}
     else setNotice('در این موقعیت فضای کافی نیست.')
   }
+  function insertRow(after:boolean){
+    if(!selected||busy)return
+    const row=selected.row+(after?1:0)
+    if(row>maxRows||history.fields.some(field=>field.group===selected.group&&field.id!==selected.id&&field.row===maxRows))return
+    commit(fields=>fields.map(field=>{
+      if(field.group!==selected.group)return field
+      if(field.id===selected.id)return {...field,row,rowGap:undefined}
+      return field.row>=row?{...field,row:field.row+1}:field
+    }))
+    setNotice('')
+  }
   function applyNumber(input:HTMLInputElement,previous:number,apply:(value:number)=>void){
     const value=input.valueAsNumber
     input.value=String(previous)
@@ -564,7 +614,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const order=new Map(manual.flatMap(group=>enterOrder(group).map((field,index)=>[field.id,index+1] as const)))
     return {version:2,fields:assignOrders(draft).map(field=>({...field,enter:order.get(field.id)??null}))}
   }
-  const design=editing?{preview,busy,selected:selection,ranks,drop,source,select,drag,hover,release,resize,space:spacing}:undefined
+  const design=editing?{preview,busy,selected:selection,ranks,drop,source,pointerDrag,select,drag,hover,release,resize,space:spacing}:undefined
   const grid=editing?selectedGrid():undefined
   const horizontal=selected&&grid?inlineSpacing(draft,selected,grid.clientWidth):undefined
   const selectedRows=new Set(selectedFields.map(field=>field.group+':'+field.row))
@@ -624,6 +674,10 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
         <label>ردیف <TypingInput type="number" aria-label="ردیف فیلد" min={1} max={maxRows}
           key={selected.id+':row:'+selected.row} defaultValue={selected.row}
           onBlur={event=>applyNumber(event.currentTarget,selected.row,row=>changePosition(row,selected.start))}/></label>
+        {grid?.dataset.layoutCompact&&<>
+          <button type="button" className="quiet" disabled={busy} onClick={()=>insertRow(false)}>ایجاد ردیف بالا</button>
+          <button type="button" className="quiet" disabled={busy||selected.row===maxRows} onClick={()=>insertRow(true)}>ایجاد ردیف پایین</button>
+        </>}
         <label>شروع از راست <TypingInput type="number" aria-label="موقعیت فیلد" min={0} max={tracks-selected.width}
           key={selected.id+':start:'+selected.start} defaultValue={selected.start}
           onBlur={event=>applyNumber(event.currentTarget,selected.start,start=>changePosition(selected.row,start))}/></label>

@@ -4,6 +4,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { FormAppearance, appearanceColor, foregroundFor, type FormAppearanceValue } from './exora/FormAppearance'
 import { LayoutDesigner, LayoutField, LayoutGrid, useFormLayout } from './exora/FormLayout'
 import type { Layout, PositionedField } from './exora/layoutGeometry'
+import { layoutPointerDrag, type LayoutPointer, type LayoutPointerEvent } from './layout-pointer-drag'
 import SystemDateInput from './exora/SystemDateInput'
 import './exora/global-trade-controls.css'
 import './exora/document-date.css'
@@ -171,12 +172,12 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
       scroller = handle ? host : null
     }
 
-    function move(event: DragEvent) {
+    function move(event: LayoutPointer) {
       if (!scroller) return
       const bounds = grid!.getBoundingClientRect()
       const viewport = viewportEdges()
-      const top = Math.max(bounds.top, viewport.top)
-      const bottom = Math.min(bounds.bottom, toolbar!.getBoundingClientRect().top, viewport.bottom)
+      const top = viewport.top
+      const bottom = Math.min(toolbar!.getBoundingClientRect().top, viewport.bottom)
       const edge = Math.min(72, (bottom - top) / 4)
       const inside = edge > 0 && event.clientX >= bounds.left && event.clientX <= bounds.right &&
         event.clientY >= top - edge && event.clientY <= bottom + edge
@@ -189,6 +190,14 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
       if (velocity && !frame) scroll()
     }
 
+    function movePointer(event: Event) {
+      const { phase, point } = (event as LayoutPointerEvent).detail
+      if (phase === 'start') scroller = host
+      else if (phase === 'move') move(point)
+      else stop()
+    }
+
+    surface.addEventListener(layoutPointerDrag, movePointer)
     surface.addEventListener('dragstart', start, true)
     window.addEventListener('dragover', move, true)
     window.addEventListener('dragend', stop, true)
@@ -199,6 +208,7 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
       resize.disconnect()
       window.removeEventListener('resize', dockToolbar)
       window.removeEventListener('scroll', dockToolbar, true)
+      surface.removeEventListener(layoutPointerDrag, movePointer)
       surface.removeEventListener('dragstart', start, true)
       window.removeEventListener('dragover', move, true)
       window.removeEventListener('dragend', stop, true)

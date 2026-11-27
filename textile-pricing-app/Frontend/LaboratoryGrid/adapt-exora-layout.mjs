@@ -6,22 +6,95 @@ export function adaptExoraLayout(file, content) {
     source = source.replace(before, after)
   }
   if (file === 'FormLayout.tsx') {
+    replace("import './form-layout.css'", "import { trackLayoutPointer, type LayoutPointer } from '../layout-pointer-drag'\nimport './form-layout.css'")
+    replace("select:(id:string,toggle?:boolean)=>void;", "pointerDrag:(id:string,event:PointerEvent<HTMLElement>,offset:number)=>void;select:(id:string,toggle?:boolean)=>void;")
     replace("group:'main',newFields", "group:'main',replica:false,newFields")
+    replace("replica:false,newFields", "replica:false,compact:false,newFields")
     replace("className='',entryDisabled,auxiliary", "className='',entryDisabled,auxiliary,replica=false,compact=false,title")
     replace("entryDisabled?:boolean;auxiliary?:ReactNode", "entryDisabled?:boolean;auxiliary?:ReactNode;replica?:boolean;compact?:boolean;title?:string")
     replace("size.width<660||", "(!compact&&size.width<660)||")
     replace("const source=positioned.find", "const source=!replica&&positioned.find")
     replace("const marker=explicit&&design", "const marker=!replica&&explicit&&design")
-    replace("value={{columns,adapted,group,newFields", "value={{columns,adapted,group,replica,newFields")
+    replace("value={{columns,adapted,group,newFields", "value={{columns,adapted,group,replica,compact,newFields")
     replace("data-layout-group={group} data-layout-columns", "data-layout-group={group} data-layout-replica={replica||undefined} data-layout-group-title={title} data-layout-compact={compact||undefined} data-layout-columns")
     replace("onDragOver={explicit&&design", "onDragOver={explicit&&source&&design")
     replace("onDrop={explicit&&design", "onDrop={explicit&&source&&design")
     replace("hideable=false}:{id", "hideable=false,section=false}:{id")
     replace("hideable?:boolean})", "hideable?:boolean;section?:boolean})")
-    replace("adapted,group,newFields,gutter", "adapted,group,replica,newFields,gutter")
+    replace("adapted,group,newFields,gutter", "adapted,group,replica,compact,newFields,gutter")
     replace("const editing=design&&!design.preview", "const editing=design&&!design.preview&&!replica")
     replace("data-layout-hideable={hideable||undefined}", "data-layout-hideable={hideable||undefined} data-layout-section={section||undefined}")
     replace("inert={Boolean(design)}", "inert={Boolean(design)&&!section}")
+    replace("draggable={!design.busy&&!adapted}", "draggable={!compact&&!design.busy&&!adapted} data-layout-pointer-grip={compact&&!design.busy&&!adapted||undefined}")
+    replace("bounds.right-event.clientX:event.clientX-bounds.left",
+      "bounds.right-event.clientX:event.clientX-bounds.left\n          if(compact&&!adapted)design.pointerDrag(id,event,dragOffset.current)")
+    replace("  function targetDrop(event:DragEvent<HTMLDivElement>,append:boolean):Drop|undefined{",
+      `  function pointerDrag(id:string,event:PointerEvent<HTMLElement>,offset:number){
+    if(event.button!==0||event.ctrlKey||event.metaKey||busy)return
+    const handle=event.currentTarget
+    const grid=handle.closest<HTMLElement>('.layout-grid[data-layout-compact]')
+    if(!grid)return
+    const candidate=(point:LayoutPointer)=>{
+      const bounds=grid.getBoundingClientRect()
+      const zone=grid.querySelector<HTMLElement>(':scope > [data-layout-new-row]')
+      const lane=zone?.getBoundingClientRect()
+      if(point.clientX<bounds.left||point.clientX>bounds.right||point.clientY<bounds.top)return
+      let row=lane&&point.clientY>=lane.top&&point.clientY<=lane.bottom?Number(zone!.dataset.layoutNewRow):undefined
+      if(row===undefined&&point.clientY>bounds.bottom){
+        if(lane||point.clientY>bounds.bottom+30)return
+        const last=Math.max(0,...draft.filter(field=>field.group===grid.dataset.layoutGroup).map(field=>field.row))
+        if(last>=maxRows)return
+        row=last+1
+      }
+      if(row===undefined){
+        const tracks=getComputedStyle(grid).gridTemplateRows.split(/\\s+/).map(Number.parseFloat)
+        let bottom=bounds.top
+        const index=tracks.findIndex(height=>(bottom+=height)>point.clientY)
+        if(index>=0&&!draft.some(field=>field.group===grid.dataset.layoutGroup&&field.row===index+1))row=index+1
+      }
+      return targetPosition(grid,point.clientX,point.clientY,row)
+    }
+    trackLayoutPointer(handle,event.nativeEvent,{
+      start:()=>drag(id,offset),
+      move:point=>setDrop(candidate(point)),
+      finish:point=>finishDrop(point?candidate(point):undefined)
+    })
+  }
+  function targetDrop(event:DragEvent<HTMLDivElement>,append:boolean):Drop|undefined{`)
+    replace("    const group=grid.dataset.layoutGroup\n    const source=dragging.current",
+      `    return targetPosition(grid,event.clientX,event.clientY,append?Number(event.currentTarget.dataset.layoutNewRow):undefined)
+  }
+  function targetPosition(grid:HTMLElement,clientX:number,clientY:number,appendRow?:number):Drop|undefined{
+    const group=grid.dataset.layoutGroup
+    const source=dragging.current`)
+    replace("const x=inline(event.clientX)", "const x=inline(clientX)")
+    replace("const row=append?Number(event.currentTarget.dataset.layoutNewRow):[...rows].sort", "const row=appendRow??[...rows].sort")
+    replace("Math.max(a.top-event.clientY,event.clientY-a.bottom,0)-Math.max(b.top-event.clientY,event.clientY-b.bottom,0)",
+      "Math.max(a.top-clientY,clientY-a.bottom,0)-Math.max(b.top-clientY,clientY-b.bottom,0)")
+    replace("    event.preventDefault()\n    if(candidate.fields){commit(()=>candidate.fields!);setNotice('')}",
+      "    event.preventDefault()\n    finishDrop(candidate)\n  }\n  function finishDrop(candidate?:Drop){\n    if(candidate?.fields){commit(()=>candidate.fields!);setNotice('')}")
+    replace("    else setNotice('در این موقعیت فضای کافی نیست. محل دیگری را انتخاب کنید.')",
+      "    else if(candidate)setNotice('در این موقعیت فضای کافی نیست. محل دیگری را انتخاب کنید.')")
+    replace("drop,source,select,drag,hover", "drop,source,pointerDrag,select,drag,hover")
+    replace("  function applyNumber(",
+      `  function insertRow(after:boolean){
+    if(!selected||busy)return
+    const row=selected.row+(after?1:0)
+    if(row>maxRows||history.fields.some(field=>field.group===selected.group&&field.id!==selected.id&&field.row===maxRows))return
+    commit(fields=>fields.map(field=>{
+      if(field.group!==selected.group)return field
+      if(field.id===selected.id)return {...field,row,rowGap:undefined}
+      return field.row>=row?{...field,row:field.row+1}:field
+    }))
+    setNotice('')
+  }
+  function applyNumber(`)
+    replace("        <label>شروع از راست",
+      `        {grid?.dataset.layoutCompact&&<>
+          <button type="button" className="quiet" disabled={busy} onClick={()=>insertRow(false)}>ایجاد ردیف بالا</button>
+          <button type="button" className="quiet" disabled={busy||selected.row===maxRows} onClick={()=>insertRow(true)}>ایجاد ردیف پایین</button>
+        </>}
+        <label>شروع از راست`)
     replace("return group?.dataset.layoutGroup&&", "return !group?.dataset.layoutReplica&&group?.dataset.layoutGroup&&")
     source = source.replaceAll("'.layout-grid')", "'.layout-grid:not([data-layout-replica])')")
     replace("grid.clientWidth>=660?grid.clientWidth:960", "grid.dataset.layoutCompact||grid.clientWidth>=660?grid.clientWidth:960")
