@@ -30,7 +30,12 @@ if (!source || !existsSync(source)) {
   if (process.env.EXORA_LAYOUT_WORKTREE) throw new Error('Exora layout worktree was not found.')
   console.log('Using the checked-in Exora layout sources.')
 } else {
-  for (const [file, content] of layoutSources()) {
+  const definitions = readFileSync(resolve(source, 'definition-controls.css'), 'utf8')
+  const dateStart = definitions.indexOf('.document-number,.document-date')
+  if (dateStart === -1) throw new Error('Shared Exora document-date styles were not found.')
+  const styles = definitions.slice(dateStart)
+  const files = [...layoutSources(), ['document-date.css', Buffer.from(styles)]]
+  for (const [file, content] of files) {
     const destination = resolve(fallback, file)
     const previous = existsSync(destination) ? readFileSync(destination) : null
     if (!previous?.equals(content)) {

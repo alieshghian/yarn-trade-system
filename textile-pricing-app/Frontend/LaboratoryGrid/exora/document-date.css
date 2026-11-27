@@ -1,0 +1,31 @@
+.document-number,.document-date{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:8px}
+.document-number{align-items:center}
+.date-label-compact{display:none}
+.document-date-shell{container-type:inline-size;min-width:0}
+.document-date{--document-date-height:39px;align-items:start}
+.date-field.document-date>span:first-child{display:flex;align-items:center;min-height:var(--document-date-height);padding:0}
+.document-date>.system-date-input{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+.document-date>.system-date-input:has(>.system-date-equivalent){grid-template-columns:minmax(0,1fr) max-content;column-gap:6px}
+.document-date .system-date-field{height:var(--document-date-height);
+  --date-tracks-persian:18px minmax(36px,1.4fr) 4px minmax(17px,1fr) 4px minmax(17px,1fr);
+  --date-tracks-gregorian:minmax(17px,1fr) 4px minmax(17px,1fr) 4px minmax(36px,1.4fr) 18px}
+.document-date .system-date-toggle{width:18px}
+.document-date .system-date-input .system-date-field>.system-date-segment{padding-inline:1px!important}
+.document-date .system-date-equivalent{display:flex;align-items:center;justify-content:center;gap:3px;
+  height:var(--document-date-height);margin:0;padding:0;white-space:nowrap}
+.document-date .system-date-equivalent.gregorian{direction:rtl}
+.document-date .system-date-equivalent-value{grid-template-columns:auto 4px auto 4px auto}
+.document-date .system-date-input>small{grid-column:1/-1}
+.date-label-with-equivalent{display:flex;align-items:baseline;gap:6px;min-width:0}
+.date-label-with-equivalent>.date-label-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.date-label-with-equivalent .system-date-equivalent{flex:none;width:auto;min-height:0;margin:0;padding:0;font-size:10px;white-space:nowrap}
+.date-label-with-equivalent .system-date-equivalent.gregorian{direction:rtl}
+.date-label-with-equivalent .system-date-equivalent-value{grid-template-columns:auto 4px auto 4px auto}
+@container (width < 268px){
+  .document-date .system-date-equivalent{position:relative}
+  .document-date .system-date-equivalent-label{position:absolute;inset-block-start:1px;font-size:.82em;line-height:1}
+}
+@container (width < 229px){
+  .date-field.document-date>span:first-child{grid-column:1/-1;min-height:0}
+  .document-date>.system-date-input{grid-column:1/-1}
+}

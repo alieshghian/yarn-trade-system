@@ -4,8 +4,9 @@ import { flushSync } from 'react-dom'
 import { FormAppearance, appearanceColor, foregroundFor, type FormAppearanceValue } from './exora/FormAppearance'
 import { LayoutDesigner, LayoutField, LayoutGrid, useFormLayout } from './exora/FormLayout'
 import type { Layout } from './exora/layoutGeometry'
-import SystemDateInput, { DateEquivalent } from './exora/SystemDateInput'
+import SystemDateInput from './exora/SystemDateInput'
 import './exora/global-trade-controls.css'
+import './exora/document-date.css'
 
 const defaultAppearance = { fontSize: 14 }
 type Field = { node: HTMLElement; id: string; label: string }
@@ -15,21 +16,24 @@ function readSetting<T>(key: string, fallback: T): T {
   catch { return fallback }
 }
 
-function FieldContent({ node, entry }: { node: HTMLElement; entry: boolean }) {
+function FieldContent({ node, entry, label }: { node: HTMLElement; entry: boolean; label: string }) {
   const slot = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { slot.current?.append(node) }, [node])
   const date = node.querySelector<HTMLInputElement>('[data-shared-date]')
   const [dateValue, setDateValue] = useState(date?.value ?? '')
   const inlineLabel = node.hasAttribute('data-inline-record-label')
-  const contents = <>
-    <div ref={slot} className={inlineLabel ? 'record-inline-label-source' : undefined} />
-    {date && <SystemDateInput value={dateValue} onChange={value => {
-      date.value = value
-      setDateValue(value)
-      date.dispatchEvent(new Event('change', { bubbles: true }))
-    }} disabled={!entry} ariaLabel="تاریخ آنالیز" showEquivalent={!inlineLabel} />}
-    {date && inlineLabel && <div className="record-date-equivalent"><DateEquivalent value={dateValue} /></div>}
-  </>
+  if (date) return <div className="document-date-shell">
+    <div ref={slot} hidden />
+    <div className="date-field document-date">
+      <span className="field-label">{label}</span>
+      <SystemDateInput value={dateValue} onChange={value => {
+        date.value = value
+        setDateValue(value)
+        date.dispatchEvent(new Event('change', { bubbles: true }))
+      }} disabled={!entry} ariaLabel={label} />
+    </div>
+  </div>
+  const contents = <div ref={slot} className={inlineLabel ? 'record-inline-label-source' : undefined} />
   return inlineLabel ? <div className="record-inline-label">{contents}</div> : contents
 }
 
@@ -147,7 +151,7 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
       editing={design} fieldWidth={230} close={() => setDesign(false)} write={layout.write}>
       <LayoutGrid className="record-workbench-fields">
         {fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label} enter={!field.node.hasAttribute('data-layout-skip-entry')} hideable={field.node.hasAttribute('data-layout-hideable')}>
-          <FieldContent node={field.node} entry={entry} />
+          <FieldContent node={field.node} entry={entry} label={field.label} />
         </LayoutField>)}
       </LayoutGrid>
     </LayoutDesigner>
