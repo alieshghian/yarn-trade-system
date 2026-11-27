@@ -264,6 +264,69 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       return {past:[...current.past.slice(-49),current.fields],fields:next,future:[]}
     })
   }
+  useLayoutEffect(()=>{
+    const panel=root.current
+    if(!editing||!panel)return
+    function resizeFrame(event:Event){
+      if(!(event.target instanceof HTMLElement))return
+      const grid=event.target
+      const group=grid.dataset.layoutGroup
+      const {edge,before,after}=(event as CustomEvent<{edge:'left'|'right';before:number;after:number}>).detail
+      if(!group||after===before)return
+      const scale=before/after
+      const rtl=getComputedStyle(grid).direction==='rtl'
+      const spaceAtStart=(edge==='right')===rtl
+      const inset=spaceAtStart?tracks*(1-scale):0
+      commit(fields=>{
+        const groupFields=fields.filter(field=>field.group===group&&!field.hidden).sort(byPosition)
+        const {gutter}=inlineGeometry(groupFields)
+        const rows=new Map<number,PositionedField[]>()
+        for(const field of groupFields){
+          if(!rows.has(field.row))rows.set(field.row,[])
+          rows.get(field.row)!.push(field)
+        }
+        const updated=new Map<string,PositionedField>()
+        for(const row of rows.values()){
+          if(row.some(field=>field.width===tracks))continue
+          const next=row.map(field=>{
+            const start=Math.round(field.start*scale+inset)
+            const end=Math.round((field.start+field.width)*scale+inset)
+            const minimum=minimumTracks(field.id,after,gutter)
+            return {field:{...field,start,width:Math.max(minimum,end-start)},minimum}
+          })
+          const minimumWidth=next.reduce((sum,item)=>sum+item.minimum,0)
+          if(minimumWidth>tracks)continue
+          const preferredWidth=next.reduce((sum,item)=>sum+item.field.width,0)
+          if(preferredWidth>tracks){
+            const ratio=(tracks-minimumWidth)/(preferredWidth-minimumWidth)
+            let spare=0
+            let used=0
+            for(const item of next){
+              spare+=item.field.width-item.minimum
+              const fit=Math.round(spare*ratio)
+              item.field.width=item.minimum+fit-used
+              used=fit
+            }
+          }
+          const positions=next.map(item=>item.field)
+          let end=0
+          for(const field of positions){
+            field.start=Math.max(end,field.start)
+            end=field.start+field.width
+          }
+          end=tracks
+          for(const field of positions.reverse()){
+            field.start=Math.min(field.start,end-field.width)
+            end=field.start
+            updated.set(field.id,field)
+          }
+        }
+        return fields.map(field=>field.group===group?updated.get(field.id)??field:field)
+      })
+    }
+    panel.addEventListener('pricing-frame-width-changed',resizeFrame)
+    return ()=>panel.removeEventListener('pricing-frame-width-changed',resizeFrame)
+  },[editing,root])
   function undo(){
     if(pending.current)return
     setHistory(current=>current.past.length?{

@@ -4847,13 +4847,7 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 dialog[data-pricing-frame]:is([data-frame-custom-width],[data-frame-custom-height]) {
     position: fixed; inset: auto; left: var(--frame-shift-x); top: var(--frame-shift-y); margin: 0;
 }
-[data-frame-custom-width] .record-editor-surface > .layout-grid {
-    width: var(--frame-canvas, 100%); max-width: none;
-    margin-inline-start: clamp(0px, var(--frame-canvas-inset, 0px), calc(100% - var(--frame-canvas, 100%)));
-}
-[data-frame-custom-width]:is(.crud-layout,.workspace,.assignment-workspace) {
-    grid-template-columns: var(--frame-legacy-columns, revert-layer); overflow: auto;
-}
+[data-frame-custom-width]:is(.crud-layout,.workspace,.assignment-workspace) { overflow: auto; }
 [data-frame-custom-height].base-grid-boundary { display: flex; flex-direction: column; }
 .standard-record-workbench [data-frame-custom-height].base-grid-boundary .base-grid-table-wrap {
     flex: 1 1 auto; min-height: 0; max-height: none;

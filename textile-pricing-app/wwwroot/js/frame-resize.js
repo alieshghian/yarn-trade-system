@@ -44,6 +44,22 @@ function register(surface, key) {
         try { localStorage.setItem(prefs, JSON.stringify(current)); } catch { /* Keep the session size. */ }
     };
 
+    if (["canvas", "inset", "columns"].some(key => Object.hasOwn(current, key))) {
+        delete current.canvas;
+        delete current.inset;
+        delete current.columns;
+        save();
+    }
+
+    const layoutGrid = () => surface.querySelector(".record-editor-surface > .layout-grid");
+
+    function finishWidthChange(edge, grid, before) {
+        if (!grid || !before || grid.clientWidth === before) return;
+        grid.dispatchEvent(new CustomEvent("pricing-frame-width-changed", {
+            bubbles: true, detail: { edge, before, after: grid.clientWidth }
+        }));
+    }
+
     function bounds() {
         const enclosingFrame = table && surface.parentElement?.closest(".standard-record-workbench");
         const container = enclosingFrame || (!modal && workspace);
@@ -67,10 +83,8 @@ function register(surface, key) {
         surface.toggleAttribute("data-frame-custom-height", Boolean(height));
         surface.style.removeProperty("--frame-shift-x");
         surface.style.removeProperty("--frame-shift-y");
-        for (const [name, value] of Object.entries({
-            width, height, canvas: current.canvas, "canvas-inset": current.inset, "legacy-columns": current.columns
-        })) {
-            if (value) surface.style.setProperty("--frame-" + name, typeof value === "number" ? px(value) : value);
+        for (const [name, value] of Object.entries({ width, height })) {
+            if (value) surface.style.setProperty("--frame-" + name, px(value));
             else surface.style.removeProperty("--frame-" + name);
         }
         if (standard) {
@@ -89,21 +103,14 @@ function register(surface, key) {
         queueRefresh();
     }
 
-    function measure(edge, origin, movement, canvasInset = current.inset ?? 0) {
+    function measure(edge, origin, movement) {
         const area = bounds();
         const horizontal = edge === "left" || edge === "right";
         const min = Math.min(horizontal ? 310 : 180, horizontal ? area.right - area.left : area.bottom - area.top);
-        if (horizontal && !current.canvas && !table) {
-            const grid = surface.querySelector(".record-editor-surface > .layout-grid");
-            if (grid) current.canvas = grid.getBoundingClientRect().width;
-            const columns = getComputedStyle(surface).gridTemplateColumns;
-            if (columns !== "none") current.columns = columns;
-        }
         if (horizontal) {
             const left = edge === "left" ? limit(origin.left + movement, area.left, origin.right - min) : origin.left;
             const right = edge === "right" ? limit(origin.right + movement, origin.left + min, area.right) : origin.right;
             current.width = right - left;
-            if (current.canvas && edge === "right") current.inset = Math.max(0, canvasInset + right - origin.right);
             surface.style.setProperty("--frame-width", px(current.width));
             surface.setAttribute("data-frame-custom-width", "");
             surface.style.removeProperty("--frame-shift-x");
@@ -133,12 +140,16 @@ function register(surface, key) {
             if (event.button !== 0) return;
             event.preventDefault();
             const origin = surface.getBoundingClientRect();
-            const canvasInset = current.inset ?? 0;
             const horizontal = edge === "left" || edge === "right";
+            const grid = horizontal && !table ? layoutGrid() : null;
+            const before = grid?.clientWidth;
             const coordinate = horizontal ? "clientX" : "clientY";
             grip.setPointerCapture(event.pointerId);
-            grip.onpointermove = move => measure(edge, origin, move[coordinate] - event[coordinate], canvasInset);
-            grip.onpointerup = save;
+            grip.onpointermove = move => measure(edge, origin, move[coordinate] - event[coordinate]);
+            grip.onpointerup = () => {
+                save();
+                finishWidthChange(edge, grid, before);
+            };
             grip.onlostpointercapture = () => { grip.onpointermove = null; grip.onpointerup = null; };
         });
         grip.addEventListener("dblclick", () => {
@@ -151,8 +162,11 @@ function register(surface, key) {
             if (!(event.key in offsets)) return;
             event.preventDefault();
             event.stopPropagation();
+            const grid = (edge === "left" || edge === "right") && !table ? layoutGrid() : null;
+            const before = grid?.clientWidth;
             measure(edge, surface.getBoundingClientRect(), offsets[event.key]);
             save();
+            finishWidthChange(edge, grid, before);
         });
     }
 
