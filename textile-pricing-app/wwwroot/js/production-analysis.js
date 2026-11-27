@@ -1,3 +1,5 @@
+import { attachRecordWorkbench } from "./record-workbench.js";
+
 (() => {
     const form = document.querySelector("#production-estimate");
     if (!form || form.dataset.editable !== "true") return;
@@ -283,6 +285,7 @@
         const error = document.querySelector("#production-catalog-error");
         const grid = document.querySelector("#production-catalog-grid");
         const submit = productForm.querySelector("button[type=submit]");
+        const code = productForm.elements.namedItem("Catalog.Code");
         const columns = [
             { id: "code", label: "کد", width: 125, type: "text", value: row => row.option.dataset.productCode },
             { id: "name", label: "نام کالا", width: 260, type: "text", value: row => row.option.dataset.name },
@@ -294,6 +297,47 @@
         let gridReset = 0;
         let gridSelection = null;
 
+        const actionButtons = attachRecordWorkbench(productForm, {
+            new: () => startEntry(),
+            "copy-last": () => startEntry(latestOption()),
+            "copy-selected": () => startEntry(options().find(option => option.dataset.productId === gridSelection)),
+            cancel: () => dialog.close()
+        });
+        const language = productForm.querySelector("[data-record-name-language]");
+        if (language) setupCatalogTyping(productForm.elements.namedItem("Catalog.Name"), language);
+
+        function latestOption() {
+            return options().reduce((latest, option) =>
+                !latest || Number(option.dataset.productId) > Number(latest.dataset.productId) ? option : latest, null);
+        }
+
+        function updateActions(busy) {
+            submit.disabled = busy;
+            actionButtons.get("new").disabled = busy;
+            actionButtons.get("cancel").disabled = busy;
+            actionButtons.get("copy-last").disabled = busy || !latestOption();
+            actionButtons.get("copy-selected").disabled = busy || !gridSelection;
+        }
+
+        function startEntry(option) {
+            if (submit.disabled) return;
+            productForm.reset();
+            code.setCustomValidity("");
+            error.textContent = "";
+            if (option) {
+                for (const [field, value] of Object.entries({
+                    Name: option.dataset.name, ProductGroupName: option.dataset.group,
+                    ProductType: option.dataset.type, MeasurementUnit: option.dataset.unit
+                })) {
+                    const input = productForm.elements.namedItem("Catalog." + field);
+                    if (!(input instanceof HTMLSelectElement) || [...input.options].some(item => item.value === value)) {
+                        input.value = value;
+                    }
+                }
+            }
+            code.focus();
+        }
+
         function renderGrid() {
             const rows = options().map(option => ({ id: option.dataset.productId, option }));
             catalogGrid?.render(rows, gridSelection, gridReset);
@@ -303,9 +347,10 @@
             if (dialog.open) return;
             close(false);
             error.textContent = "";
-            gridSelection = selected.value || null;
+            gridSelection = selected.value || latestOption()?.dataset.productId || null;
+            updateActions(false);
             dialog.showModal();
-            productForm.elements.namedItem("Catalog.Code").focus();
+            code.focus();
             if (!catalogGrid) grid.textContent = "در حال بارگذاری فهرست کالاها…";
             try {
                 gridInitialization ??= import(document.querySelector("#production-grid-module").src);
@@ -317,6 +362,9 @@
                         if (submit.disabled) return;
                         dialog.close();
                         choose(row.option);
+                    }, row => {
+                        gridSelection = row?.id ?? null;
+                        updateActions(submit.disabled);
                     });
                 }
                 renderGrid();
@@ -327,17 +375,23 @@
         }
 
         document.querySelector("#production-new-product").addEventListener("click", openDialog);
-        document.querySelector("#production-catalog-cancel").addEventListener("click", () => {
-            if (!submit.disabled) dialog.close();
+        code.addEventListener("input", () => {
+            if (!code.validity.customError) return;
+            code.setCustomValidity("");
+            error.textContent = "";
         });
         dialog.addEventListener("cancel", event => {
             if (submit.disabled) event.preventDefault();
         });
-        dialog.addEventListener("close", () => trigger.focus({ preventScroll: true }));
+        dialog.addEventListener("close", () => {
+            productForm.reset();
+            code.setCustomValidity("");
+            trigger.focus({ preventScroll: true });
+        });
         productForm.addEventListener("submit", async event => {
             event.preventDefault();
             if (submit.disabled) return;
-            submit.disabled = true;
+            updateActions(true);
             error.textContent = "";
             try {
                 const response = await fetch(productForm.action, {
@@ -347,6 +401,11 @@
                 const data = await response.json();
                 if (!response.ok) {
                     error.textContent = data.error || "ثبت کالا انجام نشد.";
+                    if (response.status === 409) {
+                        code.setCustomValidity(error.textContent);
+                        code.focus();
+                        code.reportValidity();
+                    }
                     return;
                 }
                 const option = document.createElement("button");
@@ -377,7 +436,7 @@
             } catch {
                 error.textContent = "ثبت کالا تأیید نشد. فهرست کالا را بررسی کنید.";
             } finally {
-                submit.disabled = false;
+                updateActions(false);
             }
         }, true);
     }

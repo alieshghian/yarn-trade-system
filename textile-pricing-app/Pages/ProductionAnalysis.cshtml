@@ -7,9 +7,17 @@
     var catalogFields = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
     {
         ["CatalogGroups"] = Model.ProductGroups,
-        ["CatalogGroupRequired"] = true
+        ["CatalogGroupRequired"] = true,
+        ["CatalogWorkbench"] = true
     };
     catalogFields.TemplateInfo.HtmlFieldPrefix = "Catalog";
+    RecordAction[] catalogActions = [
+        new("Space", "کالای جدید", "new"),
+        new("F2", "کپی آخرین", "copy-last", Disabled: true),
+        new("F4", "کپی انتخابی", "copy-selected", Disabled: true),
+        new("F3", "ثبت کالا", "save", Submit: true),
+        new("Esc", "انصراف", "cancel")
+    ];
     var currentProduct = Model.Products.FirstOrDefault(item => item.Id == Model.Input.ExistingProductId);
     string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
     string BeamLabel(ProductionBeamSlot slot) => slot switch {
@@ -232,36 +240,35 @@
 </div>
 @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
 {
-    <dialog id="production-catalog-dialog" class="pricing-laboratory-grid rounded border bg-white p-0" dir="rtl" aria-modal="true" aria-labelledby="production-catalog-title">
-        <form method="post" asp-page-handler="CreateProduct" id="production-catalog-form" class="p-4" data-no-ajax-post="true">
-            <h2 id="production-catalog-title" class="h5">تعریف کالای جدید</h2>
-            <div class="d-grid gap-3">
-                <partial name="_ProductCatalogIdentity" model="new ProductRecipeInput()" view-data="catalogFields" />
-                <div>
-                    <label for="Catalog_ProductType">نوع محصول</label>
-                    <select id="Catalog_ProductType" name="Catalog.ProductType" class="form-select">
-                        @foreach (var type in Model.ProductTypes)
-                        {
-                            <option value="@type.Value" selected="@(type.Value == ProductType.WeavingAndFinishing)">@type.Label</option>
-                        }
-                    </select>
+    <dialog id="production-catalog-dialog" class="pricing-laboratory-grid standard-record-workbench" dir="rtl" aria-modal="true" aria-labelledby="production-catalog-title">
+        <form method="post" asp-page-handler="CreateProduct" id="production-catalog-form" class="record-workbench-layout" data-no-ajax-post="true" data-enter-submit>
+            <section class="record-workbench-editor" aria-labelledby="production-catalog-title">
+                <h2 id="production-catalog-title">تعریف کالای جدید</h2>
+                <div class="record-workbench-fields" data-record-fields>
+                    <partial name="_ProductCatalogIdentity" model="new ProductRecipeInput()" view-data="catalogFields" />
+                    <div>
+                        <label for="Catalog_ProductType">نوع محصول</label>
+                        <select id="Catalog_ProductType" name="Catalog.ProductType" class="form-select">
+                            @foreach (var type in Model.ProductTypes)
+                            {
+                                <option value="@type.Value" selected="@(type.Value == ProductType.WeavingAndFinishing)">@type.Label</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="Catalog_MeasurementUnit">واحد محصول</label>
+                        <select id="Catalog_MeasurementUnit" name="Catalog.MeasurementUnit" class="form-select">
+                            @foreach (var unit in MeasurementUnitCatalog.Options)
+                            {
+                                <option value="@unit">@unit</option>
+                            }
+                        </select>
+                    </div>
                 </div>
-                <div>
-                    <label for="Catalog_MeasurementUnit">واحد محصول</label>
-                    <select id="Catalog_MeasurementUnit" name="Catalog.MeasurementUnit" class="form-select">
-                        @foreach (var unit in MeasurementUnitCatalog.Options)
-                        {
-                            <option value="@unit">@unit</option>
-                        }
-                    </select>
-                </div>
-            </div>
-            <p class="text-danger mt-2 mb-0" id="production-catalog-error" role="alert"></p>
-            <div class="d-flex gap-2 mt-3">
-                <button type="submit" class="btn btn-primary">ثبت کالا</button>
-                <button type="button" id="production-catalog-cancel" class="btn btn-outline-secondary">انصراف <kbd>Esc</kbd></button>
-            </div>
-            <div id="production-catalog-grid" class="production-catalog-grid mt-3" data-enter-submit data-form-scope></div>
+                <p class="text-danger mb-0" id="production-catalog-error" role="alert"></p>
+            </section>
+            <div id="production-catalog-grid" class="production-catalog-grid" data-form-scope data-no-f3></div>
+            <partial name="_RecordActions" model="catalogActions" />
         </form>
     </dialog>
 }
@@ -304,5 +311,5 @@
 @section Scripts {
     <link rel="stylesheet" href="~/laboratory-grid/pricing-grid.css" asp-append-version="true" />
     <script id="production-grid-module" src="~/laboratory-grid/pricing-grid.js" asp-append-version="true" type="module"></script>
-    <script src="~/js/production-analysis.js" asp-append-version="true" defer></script>
+    <script src="~/js/production-analysis.js" asp-append-version="true" type="module"></script>
 }

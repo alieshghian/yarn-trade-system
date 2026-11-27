@@ -4794,9 +4794,106 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .production-lookup-actions { display: flex; gap: 6px; flex: none; border-top: 1px solid #d7e2e6; padding-top: 5px; }
 .production-lookup-actions button { border: 1px solid #d5e7e2; border-radius: 8px; padding: 6px 10px; background: #e7f2ef; color: #285950; font-weight: 700; }
 .production-lookup-actions button:last-child { background: #fff; }
-.production-lookup-actions kbd, #production-catalog-cancel kbd { background: transparent; color: inherit; }
-#production-catalog-dialog { width: min(52rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); }
-.production-catalog-grid .base-grid-boundary:not(.is-expanded) .base-grid-table-wrap { max-height: 15rem; }
+.production-lookup-actions kbd { background: transparent; color: inherit; }
+.standard-record-workbench {
+    --record-line: #d6e3e7; --record-paper: #fff; --record-frame: #f0f5f6; --record-ink: #172537;
+    box-sizing: border-box; width: min(60rem, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px);
+    padding: 12px; border: 1px solid var(--record-line); border-radius: 13px; background: var(--record-frame); color: var(--record-ink);
+}
+.standard-record-workbench::backdrop { background: #102a2a70; }
+.record-workbench-layout { display: grid; gap: 10px; min-width: 0; }
+.record-workbench-editor, .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] {
+    background: var(--record-paper); border: 1px solid var(--record-line); border-radius: 11px;
+}
+.record-workbench-editor { padding: 12px 14px 14px; }
+.record-workbench-editor h2 { margin: 0 0 12px; font-size: 1.05rem; font-weight: 750; }
+.record-workbench-fields { width: min(100%, 34rem); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.record-workbench-fields > div { min-width: 0; }
+.record-workbench-fields label { display: block; margin-block-end: 4px; font-size: .86rem; font-weight: 650; }
+.record-workbench-fields :is(input, select) {
+    min-height: 36px; min-width: 0; border-radius: 7px; border-color: #cbdbe8; box-shadow: none; font-size: .9rem;
+}
+.record-workbench-fields :is(input, select):focus { outline: 2px solid #2b8a7d; outline-offset: 1px; }
+.record-workbench-editor [role=alert]:not(:empty) { margin-block-start: 8px; }
+.record-typing-field, .standard-record-workbench .typing-field { display: block; width: 100%; position: relative; }
+.record-typing-field input, .standard-record-workbench .typing-field > input { display: block; padding-left: 37px !important; }
+.record-language, .standard-record-workbench .typing-field > .typing-language {
+    position: absolute; left: 5px; top: 50%; transform: translateY(-50%); width: 27px; height: 22px;
+    min-width: 0; min-height: 0; padding: 0; border: 1px solid #cbd9eb; border-radius: 5px; background: #fff;
+    color: #235288; font: 11px Tahoma, sans-serif; line-height: 1;
+}
+.record-action-bar {
+    position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: center; gap: 7px; flex-wrap: wrap;
+    min-height: 54px; padding: 6px 10px; background: #f1f6f5; border: 1px solid #cededb; border-radius: 9px;
+}
+.record-action-bar button {
+    min-width: 82px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 8px;
+    border: 1px solid #cbd8d4; border-radius: 7px; background: #fff; color: #314a47;
+}
+.record-action-bar button:enabled:hover { border-color: #6f9992; background: #f9fffd; }
+.record-action-bar button.record-primary-action { background: #245bc4; border-color: #245bc4; color: #fff; }
+.record-action-bar button.record-primary-action:enabled:hover { background: #1f4eaa; border-color: #1f4eaa; }
+.record-action-bar button:disabled { opacity: .55; }
+.record-action-bar kbd { background: transparent; color: inherit; padding: 0; direction: ltr; font: 600 12px/1.2 Consolas, monospace; }
+.record-action-bar span { font-size: 14px; line-height: 1.3; white-space: nowrap; }
+.record-choose { border: 1px solid #d3e6e1; border-radius: 7px; background: #e8f3f1; color: #285950; padding: 4px 10px; }
+.record-choose:hover { border-color: #85aaa1; }
+.record-grid-count { direction: rtl; text-align: left; padding: 6px 10px; font-size: .8rem; }
+.standard-record-workbench .base-grid-boundary[data-record-workbench-grid] { padding: 8px; gap: 5px; }
+.standard-record-workbench .base-grid-boundary[data-record-workbench-grid] > .grid-toolbar-panels > .grid-toolbar {
+    display: grid !important; grid-template-columns: repeat(5, 36px) minmax(0, 1fr) minmax(0, 290px) !important;
+    grid-template-areas: "reset clear columns expand export title search" !important; align-items: center;
+    gap: 7px; padding: 3px 2px 8px; height: auto !important; min-height: 0 !important; border: none; background: #fff;
+}
+.standard-record-workbench [data-record-workbench-grid] .grid-toolbar > .grid-title-row {
+    grid-area: title; width: auto; max-width: none; align-self: center; padding: 0; margin: 0;
+}
+.standard-record-workbench [data-record-workbench-grid] .grid-title-row > .grid-title-area { width: auto; transform: none; }
+.standard-record-workbench [data-record-workbench-grid] .grid-title-area h2 { margin: 0; font-weight: 750; font-size: 1rem; white-space: nowrap; }
+.standard-record-workbench [data-record-workbench-grid] .grid-toolbar > .grid-search-panel {
+    grid-area: search; direction: rtl; width: 100%; min-width: 0; max-width: none;
+}
+.standard-record-workbench [data-record-workbench-grid] .grid-search-panel > .grid-search-control { width: 100%; min-width: 0; }
+.standard-record-workbench [data-record-workbench-grid] .grid-search-control input { background: #f5f8f7; border: 1px solid #cbdbe8; border-radius: 6px; height: 34px; }
+.standard-record-workbench [data-record-workbench-grid] .grid-search-panel > .grid-search-options { width: 100%; flex-wrap: wrap; gap: 3px 8px; font-size: .72rem; }
+.standard-record-workbench [data-record-workbench-grid] .grid-expand-slot { grid-area: expand; }
+.standard-record-workbench [data-record-workbench-grid] .grid-columns-slot { grid-area: columns; }
+.standard-record-workbench [data-record-workbench-grid] .grid-export-slot { grid-area: export; }
+.standard-record-workbench .record-grid-clear { grid-area: clear; }
+.standard-record-workbench .record-grid-reset { grid-area: reset; }
+.standard-record-workbench [data-record-workbench-grid] :is(.grid-expand-toggle,.grid-export-toggle,.grid-columns-slot summary,.record-grid-icon) {
+    display: grid; place-items: center; width: 36px; height: 36px; min-width: 36px; padding: 0;
+    background: #fff; color: #315b56; border: 1px solid #cbdad8; border-radius: 6px; cursor: pointer;
+}
+.standard-record-workbench [data-record-workbench-grid] .grid-expand-toggle { position: static; transform: none; }
+.standard-record-workbench [data-record-workbench-grid] :is(.grid-expand-toggle,.grid-export-toggle,.grid-columns-slot summary,.record-grid-icon):hover {
+    background: #e7f3f0; border-color: #85aaa1;
+}
+.standard-record-workbench [data-record-workbench-grid] :is(.grid-expand-toggle,.grid-export-toggle,.grid-columns-slot summary,.record-grid-icon) svg {
+    width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.standard-record-workbench [data-record-workbench-grid] .excel-grid thead th { background: #e8f1f4; color: #173d49; }
+.standard-record-workbench [data-record-workbench-grid] .base-grid-table tbody td { height: 39px; }
+.standard-record-workbench [data-record-workbench-grid]:not(.is-expanded) .base-grid-table-wrap { max-height: min(16rem, 34vh); }
+.standard-record-workbench .base-grid-boundary[data-record-workbench-grid].is-expanded {
+    position: fixed; inset: 10px !important; z-index: 70; width: auto !important; height: auto; max-height: none;
+    display: flex; flex-direction: column; box-shadow: 0 0 0 150vmax #142b4060;
+}
+.standard-record-workbench [data-record-workbench-grid].is-expanded .base-grid-table-wrap { flex: 1; min-height: 0; max-height: none; }
+@media (max-width: 730px) {
+    .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] > .grid-toolbar-panels > .grid-toolbar {
+        grid-template-columns: repeat(5, 36px) minmax(0, 1fr) !important;
+        grid-template-areas: "reset clear columns expand export title" "search search search search search search" !important;
+    }
+}
+@media (max-width: 450px) {
+    .standard-record-workbench { padding: 7px; }
+    .record-workbench-editor { padding: 9px; }
+    .record-workbench-fields { gap: 7px; }
+    .record-action-bar button { min-width: 65px; }
+    .record-action-bar span { font-size: 12px; }
+    .standard-record-workbench [data-record-workbench-grid] .grid-title-area h2 { font-size: .85rem; }
+}
 @media (max-width: 850px) {
     .assignment-workspace { grid-template-columns: 1fr; }
     .assignment-list { max-height: 40vh; }

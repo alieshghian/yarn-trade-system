@@ -1,0 +1,11 @@
+@model IReadOnlyList<TextilePricingApp.Models.RecordAction>
+
+<div class="record-action-bar" role="group" aria-label="عملیات فرم">
+    @foreach (var action in Model)
+    {
+        <button type="@(action.Submit ? "submit" : "button")" data-record-action="@action.Command"
+                class="@(action.Submit || action.Key == "Space" ? "record-primary-action" : null)" disabled="@action.Disabled">
+            <kbd>@action.Key</kbd><span>@action.Label</span>
+        </button>
+    }
+</div>

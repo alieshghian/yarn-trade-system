@@ -2,6 +2,7 @@
 @{
     var groups = (IReadOnlyList<string>?)ViewData["CatalogGroups"] ?? [];
     var requiresGroup = ViewData["CatalogGroupRequired"] is true;
+    var workbench = ViewData["CatalogWorkbench"] is true;
 }
 <div>
     <label asp-for="Code">کد محصول</label>
@@ -10,7 +11,17 @@
 </div>
 <div>
     <label asp-for="Name">نام محصول</label>
-    <input asp-for="Name" class="form-control" maxlength="@(requiresGroup ? "250" : null)" required="@requiresGroup" />
+    @if (workbench)
+    {
+        <div class="record-typing-field">
+            <input asp-for="Name" class="form-control" maxlength="250" required />
+            <button type="button" class="record-language" data-record-name-language aria-label="تغییر زبان تایپ به EN" title="تغییر زبان تایپ به EN (Alt)">EN</button>
+        </div>
+    }
+    else
+    {
+        <input asp-for="Name" class="form-control" maxlength="@(requiresGroup ? "250" : null)" required="@requiresGroup" />
+    }
     <span asp-validation-for="Name" class="analysis-validation-tooltip product-field-validation"></span>
 </div>
 <div>
