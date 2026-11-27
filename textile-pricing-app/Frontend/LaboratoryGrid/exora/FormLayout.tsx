@@ -120,6 +120,7 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
       style={layout?{gridTemplateColumns:explicit?'repeat(120,minmax(0,1fr))':adapted?'minmax(0,1fr)':'repeat('+columns+',minmax(0,1fr))'}:undefined}>
       {entryDisabled===undefined?children:<fieldset className="bare layout-entry" disabled={entryDisabled}>{children}</fieldset>}
       {auxiliary}
+      {compact&&source&&!design?.preview&&<div className="layout-new-row layout-prepend-row" aria-hidden="true">ایجاد ردیف بالا</div>}
       {newRow&&<div className="layout-new-row" data-layout-new-row={lastRow+1} style={{gridRow:lastRow+1,gridColumn:'1 / -1'}}
         onDragOver={event=>{event.stopPropagation();design!.hover(event,true)}}
         onDrop={event=>{event.stopPropagation();design!.release(event,true)}}>ایجاد ردیف {lastRow+1}</div>}
@@ -385,7 +386,14 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       const bounds=grid.getBoundingClientRect()
       const zone=grid.querySelector<HTMLElement>(':scope > [data-layout-new-row]')
       const lane=zone?.getBoundingClientRect()
-      if(point.clientX<bounds.left||point.clientX>bounds.right||point.clientY<bounds.top)return
+      if(point.clientX<bounds.left||point.clientX>bounds.right)return
+      if(point.clientY<bounds.top){
+        if(point.clientY<bounds.top-24)return
+        const field=draft.find(field=>field.id===id)
+        if(!field)return
+        const row=Math.min(...draft.filter(peer=>peer.group===field.group).map(peer=>peer.row))
+        return {row,start:field.start,width:field.width,group:field.group,fields:insertAtRow(draft,field,row)}
+      }
       let row=lane&&point.clientY>=lane.top&&point.clientY<=lane.bottom?Number(zone!.dataset.layoutNewRow):undefined
       if(row===undefined&&point.clientY>bounds.bottom){
         if(lane||point.clientY>bounds.bottom+30)return
@@ -559,15 +567,17 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     if(result){commit(()=>result);setNotice('')}
     else setNotice('در این موقعیت فضای کافی نیست.')
   }
-  function insertRow(after:boolean){
-    if(!selected||busy)return
-    const row=selected.row+(after?1:0)
-    if(row>maxRows||history.fields.some(field=>field.group===selected.group&&field.id!==selected.id&&field.row===maxRows))return
-    commit(fields=>fields.map(field=>{
+  function insertAtRow(fields:PositionedField[],selected:PositionedField,row:number){
+    if(row>maxRows||fields.some(field=>field.group===selected.group&&field.id!==selected.id&&field.row===maxRows))return undefined
+    return fields.map(field=>{
       if(field.group!==selected.group)return field
       if(field.id===selected.id)return {...field,row,rowGap:undefined}
       return field.row>=row?{...field,row:field.row+1}:field
-    }))
+    })
+  }
+  function insertRow(after:boolean){
+    if(!selected||busy)return
+    commit(fields=>insertAtRow(fields,selected,selected.row+(after?1:0))??fields)
     setNotice('')
   }
   function applyNumber(input:HTMLInputElement,previous:number,apply:(value:number)=>void){

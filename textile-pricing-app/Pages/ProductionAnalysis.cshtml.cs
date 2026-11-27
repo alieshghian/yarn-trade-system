@@ -43,7 +43,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
             AnalysisDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Tehran").DateTime),
             CycleCapacity = Math.Clamp(config.GetValue("ProductionAnalysis:CycleCapacity", 8), 1, 12),
             PickExtraCm = Math.Clamp(config.GetValue("ProductionAnalysis:PickExtraCm", 10m), 0, 3000),
-            Beams = [new() { Slot = ProductionBeamSlot.Single, Steps = [new()] }],
+            Beams = [new() { Slot = ProductionBeamSlot.Single, YarnTypes = 1, Steps = [new()] }],
             Weft = [new()]
         };
         StartInEntry = entry && CanEdit && saved is null;

@@ -37,16 +37,16 @@
                 <small class="text-muted">برای نخ ناموجود ابتدا تعریف آن در مسیر مدیریت مواد تکمیل شود.</small>
             </div>
             <div class="col-md-4">
-                <label asp-for="Input.YarnType" class="form-label">نوع فنی نخ</label>
+                <label asp-for="Input.YarnType" class="form-label">جنس و نوع فنی نخ</label>
                 <input asp-for="Input.YarnType" class="form-control" maxlength="80" required />
             </div>
             <div class="col-md-3">
                 <label asp-for="Input.CountSystem" class="form-label">سیستم نمره</label>
-                <select asp-for="Input.CountSystem" asp-items="Html.GetEnumSelectList<YarnCountSystem>()" class="form-select"></select>
+                <select asp-for="Input.CountSystem" class="form-select"><partial name="_ProductionCountSystems" /></select>
             </div>
             <div class="col-md-3">
                 <label asp-for="Input.Count" class="form-label">نمره</label>
-                <input asp-for="Input.Count" type="number" step="any" min="0.000001" class="form-control" required />
+                <input asp-for="Input.Count" type="number" step="any" min="0" class="form-control" />
             </div>
             <div class="col-md-2">
                 <label asp-for="Input.Plies" class="form-label">تعداد لا</label>
@@ -55,6 +55,7 @@
             <div class="col-12">
                 <label class="form-check"><input asp-for="Input.SinglePlyCount" class="form-check-input" /> نمرهٔ واردشده برای تک‌لاست</label>
             </div>
+            <partial name="_ProductionYarnSpecification" model="Model.Input.Specification" />
             <div class="col-12"><button type="submit" class="btn btn-primary">تأیید مشخصات نخ</button></div>
         </form>
     }

@@ -4778,6 +4778,9 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .production-analysis-workbench .form-select {
     background-size: 16px 12px; padding-inline-end: 32px;
 }
+.production-analysis-workbench :is([data-beam-allocation], label:has([data-warp-quantity-label]), [data-add-warp], [data-remove-row])[hidden] {
+    display: none;
+}
 .production-analysis-workbench .record-workbench-editor:has(.system-date-input.open) { overflow: visible; }
 .production-lookup-popup {
     position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 6px; background: #fff;
@@ -4985,6 +4988,10 @@ dialog.standard-record-workbench {
 }
 .record-editor-surface .record-nested-fields[data-layout-positioned] { grid-auto-rows: minmax(24px, auto); }
 .layout-field-select[data-layout-pointer-grip] { touch-action: none; }
+.record-nested-fields { position: relative; }
+.record-nested-fields > .layout-prepend-row {
+    position: absolute; inset-inline: 0; bottom: 100%; height: 24px; min-height: 0; z-index: 4;
+}
 .record-nested-fields .layout-field-content > div > :is(label, [class*="col-"]) { width: 100%; margin: 0; }
 .record-nested-fields[data-layout-group="beam-header"] { margin-block-end: 8px; }
 .layout-field[data-layout-section] > .layout-hit-area { inset-block-end: auto; block-size: 32px; }

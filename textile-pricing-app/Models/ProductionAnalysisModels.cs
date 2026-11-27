@@ -2,6 +2,8 @@ namespace TextilePricingApp.Models;
 
 public enum YarnCountSystem { Denier, Dtex, Tex, Nm, Ne }
 public enum ProductionBeamSlot { Single, Upper, Lower }
+public enum WarpAllocation { Pattern, Exact }
+public enum ProductionYarnKind { Ordinary, Metallic, Lame }
 
 public sealed class ProductionAnalysisInput
 {
@@ -41,6 +43,8 @@ public sealed class ProductionBeamInput
 {
     public ProductionBeamSlot Slot { get; set; }
     public int? Ends { get; set; }
+    public int? YarnTypes { get; set; }
+    public WarpAllocation Allocation { get; set; }
     public List<ProductionWarpInput> Steps { get; set; } = [];
 }
 
@@ -59,7 +63,40 @@ public sealed class ProductionWeftInput
 }
 
 public sealed record ProductionYarn(int Id, int MaterialId, string Name, string YarnType, YarnCountSystem CountSystem,
-    decimal Count, int Plies, bool SinglePlyCount);
+    decimal Count, int Plies, bool SinglePlyCount, ProductionYarnDetails? Details = null);
+
+public sealed class ProductionYarnComponent
+{
+    public string? Material { get; set; }
+    public YarnCountSystem System { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal Count { get; set; }
+    public int Ends { get; set; } = 1;
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal MetersPerMeter { get; set; }
+}
+
+public sealed class ProductionYarnSpecification
+{
+    public ProductionYarnKind Kind { get; set; }
+    public string? Reference { get; set; }
+    public bool RoundWire { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal MetersPerKg { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal StripMetersPerKg { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal ThicknessMicrons { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal CutsPerInch { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal Density { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal StripMetersPerMeter { get; set; }
+    public List<ProductionYarnComponent> Components { get; set; } = [];
+}
+
+public sealed record ProductionYarnDetails(ProductionYarnSpecification Specification, string Basis, bool NeedsConfirmation);
 
 public sealed class ProductionYarnApproval
 {
@@ -71,11 +108,15 @@ public sealed class ProductionYarnApproval
     public decimal Count { get; set; }
     public int Plies { get; set; } = 1;
     public bool SinglePlyCount { get; set; }
+    public ProductionYarnSpecification Specification { get; set; } = new();
 }
 
 public sealed record ProductionYarnRequest(int Id, string Description);
-public sealed record ProductionDraft(int Id, string Code, int Version);
-public sealed record ProductionEstimateLine(string Field, int YarnId, int Count, decimal Meters, decimal Grams, decimal PlannedWasteGrams);
+public sealed record ProductionDraft(int Id, string Code, int Version, bool NeedsConfirmation = false);
+public sealed record ProductionEstimateLine(string Field, int YarnId, int Count, decimal Meters, decimal Grams, decimal PlannedWasteGrams,
+    bool NeedsConfirmation = false);
+public sealed record ProductionBeamDensity(string Slot, int Ends, decimal OnReed, decimal InRawFabric);
 public sealed record ProductionEstimate(decimal WarpDensity, decimal PickLengthCm, decimal GramsPerMeter, decimal Gsm,
-    decimal PlannedWasteGrams, IReadOnlyList<ProductionEstimateLine> Lines);
+    decimal PlannedWasteGrams, IReadOnlyList<ProductionEstimateLine> Lines, decimal ReedWarpDensity = 0,
+    IReadOnlyList<ProductionBeamDensity>? BeamDensities = null, bool NeedsConfirmation = false);
 public sealed record ProductionEstimateResult(ProductionEstimate? Estimate, IReadOnlyDictionary<string, string> Errors);

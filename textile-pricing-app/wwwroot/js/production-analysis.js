@@ -85,11 +85,13 @@ import { attachRecordWorkbench } from "./record-workbench.js";
 
     const nestedLayout = [
         { parent: "production-beams", id: "beam-header", label: "سرنخ چله", selector: "[data-beam] > section", fields: [
-            { id: "beam-ends", label: "تعداد سرنخ", selector: "label:has(> [data-beam-field=Ends])", width: 120 }
+            { id: "beam-ends", label: "تعداد سرنخ", selector: "label:has(> [data-beam-field=Ends])", width: 48 },
+            { id: "beam-yarn-types", label: "تعداد نوع نخ", selector: "label:has(> [data-beam-field=YarnTypes])", width: 32 },
+            { id: "beam-allocation", label: "روش تخصیص سرنخ", selector: "[data-beam-allocation]", width: 40 }
         ] },
         { parent: "production-beams", id: "warp-step", label: "ردیف نخ چله", selector: "[data-warp-row]", fields: [
             { id: "warp-yarn", label: "نخ چله", selector: "label:has(> [data-warp-field=YarnId])", width: 50 },
-            { id: "warp-repeat", label: "تکرار نخ چله", selector: "label:has(> [data-warp-field=Repeat])", width: 20 },
+            { id: "warp-repeat", label: "تکرار یا تعداد سرنخ نخ چله", selector: "label:has(> [data-warp-field=Repeat])", width: 20 },
             { id: "warp-extra", label: "اضافه‌طول نخ چله ٪", selector: "label:has(> [data-warp-field=ExtraPercent])", width: 30 },
             { id: "warp-remove", label: "حذف نخ چله", selector: "div:has(> [data-remove-row])", width: 20, enter: false }
         ] },
@@ -175,6 +177,26 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             beam.querySelectorAll("[data-warp-row]").forEach((row, position) => {
                 assignNames(row, "[data-warp-field]", "warpField", prefix + ".Steps[" + position + "]");
             });
+            const count = beam.querySelector("[data-beam-field=YarnTypes]");
+            const allocation = beam.querySelector("[data-beam-field=Allocation]");
+            count.dataset.accepted ??= count.value;
+            allocation.dataset.accepted ??= allocation.value;
+            const rowCount = beam.querySelectorAll("[data-warp-row]").length;
+            const single = count.value === "1" && rowCount === 1;
+            const exact = allocation.value === "Exact";
+            allocation.closest("label").hidden = single;
+            beam.querySelector("[data-add-warp]").hidden = single || exact;
+            beam.querySelectorAll("[data-remove-row]").forEach(button => { button.hidden = rowCount <= Number(count.value); });
+            for (const label of beam.querySelectorAll("[data-warp-quantity-label]")) {
+                label.textContent = exact ? "تعداد سرنخ این نخ" : "تکرار الگو";
+                label.closest("label").hidden = single;
+            }
+            const ends = Number(beam.querySelector("[data-beam-field=Ends]").value);
+            const density = beam.querySelector("[data-beam-density]");
+            const values = [];
+            if (ends > 0 && Number(reed.value) > 0) values.push("روی شانه " + format.format(ends / Number(reed.value)));
+            if (ends > 0 && Number(raw.value) > 0) values.push("در عرض خام " + format.format(ends / Number(raw.value)));
+            density.textContent = values.length ? values.join(" · ") + " سرنخ/سانتی‌متر" : "";
         });
         weft.querySelectorAll("[data-weft-row]").forEach((row, index) => {
             assignNames(row, "[data-weft-field]", "weftField", "Input.Weft[" + index + "]");
@@ -207,7 +229,8 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         const value = data.estimate;
         const summary = document.createElement("p");
         summary.textContent = [
-            "تراکم تار " + format.format(Math.trunc(value.warpDensity)) + " سرنخ/سانتی‌متر",
+            "تراکم روی شانه " + format.format(value.reedWarpDensity) + " سرنخ/سانتی‌متر",
+            "تراکم در عرض خام " + format.format(value.warpDensity) + " سرنخ/سانتی‌متر",
             "طول هر پود " + format.format(value.pickLengthCm) + " سانتی‌متر",
             format.format(value.gramsPerMeter) + " گرم/متر",
             "GSM " + format.format(value.gsm),
@@ -219,10 +242,17 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             const option = [...document.querySelector("#production-weft-template").content.querySelectorAll("option")]
                 .find(candidate => Number(candidate.value) === line.yarnId);
             item.textContent = (titles[line.field] || line.field) + " — " + (option?.textContent.trim() || line.yarnId) +
-                " — " + format.format(line.count) + " — " + format.format(line.grams) + " گرم/متر";
+                " — " + format.format(line.count) + " — " + format.format(line.meters) + " متر نخ — " + format.format(line.grams) + " گرم/متر" +
+                (line.needsConfirmation ? " — تخمینی، نیازمند تأیید" : "");
             list.append(item);
         });
-        result.append(summary, list);
+        result.append(summary);
+        if (value.needsConfirmation) {
+            const note = document.createElement("p");
+            note.textContent = "تخمینی، نیازمند تأیید مشخصات نخ";
+            result.append(note);
+        }
+        result.append(list);
     }
 
     function schedule() {
@@ -254,17 +284,46 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         }, 220);
     }
 
-    document.querySelector("#production-toggle-beam").addEventListener("click", () => {
-        if (beams.children.length === 2) {
+    document.querySelector("#production-toggle-beam").addEventListener("change", event => {
+        if (Number(event.target.value) === beams.children.length) return;
+        if (event.target.value === "1") {
             const lower = beams.lastElementChild;
-            if ([...lower.querySelectorAll("input:not([type=hidden]),select")].some(field => field.value && Number(field.value) !== 0) &&
-                !window.confirm("چلهٔ پایین از پیش‌نویس جاری حذف شود؟")) return;
+            if ([...lower.querySelectorAll("[data-beam-field=Ends], [data-warp-field]")].some(field => field.value && Number(field.value) !== 0) &&
+                !window.confirm("چلهٔ پایین از پیش‌نویس جاری حذف شود؟")) {
+                event.target.value = "2";
+                return;
+            }
             lower.remove();
         } else {
             const next = clone("beam");
             next.querySelector("[data-warp-rows]").append(clone("warp"));
             beams.append(next);
         }
+        schedule();
+    });
+
+    beams.addEventListener("change", event => {
+        const control = event.target;
+        if (!control.matches("[data-beam-field=YarnTypes], [data-beam-field=Allocation]")) return;
+        const beam = control.closest("[data-beam]");
+        const size = Number(beam.querySelector("[data-beam-field=YarnTypes]").value);
+        const rows = beam.querySelector("[data-warp-rows]");
+        if (!Number.isInteger(size) || size < 1 || size > 120) return;
+        const switchMethod = control.matches("[data-beam-field=Allocation]") && control.value !== control.dataset.accepted;
+        const discard = [...rows.children].slice(size);
+        if ((discard.some(row => row.querySelector("[data-warp-field=YarnId]").value) ||
+            switchMethod && rows.querySelector("[data-warp-field=Repeat]:not([disabled])") &&
+                [...rows.querySelectorAll("[data-warp-field=Repeat]")].some(field => field.value)) &&
+            !window.confirm("ردیف‌های اضافی یا مقادیر روش قبلی حذف شوند؟")) {
+            control.value = control.dataset.accepted;
+            schedule();
+            return;
+        }
+        discard.forEach(row => row.remove());
+        while (rows.children.length < size) rows.append(clone("warp"));
+        if (switchMethod)
+            rows.querySelectorAll("[data-warp-field=Repeat]").forEach(field => { field.value = ""; });
+        control.dataset.accepted = control.value;
         schedule();
     });
 
@@ -283,7 +342,10 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         }
         if (button?.hasAttribute("data-remove-row")) {
             const row = button.closest("[data-warp-row], [data-weft-row]");
-            if (row.parentElement.children.length > 1) row.remove();
+            const minimum = row.hasAttribute("data-warp-row")
+                ? Number(row.closest("[data-beam]").querySelector("[data-beam-field=YarnTypes]").value) || 1
+                : 1;
+            if (row.parentElement.children.length > minimum) row.remove();
             schedule();
         }
     });

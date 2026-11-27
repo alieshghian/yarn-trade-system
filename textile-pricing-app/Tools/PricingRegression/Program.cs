@@ -229,6 +229,14 @@ Run("production migration idempotency, yarn review and draft isolation from lega
     Equal(0, production.PendingYarns().Count);
 
     var yarn = production.Yarns().Values.Single();
+    using (var connection = new SqliteConnection("Data Source=" + db.DatabasePath))
+    {
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "ALTER TABLE ProductionYarns DROP COLUMN SpecificationJson; DELETE FROM ProductionSchemaMigrations WHERE Version=2;";
+        command.ExecuteNonQuery();
+    }
+    Equal(yarn, production.Yarns().Values.Single());
     var draft = SampleProduction(yarn.Id, yarn.Id);
     draft.ExistingProductId = legacyId;
     var id = production.Save(draft, 1);
@@ -261,6 +269,56 @@ Run("production migration idempotency, yarn review and draft isolation from lega
     Equal(1, db.Pricing.Recipes.Count);
     Equal("", db.Pricing.Calculate("P1-NEW").Recipe.Code);
     Equal(legacyPrice, db.Pricing.Calculate("P1-LEGACY").Summary.CashFinal);
+});
+
+Run("exact warp counts, single yarn, two width bases and metallic yarn evidence", db =>
+{
+    db.Settings.Update(new());
+    db.SetMaterial("Fixture metallic", 100);
+    var material = db.Materials.GetAll().Single();
+    db.Production.RequestYarn("Fixture measured metallic", 1);
+    var input = new ProductionYarnApproval
+    {
+        RequestId = db.Production.PendingYarns().Single().Id, MaterialId = material.Id, YarnType = "PET metallized",
+        Specification = new() { Kind = ProductionYarnKind.Metallic, MetersPerKg = 73_000 }
+    };
+    Equal(true, db.Production.ApproveYarn(input, 2));
+    var measured = db.Production.Yarns().Values.Single();
+    Equal(1_000_000m / 73_000, measured.Count);
+    Equal(false, measured.Details!.NeedsConfirmation);
+    var secondShade = measured with { Id = 99, Name = "Another shade" };
+    Equal(1, ProductionYarnMass.CountTypes(new() { Steps = [new() { YarnId = measured.Id }, new() { YarnId = secondShade.Id }] },
+        new Dictionary<int, ProductionYarn> { [measured.Id] = measured, [secondShade.Id] = secondShade }));
+
+    db.Production.RequestYarn("Fixture estimated lame", 1);
+    input.RequestId = db.Production.PendingYarns().Single().Id;
+    input.Specification = new()
+    {
+        Kind = ProductionYarnKind.Lame, ThicknessMicrons = 23, CutsPerInch = 69, Density = 1.38m,
+        Components = [new() { Material = "PA", System = YarnCountSystem.Denier, Count = 20, Ends = 2, MetersPerMeter = 1.1m }]
+    };
+    Equal(true, db.Production.ApproveYarn(input, 2));
+    var yarns = db.Production.Yarns();
+    var lame = yarns.Values.Single(yarn => yarn.Id != measured.Id);
+    Equal(25.4m / 69 * 23 * 1.38m + 20m / 9 * 2 * 1.1m, lame.Count);
+    var draft = SampleProduction(measured.Id, lame.Id);
+    draft.Beams[0].YarnTypes = 2;
+    draft.Beams[0].Allocation = WarpAllocation.Exact;
+    draft.Beams[0].Steps[0].Repeat = 1200;
+    draft.Beams[0].Steps[1].Repeat = draft.Beams[0].Ends - 1200;
+    draft.Beams[1].YarnTypes = 1;
+    draft.Beams[1].Steps[0].Repeat = null;
+    var estimate = ProductionEstimator.Calculate(draft, yarns).Estimate!;
+    Equal(1200, estimate.Lines[0].Count);
+    Equal(draft.Beams[1].Ends!.Value, estimate.Lines[2].Count);
+    Equal(3350m / 160, estimate.ReedWarpDensity);
+    Equal(3350m / 145, estimate.WarpDensity);
+    Equal(true, estimate.NeedsConfirmation);
+    var id = db.Production.Save(draft, 1);
+    Equal(WarpAllocation.Exact, db.Production.Load(id)!.Beams[0].Allocation);
+    Equal(true, db.Production.Drafts().Single().NeedsConfirmation);
+    draft.Beams[0].Steps[1].Repeat--;
+    Equal(true, ProductionEstimator.Calculate(draft, yarns).Errors.ContainsKey("Input.Beams[0].Ends"));
 });
 
 Run("commercial fabric is excluded from production even when its posted type is changed", db =>
@@ -436,7 +494,7 @@ Run("organization layouts persist independently for each form and reject invalid
     Equal(true, db.Layouts.Read("production-analysis") is null);
 });
 
-Console.WriteLine("All 14 pricing and production regressions passed.");
+Console.WriteLine("All 15 pricing and production regressions passed.");
 
 static ProductionAnalysisInput SampleProduction(int yarnA, int yarnB) => new()
 {
@@ -513,6 +571,7 @@ sealed class PricingFixture : IDisposable
     }
 
     public FormLayoutStore Layouts { get; }
+    public string DatabasePath => Path.Combine(_root.FullName, "App_Data", "pricing.db");
     public AnalysisRepository Analysis { get; }
     public AuditLogRepository Audit { get; }
     public ProductionAnalysisRepository Production { get; }

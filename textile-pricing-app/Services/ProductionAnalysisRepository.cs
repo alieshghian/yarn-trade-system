@@ -8,7 +8,6 @@ namespace TextilePricingApp.Services;
 public sealed class ProductionAnalysisRepository(
     IWebHostEnvironment environment, AnalysisRepository legacy, MaterialRepository materials)
 {
-    private const int SchemaVersion = 1;
     public const string CommercialProductMessage = "پارچهٔ بازرگانی در مسیر فروش و بازرگانی ثبت و بررسی می‌شود.";
     private const string ProductionDraftFilter = """
         COALESCE(trim(r.ProductType), '') <> $commercialType
@@ -20,7 +19,7 @@ public sealed class ProductionAnalysisRepository(
     {
         using var db = Open();
         using var command = Command(db, null, $"""
-            SELECT p.Id, p.Code, v.Version
+            SELECT p.Id, p.Code, v.Version, COALESCE(json_extract(v.EstimateJson,'$.NeedsConfirmation'),0)
             FROM ProductionProducts p JOIN ProductionAnalysisVersions v ON v.ProductId=p.Id
             LEFT JOIN ProductRecipes r ON r.Id=p.LegacyRecipeId
             WHERE v.Version=(SELECT MAX(latest.Version) FROM ProductionAnalysisVersions latest WHERE latest.ProductId=p.Id)
@@ -31,7 +30,7 @@ public sealed class ProductionAnalysisRepository(
         var rows = new List<ProductionDraft>();
         while (reader.Read())
         {
-            rows.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2)));
+            rows.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetBoolean(3)));
         }
 
         return rows;
@@ -63,7 +62,7 @@ public sealed class ProductionAnalysisRepository(
     {
         using var db = Open();
         using var command = Command(db, null, """
-            SELECT y.Id, y.MaterialId, y.Name, y.YarnType, y.CountSystem, y.CountValue, y.Plies, y.SinglePlyCount
+            SELECT y.Id, y.MaterialId, y.Name, y.YarnType, y.CountSystem, y.CountValue, y.Plies, y.SinglePlyCount, y.SpecificationJson
             FROM ProductionYarns y JOIN Materials m ON m.Id=y.MaterialId
             WHERE trim(m.Kind) = 'نخ' ORDER BY y.Name, y.Id
             """);
@@ -74,7 +73,7 @@ public sealed class ProductionAnalysisRepository(
             var id = reader.GetInt32(0);
             yarns.Add(id, new(id, reader.GetInt32(1), reader.GetString(2), reader.GetString(3),
                 Enum.Parse<YarnCountSystem>(reader.GetString(4)), decimal.Parse(reader.GetString(5), CultureInfo.InvariantCulture),
-                reader.GetInt32(6), reader.GetBoolean(7)));
+                reader.GetInt32(6), reader.GetBoolean(7), reader.IsDBNull(8) ? null : JsonSerializer.Deserialize<ProductionYarnDetails>(reader.GetString(8))));
         }
 
         return yarns;
@@ -120,17 +119,19 @@ public sealed class ProductionAnalysisRepository(
             throw new ArgumentException("نخ موجود در فهرست مواد و نوع فنی نخ را وارد کنید.");
         }
 
-        ProductionEstimator.Tex(input.CountSystem, input.Count, input.Plies, input.SinglePlyCount);
+        var (tex, details) = ProductionYarnMass.Resolve(input);
+        var normalized = details is not null && details.Basis != "finished-count";
+        if (normalized) ProductionEstimator.Tex(YarnCountSystem.Tex, tex, 1, false);
         using var db = Open();
         using var command = Command(db, null, """
             INSERT INTO ProductionYarns
-                (RequestId, MaterialId, Name, YarnType, CountSystem, CountValue, Plies, SinglePlyCount, ApprovedBy, ApprovedAt)
-            SELECT r.Id,$material,$name,$type,$system,$count,$plies,$single,$user,$at
+                (RequestId, MaterialId, Name, YarnType, CountSystem, CountValue, Plies, SinglePlyCount, ApprovedBy, ApprovedAt, SpecificationJson)
+            SELECT r.Id,$material,$name,$type,$system,$count,$plies,$single,$user,$at,$spec
             FROM ProductionYarnRequests r WHERE r.Id=$request
               AND NOT EXISTS (SELECT 1 FROM ProductionYarns y WHERE y.RequestId=r.Id)
             """, ("$material", material.Id), ("$name", material.Name), ("$type", input.YarnType.Trim()),
-            ("$system", input.CountSystem.ToString()), ("$count", Number(input.Count)), ("$plies", input.Plies),
-            ("$single", input.SinglePlyCount ? 1 : 0), ("$user", user), ("$at", Timestamp()), ("$request", input.RequestId));
+            ("$system", (normalized ? YarnCountSystem.Tex : input.CountSystem).ToString()), ("$count", Number(normalized ? tex : input.Count)), ("$plies", input.Plies),
+            ("$single", details is null && input.SinglePlyCount ? 1 : 0), ("$spec", details is null ? null : JsonSerializer.Serialize(details)), ("$user", user), ("$at", Timestamp()), ("$request", input.RequestId));
         return command.ExecuteNonQuery() == 1;
     }
 
@@ -289,17 +290,19 @@ public sealed class ProductionAnalysisRepository(
             )
             """);
         ledger.ExecuteNonQuery();
-        using var exists = Command(db, transaction, "SELECT EXISTS(SELECT 1 FROM ProductionSchemaMigrations WHERE Version=$version)",
-            ("$version", SchemaVersion));
-        if (Convert.ToInt32(exists.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+        foreach (var (version, file) in new[] { (1, "001_initial.sql"), (2, "002_yarn_specifications.sql") })
         {
-            using var resource = typeof(ProductionAnalysisRepository).Assembly.GetManifestResourceStream("Production.001_initial.sql")
+            using var exists = Command(db, transaction, "SELECT EXISTS(SELECT 1 FROM ProductionSchemaMigrations WHERE Version=$version)",
+                ("$version", version));
+            if (Convert.ToInt32(exists.ExecuteScalar(), CultureInfo.InvariantCulture) != 0)
+                continue;
+            using var resource = typeof(ProductionAnalysisRepository).Assembly.GetManifestResourceStream("Production." + file)
                 ?? throw new InvalidOperationException("Production SQLite migration is missing.");
             using var reader = new StreamReader(resource);
             using var schema = Command(db, transaction, reader.ReadToEnd());
             schema.ExecuteNonQuery();
             using var mark = Command(db, transaction, "INSERT INTO ProductionSchemaMigrations VALUES ($version,$at)",
-                ("$version", SchemaVersion), ("$at", Timestamp()));
+                ("$version", version), ("$at", Timestamp()));
             mark.ExecuteNonQuery();
         }
 

@@ -19,6 +19,7 @@ export function adaptExoraLayout(file, content) {
     replace("data-layout-group={group} data-layout-columns", "data-layout-group={group} data-layout-replica={replica||undefined} data-layout-group-title={title} data-layout-compact={compact||undefined} data-layout-columns")
     replace("onDragOver={explicit&&design", "onDragOver={explicit&&source&&design")
     replace("onDrop={explicit&&design", "onDrop={explicit&&source&&design")
+    replace("{newRow&&<div", "{compact&&source&&!design?.preview&&<div className=\"layout-new-row layout-prepend-row\" aria-hidden=\"true\">ایجاد ردیف بالا</div>}\n      {newRow&&<div")
     replace("hideable=false}:{id", "hideable=false,section=false}:{id")
     replace("hideable?:boolean})", "hideable?:boolean;section?:boolean})")
     replace("adapted,group,newFields,gutter", "adapted,group,replica,compact,newFields,gutter")
@@ -38,7 +39,14 @@ export function adaptExoraLayout(file, content) {
       const bounds=grid.getBoundingClientRect()
       const zone=grid.querySelector<HTMLElement>(':scope > [data-layout-new-row]')
       const lane=zone?.getBoundingClientRect()
-      if(point.clientX<bounds.left||point.clientX>bounds.right||point.clientY<bounds.top)return
+      if(point.clientX<bounds.left||point.clientX>bounds.right)return
+      if(point.clientY<bounds.top){
+        if(point.clientY<bounds.top-24)return
+        const field=draft.find(field=>field.id===id)
+        if(!field)return
+        const row=Math.min(...draft.filter(peer=>peer.group===field.group).map(peer=>peer.row))
+        return {row,start:field.start,width:field.width,group:field.group,fields:insertAtRow(draft,field,row)}
+      }
       let row=lane&&point.clientY>=lane.top&&point.clientY<=lane.bottom?Number(zone!.dataset.layoutNewRow):undefined
       if(row===undefined&&point.clientY>bounds.bottom){
         if(lane||point.clientY>bounds.bottom+30)return
@@ -77,15 +85,17 @@ export function adaptExoraLayout(file, content) {
       "    else if(candidate)setNotice('در این موقعیت فضای کافی نیست. محل دیگری را انتخاب کنید.')")
     replace("drop,source,select,drag,hover", "drop,source,pointerDrag,select,drag,hover")
     replace("  function applyNumber(",
-      `  function insertRow(after:boolean){
-    if(!selected||busy)return
-    const row=selected.row+(after?1:0)
-    if(row>maxRows||history.fields.some(field=>field.group===selected.group&&field.id!==selected.id&&field.row===maxRows))return
-    commit(fields=>fields.map(field=>{
+      `  function insertAtRow(fields:PositionedField[],selected:PositionedField,row:number){
+    if(row>maxRows||fields.some(field=>field.group===selected.group&&field.id!==selected.id&&field.row===maxRows))return undefined
+    return fields.map(field=>{
       if(field.group!==selected.group)return field
       if(field.id===selected.id)return {...field,row,rowGap:undefined}
       return field.row>=row?{...field,row:field.row+1}:field
-    }))
+    })
+  }
+  function insertRow(after:boolean){
+    if(!selected||busy)return
+    commit(fields=>insertAtRow(fields,selected,selected.row+(after?1:0))??fields)
     setNotice('')
   }
   function applyNumber(`)

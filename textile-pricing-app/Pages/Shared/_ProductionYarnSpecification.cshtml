@@ -1,0 +1,52 @@
+@using System.Globalization
+@using TextilePricingApp.Models
+@model ProductionYarnSpecification
+@{
+    string Number(decimal x) => x == 0 ? "" : x.ToString(CultureInfo.InvariantCulture);
+    const string prefix = "Input.Specification.";
+}
+<div class="col-12">
+    <label>ردهٔ نخ
+        <select class="form-select" name="@(prefix + "Kind")">
+            <option value="Ordinary" selected="@(Model.Kind == ProductionYarnKind.Ordinary)">معمولی</option>
+            <option value="Metallic" selected="@(Model.Kind == ProductionYarnKind.Metallic)">سیم متالایز یا گرد</option>
+            <option value="Lame" selected="@(Model.Kind == ProductionYarnKind.Lame)">لامهٔ ترکیبی</option>
+        </select>
+    </label>
+    <details class="border rounded p-3 mt-2" open="@(Model.Kind != ProductionYarnKind.Ordinary)">
+        <summary>مشخصات سیم و لامه</summary>
+        <p class="small mt-2">برای نخ نهایی، متر بر کیلو طبق برگهٔ سازنده یا نمرهٔ نهایی را وارد کنید. برای برآورد هندسی، نمرهٔ بالای فرم و متر بر کیلو را خالی بگذارید.</p>
+        <div class="row g-2">
+            <label class="col-md-3">متر بر کیلو <input class="form-control" type="number" step="any" min="0" name="@(prefix + "MetersPerKg")" value="@Number(Model.MetersPerKg)" /></label>
+            <label class="col-md-5">مرجع یا کد برگهٔ سازنده <input class="form-control" name="@(prefix + "Reference")" maxlength="200" value="@Model.Reference" /></label>
+            <label class="col-md-4"><input type="checkbox" value="true" name="@(prefix + "RoundWire")" checked="@Model.RoundWire" /> سیم گرد (میکرون به‌معنی قطر)</label>
+            <label class="col-md-3">ضخامت یا قطر (میکرون) <input class="form-control" type="number" step="any" min="0" name="@(prefix + "ThicknessMicrons")" value="@Number(Model.ThicknessMicrons)" /></label>
+            <label class="col-md-3">تعداد برش در اینچ (برای ۱/۶۹ عدد ۶۹) <input class="form-control" type="number" step="any" min="0" name="@(prefix + "CutsPerInch")" value="@Number(Model.CutsPerInch)" /></label>
+            <label class="col-md-3">چگالی (گرم/سانتی‌متر مکعب) <input class="form-control" type="number" step="any" min="0" name="@(prefix + "Density")" value="@Number(Model.Density)" /></label>
+            <label class="col-md-3">متر بر کیلو سیمِ داخل لامه <input class="form-control" type="number" step="any" min="0" name="@(prefix + "StripMetersPerKg")" value="@Number(Model.StripMetersPerKg)" /></label>
+            <label class="col-md-3">متر سیم در یک متر لامه <input class="form-control" type="number" step="any" min="0" name="@(prefix + "StripMetersPerMeter")" value="@Number(Model.StripMetersPerMeter)" /></label>
+        </div>
+        <h2 class="h6 mt-3">نخ‌های حامل لامه</h2>
+        <p class="small">سطر خالی ذخیره نمی‌شود. نسبت طول خالی در برآورد معادل یک است.</p>
+        @for (var i = 0; i < 6; i++)
+        {
+            var item = Model.Components.ElementAtOrDefault(i) ?? new();
+            var row = prefix + $"Components[{i}].";
+            <div class="row g-2 mb-2">
+                <label class="col-md-3">جنس نخ حامل <input class="form-control" name="@(row + "Material")" value="@item.Material" maxlength="80" /></label>
+                <label class="col-md-2">سیستم نمره
+                    <select class="form-select" name="@(row + "System")">
+                        <option value="Denier" selected="@(item.System == YarnCountSystem.Denier)">دنیر</option>
+                        <option value="Nm" selected="@(item.System == YarnCountSystem.Nm)">Nm</option>
+                        <option value="Dtex" selected="@(item.System == YarnCountSystem.Dtex)">dtex</option>
+                        <option value="Ne" selected="@(item.System == YarnCountSystem.Ne)">Ne پنبه‌ای</option>
+                        <option value="Tex" selected="@(item.System == YarnCountSystem.Tex)">Tex</option>
+                    </select>
+                </label>
+                <label class="col-md-2">نمرهٔ تک‌لا <input class="form-control" type="number" step="any" min="0" name="@(row + "Count")" value="@Number(item.Count)" /></label>
+                <label class="col-md-2">تعداد لا <input class="form-control" type="number" min="1" max="100" name="@(row + "Ends")" value="@item.Ends" /></label>
+                <label class="col-md-3">متر هر لا در یک متر لامه <input class="form-control" type="number" step="any" min="0" name="@(row + "MetersPerMeter")" value="@Number(item.MetersPerMeter)" /></label>
+            </div>
+        }
+    </details>
+</div>

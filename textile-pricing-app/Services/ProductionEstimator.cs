@@ -77,14 +77,23 @@ public static class ProductionEstimator
             var field = $"Beams[{i}]";
             Check(field + ".Ends", beam.Ends is > 0 and <= 4_000_000, "تعداد سرنخ این چله معتبر نیست.");
             Check(field + ".Steps", beam.Steps.Count is > 0 and <= 120, "حداقل یک مرحله برای این چله وارد کنید.");
+            var automatic = AutomaticSingleYarn(beam);
             var period = beam.Steps.Sum(step => (long)(step.Repeat ?? 0));
-            Check(field + ".Ends", period <= (beam.Ends ?? 0), "طول الگو از تعداد سرنخ این چله بیشتر است.");
+            var distinct = ProductionYarnMass.CountTypes(beam, yarns);
+            Check(field + ".Allocation", Enum.IsDefined(beam.Allocation), "روش تخصیص سرنخ معتبر نیست.");
+            Check(field + ".YarnTypes", beam.YarnTypes is null || beam.YarnTypes == distinct && distinct is >= 1 and <= 120,
+                "تعداد نوع نخ باید با نخ‌های متفاوت انتخاب‌شده برابر باشد.");
+            if (!automatic)
+                Check(field + ".Ends", beam.Allocation == WarpAllocation.Exact ? period == beam.Ends : period <= (beam.Ends ?? 0),
+                    beam.Allocation == WarpAllocation.Exact ? "جمع سرنخ نخ‌ها باید با تعداد سرنخ چله برابر باشد." : "طول الگو از تعداد سرنخ این چله بیشتر است.");
+            if (beam.Allocation == WarpAllocation.Exact)
+                Check(field + ".Steps", distinct == beam.Steps.Count, "در روش سرنخ دقیق، هر نخ را فقط یک بار وارد کنید.");
             for (var j = 0; j < beam.Steps.Count; j++)
             {
                 var step = beam.Steps[j];
                 var stepField = $"{field}.Steps[{j}]";
                 Check(stepField + ".YarnId", step.YarnId is int id && yarns.ContainsKey(id), "نخ معتبر و تأییدشده انتخاب کنید.");
-                Check(stepField + ".Repeat", step.Repeat is > 0 and <= 4_000_000, "تعداد تکرار باید مثبت باشد.");
+                Check(stepField + ".Repeat", automatic || step.Repeat is > 0 and <= 4_000_000, "تعداد سرنخ یا تکرار باید مثبت باشد.");
                 Check(stepField + ".ExtraPercent", Percent(step.ExtraPercent), "اضافه‌طول این نخ باید بین صفر تا صد باشد.");
             }
         }
@@ -107,13 +116,15 @@ public static class ProductionEstimator
         var lines = new List<ProductionEstimateLine>();
         foreach (var beam in input.Beams)
         {
-            var period = beam.Steps.Sum(step => step.Repeat!.Value);
+            var automatic = AutomaticSingleYarn(beam);
+            var period = automatic ? 1 : beam.Steps.Sum(step => step.Repeat!.Value);
             var (loops, remainder) = Math.DivRem(beam.Ends!.Value, period);
             foreach (var step in beam.Steps)
             {
-                var partial = Math.Min(remainder, step.Repeat!.Value);
+                var quantity = automatic ? 1 : step.Repeat!.Value;
+                var partial = Math.Min(remainder, quantity);
                 remainder -= partial;
-                var ends = loops * step.Repeat.Value + partial;
+                var ends = loops * quantity + partial;
                 var meters = ends * (1 + (input.WarpExtraPercent + step.ExtraPercent) / 100);
                 lines.Add(Line(beam.Slot.ToString(), step.YarnId!.Value, ends, meters, input.WarpWastePercent, yarns));
             }
@@ -135,11 +146,16 @@ public static class ProductionEstimator
         }
 
         var grams = lines.Sum(line => line.Grams);
-        var density = input.Beams.Sum(beam => beam.Ends!.Value) / input.RawWidthCm;
+        var densities = input.Beams.Select(beam => new ProductionBeamDensity(beam.Slot.ToString(), beam.Ends!.Value,
+            beam.Ends.Value / input.ReedCm, beam.Ends.Value / input.RawWidthCm)).ToArray();
+        var totalEnds = input.Beams.Sum(beam => beam.Ends!.Value);
+        var density = totalEnds / input.RawWidthCm;
         return new(new(density, pickLength, grams, grams / (input.RawWidthCm / 100),
-            lines.Sum(line => line.PlannedWasteGrams), lines), errors);
+            lines.Sum(line => line.PlannedWasteGrams), lines, totalEnds / input.ReedCm, densities,
+            lines.Any(line => line.NeedsConfirmation)), errors);
     }
 
+    private static bool AutomaticSingleYarn(ProductionBeamInput beam) => beam.YarnTypes == 1 && beam.Steps.Count == 1;
     private static bool Percent(decimal value) => value is >= 0 and <= 100;
 
     private static ProductionEstimateLine Line(string field, int yarnId, int count, decimal meters, decimal wastePercent,
@@ -147,6 +163,6 @@ public static class ProductionEstimator
     {
         var yarn = yarns[yarnId];
         var grams = meters * Tex(yarn.CountSystem, yarn.Count, yarn.Plies, yarn.SinglePlyCount) / 1000;
-        return new(field, yarnId, count, meters, grams, grams * wastePercent / 100);
+        return new(field, yarnId, count, meters, grams, grams * wastePercent / 100, yarn.Details?.NeedsConfirmation == true);
     }
 }

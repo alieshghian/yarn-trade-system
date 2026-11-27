@@ -37,7 +37,7 @@
             <select name="draft" class="form-select" aria-label="پیش‌نویس‌های تولید">
                 @foreach (var draft in Model.Drafts)
                 {
-                    <option value="@draft.Id" selected="@(draft.Id == Model.Input.DraftProductId)">شماره @draft.Id — @draft.Code — نسخه @draft.Version</option>
+                    <option value="@draft.Id" selected="@(draft.Id == Model.Input.DraftProductId)">شماره @draft.Id — @draft.Code — نسخه @draft.Version @(draft.NeedsConfirmation ? "— تخمینی، نیازمند تأیید" : "")</option>
                 }
             </select>
             <button type="submit" class="btn btn-outline-secondary text-nowrap">باز کردن</button>
@@ -137,7 +137,7 @@
             <div class="col-12" data-layout-control="production-beams" data-layout-label="چله‌ها">
                 <div class="d-flex align-items-center gap-3 mb-2">
                     <h2 class="h5 mb-0">چله‌ها</h2>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="production-toggle-beam">تغییر تعداد چله</button>
+                    <label>تعداد چله‌ها <select id="production-toggle-beam" class="form-select"><option value="1" selected="@(Model.Input.Beams.Count != 2)">تک‌چله</option><option value="2" selected="@(Model.Input.Beams.Count == 2)">دوچله</option></select></label>
                 </div>
                 <div id="production-beams" class="row g-3">
                     @for (var i = 0; i < Model.Input.Beams.Count; i++)
@@ -150,6 +150,8 @@
                                 <label class="form-label">تعداد سرنخ
                                     <input name="Input.Beams[@i].Ends" data-beam-field="Ends" type="number" min="1" class="form-control" value="@beam.Ends" />
                                 </label>
+                                <partial name="_ProductionBeamAllocation" model="(beam, i, Model.Yarns)" />
+                                <output class="d-block text-muted small" data-beam-density></output>
                                 <div data-warp-rows>
                                     @for (var j = 0; j < beam.Steps.Count; j++)
                                     {
@@ -160,17 +162,17 @@
                                                     <option value="">انتخاب نخ تأییدشده</option>
                                                     @foreach (var yarn in Model.Yarns.Values)
                                                     {
-                                                        <option value="@yarn.Id" selected="@(step.YarnId == yarn.Id)">@yarn.Name — @yarn.Count @yarn.CountSystem</option>
+                                                        <option value="@yarn.Id" selected="@(step.YarnId == yarn.Id)">@yarn.Name (کد ماده @yarn.MaterialId) — @yarn.YarnType — @yarn.Count.ToString("0.######") @yarn.CountSystem · @yarn.Plies لا @(yarn.Details?.NeedsConfirmation == true ? "— تخمینی" : "")</option>
                                                     }
                                                 </select>
                                             </label>
-                                            <label class="col-md-2">تکرار<input name="Input.Beams[@i].Steps[@j].Repeat" data-warp-field="Repeat" type="number" min="1" class="form-control" value="@step.Repeat" /></label>
+                                            <label class="col-md-2"><span data-warp-quantity-label>تکرار الگو</span><input name="Input.Beams[@i].Steps[@j].Repeat" data-warp-field="Repeat" type="number" min="1" class="form-control" value="@step.Repeat" /></label>
                                             <label class="col-md-3">اضافه‌طول ٪<input name="Input.Beams[@i].Steps[@j].ExtraPercent" data-warp-field="ExtraPercent" type="number" step="any" class="form-control" value="@(blankZeroDefaults && step.ExtraPercent == 0 ? "" : Number(step.ExtraPercent))" /></label>
                                             <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
                                         </div>
                                     }
                                 </div>
-                                <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن نخ به چله</button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن مرحله به الگوی تار</button>
                             </section>
                         </div>
                     }
@@ -189,7 +191,7 @@
                                     <option value="">انتخاب نخ تأییدشده</option>
                                     @foreach (var yarn in Model.Yarns.Values)
                                     {
-                                        <option value="@yarn.Id" selected="@(step.YarnId == yarn.Id)">@yarn.Name — @yarn.Count @yarn.CountSystem</option>
+                                        <option value="@yarn.Id" selected="@(step.YarnId == yarn.Id)">@yarn.Name (کد ماده @yarn.MaterialId) — @yarn.YarnType — @yarn.Count.ToString("0.######") @yarn.CountSystem · @yarn.Plies لا @(yarn.Details?.NeedsConfirmation == true ? "— تخمینی" : "")</option>
                                     }
                                 </select>
                             </label>
@@ -212,14 +214,15 @@
                 @if (Model.Estimate is { } estimate)
                 {
                     <p class="mb-1">
-                        تراکم تار @decimal.Truncate(estimate.WarpDensity) سرنخ/سانتی‌متر · طول هر پود @estimate.PickLengthCm سانتی‌متر ·
+                        تراکم روی شانه @estimate.ReedWarpDensity.ToString("0.###") · تراکم در عرض خام @estimate.WarpDensity.ToString("0.###") سرنخ/سانتی‌متر · طول هر پود @estimate.PickLengthCm سانتی‌متر ·
                         @estimate.GramsPerMeter.ToString("0.###") گرم/متر · GSM @estimate.Gsm.ToString("0.###") ·
                         ضایعات جداگانه @estimate.PlannedWasteGrams.ToString("0.###") گرم/متر
                     </p>
+                    @if (estimate.NeedsConfirmation) { <p class="text-warning-emphasis">تخمینی، نیازمند تأیید مشخصات نخ</p> }
                     <ul>
                         @foreach (var line in estimate.Lines)
                         {
-                            <li>@(line.Field == "Weft" ? "پود" : BeamLabel(Enum.Parse<ProductionBeamSlot>(line.Field))) — @Model.Yarns[line.YarnId].Name — @line.Count — @line.Grams.ToString("0.###") گرم/متر</li>
+                            <li>@(line.Field == "Weft" ? "پود" : BeamLabel(Enum.Parse<ProductionBeamSlot>(line.Field))) — @Model.Yarns[line.YarnId].Name — @line.Count — @line.Meters.ToString("0.###") متر نخ — @line.Grams.ToString("0.###") گرم/متر @(line.NeedsConfirmation ? "— تخمینی" : "")</li>
                         }
                     </ul>
                 }
@@ -255,8 +258,10 @@
         <h3 class="h6" data-beam-title></h3>
         <input type="hidden" data-beam-field="Slot" />
         <label class="form-label">تعداد سرنخ<input data-beam-field="Ends" type="number" min="1" class="form-control" /></label>
+        <partial name="_ProductionBeamAllocation" model="(new ProductionBeamInput { YarnTypes = 1 }, 0, Model.Yarns)" />
+        <output class="d-block text-muted small" data-beam-density></output>
         <div data-warp-rows></div>
-        <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن نخ به چله</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن مرحله به الگوی تار</button>
     </section></div>
 </template>
 <template id="production-warp-template">
@@ -265,10 +270,10 @@
             <option value="">انتخاب نخ تأییدشده</option>
             @foreach (var yarn in Model.Yarns.Values)
             {
-                <option value="@yarn.Id">@yarn.Name — @yarn.Count @yarn.CountSystem</option>
+                <option value="@yarn.Id">@yarn.Name (کد ماده @yarn.MaterialId) — @yarn.YarnType — @yarn.Count.ToString("0.######") @yarn.CountSystem · @yarn.Plies لا @(yarn.Details?.NeedsConfirmation == true ? "— تخمینی" : "")</option>
             }
         </select></label>
-        <label class="col-md-2">تکرار<input data-warp-field="Repeat" type="number" min="1" class="form-control" /></label>
+        <label class="col-md-2"><span data-warp-quantity-label>تکرار الگو</span><input data-warp-field="Repeat" type="number" min="1" class="form-control" /></label>
         <label class="col-md-3">اضافه‌طول ٪<input data-warp-field="ExtraPercent" type="number" step="any" class="form-control" /></label>
         <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
     </div>
@@ -279,7 +284,7 @@
             <option value="">انتخاب نخ تأییدشده</option>
             @foreach (var yarn in Model.Yarns.Values)
             {
-                <option value="@yarn.Id">@yarn.Name — @yarn.Count @yarn.CountSystem</option>
+                <option value="@yarn.Id">@yarn.Name (کد ماده @yarn.MaterialId) — @yarn.YarnType — @yarn.Count.ToString("0.######") @yarn.CountSystem · @yarn.Plies لا @(yarn.Details?.NeedsConfirmation == true ? "— تخمینی" : "")</option>
             }
         </select></label>
         <label class="col-md-3">تکرار<input data-weft-field="Repeat" type="number" min="1" max="12" class="form-control" value="1" /></label>
