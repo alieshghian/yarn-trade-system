@@ -62,6 +62,7 @@ builder.Services.AddSingleton<TextilePricingApp.Services.SettingsRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.AnalysisRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.ProductAnalysisRuleEngine>();
 builder.Services.AddSingleton<ProductionAnalysisRepository>();
+builder.Services.AddSingleton<FormLayoutStore>();
 builder.Services.AddSingleton<TextilePricingApp.Services.MaterialSuggestionService>();
 builder.Services.AddSingleton<TextilePricingApp.Services.FactoryPriceRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.CustomerRepository>();

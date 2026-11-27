@@ -386,7 +386,29 @@ Run("production catalog edit and delete preserve priced or linked products", db 
     }
 });
 
-Console.WriteLine("All 13 pricing and production regressions passed.");
+Run("organization layouts persist independently for each form and reject invalid geometry", db =>
+{
+    var layout = new OrganizationLayout(2, [
+        new("Input_Code", "main", 1, 0, 40, 1, Enter: 1),
+        new("Input_Description", "main", 1, 40, 80, 2, Enter: 2)
+    ]);
+    Equal(true, FormLayoutStore.IsValid(layout));
+    Equal(false, FormLayoutStore.IsValid(layout with
+    {
+        Fields = [layout.Fields[0], layout.Fields[1] with { Start = 20 }]
+    }));
+    Equal(false, FormLayoutStore.IsValid(layout with
+    {
+        Fields = [layout.Fields[0], layout.Fields[1] with { Enter = 1 }]
+    }));
+    db.Layouts.Write("production-analysis", layout);
+    Equal("Input_Description", db.Layouts.Read("production-analysis")!.Fields[1].Id);
+    Equal(true, db.Layouts.Read("fabric-catalog") is null);
+    db.Layouts.Write("production-analysis", null);
+    Equal(true, db.Layouts.Read("production-analysis") is null);
+});
+
+Console.WriteLine("All 14 pricing and production regressions passed.");
 
 static ProductionAnalysisInput SampleProduction(int yarnA, int yarnB) => new()
 {
@@ -446,6 +468,7 @@ sealed class PricingFixture : IDisposable
             Args = [],
             ContentRootPath = _root.FullName
         }).Environment;
+        Layouts = new FormLayoutStore(environment);
         var audit = Audit = new AuditLogRepository(environment);
         Materials = new MaterialRepository(environment, audit);
         Analysis = new AnalysisRepository(environment, audit, Materials);
@@ -461,6 +484,7 @@ sealed class PricingFixture : IDisposable
         SemiFinished = new SemiFinishedMaterialService(Analysis, Materials, FactoryPrices, Settings, Pricing);
     }
 
+    public FormLayoutStore Layouts { get; }
     public AnalysisRepository Analysis { get; }
     public AuditLogRepository Audit { get; }
     public ProductionAnalysisRepository Production { get; }

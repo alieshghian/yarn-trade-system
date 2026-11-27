@@ -1,0 +1,42 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const worktree = process.env.EXORA_LAYOUT_WORKTREE ?? (process.platform === 'win32' ? 'C:/project/exora' : '')
+const source = worktree && resolve(worktree, 'Client', 'src', 'shared')
+const fallback = fileURLToPath(new URL('./exora/', import.meta.url))
+function layoutSources() {
+  const files = new Map()
+  function collect(path) {
+    if (files.has(path)) return
+    const key = relative(source, path)
+    if (key === '..' || key.startsWith('..' + sep)) throw new Error('Layout source is outside the shared Exora directory: ' + path)
+    const content = readFileSync(path)
+    files.set(path, [key, content])
+    if (!/\.[jt]sx?$/.test(path)) return
+    for (const match of content.toString('utf8').matchAll(/\b(?:from\s*|import\s*)['"]([.][^'"]+)['"]/g)) {
+      if (match[1] === '../api') continue
+      const dependency = resolve(dirname(path), match[1])
+      const file = ['', '.ts', '.tsx', '.js', '.jsx'].map(ext => dependency + ext).find(existsSync)
+      if (!file) throw new Error('Missing shared Exora dependency: ' + dependency)
+      collect(file)
+    }
+  }
+  for (const file of ['FormLayout.tsx', 'FormAppearance.tsx']) collect(resolve(source, file))
+  return files.values()
+}
+
+if (!source || !existsSync(source)) {
+  if (process.env.EXORA_LAYOUT_WORKTREE) throw new Error('Exora layout worktree was not found.')
+  console.log('Using the checked-in Exora layout sources.')
+} else {
+  for (const [file, content] of layoutSources()) {
+    const destination = resolve(fallback, file)
+    const previous = existsSync(destination) ? readFileSync(destination) : null
+    if (!previous?.equals(content)) {
+      mkdirSync(dirname(destination), { recursive: true })
+      writeFileSync(destination, content)
+    }
+  }
+  console.log('Shared Exora layout sources synchronized.')
+}

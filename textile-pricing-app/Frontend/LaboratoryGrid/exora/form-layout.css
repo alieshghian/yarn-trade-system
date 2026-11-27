@@ -1,8 +1,11 @@
 .layout-field,.layout-field-content,.layout-entry{display:contents}
+.trade-rate-reference{display:flex;align-items:flex-start;flex-wrap:wrap;gap:.3rem .6rem;margin-top:.4rem}
+.trade-rate-reference small{min-width:0;color:#455c69;overflow-wrap:anywhere}
+.trade-rate-reference button{padding:.25rem .55rem;min-height:2rem;font-size:.82rem}
 .layout-grid[data-custom-layout=true]>.layout-field,.layout-grid[data-custom-layout=true]>.layout-entry>.layout-field,.layout-field[data-layout-editable]{display:block;min-width:0}
 .layout-field[hidden]{display:none!important}
-.layout-field[data-layout-editable]{position:relative;outline:1px dashed #648f86;outline-offset:1px;border-radius:4px}
-.layout-field[data-selected]{outline:2px solid #157266}
+.layout-field[data-layout-editable]{position:relative;outline:1px dashed #648f86;outline-offset:-1px;border-radius:4px}
+.layout-field[data-selected]{outline:2px solid #157266;outline-offset:-2px}
 .layout-grid{--layout-default-row-gap:13.6px}
 .directory-workbench .layout-grid{--layout-default-row-gap:8px}
 .layout-grid[data-layout-positioned]{gap:0!important;grid-auto-rows:minmax(0,auto)}
@@ -31,6 +34,9 @@
 .layout-toolbar header{justify-content:space-between}
 .layout-toolbar :is(h2,p){margin:0}
 .layout-toolbar h2{font-size:1rem}
+.layout-auto-arrange{background:white;border:1px solid #c5dcd5;border-radius:6px;padding:6px 8px}
+.layout-auto-arrange summary{cursor:pointer;font-weight:600}
+.layout-auto-arrange .layout-navigation-controls{margin-block-start:6px}
 .layout-toolbar label{display:inline-flex;align-items:center;gap:5px;font-size:.85rem}
 .layout-toolbar :is(button,select){min-height:29px;padding:3px 7px;font-size:.84rem}
 .layout-toolbar input[type=checkbox]{width:1rem;min-height:1rem;padding:0}

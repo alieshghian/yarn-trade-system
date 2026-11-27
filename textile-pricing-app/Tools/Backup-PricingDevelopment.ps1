@@ -60,7 +60,19 @@ if ($LASTEXITCODE -ne 0 -or $bundled -notlike "$commit *") {
     throw "The source branch moved during backup. Run the backup again."
 }
 
-$hashes = @(Get-FileHash -LiteralPath $snapshot,$bundle -Algorithm SHA256 | ForEach-Object {
+$artifacts = @($snapshot, $bundle)
+$layoutDirectory = Join-Path (Split-Path -Parent $source) "FormLayouts"
+foreach ($name in @("fabric-catalog.json", "production-analysis.json")) {
+    $layout = Join-Path $layoutDirectory $name
+    if (Test-Path -LiteralPath $layout -PathType Leaf) {
+        $destination = Join-Path $folder $name
+        Copy-Item -LiteralPath $layout -Destination $destination
+        $null = Get-Content -LiteralPath $destination -Raw | ConvertFrom-Json
+        $artifacts += $destination
+    }
+}
+
+$hashes = @(Get-FileHash -LiteralPath $artifacts -Algorithm SHA256 | ForEach-Object {
     $_.Hash.ToLowerInvariant() + " *" + (Split-Path -Leaf $_.Path)
 })
 [IO.File]::WriteAllLines((Join-Path $folder "SHA256SUMS.txt"), [string[]]$hashes)

@@ -78,7 +78,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
 
     import(document.querySelector("#production-grid-module").src).then(({ mountRecordEditor }) => {
         const focused = document.activeElement;
-        editor = mountRecordEditor(editorHost, form.dataset.preferencesKey, [3, 3, 4, 4, 1, 1, 1], entry);
+        editor = mountRecordEditor(editorHost, form.dataset.preferencesKey, [3, 3, 4, 4, 1, 1, 1], entry, "production-analysis");
         if (editorHost.contains(focused)) focused.focus({ preventScroll: true });
     }).catch(() => {
         form.querySelector("#production-layout-status").textContent = "تنظیمات چیدمان در دسترس نیست.";

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prebuild": "node sync-exora-layout.mjs",
     "build": "vite build"
   },
   "dependencies": {

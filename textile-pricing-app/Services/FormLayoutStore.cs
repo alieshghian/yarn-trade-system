@@ -1,0 +1,79 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace TextilePricingApp.Services;
+
+public sealed record OrganizationLayoutField(string Id, string Group, int Row, int Start, int Width, int Order,
+    int? Enter = null, bool Skip = false, int? InlineGap = null, int? RowGap = null, bool Hidden = false);
+public sealed record OrganizationLayout(int Version, OrganizationLayoutField[] Fields);
+
+public sealed class FormLayoutStore(IWebHostEnvironment environment)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly Regex FieldId = new("^[A-Za-z][A-Za-z0-9_-]{0,63}$", RegexOptions.CultureInvariant);
+    private readonly string _path = Path.Combine(environment.ContentRootPath, "App_Data", "FormLayouts");
+    private readonly object _gate = new();
+
+    public OrganizationLayout? Read(string form)
+    {
+        lock (_gate)
+        {
+            var file = Path.Combine(_path, form + ".json");
+            return File.Exists(file) ? JsonSerializer.Deserialize<OrganizationLayout>(File.ReadAllText(file), Json) : null;
+        }
+    }
+
+    public void Write(string form, OrganizationLayout? layout)
+    {
+        lock (_gate)
+        {
+            var file = Path.Combine(_path, form + ".json");
+            if (layout is null)
+            {
+                File.Delete(file);
+                return;
+            }
+
+            Directory.CreateDirectory(_path);
+            var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, JsonSerializer.Serialize(layout, Json));
+                File.Move(temp, file, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
+        }
+    }
+
+    public static bool IsValid(OrganizationLayout? layout)
+    {
+        if (layout is not { Version: 2, Fields.Length: > 0 and <= 64 }) return false;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var ranks = new HashSet<int>();
+        foreach (var field in layout.Fields)
+        {
+            if (field?.Id is null || !FieldId.IsMatch(field.Id) || !ids.Add(field.Id) ||
+                field.Group != "main" || field.Row is < 1 or > 64 || field.Start is < 0 or >= 120 ||
+                field.Width is < 1 or > 120 || field.Start + field.Width > 120 ||
+                field.Order is < 1 or > 64 || field.InlineGap is < 0 or > 96 || field.RowGap is < 0 or > 160 ||
+                (field.Enter is int enter && (enter is < 1 or > 64 || !ranks.Add(enter))))
+                return false;
+        }
+
+        foreach (var row in layout.Fields.GroupBy(field => field.Row))
+        {
+            if (row.Select(field => field.RowGap).Distinct().Count() != 1) return false;
+            var end = 0;
+            var order = 0;
+            foreach (var field in row.OrderBy(field => field.Start))
+            {
+                if (field.Start < end || field.Order != ++order) return false;
+                end = field.Start + field.Width;
+            }
+        }
+        return true;
+    }
+}

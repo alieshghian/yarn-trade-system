@@ -116,9 +116,9 @@
             <div class="col-md-3"><label asp-for="Input.RawWidthCm" class="form-label">عرض خام (سانتی‌متر)</label><input asp-for="Input.RawWidthCm" type="number" step="any" class="form-control" /></div>
             <div class="col-md-3"><label asp-for="Input.WeftPerCm" class="form-label">تراکم پود در سانتی‌متر</label><input asp-for="Input.WeftPerCm" type="number" step="any" class="form-control" /></div>
             <div class="col-md-3"><label asp-for="Input.PickExtraCm" class="form-label">اضافه‌طول هر پود (سانتی‌متر)</label><input asp-for="Input.PickExtraCm" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3"><label asp-for="Input.WarpExtraPercent" class="form-label">اضافه‌طول عمومی تار ٪</label><input asp-for="Input.WarpExtraPercent" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3"><label asp-for="Input.WarpWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ تار ٪</label><input asp-for="Input.WarpWastePercent" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3"><label asp-for="Input.WeftWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ پود ٪</label><input asp-for="Input.WeftWastePercent" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WarpExtraPercent" class="form-label">اضافه‌طول عمومی تار ٪</label><input asp-for="Input.WarpExtraPercent" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WarpWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ تار ٪</label><input asp-for="Input.WarpWastePercent" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WeftWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ پود ٪</label><input asp-for="Input.WeftWastePercent" type="number" step="any" class="form-control" /></div>
             <div class="col-md-2"><label asp-for="Input.CycleCapacity" class="form-label">ظرفیت سیکل پود</label><input asp-for="Input.CycleCapacity" type="number" min="1" max="12" class="form-control" /></div>
             <div class="col-md-2"><label asp-for="Input.StartPick" class="form-label">شروع سیکل</label><input asp-for="Input.StartPick" type="number" min="1" max="12" class="form-control" /></div>
             <div class="col-12" data-layout-control="production-beams" data-layout-label="چله‌ها">

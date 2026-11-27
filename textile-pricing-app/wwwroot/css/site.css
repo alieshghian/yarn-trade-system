@@ -4924,9 +4924,15 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 }
 .record-editor-heading h2 { margin: 0; }
 .record-editor-heading > div { display: flex; gap: 6px; }
-.record-editor-heading button, .form-appearance button, .layout-toolbar button {
+.record-editor-heading button, .form-appearance button {
     min-height: 33px; padding: 4px 9px; border: 1px solid #cfddec; border-radius: 6px; background: #f0f5fc; color: #235288;
 }
+.record-editor-surface .layout-toolbar :is(button, select, input[type=number]) {
+    border: 1px solid #cbdcd8; border-radius: 7px; background: #fff; color: #142b40;
+}
+.record-editor-surface .layout-toolbar button { background: #076a61; color: #fff; font-weight: 650; }
+.record-editor-surface .layout-toolbar button.quiet { background: #e8f2ef; color: #235a54; font-weight: 400; }
+.record-editor-surface .layout-toolbar button:disabled { opacity: .5; }
 .record-editor-heading .form-gear { display: grid; place-items: center; width: 38px; padding: 0; }
 .record-editor-surface.record-editor-expanded {
     position: fixed; inset: 10px 10px 77px; z-index: 20; padding: 14px; border-radius: 9px; overflow: auto;

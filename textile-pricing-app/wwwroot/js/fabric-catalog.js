@@ -206,7 +206,7 @@ export function attachFabricCatalog(surface, results, caller) {
             if (!catalogEditor) {
                 const focused = document.activeElement;
                 catalogEditor = mountRecordEditor(surface.querySelector(".record-workbench-editor"),
-                    productForm.dataset.preferencesKey, [3, 2], entry);
+                    productForm.dataset.preferencesKey, [3, 2], entry, "fabric-catalog");
                 if (focused instanceof HTMLElement && surface.contains(focused)) focused.focus({ preventScroll: true });
             }
             if (!catalogGrid) {

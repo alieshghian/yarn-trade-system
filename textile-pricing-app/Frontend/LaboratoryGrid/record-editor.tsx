@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { FormAppearance, appearanceColor, foregroundFor, type FormAppearanceValue } from './exora/FormAppearance'
-import { LayoutDesigner, LayoutField, LayoutGrid } from './exora/FormLayout'
+import { LayoutDesigner, LayoutField, LayoutGrid, useFormLayout } from './exora/FormLayout'
 import type { Layout } from './exora/layoutGeometry'
 
 const defaultAppearance = { fontSize: 14 }
@@ -19,12 +19,12 @@ function FieldContent({ node }: { node: HTMLElement }) {
   return <div ref={slot} />
 }
 
-function RecordEditor({ fields, title, titleId, storage, defaults, entry }: {
-  fields: Field[]; title: string; titleId: string; storage: string; defaults: Layout; entry: boolean
+function RecordEditor({ fields, title, titleId, storage, defaults, entry, layoutId }: {
+  fields: Field[]; title: string; titleId: string; storage: string; defaults: Layout; entry: boolean; layoutId: string
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const [appearance, setAppearance] = useState(() => readSetting<FormAppearanceValue>(storage + '.appearance', defaultAppearance))
-  const [layout, setLayout] = useState(() => readSetting<Layout | undefined>(storage + '.layout', undefined))
+  const layout = useFormLayout(layoutId, storage)
   const [design, setDesign] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const panelColor = appearanceColor(appearance, 'panelColor')
@@ -32,11 +32,6 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry }: {
   function changeAppearance(next: FormAppearanceValue) {
     try { localStorage.setItem(storage + '.appearance', JSON.stringify(next)) } catch { /* Apply for this session. */ }
     setAppearance(next)
-  }
-  async function writeLayout(next?: Layout) {
-    if (next) localStorage.setItem(storage + '.layout', JSON.stringify(next))
-    else localStorage.removeItem(storage + '.layout')
-    setLayout(next)
   }
   return <div ref={panel} className={'record-editor-surface' + (expanded ? ' record-editor-expanded' : '')}
     data-no-f3={design || undefined} data-layout-editing={design || undefined} data-record-mode={entry ? 'entry' : 'browse'} data-form-font={appearance.font ?? 'default'}
@@ -55,13 +50,13 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry }: {
         <button type="button" className="quiet" onClick={() => setExpanded(value => !value)}
           aria-pressed={expanded}>{expanded ? 'بازگردانی' : 'بزرگ‌نمایی'}</button>
         <FormAppearance appearance={appearance} change={changeAppearance} reset={() => changeAppearance(defaultAppearance)}
-          layout={{ open: () => setDesign(true), loaded: true, error: '' }} />
+          layout={layout.canPublish || layout.error ? { open: () => setDesign(true), loaded: layout.loaded, error: layout.error } : undefined} />
       </div>
     </header>
-    <LayoutDesigner root={panel} effective={layout ?? defaults} defaults={defaults} canReset={Boolean(layout)}
-      editing={design} fieldWidth={230} close={() => setDesign(false)} write={writeLayout}>
+    <LayoutDesigner root={panel} effective={layout.effective ?? defaults} storage={storage}
+      editing={design} fieldWidth={230} close={() => setDesign(false)} write={layout.write}>
       <LayoutGrid className="record-workbench-fields">
-        {fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label}>
+        {fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label} hideable={field.node.hasAttribute('data-layout-hideable')}>
           <FieldContent node={field.node} />
         </LayoutField>)}
       </LayoutGrid>
@@ -69,7 +64,7 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry }: {
   </div>
 }
 
-export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: number[], entry: boolean) {
+export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: number[], entry: boolean, layoutId: string) {
   const title = host.querySelector('h2')!
   const source = host.querySelector<HTMLElement>('[data-record-fields]')!
   const fields = [...source.children].flatMap(node => {
@@ -94,7 +89,7 @@ export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: 
   source.remove()
   const root = createRoot(rootHost)
   const render = (editing: boolean) => flushSync(() => root.render(<RecordEditor
-    fields={fields} title={title.textContent ?? ''} titleId={title.id} storage={storage} defaults={defaults} entry={editing}
+    fields={fields} title={title.textContent ?? ''} titleId={title.id} storage={storage} defaults={defaults} entry={editing} layoutId={layoutId}
   />))
   render(entry)
   return { render }
