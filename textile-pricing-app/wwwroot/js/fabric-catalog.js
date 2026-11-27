@@ -1,9 +1,48 @@
 import { attachRecordWorkbench } from "./record-workbench.js";
 
+export async function queryFabricGrid(form, query, signal) {
+    const response = await fetch(form.dataset.fabricGridUrl, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            RequestVerificationToken: form.elements.namedItem("__RequestVerificationToken").value
+        },
+        body: JSON.stringify(query),
+        signal
+    });
+    if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
+        throw new Error("دریافت فهرست پارچه‌ها انجام نشد.");
+    return response.json();
+}
+
+export function makeFabricOption(row) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.id = "production-catalog-option-" + row.id;
+    option.tabIndex = -1;
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    Object.assign(option.dataset, {
+        productId: row.id, productCode: row.code,
+        name: row.name, group: row.group, type: row.type, typeLabel: row.typeLabel, unit: row.unit
+    });
+    const label = document.createElement("span");
+    label.textContent = row.name + " · " + row.code;
+    const group = document.createElement("small");
+    group.textContent = row.group;
+    label.append(group);
+    const check = document.createElement("span");
+    check.textContent = "✓";
+    check.setAttribute("data-catalog-check", "");
+    check.setAttribute("aria-hidden", "true");
+    option.replaceChildren(label, check);
+    return option;
+}
+
 export function attachFabricCatalog(surface, results, caller) {
     const modal = surface instanceof HTMLDialogElement;
     const embeddedPage = !modal && document.body.classList.contains("app-embedded") && window.parent !== window;
-    const options = () => [...results.querySelectorAll("[data-product-id]")];
+    const options = () => results ? [...results.querySelectorAll("[data-product-id]")] : [];
     const productForm = surface.querySelector("#production-catalog-form");
     const canEdit = productForm.dataset.catalogCanEdit === "true";
     const error = surface.querySelector("#production-catalog-error");
@@ -24,12 +63,15 @@ export function attachFabricCatalog(surface, results, caller) {
     let gridInitialization;
     let gridReset = 0;
     let gridSelection = null;
+    let selectedRecord = null;
+    let pinnedId = null;
+    let focusRequest;
     let entry = false;
     let busy = false;
 
     const workbench = attachRecordWorkbench(productForm, {
         new: () => startEntry(),
-        "copy-last": () => startEntry(latestOption()),
+        "copy-last": copyLatest,
         "copy-selected": () => startEntry(selectedOption()),
         edit: () => startEntry(selectedOption(), true),
         delete: deleteSelected,
@@ -40,32 +82,56 @@ export function attachFabricCatalog(surface, results, caller) {
     const language = productForm.querySelector("[data-record-name-language]");
     if (language) setupCatalogTyping(productForm.elements.namedItem("Catalog.Name"), language);
 
-    function latestOption() {
-        return options().reduce((latest, option) =>
-            !latest || Number(option.dataset.productId) > Number(latest.dataset.productId) ? option : latest, null);
+    function optionFromRow(row) {
+        return { dataset: {
+            productId: String(row.id), productCode: row.code, name: row.name, group: row.group,
+            type: row.type, typeLabel: row.typeLabel, unit: row.unit
+        } };
     }
 
-    const selectedOption = () => options().find(option => option.dataset.productId === gridSelection);
+    async function remoteQuery(query, signal) {
+        const includeFocus = !query.search && !query.optionsColumn && !Object.keys(query.filters).length && !query.sort.length;
+        const page = await queryFabricGrid(productForm, { ...query, focusId: includeFocus ? pinnedId : null }, signal);
+        return { ...page, items: page.items.map(row => ({ id: String(row.id), option: optionFromRow(row) })) };
+    }
+
+    async function copyLatest() {
+        if (!canEdit || busy || entry) return;
+        busy = true;
+        updateActions();
+        try {
+            const { items } = await queryFabricGrid(productForm, { pageSize: 1 });
+            busy = false;
+            if (items[0]) startEntry(optionFromRow(items[0]));
+        } catch {
+            error.textContent = "دریافت آخرین پارچه انجام نشد.";
+        } finally {
+            busy = false;
+            updateActions();
+        }
+    }
+
+    const selectedOption = () => selectedRecord?.dataset.productId === gridSelection ? selectedRecord : null;
 
     function updateActions() {
         workbench.setMode(entry ? "entry" : "browse");
+        const choice = actionButtons.get("choose");
+        if (choice) choice.disabled = busy || entry || !selectedOption();
         if (!canEdit) return;
         submit.disabled = busy || !entry;
         actionButtons.get("new").disabled = busy;
         actionButtons.get("cancel").disabled = busy;
-        actionButtons.get("copy-last").disabled = busy || !latestOption();
+        actionButtons.get("copy-last").disabled = busy;
         actionButtons.get("copy-selected").disabled = busy || !gridSelection;
         actionButtons.get("edit").disabled = busy || !gridSelection;
         actionButtons.get("delete").disabled = busy || !gridSelection;
-        const choice = actionButtons.get("choose");
-        if (choice) choice.disabled = busy || entry || !gridSelection;
     }
 
     function returnSelection() {
         const option = selectedOption();
         if (!caller || entry || busy || !option) return;
         surface.close();
-        caller.choose(option);
+        caller.choose(options().find(item => item.dataset.productId === gridSelection) ?? option);
     }
 
     function showFields(option, edit = false) {
@@ -116,15 +182,19 @@ export function attachFabricCatalog(surface, results, caller) {
     }
 
     function renderGrid(focusSelection = false) {
-        const rows = options().map(option => ({ id: option.dataset.productId, option }));
-        catalogGrid?.render(rows, gridSelection, gridReset, focusSelection ? gridReset : undefined);
+        if (focusSelection) focusRequest = gridReset;
+        catalogGrid?.render(gridSelection, gridReset, focusRequest);
     }
 
     async function open(create = false) {
         if (modal && surface.open) return;
         caller?.beforeOpen();
         error.textContent = "";
-        gridSelection = caller?.selectedId() || latestOption()?.dataset.productId || null;
+        gridSelection = caller?.selectedId() || null;
+        selectedRecord = options().find(option => option.dataset.productId === gridSelection) ?? null;
+        pinnedId = gridSelection ? Number(gridSelection) : null;
+        if (catalogGrid) gridReset++;
+        focusRequest = undefined;
         if (modal) surface.showModal();
         if (create) startEntry();
         else browse();
@@ -143,9 +213,10 @@ export function attachFabricCatalog(surface, results, caller) {
                 grid.textContent = "";
                 catalogGrid = mountLaboratoryGrid(grid, columns, caller ? returnSelection : undefined, row => {
                     gridSelection = row?.id ?? null;
+                    selectedRecord = row?.option ?? null;
                     if (!entry) showFields(selectedOption());
                     updateActions();
-                });
+                }, remoteQuery);
             }
             renderGrid();
         } catch {
@@ -195,28 +266,12 @@ export function attachFabricCatalog(surface, results, caller) {
                 return;
             }
             const existing = options().find(option => option.dataset.productId === String(data.id));
-            const option = existing ?? document.createElement("button");
-            option.type = "button";
-            option.id = "production-catalog-option-" + data.id;
-            option.tabIndex = -1;
-            option.setAttribute("role", "option");
-            option.setAttribute("aria-selected", "false");
-            Object.assign(option.dataset, {
-                productId: data.id, productCode: data.code,
-                name: data.name, group: data.group, type: data.type, typeLabel: data.typeLabel, unit: data.unit
-            });
-            const label = document.createElement("span");
-            label.textContent = data.name + " · " + data.code;
-            const group = document.createElement("small");
-            group.textContent = data.group;
-            label.append(group);
-            const check = document.createElement("span");
-            check.textContent = "✓";
-            check.setAttribute("data-catalog-check", "");
-            check.setAttribute("aria-hidden", "true");
-            option.replaceChildren(label, check);
-            if (!existing) results.prepend(option);
+            const option = makeFabricOption(data);
+            if (existing) existing.replaceWith(option);
+            else results?.prepend(option);
             gridSelection = option.dataset.productId;
+            selectedRecord = option;
+            pinnedId = Number(gridSelection);
             gridReset++;
             browse();
             renderGrid(true);
@@ -246,9 +301,13 @@ export function attachFabricCatalog(surface, results, caller) {
                 error.textContent = outcome.error || "حذف کالا انجام نشد.";
                 return;
             }
-            option.remove();
+            options().find(item => item.dataset.productId === gridSelection)?.remove();
             caller?.removed(option);
-            gridSelection = latestOption()?.dataset.productId || null;
+            gridSelection = null;
+            selectedRecord = null;
+            pinnedId = null;
+            gridReset++;
+            focusRequest = undefined;
             browse();
             renderGrid();
             if (embeddedPage) window.parent.postMessage({ type: "app-data-changed" }, window.location.origin);
@@ -323,4 +382,4 @@ export function setupCatalogTyping(input, button) {
 }
 
 const catalogPage = document.querySelector("#fabric-catalog-page");
-if (catalogPage) attachFabricCatalog(catalogPage, document.querySelector("#fabric-catalog-products")).open();
+if (catalogPage) attachFabricCatalog(catalogPage).open();

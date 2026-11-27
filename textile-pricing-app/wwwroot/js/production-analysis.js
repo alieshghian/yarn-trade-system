@@ -1,4 +1,4 @@
-import { attachFabricCatalog, setupCatalogTyping } from "./fabric-catalog.js";
+import { attachFabricCatalog, makeFabricOption, queryFabricGrid, setupCatalogTyping } from "./fabric-catalog.js";
 
 (() => {
     const form = document.querySelector("#production-estimate");
@@ -100,7 +100,7 @@ import { attachFabricCatalog, setupCatalogTyping } from "./fabric-catalog.js";
                     throw new Error("preview response");
                 }
                 display(await response.json());
-            } catch (error) {
+            } catch {
                 if (error.name !== "AbortError") result.textContent = "محاسبهٔ پیش‌نمایش در دسترس نیست.";
             }
         }, 220);
@@ -151,15 +151,14 @@ import { attachFabricCatalog, setupCatalogTyping } from "./fabric-catalog.js";
         const empty = results.querySelector("[data-catalog-empty]");
         const selected = form.elements.namedItem("Input.ExistingProductId");
         const options = () => [...results.querySelectorAll("[data-product-id]")];
-        const normalize = value => value.normalize("NFKC")
-            .replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[آأإٱ]/g, "ا")
-            .replace(/[\u200c\u200d]/g, " ").replace(/ـ/g, "").replace(/[\u200e\u200f\u061c]/g, "")
-            .replace(/[\u06f0-\u06f9]/g, digit => String(digit.charCodeAt(0) - 0x06f0))
-            .replace(/[\u0660-\u0669]/g, digit => String(digit.charCodeAt(0) - 0x0660))
-            .toLocaleUpperCase().trim().replace(/\s+/g, " ");
         const isOpen = () => popup.matches(":popover-open");
         let visible = [];
         let active = -1;
+        let queryController;
+        let queryTimer;
+        let page = 0;
+        let total = 0;
+        let loading = false;
 
         function highlight(index) {
             visible[active]?.removeAttribute("data-highlighted");
@@ -174,19 +173,59 @@ import { attachFabricCatalog, setupCatalogTyping } from "./fabric-catalog.js";
             }
         }
 
-        function filter() {
-            const terms = normalize(search.value).split(" ").filter(Boolean);
-            highlight(-1);
-            visible = options().filter(option => {
-                const { name, productCode, group } = option.dataset;
-                const haystack = normalize([name, productCode, group].join(" "));
-                option.hidden = !terms.every(term => haystack.includes(term));
-                return !option.hidden;
-            });
-            empty.hidden = visible.length > 0;
-            const current = visible.findIndex(option => option.dataset.productId === selected.value);
-            highlight(current < 0 && visible.length ? 0 : current);
+        async function loadOptions(controller) {
+            if (loading || !isOpen()) return;
+            loading = true;
+            empty.hidden = page > 0;
+            empty.textContent = "در حال بارگذاری پارچه‌ها…";
+            try {
+                const response = await queryFabricGrid(form, {
+                    page: page + 1, pageSize: 30, search: search.value.trim(), searchMode: "contains",
+                    focusId: search.value.trim() ? null : Number(selected.value) || null
+                }, controller.signal);
+                if (controller.signal.aborted) return;
+                page = response.page;
+                total = response.total;
+                for (const row of response.items) {
+                    const option = makeFabricOption(row);
+                    option.setAttribute("aria-selected", String(option.dataset.productId === selected.value));
+                    empty.before(option);
+                    visible.push(option);
+                }
+                empty.hidden = visible.length > 0;
+                empty.textContent = "کالایی پیدا نشد.";
+                if (active < 0 && visible.length) highlight(0);
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    empty.textContent = "دریافت پارچه‌ها انجام نشد.";
+                    empty.hidden = false;
+                }
+            } finally {
+                if (!controller.signal.aborted) loading = false;
+            }
         }
+
+        function filter(immediate = false) {
+            queryController?.abort();
+            clearTimeout(queryTimer);
+            queryController = new AbortController();
+            const controller = queryController;
+            highlight(-1);
+            options().forEach(option => option.remove());
+            visible = [];
+            page = 0;
+            total = 0;
+            loading = false;
+            empty.textContent = "در حال بارگذاری پارچه‌ها…";
+            empty.hidden = false;
+            if (immediate) void loadOptions(controller);
+            else queryTimer = setTimeout(() => void loadOptions(controller), 200);
+        }
+
+        results.addEventListener("scroll", () => {
+            if (page && visible.length < total && results.scrollHeight - results.scrollTop - results.clientHeight < 80)
+                void loadOptions(queryController);
+        });
 
         function position() {
             const rect = trigger.getBoundingClientRect();
@@ -210,10 +249,12 @@ import { attachFabricCatalog, setupCatalogTyping } from "./fabric-catalog.js";
             position();
             popup.showPopover();
             search.focus({ preventScroll: true });
-            filter();
+            filter(true);
         }
 
         function close(restoreFocus) {
+            queryController?.abort();
+            clearTimeout(queryTimer);
             if (isOpen()) popup.hidePopover();
             if (restoreFocus) trigger.focus({ preventScroll: true });
         }
@@ -241,6 +282,10 @@ import { attachFabricCatalog, setupCatalogTyping } from "./fabric-catalog.js";
             else open();
         });
         popup.addEventListener("toggle", () => {
+            if (!isOpen()) {
+                queryController?.abort();
+                clearTimeout(queryTimer);
+            }
             trigger.setAttribute("aria-expanded", String(isOpen()));
             search.setAttribute("aria-expanded", String(isOpen()));
         });

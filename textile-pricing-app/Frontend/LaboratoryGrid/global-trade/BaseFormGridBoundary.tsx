@@ -155,11 +155,16 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     return () => window.clearTimeout(timer)
   }, [searchDraft, searchMode, reverseSearch])
   const queryKey = virtualQueryKey({ scope: remoteQueryScope, searchQuery, filters, sort: sort ?? [], language, resetRequest })
+  const lastRemoteReset = useRef<number | undefined>(undefined)
   useLayoutEffect(() => {
     if (!remoteQuery) { setRemoteCache(undefined); return }
     const cache = new VirtualPageCache<Row>(queryKey, (page, signal) => remoteQuery({ page, pageSize: VIRTUAL_PAGE_SIZE, search: searchQuery.text, searchMode: searchQuery.mode, reverseSearch: searchQuery.reverse, filters, sort: sort ?? [], language }, signal))
     const unsubscribe = cache.subscribe(() => setCacheRevision(value => value + 1))
-    setRemoteCache(cache); setSelectedRow(selectedRowId??null); setSelectedCells([]); setSelectionAnchor(null); setCellMenu(null); onRowSelectionChange?.(null)
+    const hasQuery = searchQuery.text || Object.keys(filters).length || sort?.length
+    const requestedRow = !hasQuery && lastRemoteReset.current !== resetRequest ? selectedRowId : undefined
+    if (!hasQuery) lastRemoteReset.current = resetRequest
+    setRemoteCache(cache); setSelectedRow(requestedRow ?? null); setSelectedCells([]); setSelectionAnchor(null); setCellMenu(null)
+    if (!requestedRow && lastRemoteReset.current === resetRequest) onRowSelectionChange?.(null)
     selectedIndex.current = null; pendingNavigation.current = null
     // A command awaiting results from the previous query must not replay here.
     lastNavigationSequence.current = navigationRequest?.sequence
@@ -235,8 +240,9 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
   useEffect(() => {
     if (focusSelectedRowRequest === undefined || focusedSelection.current === focusSelectedRowRequest ||
         !selectedRowId || selectedRow !== selectedRowId) return
-    const index = filtered.findIndex(row => String((row as { id?: unknown }).id ?? '') === selectedRowId)
-    if (index < 0) return
+    const index = remoteQuery ? selectedIndex.current :
+      filtered.findIndex(row => String((row as { id?: unknown }).id ?? '') === selectedRowId)
+    if (index === null || index < 0) return
     const frame = requestAnimationFrame(() => {
       const row = tableWrap.current?.querySelector<HTMLElement>(`tbody tr[data-row-index="${index}"][aria-selected="true"]`)
       if (!row) return
@@ -246,7 +252,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
       focusedSelection.current = focusSelectedRowRequest
     })
     return () => cancelAnimationFrame(frame)
-  }, [focusSelectedRowRequest, selectedRow, selectedRowId, filtered, revealNavigationRow])
+  }, [focusSelectedRowRequest, selectedRow, selectedRowId, filtered, activeCache, cacheRevision, remoteQuery, revealNavigationRow])
   useEffect(() => {
     if (!navigationRequest || navigationRequest.sequence === lastNavigationSequence.current || !total) return
     lastNavigationSequence.current = navigationRequest.sequence
@@ -287,9 +293,9 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     measure()
     return () => observer.disconnect()
   }, [remoteQuery, activeCache, rowHeight, range.start, appearanceStyle])
-  const loadFilterValues = useCallback(async (columnId: string, query: string): Promise<{ values: GridValue[], colors?: (string | null)[] }> => {
+  const loadFilterValues = useCallback(async (columnId: string, query: string, signal: AbortSignal): Promise<{ values: GridValue[], colors?: (string | null)[] }> => {
     if (!remoteQuery) return { values: [] }
-    const result = await remoteQuery({ page, pageSize: 100, search: searchQuery.text, searchMode: searchQuery.mode, reverseSearch: searchQuery.reverse, filters, sort: sort ?? [], optionsColumn: columnId, optionsSearch: query })
+    const result = await remoteQuery({ page, pageSize: 100, search: searchQuery.text, searchMode: searchQuery.mode, reverseSearch: searchQuery.reverse, filters, sort: sort ?? [], optionsColumn: columnId, optionsSearch: query }, signal)
     return { values: result.filterValues ?? [], colors: result.colorValues }
   }, [remoteQuery, page, searchQuery, filters, sort])
   const selectAllVisibleGridCells = () => {
@@ -704,7 +710,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
       if ((event.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable="true"],thead')) return
       event.preventDefault(); event.stopPropagation()
       if (!total) return
-      if (event.key === 'Enter') { const row = filtered.find((item, index) => String((item as { id?: unknown }).id ?? index) === selectedRow); if (row) onRowDoubleClick?.(row); return }
+      if (event.key === 'Enter') { const row = remoteQuery && selectedIndex.current !== null ? activeCache?.row(selectedIndex.current) : filtered.find((item, index) => String((item as { id?: unknown }).id ?? index) === selectedRow); if (row) onRowDoubleClick?.(row); return }
       const currentIndex = remoteQuery ? selectedIndex.current : filtered.findIndex((row, index) => String((row as { id?: unknown }).id ?? index) === selectedRow)
       const anchor = pendingNavigation.current?.index ?? (currentIndex === null || currentIndex < 0 ? null : currentIndex)
       const index = anchor === null ? (event.key === 'ArrowDown' ? 0 : total - 1) : Math.max(0, Math.min(total - 1, anchor + (event.key === 'ArrowDown' ? 1 : -1)))
@@ -722,7 +728,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
           <thead ref={tableHeader} tabIndex={resizeHeader ? 0 : undefined} aria-label={resizeHeader ? (fa ? 'تغییر ارتفاع سرستون: با موس لبهٔ پایین را بکشید؛ بالا و پایین ارتفاع و چپ و راست عرض ستون را تغییر می‌دهند.' : 'Resize the header: drag its bottom edge; arrows change height or column width.') : undefined} style={resizeHeader ? { height: operationalResizeAllowed && !designerMode ? personalLayout?.headerHeight ?? designerHeaderHeight : designerHeaderHeight } : undefined} onPointerDown={startHeaderHeightResize} onPointerMove={moveHeaderHeightResize} onPointerUp={endHeaderHeightResize} onPointerCancel={endHeaderHeightResize} onKeyDown={handleDesignerHeaderKeys}><tr style={resizeHeader ? { height: operationalResizeAllowed && !designerMode ? personalLayout?.headerHeight ?? designerHeaderHeight : designerHeaderHeight } : undefined}>{visible.map(column => {
             const style = designerHeaderStyles?.[column.id]
             const decoration = [style?.underline ? 'underline' : '', style?.strikeThrough ? 'line-through' : ''].filter(Boolean).join(' ')
-            return entryMode ? <th key={column.id} data-column={column.id} style={{backgroundColor:style?.backgroundColor,color:style?.textColor,fontSize:style?.fontSize,fontWeight:style?.bold?700:undefined}} onClick={designerMode?event=>{event.stopPropagation();onDesignerColumnSelect?.(column.id,event.ctrlKey||event.metaKey)}:undefined} onContextMenu={designerMode?event=>{event.preventDefault();onDesignerContextMenu?.('header',column.id,event.clientX,event.clientY,event.ctrlKey||event.metaKey)}:undefined}>{column.label}<span className="base-grid-resizer" onPointerDown={event=>resize(column.id,event)}/></th> : <ExcelGridColumnHeader key={column.id} column={column} rows={filtered} locale={language} language={language} direction={fa ? 'rtl' : 'ltr'} filter={filters[column.id]} sort={sort} filterPopupFontSize={filterPopupFontSize} onSort={readOnly ? () => undefined : setSort} loadFilterValues={remoteQuery ? query => loadFilterValues(column.id, query) : undefined} onApplyFilter={readOnly ? () => undefined : filter => applyFilter(column.id, filter)} titleProps={{ style: { textAlign:style?.textAlign, width:'100%', fontWeight: style?.bold === undefined ? undefined : style.bold ? 700 : 400, fontStyle: style?.italic === undefined ? undefined : style.italic ? 'italic' : 'normal', textDecorationLine: decoration || undefined, textDecorationStyle: style?.underline === 'double' ? 'double' : undefined, verticalAlign: style?.script === 'superscript' ? 'super' : style?.script === 'subscript' ? 'sub' : undefined, color: style?.textColor, fontFamily: style?.fontFamily ? gridFontFamily(style.fontFamily) : undefined, fontSize: style?.fontSize ? `${style.script ? style.fontSize * 0.75 : style.fontSize}px` : undefined } }} thProps={{ 'data-column': column.id, className: [sort?.some(item => item.id === column.id) ? 'is-sorted' : '', designerMode && designerSelectedColumnIds.includes(column.id) ? 'is-designer-column-selected' : ''].filter(Boolean).join(' ') || undefined, title: designerMode ? (fa ? 'برای انتخاب چند ستون Ctrl یا Command را نگه دارید و سرستون را کلیک کنید.' : 'Ctrl/Command-click headers to select multiple columns.') : undefined, style: { '--lab-header-bg': style?.backgroundColor, '--lab-header-text': style?.textColor, borderColor: style?.borderColor, verticalAlign: style?.verticalTextAlign === 'center' ? 'middle' : style?.verticalTextAlign } as CSSProperties, onClickCapture: designerMode ? event => { const target=event.target as HTMLElement;if(target.closest('.header-height-handle'))return; event.preventDefault(); event.stopPropagation(); onDesignerColumnSelect?.(column.id, event.ctrlKey || event.metaKey) } : undefined, onContextMenu: designerMode ? event => { event.preventDefault(); event.stopPropagation(); onDesignerContextMenu?.('header', column.id, event.clientX, event.clientY, event.ctrlKey || event.metaKey) } : undefined }} resizer={readOnly && !designerMode && !operationalResizeAllowed ? undefined : <><span className="base-grid-resizer" onPointerDown={event => resize(column.id, event)} />{resizeHeader&&<span className="header-height-handle" role="separator" aria-label={fa ? 'تغییر ارتفاع سرستون با موس' : 'Resize table header'} onPointerDown={startHeaderHeightResize}/>}</>} />
+            return entryMode ? <th key={column.id} data-column={column.id} style={{backgroundColor:style?.backgroundColor,color:style?.textColor,fontSize:style?.fontSize,fontWeight:style?.bold?700:undefined}} onClick={designerMode?event=>{event.stopPropagation();onDesignerColumnSelect?.(column.id,event.ctrlKey||event.metaKey)}:undefined} onContextMenu={designerMode?event=>{event.preventDefault();onDesignerContextMenu?.('header',column.id,event.clientX,event.clientY,event.ctrlKey||event.metaKey)}:undefined}>{column.label}<span className="base-grid-resizer" onPointerDown={event=>resize(column.id,event)}/></th> : <ExcelGridColumnHeader key={column.id} column={column} rows={filtered} locale={language} language={language} direction={fa ? 'rtl' : 'ltr'} filter={filters[column.id]} sort={sort} filterPopupFontSize={filterPopupFontSize} onSort={readOnly ? () => undefined : setSort} loadFilterValues={remoteQuery ? (query, signal) => loadFilterValues(column.id, query, signal) : undefined} onApplyFilter={readOnly ? () => undefined : filter => applyFilter(column.id, filter)} titleProps={{ style: { textAlign:style?.textAlign, width:'100%', fontWeight: style?.bold === undefined ? undefined : style.bold ? 700 : 400, fontStyle: style?.italic === undefined ? undefined : style.italic ? 'italic' : 'normal', textDecorationLine: decoration || undefined, textDecorationStyle: style?.underline === 'double' ? 'double' : undefined, verticalAlign: style?.script === 'superscript' ? 'super' : style?.script === 'subscript' ? 'sub' : undefined, color: style?.textColor, fontFamily: style?.fontFamily ? gridFontFamily(style.fontFamily) : undefined, fontSize: style?.fontSize ? `${style.script ? style.fontSize * 0.75 : style.fontSize}px` : undefined } }} thProps={{ 'data-column': column.id, className: [sort?.some(item => item.id === column.id) ? 'is-sorted' : '', designerMode && designerSelectedColumnIds.includes(column.id) ? 'is-designer-column-selected' : ''].filter(Boolean).join(' ') || undefined, title: designerMode ? (fa ? 'برای انتخاب چند ستون Ctrl یا Command را نگه دارید و سرستون را کلیک کنید.' : 'Ctrl/Command-click headers to select multiple columns.') : undefined, style: { '--lab-header-bg': style?.backgroundColor, '--lab-header-text': style?.textColor, borderColor: style?.borderColor, verticalAlign: style?.verticalTextAlign === 'center' ? 'middle' : style?.verticalTextAlign } as CSSProperties, onClickCapture: designerMode ? event => { const target=event.target as HTMLElement;if(target.closest('.header-height-handle'))return; event.preventDefault(); event.stopPropagation(); onDesignerColumnSelect?.(column.id, event.ctrlKey || event.metaKey) } : undefined, onContextMenu: designerMode ? event => { event.preventDefault(); event.stopPropagation(); onDesignerContextMenu?.('header', column.id, event.clientX, event.clientY, event.ctrlKey || event.metaKey) } : undefined }} resizer={readOnly && !designerMode && !operationalResizeAllowed ? undefined : <><span className="base-grid-resizer" onPointerDown={event => resize(column.id, event)} />{resizeHeader&&<span className="header-height-handle" role="separator" aria-label={fa ? 'تغییر ارتفاع سرستون با موس' : 'Resize table header'} onPointerDown={startHeaderHeightResize}/>}</>} />
           })}</tr></thead>
           <tbody>
             {remoteQuery && range.start > 0 && <tr className="base-grid-virtual-spacer" aria-hidden="true"><td colSpan={visible.length} style={{ height: range.start * rowHeight }} /></tr>}

@@ -314,6 +314,45 @@ Run("the existing product editor retains a before-and-after log of a change to l
     Equal(recipe.Code, db.Analysis.GetById(recipe.Id)!.Code);
 });
 
+Run("fabric catalog pages, searches and filters across the full SQLite catalog", db =>
+{
+    var older = db.Analysis.Save(new()
+    {
+        Code = "GRID-2041", Name = "پارچه آبی", ProductGroupName = "GRID-GROUP", ProductType = ProductType.Lining
+    });
+    var newer = db.Analysis.Save(new()
+    {
+        Code = "GRID-2150", Name = "پارچه سفید", ProductGroupName = "GRID-GROUP", ProductType = ProductType.Laminated
+    });
+    db.Analysis.Save(new()
+    {
+        Code = "GRID-2350", Name = "پارچه بازرگانی", ProductGroupName = "GRID-GROUP", ProductType = ProductType.Commercial
+    });
+
+    var first = db.Analysis.QueryFabricCatalog(new(Search: "GRID", PageSize: 1));
+    Equal(2, first.Total);
+    Equal(newer, first.Items.Single().Id);
+    Equal(older, db.Analysis.QueryFabricCatalog(new(Search: "GRID", Page: 2, PageSize: 1)).Items.Single().Id);
+    Equal(older, db.Analysis.QueryFabricCatalog(new(Search: "۲۰۴ آبی")).Items.Single().Id);
+    Equal(older, db.Analysis.QueryFabricCatalog(new(Search: "041 آبی", SearchMode: "contains")).Items.Single().Id);
+    Equal(older, db.Analysis.QueryFabricCatalog(new(Search: "grid-2041", SearchMode: "exact")).Items.Single().Id);
+    Equal(older, db.Analysis.QueryFabricCatalog(new(Search: "GRID", Sort: [new("code", "asc")])).Items[0].Id);
+    Equal(older, db.Analysis.QueryFabricCatalog(new(FocusId: older, PageSize: 1)).Items.Single().Id);
+
+    Dictionary<string, FabricGridFilter> filters = new()
+    {
+        ["type"] = new(["string:لمینتی"], "include", null),
+        ["group"] = new(null, null, new("and", new("equals", "grid-group"), null))
+    };
+    Equal(newer, db.Analysis.QueryFabricCatalog(new(Filters: filters)).Items.Single().Id);
+    filters["type"] = new(["string:لمینتی"], "exclude", null);
+    Equal(older, db.Analysis.QueryFabricCatalog(new(Filters: filters)).Items.Single().Id);
+    filters["type"] = new([], "include", null);
+    Equal(0, db.Analysis.QueryFabricCatalog(new(Filters: filters)).Total);
+    var choices = db.Analysis.QueryFabricCatalog(new(Filters: filters, OptionsColumn: "type", OptionsSearch: "استر"));
+    Equal("آستری", choices.FilterValues!.Single());
+});
+
 Run("production catalog edit and delete preserve priced or linked products", db =>
 {
     var entry = new ProductRecipeInput { Code = "CAT-EMPTY", Name = "Shallow catalog entry", ProductType = ProductType.WeavingAndFinishing };
@@ -347,7 +386,7 @@ Run("production catalog edit and delete preserve priced or linked products", db 
     }
 });
 
-Console.WriteLine("All seven phase-zero and five phase-one regressions passed.");
+Console.WriteLine("All 13 pricing and production regressions passed.");
 
 static ProductionAnalysisInput SampleProduction(int yarnA, int yarnB) => new()
 {

@@ -4,11 +4,7 @@
 @using TextilePricingApp.Models
 @{
     ViewData["Title"] = "ثبت آنالیز تولید";
-    var currentProduct = Model.Products.FirstOrDefault(item => item.Id == Model.Input.ExistingProductId);
-    var pickerRows = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
-    {
-        ["SelectedCatalogId"] = currentProduct?.Id
-    };
+    var currentProduct = Model.CurrentProduct;
     string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
     string BeamLabel(ProductionBeamSlot slot) => slot switch {
         ProductionBeamSlot.Upper => "چلهٔ بالا", ProductionBeamSlot.Lower => "چلهٔ پایین", _ => "چلهٔ تکی"
@@ -39,7 +35,7 @@
             <a asp-page="/ProductionAnalysis" class="btn btn-outline-secondary text-nowrap">ثبت جدید</a>
         </form>
     }
-    <form method="post" asp-page-handler="Save" id="production-estimate" class="card shadow-sm p-4" data-editable="@(Model.CanEdit ? "true" : "false")">
+    <form method="post" asp-page-handler="Save" id="production-estimate" class="card shadow-sm p-4" data-fabric-grid-url="@Url.Page("/FabricCatalog", "Grid")" data-editable="@(Model.CanEdit ? "true" : "false")">
         <input type="hidden" asp-for="Input.DraftProductId" />
         <input type="hidden" asp-for="Input.BaseVersion" />
         <div asp-validation-summary="All" class="text-danger"></div>
@@ -64,10 +60,6 @@
                                         aria-label="تغییر زبان تایپ به EN">EN</button>
                             </div>
                             <div id="production-catalog-options" class="production-lookup-results" role="listbox" aria-label="کالاها">
-                            @foreach (var product in Model.Products)
-                            {
-                                <partial name="_FabricCatalogProduct" model="product" view-data="pickerRows" />
-                            }
                                 <p data-catalog-empty role="status" hidden>کالایی پیدا نشد.</p>
                             </div>
                             <div class="production-lookup-actions">

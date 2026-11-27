@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { useState, type ReactNode } from 'react'
 import { BaseFormGridBoundary, type GridColumn } from './global-trade/BaseFormGridBoundary'
 import { OperationalGridCustomizationContext, type OperationalGridLayout } from './global-trade/operationalGridCustomization'
+import type { GridPage, GridQuery } from './global-trade/excelGrid'
 import './global-trade/grid-theme.css'
 export { mountRecordEditor } from './record-editor'
 
@@ -24,14 +25,18 @@ export function mountLaboratoryGrid<Row>(
   host: HTMLElement,
   columns: GridColumn<Row>[],
   onChoose: (() => void) | undefined,
-  onSelect: (row: Row | null) => void
+  onSelect: (row: Row | null) => void,
+  remoteQuery: (query: GridQuery, signal?: AbortSignal) => Promise<GridPage<Row>>
 ) {
   const root = createRoot(host)
+  const emptyRows: Row[] = []
   const storage = (host.closest('form')?.dataset.preferencesKey ?? 'pricing') + '.grid'
   return {
-    render(rows: Row[], selectedRowId: string | null, resetRequest: number, focusSelectedRowRequest?: number) {
+    render(selectedRowId: string | null, resetRequest: number, focusSelectedRowRequest?: number) {
       root.render(<TablePresentation storage={storage}><BaseFormGridBoundary
-        rows={rows}
+        rows={emptyRows}
+        remoteQuery={remoteQuery}
+        autoSelectFirstRow
         recordWorkbench
         fillViewport
         columns={columns}

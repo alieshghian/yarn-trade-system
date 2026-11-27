@@ -22,3 +22,32 @@
 .definition-bulk-status [role=alert]{color:#b3261e}
 .definition-bulk-status button{font:inherit;padding:3px 8px;border:1px solid #bc3c32;border-radius:5px;color:#a3231a;background:#fff}
 :is(.base-grid-table,.person-table) tr.bulk-delete-blocked>td{box-shadow:inset 0 2px #bc3c32,inset 0 -2px #bc3c32;background-color:#fff0ed!important}
+.excel-filter-layer {
+    position: fixed; inset: 0; width: auto; height: auto;
+    margin: 0; padding: 0; border: 0; background: transparent;
+    overflow: visible; pointer-events: none;
+}
+.excel-filter-layer > * { pointer-events: auto; }
+.shared-excel-filter-menu {
+    box-sizing: border-box;
+}
+.shared-excel-filter-menu > .filter-values {
+    min-height: 0;
+}
+.shared-excel-filter-menu > .filter-actions {
+    flex-shrink: 0;
+    padding-inline: 13px;
+}
+.shared-excel-filter-menu > .excel-filter-resize {
+    position: absolute; bottom: 0; z-index: 1; display: grid; place-items: center;
+    width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px;
+    background: transparent; color: #527870; touch-action: none;
+}
+.excel-filter-resize-left { left: 0; cursor: nesw-resize; }
+.excel-filter-resize-right { right: 0; cursor: nwse-resize; }
+.excel-filter-resize::before {
+    content: ""; width: 12px; height: 12px; transform: scaleX(var(--grip-direction, 1));
+    background: linear-gradient(135deg, transparent 46%, currentColor 48% 53%, transparent 55% 70%, currentColor 72% 77%, transparent 79%);
+}
+.excel-filter-resize-left { --grip-direction: -1; }
+.excel-filter-resize:is(:hover, :focus-visible) { background: #e3f0ed; }

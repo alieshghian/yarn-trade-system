@@ -102,7 +102,8 @@ public sealed class PermissionPageFilter : IAsyncPageFilter
         }
 
         var access = _auth.GetAccess(userId, formKey);
-        var needsEdit = !HttpMethods.IsGet(context.HttpContext.Request.Method) &&
+        var isCatalogQuery = page == "/FabricCatalog" && context.HandlerMethod?.MethodInfo.Name == "OnPostGrid";
+        var needsEdit = !isCatalogQuery && !HttpMethods.IsGet(context.HttpContext.Request.Method) &&
             !HttpMethods.IsHead(context.HttpContext.Request.Method);
         if ((needsEdit && !access.CanEdit) || (!needsEdit && !access.CanView))
         {

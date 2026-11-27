@@ -5,7 +5,7 @@ using TextilePricingApp.Models;
 
 namespace TextilePricingApp.Services;
 
-public sealed class AnalysisRepository
+public sealed partial class AnalysisRepository
 {
     private readonly string _databasePath;
     private readonly string _seedPath;
