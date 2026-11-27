@@ -407,7 +407,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             return { items: page.items, next: page.hasMore ? offset + page.items.length : null };
         },
         makeOption: row => makeFabricOption({
-            id: row.id, code: String(row.materialId), name: row.name, group: row.detail
+            id: row.id, code: row.code ?? String(row.materialId), name: row.name, group: row.detail
         }, "production-yarn-option-")
     });
 

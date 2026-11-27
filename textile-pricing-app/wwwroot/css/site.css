@@ -4766,6 +4766,8 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .assignment-relation-remove { flex: 0 0 auto; }
 .assignment-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 .assignment-actions[hidden] { display: none; }
+.yarn-definition-fields { display: grid; min-width: 0; gap: 5px; }
+.yarn-definition-fields > label:not(:first-child) { margin-top: 4px; }
 .production-code-control { position: relative; }
 .production-code-control > input { padding-inline-end: 34px; }
 .production-code-arrow {

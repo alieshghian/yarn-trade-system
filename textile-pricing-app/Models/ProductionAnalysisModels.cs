@@ -63,7 +63,7 @@ public sealed class ProductionWeftInput
 }
 
 public sealed record ProductionYarn(int Id, int MaterialId, string Name, string YarnType, YarnCountSystem CountSystem,
-    decimal Count, int Plies, bool SinglePlyCount, ProductionYarnDetails? Details = null);
+    decimal Count, int Plies, bool SinglePlyCount, ProductionYarnDetails? Details = null, string? CatalogCode = null);
 
 public sealed class ProductionYarnComponent
 {

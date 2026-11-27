@@ -19,7 +19,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public IReadOnlyDictionary<int, string> PendingYarnLabels { get; private set; } = new Dictionary<int, string>();
     public bool CanDefineYarn => access.CanEdit("Materials");
     public string YarnLabel(int? id) => id is not int key ? "" :
-        Yarns.TryGetValue(key, out var yarn) ? $"{yarn.MaterialId} — {yarn.Name}" : PendingYarnLabels.GetValueOrDefault(key, "");
+        Yarns.TryGetValue(key, out var yarn) ? $"{yarn.CatalogCode ?? yarn.MaterialId.ToString()} — {yarn.Name}" : PendingYarnLabels.GetValueOrDefault(key, "");
 
     public IActionResult OnGetYarnOptions(string? search, int offset = 0)
     {

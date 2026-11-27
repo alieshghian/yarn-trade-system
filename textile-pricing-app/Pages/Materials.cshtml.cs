@@ -19,19 +19,21 @@ public class MaterialsModel : PageModel
     private readonly SettingsRepository _settings;
     private readonly SemiFinishedMaterialService _semiFinishedMaterials;
     private readonly MaterialsPdfService _pdf;
+    private readonly IWebHostEnvironment _environment;
 
     public MaterialsModel(
         MaterialRepository materials,
         AnalysisRepository analysis,
         SettingsRepository settings,
         SemiFinishedMaterialService semiFinishedMaterials,
-        MaterialsPdfService pdf)
+        MaterialsPdfService pdf, IWebHostEnvironment environment)
     {
         _materials = materials;
         _analysis = analysis;
         _settings = settings;
         _semiFinishedMaterials = semiFinishedMaterials;
         _pdf = pdf;
+        _environment = environment;
     }
 
     [BindProperty(SupportsGet = true)]
@@ -56,6 +58,37 @@ public class MaterialsModel : PageModel
     public decimal DollarRate { get; private set; }
     public decimal PriceChangeConfirmationThresholdPercent { get; private set; }
     public string ActiveKind { get; private set; } = YarnKind;
+    public IReadOnlyDictionary<int, CatalogYarnDefinition> YarnDefinitions { get; private set; } = new Dictionary<int, CatalogYarnDefinition>();
+    public CatalogYarnDefinition YarnForm => Input.Yarn ??= new();
+    public string DisplayName(MaterialItem item) => YarnDefinitions.GetValueOrDefault(item.Id)?.FullName ?? item.Name;
+    public IReadOnlyList<string> LameEvidence { get; private set; } = [];
+    public IReadOnlyList<CatalogYarnReviewRow> YarnReview { get; private set; } = [];
+    private string YarnReviewPath => Path.Combine(_environment.ContentRootPath, "App_Data", "yarn-catalog-review-pending.json");
+
+    public IActionResult OnPostApproveYarnReview(bool confirmed)
+    {
+        if (!User.HasClaim("IsAdmin", "true")) return Forbid();
+        if (!confirmed || !System.IO.File.Exists(YarnReviewPath)) return BadRequest();
+        try
+        {
+            var rows = ReadYarnReview();
+            var imported = _materials.ApplyYarnReview(rows);
+            TempData["YarnReviewResult"] = imported == 0 ? "این فهرست قبلاً ثبت شده است." : $"{imported} نخ ثبت شد.";
+            return RedirectToPage(new { KindFilter = YarnKind, saved = "yarn-review" });
+        }
+        catch (Exception error) when (error is InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            LoadPage();
+            ErrorMessage = error is InvalidOperationException ? error.Message : "ثبت گروهی انجام نشد. کدهای تکراری را بررسی کنید.";
+            return Page();
+        }
+    }
+
+    private CatalogYarnReviewRow[] ReadYarnReview() =>
+        System.IO.File.Exists(YarnReviewPath)
+        ? System.Text.Json.JsonSerializer.Deserialize<CatalogYarnReviewRow[]>(System.IO.File.ReadAllText(YarnReviewPath)) ?? []
+        : [];
+
     public int YarnCount { get; private set; }
     public int FabricCount { get; private set; }
     public int ServiceCount { get; private set; }
@@ -117,6 +150,8 @@ public class MaterialsModel : PageModel
 
         var oldMaterial = Input.Id > 0 ? _materials.GetById(Input.Id) : null;
         NormalizeInput();
+        if (Input.Kind == YarnKind)
+            ValidateYarn(oldMaterial);
         if (oldMaterial is not null && PriceChangeConfirmationRequired(oldMaterial.RialPrice, Input.RialPrice) && !PriceChangeConfirmed)
         {
             ModelState.AddModelError(string.Empty, $"تغییر قیمت این کالا/خدمت بیش از آستانه {PriceChangeConfirmationThresholdPercent:N2}٪ است. برای ثبت، تأیید تغییر را انجام دهید.");
@@ -209,7 +244,13 @@ public class MaterialsModel : PageModel
             ? _semiFinishedMaterials.GetSystemMaterialIds()
             : new HashSet<int>();
 
-        if (EditId is > 0)
+        YarnDefinitions = _materials.YarnDefinitions();
+        if (ActiveKind == YarnKind && User.HasClaim("IsAdmin", "true"))
+        {
+            var review = ReadYarnReview();
+            if (review.Any(row => !YarnDefinitions.ContainsKey(row.Id))) YarnReview = review;
+        }
+        if (HttpMethods.IsGet(Request.Method) && EditId is > 0)
         {
             var material = _materials.GetById(EditId.Value);
             if (material is not null)
@@ -223,7 +264,11 @@ public class MaterialsModel : PageModel
                     Price = material.Price,
                     Unit = NormalizeUnit(material.Unit),
                     MeasurementUnit = NormalizeMeasurementUnit(material.MeasurementUnit),
-                    RialPrice = material.RialPrice
+                    RialPrice = material.RialPrice,
+                    Yarn = ActiveKind == YarnKind
+                        ? YarnDefinitions.GetValueOrDefault(material.Id) ?? new() { Code = material.Id.ToString(), ShortName = material.Name,
+                            Kind = material.Name.Trim() is ("لمه" or "لامه") ? ProductionYarnKind.Lame : ProductionYarnKind.Ordinary }
+                        : null
                 };
                 FormTitle = $"ویرایش {ActiveKind}";
             }
@@ -242,7 +287,17 @@ public class MaterialsModel : PageModel
                 Input.MeasurementUnit = KilogramUnit;
             }
 
-            FormTitle = $"افزودن {ActiveKind}";
+            FormTitle = Input.Id > 0 ? $"ویرایش {ActiveKind}" : $"افزودن {ActiveKind}";
+        }
+
+        if (Input.Yarn?.Kind == ProductionYarnKind.Lame || Input.Id > 0 && Input.Name.Trim() is ("لمه" or "لامه"))
+        {
+            var id = Input.Id;
+            LameEvidence = _analysis.GetAll().Where(recipe => recipe.MeasurementUnit == MeterUnit)
+                .SelectMany(recipe => recipe.Components
+                    .Where(component => component.MaterialId == id && component.Quantity > 0 && component.MeasurementUnit == KilogramUnit)
+                    .Select(component => $"آنالیز {recipe.Code} · {component.Quantity * 1000:0.##} گرم در متر پارچه. برای نمره، طول مصرف نخ هم لازم است."))
+                .ToArray();
         }
 
         var countsByKind = _materials.CountByKind(Query);
@@ -260,6 +315,7 @@ public class MaterialsModel : PageModel
             "updated" => "اطلاعات کالا/خدمت با موفقیت ویرایش شد.",
             "deleted" => "کالا/خدمت با موفقیت حذف شد.",
             "prices" => "همه قیمت‌های ویرایش‌شده با موفقیت ذخیره شدند.",
+            "yarn-review" => TempData["YarnReviewResult"] as string,
             _ => null
         };
 
@@ -397,6 +453,27 @@ public class MaterialsModel : PageModel
     public static bool IsDollarUnit(string? unit)
     {
         return string.Equals(unit?.Trim(), DollarUnit, StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    private void ValidateYarn(MaterialItem? old)
+    {
+        var yarn = YarnForm;
+        yarn.Code = (yarn.Code ?? "").Trim();
+        yarn.ShortName = (yarn.ShortName ?? "").Trim();
+        Input.Name = old?.Name ?? yarn.FullName;
+        if (yarn.ShortName.Length is 0 or > 160)
+            ModelState.AddModelError("Input.Yarn.ShortName", "نام کوتاه نخ را وارد کنید.");
+        if (yarn.Code.Length > 40 || !string.IsNullOrEmpty(yarn.Code) && _materials.YarnCodeExists(yarn.Code, Input.Id))
+            ModelState.AddModelError("Input.Yarn.Code", "کد نخ باید یکتا و حداکثر ۴۰ نویسه باشد.");
+        if (!Enum.IsDefined(yarn.Kind) || yarn.Count < 0 || yarn.Count is (> 0 and < 0.000001m) or > 1_000_000 ||
+            yarn.Count == 0 && yarn.Kind != ProductionYarnKind.Lame)
+            ModelState.AddModelError("Input.Yarn.Count", "نمرهٔ معتبر را وارد کنید. برای لمه می‌توان تا زمان اندازه‌گیری آن را خالی گذاشت.");
+        if (yarn.Count > 0 && (yarn.CountSystem is not { } system || !Enum.IsDefined(system)))
+            ModelState.AddModelError("Input.Yarn.CountSystem", "واحد نمره را انتخاب کنید.");
+        if (yarn.Plies is < 1 or > 100 || yarn.Plies is null && (yarn.SinglePlyCount || old is null && yarn.Count > 0))
+            ModelState.AddModelError("Input.Yarn.Plies", "تعداد لا را مشخص کنید.");
+        if (yarn.ThicknessMicrons is < 1 or > 10_000 || yarn.CutsPerInch is < 1 or > 10_000)
+            ModelState.AddModelError("Input.Yarn.ThicknessMicrons", "ضخامت و تعداد برش معتبر نیست.");
     }
 
     private void ValidateInput()

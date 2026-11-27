@@ -375,6 +375,37 @@ Run("production yarn lookup pages the pricing catalog and preserves an unapprove
     Equal(true, ProductionEstimator.Calculate(draft, db.Production.Yarns()).Errors["Input.Weft[0].YarnId"].Contains("تأیید"));
 });
 
+Run("catalog yarn review is atomic and structured yarns are used in production", db =>
+{
+    db.SetMaterial("Imported yarn original name", 100);
+    db.SetMaterial("Lame original name", 100);
+    var first = db.Materials.GetAll().Single(row => row.Name.StartsWith("Imported", StringComparison.Ordinal));
+    var lame = db.Materials.GetAll().Single(row => row.Name.StartsWith("Lame", StringComparison.Ordinal));
+    var specification = new CatalogYarnDefinition { Code = "YARN-X", ShortName = "Structured yarn", Count = 30,
+        CountSystem = YarnCountSystem.Ne, Plies = 2, SinglePlyCount = true };
+    var unresolved = new CatalogYarnDefinition { Code = "YARN-L", ShortName = "Lame", Kind = ProductionYarnKind.Lame };
+    try
+    {
+        db.Materials.ApplyYarnReview([new(first.Id, first.Name, specification), new(lame.Id, "Changed", unresolved)]);
+        throw new Exception("A stale review was applied.");
+    }
+    catch (InvalidOperationException)
+    {
+        Equal(0, db.Materials.YarnDefinitions().Count);
+    }
+    CatalogYarnReviewRow[] batch = [new(first.Id, first.Name, specification), new(lame.Id, lame.Name, unresolved)];
+    Equal(2, db.Materials.ApplyYarnReview(batch));
+    Equal(0, db.Materials.ApplyYarnReview(batch));
+    Equal(first.Name, db.Materials.GetById(first.Id)!.Name);
+    Equal("Structured yarn 30 Ne 2 لا", db.Production.FindYarnChoices("YARN-X", 0).Items.Single().Name);
+    var yarns = db.Production.Yarns();
+    Equal(false, yarns.ContainsKey(-lame.Id));
+    Equal(true, yarns[-first.Id].SinglePlyCount);
+    var draft = SampleProduction(-first.Id, -first.Id);
+    var id = db.Production.Save(draft, 1);
+    Equal(-first.Id, db.Production.Load(id)!.Weft[0].YarnId!.Value);
+});
+
 Run("commercial fabric is excluded from production even when its posted type is changed", db =>
 {
     var commercialId = db.Analysis.Save(new()

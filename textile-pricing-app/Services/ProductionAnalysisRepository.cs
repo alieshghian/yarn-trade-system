@@ -76,37 +76,57 @@ public sealed class ProductionAnalysisRepository(
                 reader.GetInt32(6), reader.GetBoolean(7), reader.IsDBNull(8) ? null : JsonSerializer.Deserialize<ProductionYarnDetails>(reader.GetString(8))));
         }
 
+        foreach (var (id, definition) in materials.YarnDefinitions())
+        {
+            if (definition.EquivalentDenier is null || definition.CountSystem is not { } system) continue;
+            var details = definition.Estimated
+                ? new ProductionYarnDetails(new() { Kind = definition.Kind }, "catalog-estimate", true)
+                : null;
+            yarns.Add(-id, new(-id, id, definition.FullName, definition.ShortName, system,
+                definition.Count, definition.Plies ?? 1, definition.SinglePlyCount, details, definition.Code));
+        }
         return yarns;
     }
 
-    public sealed record YarnChoice(int Id, int MaterialId, string Name, string Detail);
+    public sealed record YarnChoice(int Id, int MaterialId, string Name, string Detail, string Code);
 
     public (IReadOnlyList<YarnChoice> Items, bool HasMore) FindYarnChoices(string? search, int offset)
     {
         const int pageSize = 30;
+        materials.EnsureInitialized();
         using var db = Open();
         db.CreateFunction<string, string, bool>("yarn_matches", (text, query) =>
             MaterialRepository.SearchMatches(AsciiDigits(text), query), isDeterministic: true);
+        db.CreateFunction<string, string>("yarn_full_name",
+            json => JsonSerializer.Deserialize<CatalogYarnDefinition>(json)!.FullName, isDeterministic: true);
         using var command = Command(db, null, """
             WITH choices AS (
                 SELECT y.Id, m.Id AS MaterialId, m.Name, y.YarnType || ' · ' || y.CountValue || ' ' ||
-                    y.CountSystem || ' · ' || y.Plies || ' لا' AS Detail
+                    y.CountSystem || ' · ' || y.Plies || ' لا' AS Detail, CAST(m.Id AS TEXT) AS Code
                 FROM ProductionYarns y JOIN Materials m ON m.Id=y.MaterialId
                 WHERE trim(m.Kind) = 'نخ'
+                    AND NOT EXISTS (SELECT 1 FROM CatalogYarnDefinitions d WHERE d.MaterialId=m.Id)
                 UNION ALL
-                SELECT -m.Id, m.Id, m.Name, 'نیازمند تأیید مشخصات فنی'
+                SELECT -m.Id, m.Id, m.Name, 'نیازمند تأیید مشخصات فنی', CAST(m.Id AS TEXT)
                 FROM Materials m WHERE trim(m.Kind) = 'نخ'
                     AND NOT EXISTS (SELECT 1 FROM ProductionYarns y WHERE y.MaterialId=m.Id)
+                    AND NOT EXISTS (SELECT 1 FROM CatalogYarnDefinitions d WHERE d.MaterialId=m.Id)
+                UNION ALL
+                SELECT -m.Id, m.Id, yarn_full_name(d.DefinitionJson),
+                    CASE WHEN json_extract(d.DefinitionJson,'$.Count') <= 0 THEN 'نمره ثبت نشده'
+                        WHEN json_extract(d.DefinitionJson,'$.Estimated') = 1 THEN 'نمره تخمینی'
+                        ELSE 'مشخصات ثبت‌شده' END, d.Code
+                FROM CatalogYarnDefinitions d JOIN Materials m ON m.Id=d.MaterialId WHERE trim(m.Kind)='نخ'
             )
-            SELECT Id, MaterialId, Name, Detail FROM choices
-            WHERE $search = '' OR yarn_matches(MaterialId || ' ' || Name || ' ' || Detail, $search)
+            SELECT Id, MaterialId, Name, Detail, Code FROM choices
+            WHERE $search = '' OR yarn_matches(Code || ' ' || MaterialId || ' ' || Name || ' ' || Detail, $search)
             ORDER BY Name, MaterialId, Id
             LIMIT $limit OFFSET $offset
             """, ("$search", AsciiDigits(search?.Trim() ?? "")), ("$limit", pageSize + 1), ("$offset", offset));
         using var reader = command.ExecuteReader();
         var choices = new List<YarnChoice>();
         while (choices.Count < pageSize && reader.Read())
-            choices.Add(new(reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3)));
+            choices.Add(new(reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3), reader.GetString(4)));
         return (choices, reader.Read());
     }
 
@@ -120,7 +140,10 @@ public sealed class ProductionAnalysisRepository(
     public string CatalogYarnLabel(int id)
     {
         if (id < 0 && id != int.MinValue && materials.GetById(-id) is { } material && material.Kind.Trim() == "نخ")
-            return $"{material.Id} — {material.Name}";
+        {
+            var definition = materials.YarnDefinitions().GetValueOrDefault(material.Id);
+            return definition is null ? $"{material.Id} — {material.Name}" : $"{definition.Code} — {definition.FullName}";
+        }
         return "";
     }
 
@@ -300,7 +323,7 @@ public sealed class ProductionAnalysisRepository(
     private static void SaveRows(SqliteConnection db, SqliteTransaction transaction, int version,
         ProductionAnalysisInput input, IReadOnlyDictionary<int, ProductionYarn> yarns)
     {
-        object? ApprovedId(int? id) => id is int value && yarns.ContainsKey(value) ? value : null;
+        object? ApprovedId(int? id) => id is int value && value > 0 && yarns.ContainsKey(value) ? value : null;
 
         foreach (var beam in input.Beams)
         {

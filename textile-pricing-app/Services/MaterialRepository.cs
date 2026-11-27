@@ -42,12 +42,13 @@ public sealed class MaterialRepository
             items.Add(ReadMaterial(reader));
         }
 
-        return hasQuery
-            ? items
-                .Where(item => SearchMatches($"{item.Name} {item.Kind} {item.Unit} {item.MeasurementUnit}", query))
-                .Take(take ?? 5000)
-                .ToList()
-            : items;
+        if (!hasQuery) return items;
+        var yarnDefinitions = YarnDefinitions();
+        return items.Where(item =>
+        {
+            var yarn = yarnDefinitions.GetValueOrDefault(item.Id);
+            return SearchMatches($"{item.Name} {yarn?.Code} {yarn?.FullName} {item.Kind} {item.Unit} {item.MeasurementUnit}", query);
+        }).Take(take ?? 5000).ToList();
     }
 
     public IReadOnlyList<MaterialItem> GetByKind(string kind, string? query = null, int take = 200)
@@ -135,7 +136,9 @@ public sealed class MaterialRepository
         EnsureInitialized();
 
         using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO Materials (Name, Kind, Price, Unit, MeasurementUnit, RialPrice, LastEditedAt)
             VALUES ($name, $kind, $price, $unit, $measurementUnit, $rialPrice, $lastEditedAt)
@@ -144,8 +147,12 @@ public sealed class MaterialRepository
         command.ExecuteNonQuery();
 
         using var idCommand = connection.CreateCommand();
+        idCommand.Transaction = transaction;
         idCommand.CommandText = "SELECT last_insert_rowid()";
         var id = Convert.ToInt32(idCommand.ExecuteScalar(), CultureInfo.InvariantCulture);
+        if (input.Yarn is { } yarn && input.Kind == "نخ")
+            WriteYarnDefinition(connection, transaction, id, yarn);
+        transaction.Commit();
         _auditLogs.AddMany(BuildMaterialLogs(null, GetById(id), "ثبت", "Materials"));
     }
 
@@ -155,7 +162,9 @@ public sealed class MaterialRepository
         var old = GetById(input.Id);
 
         using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             UPDATE Materials
             SET Name = $name,
@@ -170,8 +179,90 @@ public sealed class MaterialRepository
         command.Parameters.AddWithValue("$id", input.Id);
         AddInputParameters(command, input);
         command.ExecuteNonQuery();
-        SyncProductComponentMaterialName(connection, input.Id, input.Name);
+        if (input.Yarn is { } yarn && input.Kind == "نخ")
+            WriteYarnDefinition(connection, transaction, input.Id, yarn);
+        SyncProductComponentMaterialName(connection, input.Id, input.Name, transaction);
+        transaction.Commit();
         _auditLogs.AddMany(BuildMaterialLogs(old, GetById(input.Id), "ویرایش", "Materials"));
+    }
+
+    public IReadOnlyDictionary<int, CatalogYarnDefinition> YarnDefinitions()
+    {
+        EnsureInitialized();
+        using var db = OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT d.MaterialId, d.DefinitionJson FROM CatalogYarnDefinitions d
+            JOIN Materials m ON m.Id=d.MaterialId WHERE trim(m.Kind)='نخ'
+            """;
+        using var reader = cmd.ExecuteReader();
+        var result = new Dictionary<int, CatalogYarnDefinition>();
+        while (reader.Read())
+            result.Add(reader.GetInt32(0), JsonSerializer.Deserialize<CatalogYarnDefinition>(reader.GetString(1))!);
+        return result;
+    }
+
+    public int ApplyYarnReview(IReadOnlyList<CatalogYarnReviewRow> rows)
+    {
+        EnsureInitialized();
+        if (rows.Count == 0 || rows.Select(row => row.Id).Distinct().Count() != rows.Count)
+            throw new InvalidOperationException("فهرست بازبینی نخ‌ها معتبر نیست.");
+
+        using var db = OpenConnection();
+        using var transaction = db.BeginTransaction();
+        var changes = 0;
+        foreach (var row in rows)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = """
+                SELECT m.Name, d.DefinitionJson FROM Materials m LEFT JOIN CatalogYarnDefinitions d ON d.MaterialId=m.Id
+                WHERE m.Id=$id AND trim(m.Kind)='نخ'
+                """;
+            cmd.Parameters.AddWithValue("$id", row.Id);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read() || reader.GetString(0) != row.OriginalName)
+                throw new InvalidOperationException($"نخ {row.Id} پس از تهیهٔ فایل بازبینی تغییر کرده است.");
+            var prior = reader.IsDBNull(1) ? null : reader.GetString(1);
+            reader.Close();
+            if (prior is not null)
+            {
+                if (prior != JsonSerializer.Serialize(row.Definition))
+                    throw new InvalidOperationException($"مشخصات نخ {row.Id} قبلاً جداگانه ثبت شده است.");
+                continue;
+            }
+            WriteYarnDefinition(db, transaction, row.Id, row.Definition);
+            changes++;
+        }
+        transaction.Commit();
+        return changes;
+    }
+
+    public bool YarnCodeExists(string code, int id)
+    {
+        EnsureInitialized();
+        using var db = OpenConnection();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT EXISTS(SELECT 1 FROM CatalogYarnDefinitions WHERE Code=$code AND MaterialId<>$id)";
+        cmd.Parameters.AddWithValue("$code", code);
+        cmd.Parameters.AddWithValue("$id", id);
+        return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) == 1;
+    }
+
+    private static void WriteYarnDefinition(SqliteConnection connection, SqliteTransaction transaction, int id, CatalogYarnDefinition yarn)
+    {
+        if (string.IsNullOrWhiteSpace(yarn.Code)) yarn.Code = $"YRN-{id:000000}";
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = """
+            INSERT INTO CatalogYarnDefinitions (MaterialId, Code, DefinitionJson)
+            VALUES ($id, $code, $definition)
+            ON CONFLICT(MaterialId) DO UPDATE SET Code=excluded.Code, DefinitionJson=excluded.DefinitionJson
+            """;
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$code", yarn.Code);
+        cmd.Parameters.AddWithValue("$definition", JsonSerializer.Serialize(yarn));
+        cmd.ExecuteNonQuery();
     }
 
     public int UpdatePrices(IEnumerable<MaterialPriceInput> inputs, decimal dollarRate)
@@ -379,7 +470,7 @@ public sealed class MaterialRepository
         return updates.Count;
     }
 
-    private void EnsureInitialized()
+    internal void EnsureInitialized()
     {
         if (_initialized)
         {
@@ -409,6 +500,11 @@ public sealed class MaterialRepository
                 );
 
                 CREATE UNIQUE INDEX IF NOT EXISTS IX_Materials_Name ON Materials (Name);
+                CREATE TABLE IF NOT EXISTS CatalogYarnDefinitions (
+                    MaterialId INTEGER PRIMARY KEY,
+                    Code TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                    DefinitionJson TEXT NOT NULL
+                );
                 """;
             command.ExecuteNonQuery();
             EnsureMaterialColumns(connection);
@@ -573,10 +669,11 @@ public sealed class MaterialRepository
         command.ExecuteNonQuery();
     }
 
-    private static void SyncProductComponentMaterialName(SqliteConnection connection, int materialId, string materialName)
+    private static void SyncProductComponentMaterialName(SqliteConnection connection, int materialId, string materialName, SqliteTransaction? transaction = null)
     {
         using (var tableCheck = connection.CreateCommand())
         {
+            tableCheck.Transaction = transaction;
             tableCheck.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'ProductComponents'";
             if (Convert.ToInt32(tableCheck.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
             {
@@ -585,6 +682,7 @@ public sealed class MaterialRepository
         }
 
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             UPDATE ProductComponents
             SET MaterialName = $materialName

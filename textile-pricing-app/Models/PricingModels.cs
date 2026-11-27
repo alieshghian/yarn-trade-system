@@ -64,6 +64,7 @@ public sealed class MaterialItem
 
 public sealed class MaterialInput
 {
+    public CatalogYarnDefinition? Yarn { get; set; }
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public string Kind { get; set; } = "";
