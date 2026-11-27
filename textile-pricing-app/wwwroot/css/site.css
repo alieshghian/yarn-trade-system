@@ -4797,11 +4797,11 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .production-lookup-actions kbd { background: transparent; color: inherit; }
 .standard-record-workbench {
     --record-line: #d6e3e7; --record-paper: #fff; --record-frame: #f0f5f6; --record-ink: #172537;
-    box-sizing: border-box; width: min(60rem, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px);
+    box-sizing: border-box; width: min(47rem, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px);
     padding: 12px; border: 1px solid var(--record-line); border-radius: 13px; background: var(--record-frame); color: var(--record-ink);
 }
 .standard-record-workbench::backdrop { background: #102a2a70; }
-.fabric-catalog-page { width: 100%; max-height: none; }
+.fabric-catalog-page { width: max(78%, min(100%, 44rem)); max-height: none; margin-inline: auto; }
 .record-workbench-layout { display: grid; gap: 10px; min-width: 0; }
 .record-workbench-editor, .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] {
     background: var(--record-paper); border: 1px solid var(--record-line); border-radius: 11px;
@@ -4845,7 +4845,7 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .record-grid-count { direction: rtl; text-align: left; padding: 6px 10px; font-size: .8rem; }
 .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] { padding: 8px; gap: 5px; }
 .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] > .grid-toolbar-panels > .grid-toolbar {
-    display: grid !important; grid-template-columns: repeat(5, 36px) minmax(0, 1fr) minmax(0, 290px) !important;
+    display: grid !important; grid-template-columns: repeat(5, 36px) minmax(0, 1fr) minmax(0, 390px) !important;
     grid-template-areas: "reset clear columns expand export title search" !important; align-items: center;
     gap: 7px; padding: 3px 2px 8px; height: auto !important; min-height: 0 !important; border: none; background: #fff;
 }
@@ -4854,8 +4854,9 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 }
 .standard-record-workbench [data-record-workbench-grid] .grid-title-row > .grid-title-area { width: auto; transform: none; }
 .standard-record-workbench [data-record-workbench-grid] .grid-title-area h2 { margin: 0; font-weight: 750; font-size: 1rem; white-space: nowrap; }
-.standard-record-workbench [data-record-workbench-grid] .grid-toolbar > .grid-search-panel {
+.standard-record-workbench .base-grid-boundary[data-record-workbench-grid] > .grid-toolbar-panels > .grid-toolbar > .grid-search-panel {
     grid-area: search; direction: rtl; width: 100%; min-width: 0; max-width: none;
+    grid-template-areas: "search reverse" "options .";
 }
 .standard-record-workbench [data-record-workbench-grid] .grid-search-panel > .grid-search-control { width: 100%; min-width: 0; }
 .standard-record-workbench [data-record-workbench-grid] .grid-search-control input { background: #f5f8f7; border: 1px solid #cbdbe8; border-radius: 6px; height: 34px; }
