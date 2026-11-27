@@ -5,13 +5,15 @@
 @{
     ViewData["Title"] = "ثبت آنالیز تولید";
     var currentProduct = Model.CurrentProduct;
-    List<RecordAction> actions = [new("Esc", "خروج", "cancel", Always: true)];
+    List<RecordAction> actions = [];
     if (Model.CanEdit)
     {
-        actions.Insert(0, new("Space", "آنالیز جدید", "new"));
-        if (Model.Input.DraftProductId.HasValue) actions.Insert(1, new("Insert", "ویرایش", "edit"));
-        actions.Insert(actions.Count - 1, new("F3", "ذخیرهٔ پیش‌نویس", "save", Submit: true, EntryOnly: true));
+        actions.Add(new("Space", "آنالیز جدید", "new"));
+        if (Model.Input.DraftProductId.HasValue) actions.Add(new("Insert", "ویرایش", "edit"));
+        actions.Add(new("F3", "ذخیرهٔ پیش‌نویس", "save", Submit: true, EntryOnly: true));
+        actions.Add(new("Esc", "انصراف", "cancel", EntryOnly: true));
     }
+    actions.Add(new("Esc", "خروج", "exit"));
     string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
     string BeamLabel(ProductionBeamSlot slot) => slot switch {
         ProductionBeamSlot.Upper => "چلهٔ بالا", ProductionBeamSlot.Lower => "چلهٔ پایین", _ => "چلهٔ تکی"
@@ -30,7 +32,7 @@
     }
     @if (Model.Drafts.Count > 0)
     {
-        <form method="get" class="d-flex gap-2 mb-3">
+        <form method="get" class="d-flex gap-2 mb-3" data-no-ajax-get>
             <select name="draft" class="form-select" aria-label="پیش‌نویس‌های تولید">
                 @foreach (var draft in Model.Drafts)
                 {
@@ -40,12 +42,12 @@
             <button type="submit" class="btn btn-outline-secondary text-nowrap">باز کردن</button>
         </form>
     }
-    <form method="post" asp-page-handler="Save" id="production-estimate" class="record-workbench-layout" tabindex="0" data-enter-submit data-no-f3 data-no-ajax-post="true"
+    <form method="post" asp-page-handler="Save" asp-route-returnDraft="@Model.ReturnDraftId" id="production-estimate" class="record-workbench-layout" tabindex="0" data-enter-submit data-no-f3 data-no-ajax-post="true"
           data-fabric-grid-url="@Url.Page("/FabricCatalog", "Grid")" data-editable="@(Model.CanEdit ? "true" : "false")"
           data-start-entry="@(Model.StartInEntry ? "true" : "false")"
           data-preferences-key="pricing.production-analysis.@Model.EditorUserId"
-          data-new-url="@Url.Page("/ProductionAnalysis", new { entry = true })"
-          data-browse-url="@Url.Page("/ProductionAnalysis", new { draft = Model.Input.DraftProductId })"
+          data-new-url="@Url.Page("/ProductionAnalysis", new { entry = true, returnDraft = Model.Input.DraftProductId })"
+          data-browse-url="@Url.Page("/ProductionAnalysis", new { draft = Model.Input.DraftProductId ?? Model.ReturnDraftId })"
           data-exit-url="@Url.Page("/Home")">
         <input type="hidden" asp-for="Input.DraftProductId" />
         <input type="hidden" asp-for="Input.BaseVersion" />

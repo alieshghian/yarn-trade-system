@@ -18,12 +18,13 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public ProductionEstimate? Estimate { get; private set; }
     public IReadOnlyList<string> ProductGroups { get; private set; } = [];
     public bool StartInEntry { get; private set; }
+    public int? ReturnDraftId { get; private set; }
     public bool CanEdit => access.CanEdit("ProductionAnalysis");
     public int EditorUserId => access.UserId;
     public bool CanReviewYarns => access.CanView("ProductionYarns");
     private bool Enabled => config.GetValue<bool>("Features:ProductionAnalysis");
 
-    public IActionResult OnGet(int? draft, bool entry = false)
+    public IActionResult OnGet(int? draft, bool entry = false, int? returnDraft = null)
     {
         if (!Enabled)
         {
@@ -45,6 +46,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         };
         StartInEntry = entry && CanEdit && saved is null;
         LoadChoices();
+        if (StartInEntry) SetReturnDraft(returnDraft);
         if (saved is not null)
         {
             var result = ProductionEstimator.Calculate(Input, Yarns);
@@ -153,7 +155,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         return new JsonResult(new { estimate = errors.Count == 0 ? result.Estimate : null, errors });
     }
 
-    public IActionResult OnPostSave()
+    public IActionResult OnPostSave(int? returnDraft = null)
     {
         if (!Enabled)
         {
@@ -185,6 +187,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
 
         StartInEntry = true;
         LoadChoices();
+        SetReturnDraft(returnDraft);
         return Page();
     }
 
@@ -210,6 +213,11 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
             TempData["ProductionNotice"] = error.Message;
         }
         return RedirectToPage(new { draft });
+    }
+
+    private void SetReturnDraft(int? id)
+    {
+        ReturnDraftId = id is int draftId && Drafts.Any(draft => draft.Id == draftId) ? draftId : null;
     }
 
     private void LoadChoices()

@@ -350,6 +350,10 @@ function bindFactoryPriceInputs(root = document) {
                         return;
                     }
 
+                    if (method === "get" && form.hasAttribute("data-no-ajax-get")) {
+                        return;
+                    }
+
                     if (method === "post" && !isAjaxSafePostForm(form)) {
                         notifyDataChanged();
                         return;

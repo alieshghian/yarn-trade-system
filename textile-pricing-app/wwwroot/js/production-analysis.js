@@ -18,7 +18,8 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             else startEntry();
         },
         edit: startEntry,
-        cancel: exit
+        cancel: cancelEntry,
+        exit
     });
 
     function setMode(next) {
@@ -47,27 +48,29 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         else window.location.assign(url);
     }
 
-    function exit() {
-        if (entry) {
-            if (dirty && !window.confirm("از تغییرات ذخیره‌نشده صرف‌نظر شود؟")) return;
-            if (window.parent !== window) window.parent.postMessage({ type: "app-tab-dirty", isDirty: false }, window.location.origin);
-            if (dirty || form.dataset.startEntry === "true") navigate(form.dataset.browseUrl, true);
-            else {
-                setMode(false);
-                form.focus({ preventScroll: true });
-            }
-        } else if (window.parent !== window) {
-            window.parent.postMessage({ type: "app-tab-close" }, window.location.origin);
-        } else {
-            navigate(form.dataset.exitUrl);
+    function cancelEntry() {
+        if (!entry || (dirty && !window.confirm("از تغییرات ذخیره‌نشده صرف‌نظر شود؟"))) return;
+        if (window.parent !== window) window.parent.postMessage({ type: "app-tab-dirty", isDirty: false }, window.location.origin);
+        if (dirty || form.dataset.startEntry === "true") {
+            navigate(form.dataset.browseUrl, true);
+            return;
         }
+        setMode(false);
+        form.focus({ preventScroll: true });
+    }
+
+    function exit() {
+        if (entry) return;
+        if (window.parent !== window) window.parent.postMessage({ type: "app-tab-close" }, window.location.origin);
+        else navigate(form.dataset.exitUrl);
     }
 
     form.addEventListener("keydown", event => {
         if (event.key !== "Escape" || event.defaultPrevented ||
             event.target.closest(":popover-open, [data-layout-editing], [role=dialog]")) return;
         event.preventDefault();
-        exit();
+        if (entry) cancelEntry();
+        else exit();
     });
     setMode(false);
     if (form.dataset.startEntry === "true") startEntry();
