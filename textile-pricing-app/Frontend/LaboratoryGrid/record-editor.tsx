@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { FormAppearance, appearanceColor, foregroundFor, type FormAppearanceValue } from './exora/FormAppearance'
@@ -62,9 +62,40 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
   }, [defaults, fields, layout.effective])
   const [design, setDesign] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const surface = panel.current
-    if (!design || !surface) return
+    const grid = surface?.querySelector<HTMLElement>(':scope > .layout-grid')
+    const toolbar = surface?.querySelector<HTMLElement>(':scope > .layout-toolbar')
+    if (!design || !grid || !toolbar || !surface) return
+
+    function scrollHost(element: HTMLElement) {
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        if (parent.scrollHeight > parent.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) return parent
+      }
+      return document.scrollingElement as HTMLElement
+    }
+
+    const host = scrollHost(grid)
+    function viewportEdges() {
+      const viewport = host.getBoundingClientRect()
+      return host === document.scrollingElement
+        ? { top: 0, bottom: window.innerHeight }
+        : { top: Math.max(0, viewport.top + host.clientTop), bottom: Math.min(window.innerHeight, viewport.top + host.clientTop + host.clientHeight) }
+    }
+
+    function dockToolbar() {
+      const bounds = grid!.getBoundingClientRect()
+      toolbar!.style.left = bounds.left + 'px'
+      toolbar!.style.width = bounds.width + 'px'
+      toolbar!.style.bottom = window.innerHeight - viewportEdges().bottom + 'px'
+    }
+
+    dockToolbar()
+    const resize = new ResizeObserver(dockToolbar)
+    resize.observe(grid)
+    resize.observe(host)
+    window.addEventListener('resize', dockToolbar)
+    window.addEventListener('scroll', dockToolbar, true)
 
     let scroller: HTMLElement | null = null
     let velocity = 0
@@ -89,20 +120,23 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
 
     function start(event: DragEvent) {
       const handle = event.target instanceof Element ? event.target.closest('.layout-field-select[draggable="true"]') : null
-      scroller = handle?.closest<HTMLElement>('.layout-grid') ?? null
+      scroller = handle ? host : null
     }
 
     function move(event: DragEvent) {
-      if (!scroller || !surface) return
-      const bounds = scroller.getBoundingClientRect()
-      const edge = Math.min(72, bounds.height / 4)
-      const inside = event.clientX >= bounds.left && event.clientX <= bounds.right &&
-        event.clientY >= surface.getBoundingClientRect().top && event.clientY <= bounds.bottom + edge
+      if (!scroller) return
+      const bounds = grid!.getBoundingClientRect()
+      const viewport = viewportEdges()
+      const top = Math.max(bounds.top, viewport.top)
+      const bottom = Math.min(bounds.bottom, toolbar!.getBoundingClientRect().top, viewport.bottom)
+      const edge = Math.min(72, (bottom - top) / 4)
+      const inside = edge > 0 && event.clientX >= bounds.left && event.clientX <= bounds.right &&
+        event.clientY >= top - edge && event.clientY <= bottom + edge
 
-      velocity = !inside ? 0 : event.clientY < bounds.top + edge
-        ? -Math.ceil(18 * Math.min(edge, bounds.top + edge - event.clientY) / edge)
-        : event.clientY > bounds.bottom - edge
-          ? Math.ceil(18 * Math.min(edge, event.clientY - bounds.bottom + edge) / edge)
+      velocity = !inside ? 0 : event.clientY < top + edge
+        ? -Math.ceil(18 * Math.min(edge, top + edge - event.clientY) / edge)
+        : event.clientY > bottom - edge
+          ? Math.ceil(18 * Math.min(edge, event.clientY - bottom + edge) / edge)
           : 0
       if (velocity && !frame) scroll()
     }
@@ -114,13 +148,16 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
     window.addEventListener('blur', stop)
     return () => {
       stop()
+      resize.disconnect()
+      window.removeEventListener('resize', dockToolbar)
+      window.removeEventListener('scroll', dockToolbar, true)
       surface.removeEventListener('dragstart', start, true)
       window.removeEventListener('dragover', move, true)
       window.removeEventListener('dragend', stop, true)
       window.removeEventListener('drop', stop, true)
       window.removeEventListener('blur', stop)
     }
-  }, [design])
+  }, [design, expanded])
   const panelColor = appearanceColor(appearance, 'panelColor')
   const headerColor = appearanceColor(appearance, 'headerColor')
   function changeAppearance(next: FormAppearanceValue) {

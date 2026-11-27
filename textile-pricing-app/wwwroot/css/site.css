@@ -4829,17 +4829,16 @@ dialog.standard-record-workbench {
 }
 .production-analysis-workbench :is(#production-layout-status,#production-errors):empty { display: none; }
 .production-analysis-workbench #production-estimate:focus { outline: none; }
-.production-analysis-workbench .record-editor-surface[data-layout-editing] {
-    position: fixed; inset: 10px; z-index: 25;
-    display: flex; flex-direction: column; padding: 14px; overflow: hidden;
-    border-radius: 9px; box-shadow: 0 0 0 150vmax #142b4060;
-}
-.production-analysis-workbench .record-editor-surface[data-layout-editing] > .layout-grid {
-    flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain;
-    align-content: start; grid-auto-rows: max-content !important;
-}
 .production-analysis-workbench .record-editor-surface[data-layout-editing] > .layout-toolbar {
-    flex: 0 0 auto; max-height: 48dvh; overflow: auto; overscroll-behavior: contain;
+    position: fixed; z-index: 26; box-sizing: border-box; margin: 0;
+    max-height: 48dvh; overflow: auto; overscroll-behavior: contain;
+    box-shadow: 0 4px 18px #142b4033;
+}
+.app-shell > main:has(> .production-analysis-workbench .record-editor-surface[data-layout-editing]:not(.record-editor-expanded))::after {
+    content: ""; display: block; block-size: 48dvh;
+}
+.production-analysis-workbench .record-editor-expanded[data-layout-editing] {
+    padding-block-end: calc(14px + 48dvh);
 }
 .record-workbench-editor, .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] {
     background: var(--record-paper); border: 1px solid var(--record-line); border-radius: 11px;
@@ -4930,7 +4929,6 @@ dialog.standard-record-workbench {
 }
 .standard-record-workbench [data-record-workbench-grid].is-expanded .base-grid-table-wrap { flex: 1; min-height: 0; max-height: none; }
 .record-workbench-editor { height: var(--record-pane-height, auto); overflow: auto; }
-.record-workbench-editor:has([data-layout-editing]) { height: auto; }
 .record-editor-surface { background: var(--form-panel-color, #fff); color: var(--form-panel-ink, #172537); }
 .layout-field:has(.record-inline-label) { container-type: inline-size; }
 .record-inline-label { display: grid; min-width: 0; gap: 4px 10px; align-items: center; }
