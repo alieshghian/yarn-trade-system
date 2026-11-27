@@ -213,6 +213,13 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     const id=String((row as {id?:unknown}).id??0);setSelectedRow(id);selectedIndex.current=0;onRowSelectionChange(row)
   },[autoSelectFirstRow,readOnly,designerMode,selectedRow,selectedRowId,remoteQuery,activeCache,cacheRevision,filtered,onRowSelectionChange])
   const page = Math.floor(range.first / VIRTUAL_PAGE_SIZE) + 1
+  const pageCount = remoteQuery ? Math.ceil(total / VIRTUAL_PAGE_SIZE) : Number(total > 0)
+  const firstVisibleRow = total ? (remoteQuery ? range.first + 1 : 1) : 0
+  const lastVisibleRow = remoteQuery
+    ? Math.min(total, Math.max(firstVisibleRow, Math.ceil((viewport.top + viewport.height) / rowHeight)))
+    : total
+  const workbenchLoading = remoteQuery && activeCache?.total === undefined
+  const formatCount = useMemo(() => new Intl.NumberFormat(language).format, [language])
   const revealNavigationRow = useCallback((index: number) => {
     const wrap = tableWrap.current
     if (!wrap) return
@@ -687,7 +694,13 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
         </svg>
       </button>{toolHandle('expand')}</div>}
       {(inPanel('title',panel)||inPanel('counter',panel))&&<div className="grid-title-row">
-        <div className="grid-title-area">{inPanel('title',panel)&&<h2 data-toolbar-part="title" {...toolProps('title')} style={toolbarPartStyle(toolbarSettings.title)}>{toolHandle('title')}{title ?? (fa ? 'جدول دادهٔ مصنوعی' : 'Synthetic data table')}</h2>}{!recordWorkbench&&inPanel('counter',panel)&&<span data-toolbar-part="counter" {...toolProps('counter')} style={toolbarPartStyle(toolbarSettings.counter)}>{toolHandle('counter')}{fa ? `${total ? range.first + 1 : 0} تا ${Math.min(total, remoteQuery ? range.last : total)} از ${total} رکورد` : `${total ? range.first + 1 : 0}–${Math.min(total, remoteQuery ? range.last : total)} of ${total} records`}</span>}</div>
+        <div className="grid-title-area">{inPanel('title',panel)&&<h2 data-toolbar-part="title" {...toolProps('title')} style={toolbarPartStyle(toolbarSettings.title)}>{toolHandle('title')}{title ?? (fa ? 'جدول دادهٔ مصنوعی' : 'Synthetic data table')}</h2>}
+          {recordWorkbench && inPanel('title', panel) && !workbenchLoading && <span className="record-grid-row-range" dir={fa ? 'rtl' : 'ltr'}>
+            {fa
+              ? `ردیف ${formatCount(firstVisibleRow)} تا ${formatCount(lastVisibleRow)} از ${formatCount(total)}`
+              : `Rows ${formatCount(firstVisibleRow)}–${formatCount(lastVisibleRow)} of ${formatCount(total)}`}
+          </span>}
+          {!recordWorkbench&&inPanel('counter',panel)&&<span data-toolbar-part="counter" {...toolProps('counter')} style={toolbarPartStyle(toolbarSettings.counter)}>{toolHandle('counter')}{fa ? `${total ? range.first + 1 : 0} تا ${Math.min(total, remoteQuery ? range.last : total)} از ${total} رکورد` : `${total ? range.first + 1 : 0}–${Math.min(total, remoteQuery ? range.last : total)} of ${total} records`}</span>}</div>
       </div>}
       {!entryMode&&inPanel('search',panel)&&<div className="grid-search-panel" data-toolbar-part="search" {...toolProps('search',false)} style={{ order: searchOrder, ...toolbarPartStyle(toolbarSettings.search), borderWidth:0, borderStyle:'none' }} >
         {toolHandle('search')}<label className="grid-search-control" data-toolbar-part="searchInput" {...toolProps('searchInput')} style={{...toolbarPartStyle(toolbarSettings.searchInput),border:0,padding:0,background:undefined}}>{toolHandle('searchInput')}<SearchField style={{...toolbarPartStyle({...toolbarSettings.search,...toolbarSettings.searchInput}),position:undefined,transform:undefined,width:'100%',height:toolbarSettings.searchInput?.height,borderRadius:toolbarSettings.searchInput?.borderRadius??toolbarSettings.search?.borderRadius}} ref={searchInput} type="search" aria-label={fa ? 'جست‌وجو در جدول' : 'Search grid'} value={searchDraft} readOnly={readOnly} onChange={event => setSearchDraft(event.target.value)} onKeyDown={event => { if(recordWorkbench && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); tableWrap.current?.focus(); if(total) { pendingNavigation.current = {index:0, queryKey}; revealNavigationRow(0); setLocalNavigation(current => current + 1) } } }} placeholder={fa ? 'جست‌وجو… (F1)' : language === 'zh' ? '搜索… (F1)' : 'Search… (F1)'} /></label>
@@ -762,7 +775,11 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
         </table>
       </ExcelGridFilterScope>
     </div>
-    {recordWorkbench&&<div className="record-grid-count" aria-live="polite">{total ? 1 : 0} تا {total} از {total} رکورد</div>}
+    {recordWorkbench && <div className="record-grid-pages" dir={fa ? 'rtl' : 'ltr'} role="status">
+      {!workbenchLoading && (fa
+        ? `صفحهٔ ${formatCount(pageCount ? page : 0)} از ${formatCount(pageCount)}`
+        : `Page ${formatCount(pageCount ? page : 0)} of ${formatCount(pageCount)}`)}
+    </div>}
     {!readOnly && cellMenu && createPortal(<div ref={cellMenuRef} className="base-grid-cell-context-menu" role="menu" dir={fa ? 'rtl' : 'ltr'} style={{ ...appearanceStyle, left: cellMenu.left, top: cellMenu.top }} onPointerDown={event => event.stopPropagation()} onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}>
       <strong>{cellMenu.selectedCells.length > 1 ? (fa ? `${cellMenu.selectedCells.length} سلول انتخاب‌شده` : `${cellMenu.selectedCells.length} selected cells`) : `${cellMenu.activeCell.columnLabel}: ${gridValueLabel(cellMenu.activeCell.value)}`}</strong>
       <button type="button" role="menuitem" onClick={() => { void copyCellsToClipboard(cellMenu.selectedCells); setCellMenu(null) }}>{cellMenu.selectedCells.length > 1 ? (fa ? 'کپی سلول‌های انتخاب‌شده' : 'Copy selected cells') : (fa ? 'کپی سلول' : 'Copy cell')}</button>

@@ -4842,7 +4842,7 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .record-action-bar button[data-record-action="choose"]:enabled { background: #22804f; border-color: #22804f; color: #fff; }
 .record-action-bar button[data-record-action="choose"]:enabled:hover { background: #186440; border-color: #186440; }
 .standard-record-workbench [data-record-workbench-grid] tbody tr:focus-visible { outline: 2px solid #22804f; outline-offset: -2px; }
-.record-grid-count { direction: rtl; text-align: left; padding: 6px 10px; font-size: .8rem; }
+.record-grid-pages { text-align: left; padding: 6px 10px; font-size: .8rem; min-height: 30px; }
 .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] { padding: 8px; gap: 5px; }
 .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] > .grid-toolbar-panels > .grid-toolbar {
     display: grid !important; grid-template-columns: repeat(5, 36px) minmax(0, 1fr) minmax(0, 390px) !important;
@@ -4853,6 +4853,12 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
     grid-area: title; width: auto; max-width: none; align-self: center; padding: 0; margin: 0;
 }
 .standard-record-workbench [data-record-workbench-grid] .grid-title-row > .grid-title-area { width: auto; transform: none; }
+.standard-record-workbench.pricing-laboratory-grid .base-grid-boundary[data-record-workbench-grid] .grid-toolbar .grid-title-row > .grid-title-area:has(.record-grid-row-range) {
+    width: max-content; max-width: 100%; margin-inline: auto; align-items: stretch; text-align: left;
+}
+.standard-record-workbench [data-record-workbench-grid] .grid-title-area .record-grid-row-range {
+    text-align: left; font-size: .8rem; line-height: 1.4;
+}
 .standard-record-workbench [data-record-workbench-grid] .grid-title-area h2 { margin: 0; font-weight: 750; font-size: 1rem; white-space: nowrap; }
 .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] > .grid-toolbar-panels > .grid-toolbar > .grid-search-panel {
     grid-area: search; direction: rtl; width: 100%; min-width: 0; max-width: none;
