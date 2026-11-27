@@ -4936,8 +4936,12 @@ dialog.standard-record-workbench {
 .record-inline-label { display: grid; min-width: 0; gap: 4px 10px; align-items: center; }
 .record-inline-label-source, .record-inline-label-source > [data-inline-record-label] { display: contents; }
 .record-inline-label .form-label { margin: 0; }
+.record-date-equivalent { display: flow-root; min-block-size: calc(3.24px + 1.5 * 14.4px); }
+.record-date-equivalent .system-date-equivalent { line-height: 1.5; }
 @container (min-width: 300px) {
     .record-inline-label { grid-template-columns: max-content minmax(0, 1fr); }
+    .record-inline-label:has(.record-date-equivalent) { row-gap: 0; }
+    .record-date-equivalent { grid-column: 2; }
 }
 .record-editor-heading {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-block-end: 10px;

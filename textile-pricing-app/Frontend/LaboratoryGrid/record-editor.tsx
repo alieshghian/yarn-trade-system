@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom'
 import { FormAppearance, appearanceColor, foregroundFor, type FormAppearanceValue } from './exora/FormAppearance'
 import { LayoutDesigner, LayoutField, LayoutGrid, useFormLayout } from './exora/FormLayout'
 import type { Layout } from './exora/layoutGeometry'
-import SystemDateInput from './exora/SystemDateInput'
+import SystemDateInput, { DateEquivalent } from './exora/SystemDateInput'
 import './exora/global-trade-controls.css'
 
 const defaultAppearance = { fontSize: 14 }
@@ -27,7 +27,8 @@ function FieldContent({ node, entry }: { node: HTMLElement; entry: boolean }) {
       date.value = value
       setDateValue(value)
       date.dispatchEvent(new Event('change', { bubbles: true }))
-    }} disabled={!entry} ariaLabel="تاریخ آنالیز" />}
+    }} disabled={!entry} ariaLabel="تاریخ آنالیز" showEquivalent={!inlineLabel} />}
+    {date && inlineLabel && <div className="record-date-equivalent"><DateEquivalent value={dateValue} /></div>}
   </>
   return inlineLabel ? <div className="record-inline-label">{contents}</div> : contents
 }
