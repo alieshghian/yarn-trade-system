@@ -1,0 +1,20 @@
+@page
+@model TextilePricingApp.Pages.FabricCatalogModel
+@{
+    ViewData["Title"] = "تعریف پارچه";
+}
+<section id="fabric-catalog-page" class="pricing-laboratory-grid standard-record-workbench fabric-catalog-page"
+         dir="rtl" aria-labelledby="production-catalog-title" data-exit-url="@Url.Page("/Home")">
+    <div id="fabric-catalog-products" hidden>
+        @foreach (var product in Model.Products)
+        {
+            <partial name="_FabricCatalogProduct" model="product" />
+        }
+    </div>
+    <partial name="_FabricCatalog" model="Model.Catalog" />
+</section>
+@section Scripts {
+    <link rel="stylesheet" href="~/laboratory-grid/pricing-grid.css" asp-append-version="true" />
+    <script id="production-grid-module" src="~/laboratory-grid/pricing-grid.js" asp-append-version="true" type="module"></script>
+    <script src="~/js/fabric-catalog.js" asp-append-version="true" type="module"></script>
+}

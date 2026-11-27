@@ -23,7 +23,7 @@ function TablePresentation({ storage, children }: { storage: string; children: R
 export function mountLaboratoryGrid<Row>(
   host: HTMLElement,
   columns: GridColumn<Row>[],
-  onChoose: () => void,
+  onChoose: (() => void) | undefined,
   onSelect: (row: Row | null) => void
 ) {
   const root = createRoot(host)
@@ -35,7 +35,7 @@ export function mountLaboratoryGrid<Row>(
         recordWorkbench
         fillViewport
         columns={columns}
-        title="فهرست کالاها"
+        title="فهرست پارچه‌ها"
         gridId="production-product-catalog"
         language="fa"
         columnPreferencesStorageKey={storage + '.columns'}

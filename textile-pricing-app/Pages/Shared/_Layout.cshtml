@@ -16,6 +16,7 @@
         "/Settings" => "Settings",
         "/Analyses" => "Analyses",
         "/ProductionAnalysis" => "ProductionAnalysis",
+        "/FabricCatalog" => "ProductionAnalysis",
         "/ProductionYarns" => "ProductionYarns",
         "/Index" => "PriceAnalysis",
         "/TemporaryPrice" => "TemporaryPrice",
@@ -30,7 +31,7 @@
     };
     var canEditCurrentPage = string.IsNullOrWhiteSpace(formKey) || Access.CanEdit(formKey);
     var bodyClass = Access.IsAuthenticated && !canEditCurrentPage ? "view-only" : "";
-    var baseInfoPages = new[] { "/Materials", "/ProductGroups", "/Customers", "/CustomerProductAssignments", "/ProfitTiers", "/WasteTiers", "/Settings" };
+    var baseInfoPages = new[] { "/Materials", "/FabricCatalog", "/ProductGroups", "/Customers", "/CustomerProductAssignments", "/ProfitTiers", "/WasteTiers", "/Settings" };
     var productAnalysisPages = new[] { "/Analyses", "/ProductionAnalysis", "/ProductionYarns", "/MaterialUsage", "/Index" };
     var productionEnabled = Configuration.GetValue<bool>("Features:ProductionAnalysis");
     var pricingPages = new[] { "/FactoryPrices", "/CustomerPrices", "/CustomerPanel", "/PriceSnapshots", "/TemporaryPrice" };
@@ -89,6 +90,7 @@
                                 </a>
                                 <ul class="dropdown-menu">
                                     @if (Access.CanView("Materials")) { <li><a class="dropdown-item @(pagePath == "/Materials" ? "active" : "")" asp-area="" asp-page="/Materials">کالاها و خدمات</a></li> }
+                                    @if (productionEnabled && Access.CanView("ProductionAnalysis")) { <li><a class="dropdown-item @(pagePath == "/FabricCatalog" ? "active" : "")" asp-page="/FabricCatalog">تعریف پارچه</a></li> }
                                     @if (Access.CanView("ProductGroups")) { <li><a class="dropdown-item @(pagePath == "/ProductGroups" ? "active" : "")" asp-area="" asp-page="/ProductGroups">گروه‌های محصول</a></li> }
                                     @if (Access.CanView("Customers")) { <li><a class="dropdown-item @(pagePath == "/Customers" ? "active" : "")" asp-area="" asp-page="/Customers">مشتریان</a></li> }
                                     @if (Access.CanView("CustomerProductAssignments")) { <li><a class="dropdown-item @(pagePath == "/CustomerProductAssignments" ? "active" : "")" asp-page="/CustomerProductAssignments">ارتباط کالا و مشتری</a></li> }

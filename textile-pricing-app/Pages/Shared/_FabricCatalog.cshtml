@@ -1,0 +1,55 @@
+@model TextilePricingApp.Models.FabricCatalogView
+@using TextilePricingApp.Models
+@{
+    var catalogFields = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
+    {
+        ["CatalogGroups"] = Model.Groups,
+        ["CatalogGroupRequired"] = true,
+        ["CatalogWorkbench"] = true
+    };
+    catalogFields.TemplateInfo.HtmlFieldPrefix = "Catalog";
+    List<RecordAction> catalogActions = [
+        new("Space", "پارچهٔ جدید", "new"),
+        new("F2", "کپی آخرین", "copy-last", Disabled: true),
+        new("F4", "کپی انتخابی", "copy-selected", Disabled: true),
+        new("Insert", "ویرایش", "edit", Disabled: true),
+        new("Delete", "حذف", "delete", Disabled: true, Danger: true),
+        new("F3", "ثبت پارچه", "save", Submit: true, EntryOnly: true),
+        new("Esc", "خروج", "cancel", Always: true)
+    ];
+    if (Model.Picker) catalogActions.Add(new("Enter", "انتخاب", "choose", Disabled: true));
+    if (!Model.CanEdit) catalogActions.RemoveAll(action => action.Command != "cancel");
+}
+<form method="post" asp-page="/ProductionAnalysis" asp-page-handler="CreateProduct" id="production-catalog-form" class="record-workbench-layout"
+      data-catalog-can-edit="@(Model.CanEdit ? "true" : "false")" data-no-ajax-post="true" data-enter-submit data-preferences-key="pricing.catalog.@Model.UserId">
+    <input type="hidden" name="Catalog.Id" value="0" />
+    <section class="record-workbench-editor" aria-labelledby="production-catalog-title">
+        <h2 id="production-catalog-title">تعریف پارچه</h2>
+        <div class="record-workbench-fields" data-record-fields>
+            <partial name="_ProductCatalogIdentity" model="new ProductRecipeInput()" view-data="catalogFields" />
+            <div>
+                <label for="Catalog_ProductType">نوع محصول</label>
+                <select id="Catalog_ProductType" name="Catalog.ProductType" class="form-select">
+                    @foreach (var type in Model.ProductTypes)
+                    {
+                        <option value="@type.Value" selected="@(type.Value == ProductType.WeavingAndFinishing)">@type.Label</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label for="Catalog_MeasurementUnit">واحد محصول</label>
+                <select id="Catalog_MeasurementUnit" name="Catalog.MeasurementUnit" class="form-select">
+                    @foreach (var unit in MeasurementUnitCatalog.Options)
+                    {
+                        <option value="@unit">@unit</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <p class="text-danger mb-0" id="production-catalog-error" role="alert"></p>
+    </section>
+    <button type="button" class="record-pane-grip" data-record-resize=".record-workbench-editor" aria-label="تغییر ارتفاع پنل فیلدها"></button>
+    <div id="production-catalog-grid" class="production-catalog-grid" data-form-scope data-no-f3></div>
+    <button type="button" class="record-pane-grip" data-record-resize=".base-grid-table-wrap" aria-label="تغییر ارتفاع جدول کالاها"></button>
+    <partial name="_RecordActions" model="catalogActions" />
+</form>

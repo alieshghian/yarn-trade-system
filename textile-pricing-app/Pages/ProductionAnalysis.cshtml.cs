@@ -12,8 +12,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public ProductionAnalysisInput Input { get; set; } = new();
 
     public IReadOnlyList<ProductRecipe> Products { get; private set; } = [];
-    public IReadOnlyList<ProductTypeOption> ProductTypes { get; } = ProductTypeCatalog.SaveOptions
-        .Where(option => option.Value != ProductType.Commercial).ToArray();
+    public IReadOnlyList<ProductTypeOption> ProductTypes => FabricCatalogView.Types;
     public IReadOnlyList<ProductionDraft> Drafts { get; private set; } = [];
     public IReadOnlyDictionary<int, ProductionYarn> Yarns { get; private set; } = new Dictionary<int, ProductionYarn>();
     public ProductionEstimate? Estimate { get; private set; }
@@ -212,7 +211,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
 
     private void LoadChoices()
     {
-        Products = products.GetAll().Where(product => product.ProductType != ProductType.Commercial).ToArray();
+        Products = products.GetAll().Where(product => FabricCatalogView.Includes(product.ProductType)).ToArray();
         ProductGroups = groups.GetAll().Select(group => group.Name).ToList();
         Drafts = production.Drafts();
         Yarns = production.Yarns();

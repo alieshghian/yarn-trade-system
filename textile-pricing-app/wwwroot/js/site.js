@@ -1218,6 +1218,12 @@ function bindFactoryPriceInputs(root = document) {
             return;
         }
 
+        if (event.data.type === "app-tab-close") {
+            const tabKey = [...tabs].find(([, tab]) => tab === sourceTab)?.[0];
+            if (tabKey) closeTab(tabKey);
+            return;
+        }
+
         if (event.data.type === "app-tab-dirty") {
             sourceTab.dirty = !!event.data.isDirty;
             syncTabStatus(sourceTab);

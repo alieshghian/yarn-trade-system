@@ -4801,6 +4801,7 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
     padding: 12px; border: 1px solid var(--record-line); border-radius: 13px; background: var(--record-frame); color: var(--record-ink);
 }
 .standard-record-workbench::backdrop { background: #102a2a70; }
+.fabric-catalog-page { width: 100%; max-height: none; }
 .record-workbench-layout { display: grid; gap: 10px; min-width: 0; }
 .record-workbench-editor, .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] {
     background: var(--record-paper); border: 1px solid var(--record-line); border-radius: 11px;

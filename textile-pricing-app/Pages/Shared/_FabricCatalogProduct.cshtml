@@ -1,0 +1,10 @@
+@model TextilePricingApp.Models.ProductRecipe
+@using TextilePricingApp.Models
+<button id="production-catalog-option-@Model.Id" type="button" role="option" tabindex="-1"
+        aria-selected="@(ViewData["SelectedCatalogId"] is int id && id == Model.Id ? "true" : "false")"
+        data-product-id="@Model.Id" data-product-code="@Model.Code"
+        data-name="@Model.Name" data-group="@Model.ProductGroupName" data-type="@Model.ProductType"
+        data-type-label="@ProductTypeCatalog.Label(Model.ProductType)" data-unit="@Model.MeasurementUnit">
+    <span>@Model.Name · @Model.Code<small>@Model.ProductGroupName</small></span>
+    <span data-catalog-check aria-hidden="true">✓</span>
+</button>

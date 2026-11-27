@@ -17,6 +17,7 @@ public sealed class PermissionPageFilter : IAsyncPageFilter
         ["/Settings"] = "Settings",
         ["/Analyses"] = "Analyses",
         ["/ProductionAnalysis"] = "ProductionAnalysis",
+        ["/FabricCatalog"] = "ProductionAnalysis",
         ["/ProductionYarns"] = "ProductionYarns",
         ["/Index"] = "PriceAnalysis",
         ["/TemporaryPrice"] = "TemporaryPrice",
@@ -61,7 +62,7 @@ public sealed class PermissionPageFilter : IAsyncPageFilter
     public Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
     {
         var page = context.ActionDescriptor.ViewEnginePath;
-        if (page is ("/ProductionAnalysis" or "/ProductionYarns") && !_config.GetValue<bool>("Features:ProductionAnalysis"))
+        if (page is ("/ProductionAnalysis" or "/ProductionYarns" or "/FabricCatalog") && !_config.GetValue<bool>("Features:ProductionAnalysis"))
         {
             context.Result = new NotFoundResult();
             return Task.CompletedTask;

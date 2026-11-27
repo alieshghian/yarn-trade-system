@@ -241,6 +241,6 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
         <strong>{tr('Top 10 AutoFilter', 'فیلتر خودکار ۱۰ مقدار برتر', '前 10 项自动筛选')}</strong><div className="excel-top-ten-controls"><select value={topTenKind} onChange={event => setTopTenKind(event.target.value as 'top' | 'bottom')}><option value="top">{tr('Top', 'بالاترین', '前')}</option><option value="bottom">{tr('Bottom', 'پایین‌ترین', '后')}</option></select><input type="number" min={1} max={500} value={topTenCount} onChange={event => setTopTenCount(Math.max(1, Math.min(500, Number(event.target.value) || 1)))} /><span>{tr('Items', 'مقدار', '项')}</span></div>
         <div className="filter-actions"><button type="button" className="primary" onClick={() => { setValueRule({ kind: topTenKind, count: topTenCount }); setTopTenDialog(false) }}>{tr('OK', 'تأیید', '确定')}</button><button type="button" onClick={() => setTopTenDialog(false)}>{tr('Cancel', 'انصراف', '取消')}</button></div>
       </div>}
-    </>, triggerRef.current?.closest('dialog,.form-document-dialog-backdrop') ?? document.body)}
+    </>, triggerRef.current?.closest('dialog,.fabric-catalog-page,.form-document-dialog-backdrop') ?? document.body)}
   </th>
 }
