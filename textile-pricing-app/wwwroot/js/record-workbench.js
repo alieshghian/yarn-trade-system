@@ -11,6 +11,23 @@ export function attachRecordWorkbench(form, actions) {
     form.addEventListener("keydown", event => {
         const editor = event.target.closest("[data-record-fields], .record-workbench-fields");
         if (!editor || form.dataset.recordMode !== "entry") return;
+        const field = event.target;
+        if (field instanceof HTMLSelectElement && !field.disabled && !event.defaultPrevented && !event.isComposing) {
+            const plainEnter = event.key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+            const openShortcut = event.key === "ArrowDown" && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+            if (plainEnter && !field.value || openShortcut) {
+                try {
+                    field.showPicker();
+                    event.preventDefault();
+                } catch {
+                    if (plainEnter) {
+                        event.preventDefault();
+                        field.reportValidity();
+                    }
+                }
+                return;
+            }
+        }
         const navigation = ["Enter", "ArrowLeft", "ArrowRight"];
         if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
             !navigation.includes(event.key)) return;
@@ -19,7 +36,6 @@ export function attachRecordWorkbench(form, actions) {
             .sort((a, b) => (Number(a.closest("[data-focus-order]")?.dataset.focusOrder) || 0) -
                 (Number(b.closest("[data-focus-order]")?.dataset.focusOrder) || 0));
         const eligible = fields.filter(field => !field.closest('[data-enter-enabled="false"]'));
-        const field = event.target;
         const index = fields.indexOf(field);
         if (index === -1) return;
         const backward = event.key === "ArrowRight";

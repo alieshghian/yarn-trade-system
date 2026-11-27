@@ -24,6 +24,7 @@ export type ExcelGridColumn<Row> = {
   type: GridValueType
   value: (row: Row) => GridValue
   multiline?: boolean
+  alwaysVisible?: boolean
   effectiveCellColor?: (row: Row) => string | null | undefined
   colorAwareSort?: boolean
 }
@@ -33,7 +34,7 @@ export function reconcileGridColumns<Row>(incoming: readonly ExcelGridColumn<Row
   return incoming.map(column => {
     const existing = current.find(item => item.id === column.id)
     const old = previous.find(item => item.id === column.id)
-    return { ...column, width: existing && old?.width === column.width ? existing.width : column.width, visible: existing?.visible ?? true }
+    return { ...column, width: existing && old?.width === column.width ? existing.width : column.width, visible: column.alwaysVisible || (existing?.visible ?? true) }
   })
 }
 

@@ -294,7 +294,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             { id: "name", label: "نام کالا", width: 260, type: "text", value: row => row.option.dataset.name },
             { id: "group", label: "گروه", width: 160, type: "text", value: row => row.option.dataset.group },
             { id: "type", label: "نوع محصول", width: 125, type: "text", value: row => row.option.dataset.typeLabel },
-            { id: "choose", label: "انتخاب", width: 90, type: "text", value: () => "" }
+            { id: "choose", label: "انتخاب", width: 90, type: "text", alwaysVisible: true, value: () => "" }
         ];
         let catalogGrid;
         let catalogEditor;
@@ -378,9 +378,9 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             } else dialog.close();
         }
 
-        function renderGrid() {
+        function renderGrid(focusId) {
             const rows = options().map(option => ({ id: option.dataset.productId, option }));
-            catalogGrid?.render(rows, gridSelection, gridReset);
+            catalogGrid?.render(rows, gridSelection, gridReset, focusId ? { id: focusId, sequence: gridReset } : undefined);
         }
 
         async function openDialog(create = true) {
@@ -483,7 +483,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
                 gridSelection = option.dataset.productId;
                 gridReset++;
                 browse();
-                renderGrid();
+                renderGrid(gridSelection);
             } catch {
                 error.textContent = "ثبت کالا تأیید نشد. فهرست کالا را بررسی کنید.";
             } finally {
