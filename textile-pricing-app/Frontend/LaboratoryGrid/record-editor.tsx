@@ -172,13 +172,13 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
       scroller = handle ? host : null
     }
 
-    function move(event: LayoutPointer) {
+    function move(event: LayoutPointer, maximumEdge = 72) {
       if (!scroller) return
       const bounds = grid!.getBoundingClientRect()
       const viewport = viewportEdges()
       const top = viewport.top
       const bottom = Math.min(toolbar!.getBoundingClientRect().top, viewport.bottom)
-      const edge = Math.min(72, (bottom - top) / 4)
+      const edge = Math.min(maximumEdge, (bottom - top) / 4)
       const inside = edge > 0 && event.clientX >= bounds.left && event.clientX <= bounds.right &&
         event.clientY >= top - edge && event.clientY <= bottom + edge
 
@@ -193,7 +193,7 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
     function movePointer(event: Event) {
       const { phase, point } = (event as LayoutPointerEvent).detail
       if (phase === 'start') scroller = host
-      else if (phase === 'move') move(point)
+      else if (phase === 'move') move(point, 24)
       else stop()
     }
 

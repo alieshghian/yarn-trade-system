@@ -4781,6 +4781,12 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .production-analysis-workbench :is([data-beam-allocation], label:has([data-warp-quantity-label]), [data-add-warp], [data-remove-row])[hidden] {
     display: none;
 }
+.production-analysis-workbench [data-layout-editing] :is([data-beam-allocation],label:has([data-warp-quantity-label]))[hidden] {
+    display: block !important;
+}
+.production-analysis-workbench [data-layout-editing] :is([data-add-warp],[data-remove-row])[hidden] {
+    display: inline-block !important;
+}
 .production-analysis-workbench .record-workbench-editor:has(.system-date-input.open) { overflow: visible; }
 .production-lookup-popup {
     position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 6px; background: #fff;
@@ -4817,6 +4823,68 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
     margin-inline: auto; padding: 12px; border: 1px solid var(--record-line); border-radius: 13px; background: var(--record-frame); color: var(--record-ink);
 }
 .standard-record-workbench::backdrop { background: #102a2a70; }
+[data-pricing-frame] {
+    --frame-shift-x: 0px;
+    --frame-shift-y: 0px;
+    box-sizing: border-box;
+}
+[data-pricing-frame]:not(dialog,.is-expanded) {
+    position: relative; left: var(--frame-shift-x); top: var(--frame-shift-y);
+}
+[data-pricing-frame][data-frame-custom-width]:not(.is-expanded) {
+    width: var(--frame-width) !important; max-width: none !important;
+}
+[data-pricing-frame][data-frame-custom-height]:not(.is-expanded) {
+    height: var(--frame-height) !important; max-height: none !important; overflow: auto;
+}
+.standard-record-workbench[data-pricing-frame] {
+    height: var(--frame-default-height, auto); overflow: auto; scrollbar-gutter: stable;
+}
+.standard-record-workbench[data-pricing-frame]:not(dialog)::after { display: none; }
+.standard-record-workbench[data-pricing-frame]:not(dialog):has(.record-editor-surface[data-layout-editing]:not(.record-editor-expanded))::after {
+    content: ""; display: block; block-size: 48dvh;
+}
+dialog[data-pricing-frame]:is([data-frame-custom-width],[data-frame-custom-height]) {
+    position: fixed; inset: auto; left: var(--frame-shift-x); top: var(--frame-shift-y); margin: 0;
+}
+[data-frame-custom-width] .record-editor-surface > .layout-grid {
+    width: var(--frame-canvas, 100%); max-width: none;
+    margin-inline-start: clamp(0px, var(--frame-canvas-inset, 0px), calc(100% - var(--frame-canvas, 100%)));
+}
+[data-frame-custom-width]:is(.crud-layout,.workspace,.assignment-workspace) {
+    grid-template-columns: var(--frame-legacy-columns, revert-layer); overflow: auto;
+}
+[data-frame-custom-height].base-grid-boundary { display: flex; flex-direction: column; }
+.standard-record-workbench [data-frame-custom-height].base-grid-boundary .base-grid-table-wrap {
+    flex: 1 1 auto; min-height: 0; max-height: none;
+}
+.pricing-frame-chrome { position: fixed; z-index: 24; pointer-events: none; direction: ltr; }
+.pricing-frame-edge {
+    position: absolute; z-index: 1; pointer-events: auto; touch-action: none; padding: 0; border: 0;
+    border-radius: 4px; background: transparent;
+}
+.pricing-frame-edge::after { content: ""; display: block; margin: auto; background: #a2b9bb; border-radius: 8px; }
+.pricing-frame-edge:is(:hover,:focus-visible)::after { background: #087a70; }
+.pricing-frame-edge:is(.pricing-frame-edge-left,.pricing-frame-edge-right) {
+    top: 8px; bottom: 8px; width: 8px; cursor: ew-resize;
+}
+.pricing-frame-edge:is(.pricing-frame-edge-left,.pricing-frame-edge-right)::after { width: 3px; height: 34px; }
+.pricing-frame-edge-left { left: 0; }
+.pricing-frame-edge-right { right: 0; }
+.pricing-frame-edge:is(.pricing-frame-edge-top,.pricing-frame-edge-bottom) {
+    left: 8px; right: 8px; height: 8px; cursor: ns-resize;
+}
+.pricing-frame-edge:is(.pricing-frame-edge-top,.pricing-frame-edge-bottom)::after { width: 34px; height: 3px; }
+.pricing-frame-edge-top { top: 0; }
+.pricing-frame-edge-bottom { bottom: 0; }
+[data-pricing-frame] .pricing-frame-edge[hidden], .pricing-frame-chrome[hidden] { display: none; }
+@media print {
+    .pricing-frame-chrome { display: none !important; }
+    [data-pricing-frame] {
+        left: auto !important; top: auto !important; width: auto !important;
+        height: auto !important; max-height: none !important; overflow: visible !important;
+    }
+}
 .app-shell > main:has(> .standard-record-workbench) {
     container-type: inline-size;
     scroll-padding-block-end: 72px;
@@ -4989,9 +5057,11 @@ dialog.standard-record-workbench {
 .record-editor-surface .record-nested-fields[data-layout-positioned] { grid-auto-rows: minmax(24px, auto); }
 .layout-field-select[data-layout-pointer-grip] { touch-action: none; }
 .record-nested-fields { position: relative; }
-.record-nested-fields > .layout-prepend-row {
-    position: absolute; inset-inline: 0; bottom: 100%; height: 24px; min-height: 0; z-index: 4;
+.record-nested-fields > .layout-row-insertion {
+    position: absolute; inset-inline: 0; z-index: 4; border-top: 2px solid #087a70; pointer-events: none;
 }
+.layout-row-insertion-top { top: 0; }
+.layout-row-insertion-bottom { bottom: 0; }
 .record-nested-fields .layout-field-content > div > :is(label, [class*="col-"]) { width: 100%; margin: 0; }
 .record-nested-fields[data-layout-group="beam-header"] { margin-block-end: 8px; }
 .layout-field[data-layout-section] > .layout-hit-area { inset-block-end: auto; block-size: 32px; }

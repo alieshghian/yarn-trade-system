@@ -38,7 +38,6 @@ export function mountLaboratoryGrid<Row>(
         remoteQuery={remoteQuery}
         autoSelectFirstRow
         recordWorkbench
-        fillViewport
         columns={columns}
         title="فهرست پارچه‌ها"
         gridId="production-product-catalog"

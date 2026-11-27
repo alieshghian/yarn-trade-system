@@ -14,7 +14,7 @@ import './form-layout.css'
 type Preferences={organization?:Layout;canPublish:boolean}
 type Definition={id:string;title:string;group:string;enter:boolean;hidden:boolean;hideable:boolean}
 type GridSize={width:number;gap:number}
-type Drop={row:number;start:number;width:number;group:string;fields?:PositionedField[];swap?:string;slot?:string}
+type Drop={row:number;start:number;width:number;group:string;edge?:'top'|'bottom';fields?:PositionedField[];swap?:string;slot?:string}
 type History={past:PositionedField[][];fields:PositionedField[];future:PositionedField[][]}
 type LayoutDraft={base:string;fields:PositionedField[]}
 type DraftSession={baseline:PositionedField[];scope:string;base:string}
@@ -120,11 +120,11 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
       style={layout?{gridTemplateColumns:explicit?'repeat(120,minmax(0,1fr))':adapted?'minmax(0,1fr)':'repeat('+columns+',minmax(0,1fr))'}:undefined}>
       {entryDisabled===undefined?children:<fieldset className="bare layout-entry" disabled={entryDisabled}>{children}</fieldset>}
       {auxiliary}
-      {compact&&source&&!design?.preview&&<div className="layout-new-row layout-prepend-row" aria-hidden="true">ایجاد ردیف بالا</div>}
-      {newRow&&<div className="layout-new-row" data-layout-new-row={lastRow+1} style={{gridRow:lastRow+1,gridColumn:'1 / -1'}}
+      {newRow&&!compact&&<div className="layout-new-row" data-layout-new-row={lastRow+1} style={{gridRow:lastRow+1,gridColumn:'1 / -1'}}
         onDragOver={event=>{event.stopPropagation();design!.hover(event,true)}}
         onDrop={event=>{event.stopPropagation();design!.release(event,true)}}>ایجاد ردیف {lastRow+1}</div>}
-      {marker&&<div className="layout-drop" data-drop-valid={Boolean(marker.fields)}
+      {compact&&marker?.edge&&<div className={'layout-row-insertion layout-row-insertion-'+marker.edge} aria-hidden="true" />}
+      {marker&&!marker.edge&&<div className="layout-drop" data-drop-valid={Boolean(marker.fields)}
         data-drop-label={'ردیف '+marker.row+' · شروع '+marker.start} aria-hidden="true"
         style={{gridRow:marker.row,gridColumn:(marker.start+1)+' / span '+marker.width,
           marginInlineStart:markerOffset,marginInlineEnd:marker.width===tracks?0:markerGeometry.gutter-markerOffset}}/>}
@@ -306,6 +306,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const block=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation()}
     const click=(event:MouseEvent)=>{if(!allowed(event.target))block(event)}
     const keys=(event:KeyboardEvent)=>{
+      if(event.target instanceof Element&&event.target.closest('.pricing-frame-edge')&&event.key.startsWith('Arrow'))return
       if(event.key==='Escape'){block(event);if(!pending.current)close();return}
       if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='a'&&
         !(event.target instanceof Element&&event.target.matches('input,textarea'))){
@@ -384,30 +385,31 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     if(!grid)return
     const candidate=(point:LayoutPointer)=>{
       const bounds=grid.getBoundingClientRect()
-      const zone=grid.querySelector<HTMLElement>(':scope > [data-layout-new-row]')
-      const lane=zone?.getBoundingClientRect()
       if(point.clientX<bounds.left||point.clientX>bounds.right)return
-      if(point.clientY<bounds.top){
-        if(point.clientY<bounds.top-24)return
-        const field=draft.find(field=>field.id===id)
-        if(!field)return
-        const row=Math.min(...draft.filter(peer=>peer.group===field.group).map(peer=>peer.row))
-        return {row,start:field.start,width:field.width,group:field.group,fields:insertAtRow(draft,field,row)}
+      const field=draft.find(field=>field.id===id)
+      if(!field)return
+      const peers=draft.filter(peer=>peer.group===field.group)
+      const first=Math.min(...peers.map(peer=>peer.row))
+      const last=Math.max(...peers.map(peer=>peer.row))
+      const section=(grid.closest('[data-beam]')??grid.closest('[data-layout-section]'))?.getBoundingClientRect()
+      if(point.clientY<bounds.top||point.clientY>=bounds.bottom){
+        const top=point.clientY<bounds.top
+        if(point.clientY<Math.min(bounds.top-48,section?.top??bounds.top)||
+          point.clientY>Math.max(bounds.bottom+48,section?.bottom??bounds.bottom))return
+        const row=top?first:last+1
+        const fields=insertAtRow(draft,field,row)
+        return {row,start:field.start,width:field.width,group:field.group,edge:top?'top':'bottom',fields}
       }
-      let row=lane&&point.clientY>=lane.top&&point.clientY<=lane.bottom?Number(zone!.dataset.layoutNewRow):undefined
-      if(row===undefined&&point.clientY>bounds.bottom){
-        if(lane||point.clientY>bounds.bottom+30)return
-        const last=Math.max(0,...draft.filter(field=>field.group===grid.dataset.layoutGroup).map(field=>field.row))
-        if(last>=maxRows)return
-        row=last+1
+      const tracks=getComputedStyle(grid).gridTemplateRows.split(/\s+/).map(Number.parseFloat)
+      let bottom=bounds.top
+      const index=tracks.findIndex(height=>(bottom+=height)>point.clientY)
+      const row=index>=0&&!peers.some(peer=>peer.row===index+1)?index+1:undefined
+      const proposed=targetPosition(grid,point.clientX,point.clientY,row)
+      if(proposed&&!proposed.fields&&proposed.row!==field.row){
+        const at=proposed.row+(proposed.row>field.row?1:0)
+        return {...proposed,row:at,edge:proposed.row>field.row?'bottom':'top',fields:insertAtRow(draft,field,at)}
       }
-      if(row===undefined){
-        const tracks=getComputedStyle(grid).gridTemplateRows.split(/\s+/).map(Number.parseFloat)
-        let bottom=bounds.top
-        const index=tracks.findIndex(height=>(bottom+=height)>point.clientY)
-        if(index>=0&&!draft.some(field=>field.group===grid.dataset.layoutGroup&&field.row===index+1))row=index+1
-      }
-      return targetPosition(grid,point.clientX,point.clientY,row)
+      return proposed
     }
     trackLayoutPointer(handle,event.nativeEvent,{
       start:()=>drag(id,offset),

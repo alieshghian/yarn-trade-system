@@ -302,6 +302,15 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         schedule();
     });
 
+    beams.addEventListener("input", event => {
+        const count = event.target;
+        if (!count.matches("[data-beam-field=YarnTypes]")) return;
+        const size = count.valueAsNumber;
+        if (!Number.isInteger(size) || size < 1 || size > 120) return;
+        const rows = count.closest("[data-beam]").querySelector("[data-warp-rows]");
+        while (rows.children.length < size) rows.append(clone("warp"));
+    });
+
     beams.addEventListener("change", event => {
         const control = event.target;
         if (!control.matches("[data-beam-field=YarnTypes], [data-beam-field=Allocation]")) return;

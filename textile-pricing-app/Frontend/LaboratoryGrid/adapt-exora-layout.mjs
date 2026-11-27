@@ -6,6 +6,7 @@ export function adaptExoraLayout(file, content) {
     source = source.replace(before, after)
   }
   if (file === 'FormLayout.tsx') {
+    replace("if(event.key==='Escape'){block(event);", "if(event.target instanceof Element&&event.target.closest('.pricing-frame-edge')&&event.key.startsWith('Arrow'))return\n      if(event.key==='Escape'){block(event);")
     replace("import './form-layout.css'", "import { trackLayoutPointer, type LayoutPointer } from '../layout-pointer-drag'\nimport './form-layout.css'")
     replace("select:(id:string,toggle?:boolean)=>void;", "pointerDrag:(id:string,event:PointerEvent<HTMLElement>,offset:number)=>void;select:(id:string,toggle?:boolean)=>void;")
     replace("group:'main',newFields", "group:'main',replica:false,newFields")
@@ -15,11 +16,13 @@ export function adaptExoraLayout(file, content) {
     replace("size.width<660||", "(!compact&&size.width<660)||")
     replace("const source=positioned.find", "const source=!replica&&positioned.find")
     replace("const marker=explicit&&design", "const marker=!replica&&explicit&&design")
+    replace("group:string;fields?:PositionedField[];swap?", "group:string;edge?:'top'|'bottom';fields?:PositionedField[];swap?")
     replace("value={{columns,adapted,group,newFields", "value={{columns,adapted,group,replica,compact,newFields")
     replace("data-layout-group={group} data-layout-columns", "data-layout-group={group} data-layout-replica={replica||undefined} data-layout-group-title={title} data-layout-compact={compact||undefined} data-layout-columns")
     replace("onDragOver={explicit&&design", "onDragOver={explicit&&source&&design")
     replace("onDrop={explicit&&design", "onDrop={explicit&&source&&design")
-    replace("{newRow&&<div", "{compact&&source&&!design?.preview&&<div className=\"layout-new-row layout-prepend-row\" aria-hidden=\"true\">ایجاد ردیف بالا</div>}\n      {newRow&&<div")
+    replace("{newRow&&<div", "{newRow&&!compact&&<div")
+    replace("{marker&&<div", "{compact&&marker?.edge&&<div className={'layout-row-insertion layout-row-insertion-'+marker.edge} aria-hidden=\"true\" />}\n      {marker&&!marker.edge&&<div")
     replace("hideable=false}:{id", "hideable=false,section=false}:{id")
     replace("hideable?:boolean})", "hideable?:boolean;section?:boolean})")
     replace("adapted,group,newFields,gutter", "adapted,group,replica,compact,newFields,gutter")
@@ -37,30 +40,31 @@ export function adaptExoraLayout(file, content) {
     if(!grid)return
     const candidate=(point:LayoutPointer)=>{
       const bounds=grid.getBoundingClientRect()
-      const zone=grid.querySelector<HTMLElement>(':scope > [data-layout-new-row]')
-      const lane=zone?.getBoundingClientRect()
       if(point.clientX<bounds.left||point.clientX>bounds.right)return
-      if(point.clientY<bounds.top){
-        if(point.clientY<bounds.top-24)return
-        const field=draft.find(field=>field.id===id)
-        if(!field)return
-        const row=Math.min(...draft.filter(peer=>peer.group===field.group).map(peer=>peer.row))
-        return {row,start:field.start,width:field.width,group:field.group,fields:insertAtRow(draft,field,row)}
+      const field=draft.find(field=>field.id===id)
+      if(!field)return
+      const peers=draft.filter(peer=>peer.group===field.group)
+      const first=Math.min(...peers.map(peer=>peer.row))
+      const last=Math.max(...peers.map(peer=>peer.row))
+      const section=(grid.closest('[data-beam]')??grid.closest('[data-layout-section]'))?.getBoundingClientRect()
+      if(point.clientY<bounds.top||point.clientY>=bounds.bottom){
+        const top=point.clientY<bounds.top
+        if(point.clientY<Math.min(bounds.top-48,section?.top??bounds.top)||
+          point.clientY>Math.max(bounds.bottom+48,section?.bottom??bounds.bottom))return
+        const row=top?first:last+1
+        const fields=insertAtRow(draft,field,row)
+        return {row,start:field.start,width:field.width,group:field.group,edge:top?'top':'bottom',fields}
       }
-      let row=lane&&point.clientY>=lane.top&&point.clientY<=lane.bottom?Number(zone!.dataset.layoutNewRow):undefined
-      if(row===undefined&&point.clientY>bounds.bottom){
-        if(lane||point.clientY>bounds.bottom+30)return
-        const last=Math.max(0,...draft.filter(field=>field.group===grid.dataset.layoutGroup).map(field=>field.row))
-        if(last>=maxRows)return
-        row=last+1
+      const tracks=getComputedStyle(grid).gridTemplateRows.split(/\\s+/).map(Number.parseFloat)
+      let bottom=bounds.top
+      const index=tracks.findIndex(height=>(bottom+=height)>point.clientY)
+      const row=index>=0&&!peers.some(peer=>peer.row===index+1)?index+1:undefined
+      const proposed=targetPosition(grid,point.clientX,point.clientY,row)
+      if(proposed&&!proposed.fields&&proposed.row!==field.row){
+        const at=proposed.row+(proposed.row>field.row?1:0)
+        return {...proposed,row:at,edge:proposed.row>field.row?'bottom':'top',fields:insertAtRow(draft,field,at)}
       }
-      if(row===undefined){
-        const tracks=getComputedStyle(grid).gridTemplateRows.split(/\\s+/).map(Number.parseFloat)
-        let bottom=bounds.top
-        const index=tracks.findIndex(height=>(bottom+=height)>point.clientY)
-        if(index>=0&&!draft.some(field=>field.group===grid.dataset.layoutGroup&&field.row===index+1))row=index+1
-      }
-      return targetPosition(grid,point.clientX,point.clientY,row)
+      return proposed
     }
     trackLayoutPointer(handle,event.nativeEvent,{
       start:()=>drag(id,offset),
