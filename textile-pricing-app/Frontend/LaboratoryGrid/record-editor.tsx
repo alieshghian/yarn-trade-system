@@ -39,7 +39,7 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry }: {
     setLayout(next)
   }
   return <div ref={panel} className={'record-editor-surface' + (expanded ? ' record-editor-expanded' : '')}
-    data-layout-editing={design || undefined} data-record-mode={entry ? 'entry' : 'browse'} data-form-font={appearance.font ?? 'default'}
+    data-no-f3={design || undefined} data-layout-editing={design || undefined} data-record-mode={entry ? 'entry' : 'browse'} data-form-font={appearance.font ?? 'default'}
     style={{ '--form-font-size': appearance.fontSize + 'px', '--form-panel-color': panelColor,
       '--form-header-color': headerColor, '--form-panel-ink': foregroundFor(panelColor),
       '--form-header-ink': foregroundFor(headerColor) } as CSSProperties}
@@ -73,10 +73,10 @@ export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: 
   const title = host.querySelector('h2')!
   const source = host.querySelector<HTMLElement>('[data-record-fields]')!
   const fields = [...source.children].flatMap(node => {
-    const input = node.querySelector<HTMLElement>('input, select')
-    const label = node.querySelector('label')
-    return node instanceof HTMLElement && input?.id && label?.textContent
-      ? [{ node, id: input.id, label: label.textContent.trim() }] : []
+    if (!(node instanceof HTMLElement)) return []
+    const id = node.dataset.layoutControl ?? node.querySelector<HTMLElement>('input, select')?.id
+    const label = node.dataset.layoutLabel ?? node.querySelector('label')?.textContent?.trim()
+    return id && label ? [{ node, id, label }] : []
   })
   const positioned = rowSizes.flatMap((count, row) => {
     const first = rowSizes.slice(0, row).reduce((sum, size) => sum + size, 0)

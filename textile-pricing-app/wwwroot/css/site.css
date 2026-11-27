@@ -4803,6 +4803,12 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .standard-record-workbench::backdrop { background: #102a2a70; }
 .fabric-catalog-page { width: max(78%, min(100%, 44rem)); max-height: none; margin-inline: auto; }
 .record-workbench-layout { display: grid; gap: 10px; min-width: 0; }
+.production-analysis-workbench { width: 100%; max-height: none; }
+.production-analysis-workbench .record-editor-surface .layout-field-content > div > :is(.col-md-2,.col-md-3,.col-md-6,.col-12) {
+    width: 100%;
+}
+.production-analysis-workbench :is(#production-layout-status,#production-errors):empty { display: none; }
+.production-analysis-workbench #production-estimate:focus { outline: none; }
 .record-workbench-editor, .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] {
     background: var(--record-paper); border: 1px solid var(--record-line); border-radius: 11px;
 }

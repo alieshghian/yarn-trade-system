@@ -17,12 +17,13 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public IReadOnlyDictionary<int, ProductionYarn> Yarns { get; private set; } = new Dictionary<int, ProductionYarn>();
     public ProductionEstimate? Estimate { get; private set; }
     public IReadOnlyList<string> ProductGroups { get; private set; } = [];
+    public bool StartInEntry { get; private set; }
     public bool CanEdit => access.CanEdit("ProductionAnalysis");
     public int EditorUserId => access.UserId;
     public bool CanReviewYarns => access.CanView("ProductionYarns");
     private bool Enabled => config.GetValue<bool>("Features:ProductionAnalysis");
 
-    public IActionResult OnGet(int? draft)
+    public IActionResult OnGet(int? draft, bool entry = false)
     {
         if (!Enabled)
         {
@@ -42,6 +43,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
             Beams = [new() { Slot = ProductionBeamSlot.Single, Steps = [new()] }],
             Weft = [new()]
         };
+        StartInEntry = entry && CanEdit && saved is null;
         LoadChoices();
         if (saved is not null)
         {
@@ -181,6 +183,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
             }
         }
 
+        StartInEntry = true;
         LoadChoices();
         return Page();
     }

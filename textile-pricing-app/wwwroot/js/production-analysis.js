@@ -1,8 +1,87 @@
 import { attachFabricCatalog, makeFabricOption, queryFabricGrid, setupCatalogTyping } from "./fabric-catalog.js";
 
+import { attachRecordWorkbench } from "./record-workbench.js";
+
 (() => {
     const form = document.querySelector("#production-estimate");
-    if (!form || form.dataset.editable !== "true") return;
+    if (!form) return;
+
+    const editorHost = form.querySelector(".record-workbench-editor");
+    const fieldGroups = [...editorHost.querySelector("[data-record-fields]").children];
+    const canEdit = form.dataset.editable === "true";
+    let entry = false;
+    let editor;
+    let dirty = false;
+    const workbench = attachRecordWorkbench(form, {
+        new: () => {
+            if (form.elements.namedItem("Input.DraftProductId").value) navigate(form.dataset.newUrl);
+            else startEntry();
+        },
+        edit: startEntry,
+        cancel: exit
+    });
+
+    function setMode(next) {
+        entry = next;
+        for (const group of fieldGroups) {
+            for (const control of group.querySelectorAll("input:not([type=hidden]), select, textarea, button")) {
+                control.disabled = !entry;
+            }
+        }
+        workbench.setMode(entry ? "entry" : "browse");
+        editor?.render(entry);
+    }
+
+    function startEntry() {
+        if (!canEdit || entry) return;
+        setMode(true);
+        const focus = fieldGroups.flatMap(group => [...group.querySelectorAll("input:not([type=hidden]),select,[data-record-entry-control]")])
+            .find(control => !control.readOnly && control.getClientRects().length);
+        focus?.focus();
+    }
+
+    function navigate(target, replace = false) {
+        const url = new URL(target, window.location.href);
+        if (document.body.classList.contains("app-embedded")) url.searchParams.set("embedded", "1");
+        if (replace) window.location.replace(url);
+        else window.location.assign(url);
+    }
+
+    function exit() {
+        if (entry) {
+            if (dirty && !window.confirm("از تغییرات ذخیره‌نشده صرف‌نظر شود؟")) return;
+            if (window.parent !== window) window.parent.postMessage({ type: "app-tab-dirty", isDirty: false }, window.location.origin);
+            if (dirty || form.dataset.startEntry === "true") navigate(form.dataset.browseUrl, true);
+            else {
+                setMode(false);
+                form.focus({ preventScroll: true });
+            }
+        } else if (window.parent !== window) {
+            window.parent.postMessage({ type: "app-tab-close" }, window.location.origin);
+        } else {
+            navigate(form.dataset.exitUrl);
+        }
+    }
+
+    form.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || event.defaultPrevented ||
+            event.target.closest(":popover-open, [data-layout-editing], [role=dialog]")) return;
+        event.preventDefault();
+        exit();
+    });
+    setMode(false);
+    if (form.dataset.startEntry === "true") startEntry();
+    else if (document.activeElement === document.body) form.focus({ preventScroll: true });
+
+    import(document.querySelector("#production-grid-module").src).then(({ mountRecordEditor }) => {
+        const focused = document.activeElement;
+        editor = mountRecordEditor(editorHost, form.dataset.preferencesKey, [3, 3, 4, 4, 1, 1, 1], entry);
+        if (editorHost.contains(focused)) focused.focus({ preventScroll: true });
+    }).catch(() => {
+        form.querySelector("#production-layout-status").textContent = "تنظیمات چیدمان در دسترس نیست.";
+    });
+
+    if (!canEdit) return;
 
     const beams = document.querySelector("#production-beams");
     const weft = document.querySelector("#production-weft");
@@ -83,25 +162,29 @@ import { attachFabricCatalog, makeFabricOption, queryFabricGrid, setupCatalogTyp
     }
 
     function schedule() {
+        if (!entry) return;
+        dirty = true;
         reindex();
         updateCycle();
         clearTimeout(timer);
         pending?.abort();
         timer = setTimeout(async () => {
-            pending = new AbortController();
+            const controller = new AbortController();
+            pending = controller;
             try {
                 const response = await fetch(previewUrl, {
                     method: "POST",
                     body: new FormData(form),
                     headers: { "X-Requested-With": "XMLHttpRequest" },
-                    signal: pending.signal
+                    signal: controller.signal
                 });
                 if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
                     throw new Error("preview response");
                 }
-                display(await response.json());
-            } catch {
-                if (error.name !== "AbortError") result.textContent = "محاسبهٔ پیش‌نمایش در دسترس نیست.";
+                const data = await response.json();
+                if (!controller.signal.aborted && entry) display(data);
+            } catch (error) {
+                if (error.name !== "AbortError" && entry) result.textContent = "محاسبهٔ پیش‌نمایش در دسترس نیست.";
             }
         }, 220);
     }
@@ -341,9 +424,20 @@ import { attachFabricCatalog, makeFabricOption, queryFabricGrid, setupCatalogTyp
         document.querySelector("#production-new-product").addEventListener("click", () => openDialog());
         document.querySelector("#production-browse-products").addEventListener("click", () => openDialog(false));
     }
-    form.addEventListener("input", schedule);
-    form.addEventListener("change", schedule);
-    form.addEventListener("submit", reindex);
+    const scheduleFromField = event => {
+        if (fieldGroups.some(group => group.contains(event.target)) && !event.target.closest("#production-catalog-popup")) schedule();
+    };
+    form.addEventListener("input", scheduleFromField);
+    form.addEventListener("change", scheduleFromField);
+    form.addEventListener("submit", event => {
+        if (!entry || form.querySelector("[data-layout-editing]")) {
+            event.preventDefault();
+            return;
+        }
+        clearTimeout(timer);
+        pending?.abort();
+        reindex();
+    });
     reindex();
     updateCycle();
 })();

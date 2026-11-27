@@ -31,13 +31,13 @@ export function attachRecordWorkbench(form, actions) {
         const navigation = ["Enter", "ArrowLeft", "ArrowRight"];
         if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
             !navigation.includes(event.key)) return;
-        const fields = [...editor.querySelectorAll("input:not([type=hidden]), select")]
-            .filter(field => !field.disabled && !field.readOnly && field.getClientRects().length)
+        const fields = [...editor.querySelectorAll("input:not([type=hidden]), select, [data-record-entry-control]")]
+            .filter(field => !field.disabled && !field.readOnly && !field.closest("[popover]") && field.getClientRects().length)
             .sort((a, b) => (Number(a.closest("[data-focus-order]")?.dataset.focusOrder) || 0) -
                 (Number(b.closest("[data-focus-order]")?.dataset.focusOrder) || 0));
         const eligible = fields.filter(field => !field.closest('[data-enter-enabled="false"]'));
         const index = fields.indexOf(field);
-        if (index === -1) return;
+        if (index === -1 || (event.key === "Enter" && field.hasAttribute("data-record-entry-control"))) return;
         const backward = event.key === "ArrowRight";
         if (event.key !== "Enter" && field instanceof HTMLInputElement && field.selectionStart !== null) {
             const towardEnd = event.key === (getComputedStyle(field).direction === "rtl" ? "ArrowLeft" : "ArrowRight");
@@ -46,7 +46,7 @@ export function attachRecordWorkbench(form, actions) {
             if (!atEdge && !(field.selectionStart === 0 && field.selectionEnd === field.value.length)) return;
         }
         event.preventDefault();
-        if ((!backward || index === 0) && !field.reportValidity()) return;
+        if ((!backward || index === 0) && field.reportValidity && !field.reportValidity()) return;
         const adjacent = backward ? fields.slice(0, index).reverse() : fields.slice(index + 1);
         adjacent.find(field => eligible.includes(field))?.focus();
     });
