@@ -19,6 +19,16 @@ public sealed class AuditLogRepository
         AddMany([input]);
     }
 
+    internal void InitializeForTransaction() => EnsureInitialized();
+
+    internal static void AddInTransaction(SqliteConnection connection, SqliteTransaction transaction, IEnumerable<AuditLogInput> inputs)
+    {
+        foreach (var input in inputs.Where(input => !string.Equals(input.OldValue, input.NewValue, StringComparison.Ordinal)))
+        {
+            Insert(connection, transaction, input);
+        }
+    }
+
     public void AddMany(IEnumerable<AuditLogInput> inputs)
     {
         EnsureInitialized();

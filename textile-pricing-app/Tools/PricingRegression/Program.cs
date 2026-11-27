@@ -314,7 +314,40 @@ Run("the existing product editor retains a before-and-after log of a change to l
     Equal(recipe.Code, db.Analysis.GetById(recipe.Id)!.Code);
 });
 
-Console.WriteLine("All seven phase-zero and four phase-one regressions passed.");
+Run("production catalog edit and delete preserve priced or linked products", db =>
+{
+    var entry = new ProductRecipeInput { Code = "CAT-EMPTY", Name = "Shallow catalog entry", ProductType = ProductType.WeavingAndFinishing };
+    var id = db.Analysis.Save(entry);
+    entry.Name = "Edited entry";
+    Equal(id, db.Analysis.ChangeProductionCatalog(id, entry));
+    Equal("Edited entry", db.Analysis.GetById(id)!.Name);
+    Equal(1, db.Audit.Get(new() { EntityName = entry.Code, FieldName = "نام محصول", Operation = "ویرایش" }).Count);
+    Equal(id, db.Analysis.ChangeProductionCatalog(id, null));
+    Equal(true, db.Analysis.GetById(id) is null);
+
+    entry.Code = "CAT-PRICED";
+    var priced = db.Analysis.Save(entry);
+    db.FactoryPrices.UpsertMany([new(entry.Code, 5000, 30)]);
+    MustReject(priced, null);
+    MustReject(priced, entry);
+    Equal(entry.Code, db.Analysis.GetById(priced)!.Code);
+
+    entry.Code = "CAT-LINKED";
+    var linked = db.Analysis.Save(entry);
+    var draft = SampleProduction(1, 1);
+    draft.ExistingProductId = linked;
+    db.Production.Save(draft, 1);
+    MustReject(linked, null);
+
+    void MustReject(int productId, ProductRecipeInput? replacement)
+    {
+        try { db.Analysis.ChangeProductionCatalog(productId, replacement); }
+        catch (InvalidOperationException error) when (error.Message.Contains("متصل است")) { return; }
+        throw new Exception("A protected catalog entry was changed.");
+    }
+});
+
+Console.WriteLine("All seven phase-zero and five phase-one regressions passed.");
 
 static ProductionAnalysisInput SampleProduction(int yarnA, int yarnB) => new()
 {

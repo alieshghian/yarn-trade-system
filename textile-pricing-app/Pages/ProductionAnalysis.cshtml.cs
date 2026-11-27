@@ -19,6 +19,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public ProductionEstimate? Estimate { get; private set; }
     public IReadOnlyList<string> ProductGroups { get; private set; } = [];
     public bool CanEdit => access.CanEdit("ProductionAnalysis");
+    public int EditorUserId => access.UserId;
     public bool CanReviewYarns => access.CanView("ProductionYarns");
     private bool Enabled => config.GetValue<bool>("Features:ProductionAnalysis");
 
@@ -69,6 +70,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         var group = groups.GetAll().FirstOrDefault(row =>
             string.Equals(row.Name, input.ProductGroupName?.Trim(), StringComparison.CurrentCultureIgnoreCase));
         if (code.Length is 0 or > 80 || name.Length is 0 or > 250 || group is null ||
+            input.Id < 0 || ModelState["Catalog.Id"]?.Errors.Count > 0 ||
             ModelState["Catalog.ProductType"]?.Errors.Count > 0 || !ProductTypeCatalog.CanSave(input.ProductType) || !MeasurementUnitCatalog.IsValid(input.MeasurementUnit))
         {
             return BadRequest(new { error = "کد، نام، گروه، نوع و واحد معتبر کالا را وارد کنید." });
@@ -77,11 +79,20 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         // Only register identity and catalog fields here. The technical draft is stored separately.
         // Opening the draft catalog also ensures its migration has run before the uniqueness check.
         production.Drafts();
-        var id = products.Save(new ProductRecipeInput
+        var catalog = new ProductRecipeInput
         {
-            Code = code, Name = name, ProductGroupName = group.Name, ProductType = input.ProductType,
+            Id = input.Id, Code = code, Name = name, ProductGroupName = group.Name, ProductType = input.ProductType,
             MeasurementUnit = input.MeasurementUnit
-        }, requireUniqueCatalogCode: true);
+        };
+        int id;
+        try
+        {
+            id = input.Id > 0 ? products.ChangeProductionCatalog(input.Id, catalog) : products.Save(catalog, requireUniqueCatalogCode: true);
+        }
+        catch (InvalidOperationException error)
+        {
+            return new JsonResult(new { error = error.Message }) { StatusCode = StatusCodes.Status422UnprocessableEntity };
+        }
         if (id == 0)
         {
             return new JsonResult(new { error = "این کد قبلاً ثبت یا در پیش‌نویس رزرو شده است. کالا یا پیش‌نویس موجود را انتخاب کنید." })
@@ -90,7 +101,23 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
             };
         }
 
-        return new JsonResult(new { id, code, name, group = group.Name, type = input.ProductType.ToString(), unit = input.MeasurementUnit });
+        return new JsonResult(new { id, code, name, group = group.Name, type = input.ProductType.ToString(),
+            typeLabel = ProductTypeCatalog.Label(input.ProductType), unit = input.MeasurementUnit });
+    }
+
+    public IActionResult OnPostDeleteCatalogProduct(int id)
+    {
+        if (!Enabled) return NotFound();
+        if (!CanEdit) return Forbid();
+        try
+        {
+            products.ChangeProductionCatalog(id, null);
+            return new JsonResult(new { id });
+        }
+        catch (InvalidOperationException error)
+        {
+            return new JsonResult(new { error = error.Message }) { StatusCode = StatusCodes.Status422UnprocessableEntity };
+        }
     }
 
     public IActionResult OnPostPreview()

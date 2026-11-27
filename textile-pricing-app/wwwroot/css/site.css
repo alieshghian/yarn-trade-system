@@ -4834,6 +4834,8 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .record-action-bar button.record-primary-action { background: #245bc4; border-color: #245bc4; color: #fff; }
 .record-action-bar button.record-primary-action:enabled:hover { background: #1f4eaa; border-color: #1f4eaa; }
 .record-action-bar button:disabled { opacity: .55; }
+.record-action-bar button[hidden] { display: none; }
+.record-action-bar button.record-danger-action { color: #a34436; }
 .record-action-bar kbd { background: transparent; color: inherit; padding: 0; direction: ltr; font: 600 12px/1.2 Consolas, monospace; }
 .record-action-bar span { font-size: 14px; line-height: 1.3; white-space: nowrap; }
 .record-choose { border: 1px solid #d3e6e1; border-radius: 7px; background: #e8f3f1; color: #285950; padding: 4px 10px; }
@@ -4880,6 +4882,46 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
     display: flex; flex-direction: column; box-shadow: 0 0 0 150vmax #142b4060;
 }
 .standard-record-workbench [data-record-workbench-grid].is-expanded .base-grid-table-wrap { flex: 1; min-height: 0; max-height: none; }
+.record-workbench-editor { height: var(--record-pane-height, auto); overflow: auto; }
+.record-workbench-editor:has([data-layout-editing]) { height: auto; }
+.record-editor-surface { background: var(--form-panel-color, #fff); color: var(--form-panel-ink, #172537); }
+.record-editor-heading {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-block-end: 10px;
+    background: var(--form-header-color, #fff); color: var(--form-header-ink, #172537);
+}
+.record-editor-heading h2 { margin: 0; }
+.record-editor-heading > div { display: flex; gap: 6px; }
+.record-editor-heading button, .form-appearance button, .layout-toolbar button {
+    min-height: 33px; padding: 4px 9px; border: 1px solid #cfddec; border-radius: 6px; background: #f0f5fc; color: #235288;
+}
+.record-editor-heading .form-gear { display: grid; place-items: center; width: 38px; padding: 0; }
+.record-editor-surface.record-editor-expanded {
+    position: fixed; inset: 10px 10px 77px; z-index: 20; padding: 14px; border-radius: 9px; overflow: auto;
+    box-shadow: 0 0 0 150vmax #142b4060;
+}
+.record-editor-surface[data-form-font="system"] { font-family: Tahoma, Arial, sans-serif; }
+.record-editor-surface .record-workbench-fields { width: 100%; --layout-default-row-gap: 8px; }
+.record-editor-surface .record-workbench-fields :is(label, input, select) { font-size: var(--form-font-size, 14px); }
+.record-editor-surface[data-record-mode="browse"] .record-workbench-fields label { font-weight: 400; color: #53666c; }
+.record-editor-surface .record-workbench-fields :is(input, select):disabled { opacity: 1; color: #263942; background: #f6f9fa; }
+.standard-record-workbench .form-appearance {
+    position: fixed; inset: auto; left: var(--settings-left); top: var(--settings-top); margin: 0;
+    width: min(268px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 12px;
+    background: #fff; color: #172b48; border: 1px solid #cadbef; border-radius: 9px; box-shadow: 0 8px 25px #18365530; overflow: auto;
+}
+.standard-record-workbench .form-appearance:popover-open { display: grid; gap: 8px; }
+.standard-record-workbench .form-appearance label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.standard-record-workbench .form-appearance input[type=range] { width: 105px; accent-color: #245bc4; }
+.standard-record-workbench .form-color-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+.record-pane-grip {
+    display: grid; place-items: center; width: 100%; min-height: 12px; margin-block: -7px; background: transparent;
+    border: 0; border-radius: 5px; cursor: ns-resize; touch-action: none;
+}
+.record-pane-grip::before { content: ""; width: 34px; height: 4px; border-radius: 4px; background: #a9bfbe; }
+.record-pane-grip:is(:hover,:focus-visible) { background: #dcebe8; }
+.standard-record-workbench [data-record-workbench-grid]:not(.is-expanded) .base-grid-table-wrap[style*="--record-pane-height"] {
+    flex: 0 0 var(--record-pane-height); height: var(--record-pane-height); max-height: var(--record-pane-height);
+}
 @media (max-width: 730px) {
     .standard-record-workbench .base-grid-boundary[data-record-workbench-grid] > .grid-toolbar-panels > .grid-toolbar {
         grid-template-columns: repeat(5, 36px) minmax(0, 1fr) !important;

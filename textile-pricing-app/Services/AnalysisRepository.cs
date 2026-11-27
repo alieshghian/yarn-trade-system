@@ -290,6 +290,100 @@ public sealed class AnalysisRepository
         return id;
     }
 
+    public int ChangeProductionCatalog(int id, ProductRecipeInput? replacement)
+    {
+        EnsureInitialized();
+        _auditLogs.InitializeForTransaction();
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var old = GetById(id);
+        if (old is null || old.ProductType == ProductType.Commercial || replacement?.ProductType == ProductType.Commercial)
+        {
+            throw new InvalidOperationException("کالا در فهرست تولید قابل ویرایش یا حذف نیست.");
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$oldCode", old.Code);
+        var references = new (string Table, string Condition)[]
+        {
+            ("ProductComponents", "ProductRecipeId=$id"),
+            ("ProductionProducts", "LegacyRecipeId=$id OR Code=$oldCode COLLATE NOCASE"),
+            ("CustomerProductAssignments", "ProductId=$id"),
+            ("FactorySalePrices", "ProductCode=$oldCode COLLATE NOCASE"),
+            ("CustomerSalePrices", "ProductCode=$oldCode COLLATE NOCASE"),
+            ("CustomerProductDiscounts", "ProductCode=$oldCode COLLATE NOCASE"),
+            ("PriceSnapshotLines", "ProductCode=$oldCode COLLATE NOCASE"),
+            ("RubikaSentPrices", "ProductCode=$oldCode COLLATE NOCASE")
+        };
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type='table'";
+        var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read()) tables.Add(reader.GetString(0));
+        }
+        // The optional repository tables may not exist in a new installation.
+        foreach (var (table, condition) in references.Where(item => tables.Contains(item.Table)))
+        {
+            command.CommandText = $"SELECT EXISTS(SELECT 1 FROM {table} WHERE {condition})";
+            if (Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0)
+            {
+                throw new InvalidOperationException("این کالا به آنالیز، قیمت یا سوابق مشتری متصل است. تغییر آن از این پنجره مجاز نیست.");
+            }
+        }
+
+        if (old.ProductStatus == ProductStatus.SemiFinished || old.ProductPurchasePrice > 0 ||
+            old.GramPerMeter > 0 || old.FaceGramPerMeter > 0 || old.LiningGramPerMeter > 0 ||
+            old.WarpDensity > 0 || old.WeftDensity > 0 || old.WeftCount > 0 || old.ContainerMeters > 0)
+        {
+            throw new InvalidOperationException("تغییر کالای دارای اطلاعات عملیاتی از این پنجره مجاز نیست.");
+        }
+
+        if (replacement is null)
+        {
+            command.CommandText = "DELETE FROM ProductRecipes WHERE Id=$id";
+        }
+        else
+        {
+            command.Parameters.AddWithValue("$code", replacement.Code);
+            command.Parameters.AddWithValue("$name", replacement.Name);
+            command.Parameters.AddWithValue("$group", replacement.ProductGroupName ?? "");
+            command.Parameters.AddWithValue("$type", ProductTypeCatalog.ToStorage(replacement.ProductType));
+            command.Parameters.AddWithValue("$unit", replacement.MeasurementUnit);
+            command.CommandText = """
+                UPDATE ProductRecipes SET Code=$code, Name=$name, ProductGroupName=$group, ProductType=$type, MeasurementUnit=$unit
+                WHERE Id=$id AND NOT EXISTS (
+                    SELECT 1 FROM ProductRecipes WHERE Id<>$id AND Code=$code COLLATE NOCASE
+                )
+                """;
+            if (tables.Contains("ProductionProducts"))
+            {
+                command.CommandText += " AND NOT EXISTS (SELECT 1 FROM ProductionProducts WHERE Code=$code COLLATE NOCASE)";
+            }
+        }
+
+        if (command.ExecuteNonQuery() == 0) return 0;
+        var changes = replacement is null
+            ? BuildRecipeLogs(old, null, "حذف")
+            : BuildRecipeLogs(old, old, "ویرایش").Select(item => item with
+            {
+                EntityName = replacement.Code,
+                NewValue = item.FieldName switch
+                {
+                    "کد محصول" => replacement.Code,
+                    "نام محصول" => replacement.Name,
+                    "گروه محصول" => replacement.ProductGroupName ?? "",
+                    "نوع محصول" => ProductTypeCatalog.Label(replacement.ProductType),
+                    "واحد محصول" => replacement.MeasurementUnit,
+                    _ => item.NewValue
+                }
+            });
+        AuditLogRepository.AddInTransaction(connection, transaction, changes);
+        transaction.Commit();
+        return id;
+    }
+
     public void DeleteRecipe(int id)
     {
         EnsureInitialized();

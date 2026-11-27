@@ -15,8 +15,10 @@
         new("Space", "کالای جدید", "new"),
         new("F2", "کپی آخرین", "copy-last", Disabled: true),
         new("F4", "کپی انتخابی", "copy-selected", Disabled: true),
-        new("F3", "ثبت کالا", "save", Submit: true),
-        new("Esc", "انصراف", "cancel")
+        new("Insert", "ویرایش", "edit", Disabled: true),
+        new("Delete", "حذف", "delete", Disabled: true, Danger: true),
+        new("F3", "ثبت کالا", "save", Submit: true, EntryOnly: true),
+        new("Esc", "خروج", "cancel", Always: true)
     ];
     var currentProduct = Model.Products.FirstOrDefault(item => item.Id == Model.Input.ExistingProductId);
     string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
@@ -79,7 +81,8 @@
                                 <button id="production-catalog-option-@product.Id" type="button" role="option" tabindex="-1"
                                         aria-selected="@(currentProduct?.Id == product.Id ? "true" : "false")"
                                         data-product-id="@product.Id" data-product-code="@product.Code"
-                                        data-name="@product.Name" data-group="@product.ProductGroupName" data-type="@product.ProductType" data-unit="@product.MeasurementUnit">
+                                        data-name="@product.Name" data-group="@product.ProductGroupName" data-type="@product.ProductType"
+                                        data-type-label="@ProductTypeCatalog.Label(product.ProductType)" data-unit="@product.MeasurementUnit">
                                     <span>@product.Name · @product.Code<small>@product.ProductGroupName</small></span>
                                     <span data-catalog-check aria-hidden="true">✓</span>
                                 </button>
@@ -88,6 +91,7 @@
                             </div>
                             <div class="production-lookup-actions">
                                 <button id="production-new-product" type="button">ایجاد کالای جدید <kbd>Insert</kbd></button>
+                                <button id="production-browse-products" type="button">فهرست کالاها</button>
                                 <button id="production-lookup-cancel" type="button">انصراف <kbd>Esc</kbd></button>
                             </div>
                         </div>
@@ -241,7 +245,9 @@
 @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
 {
     <dialog id="production-catalog-dialog" class="pricing-laboratory-grid standard-record-workbench" dir="rtl" aria-modal="true" aria-labelledby="production-catalog-title">
-        <form method="post" asp-page-handler="CreateProduct" id="production-catalog-form" class="record-workbench-layout" data-no-ajax-post="true" data-enter-submit>
+        <form method="post" asp-page-handler="CreateProduct" id="production-catalog-form" class="record-workbench-layout"
+              data-no-ajax-post="true" data-enter-submit data-preferences-key="pricing.catalog.@Model.EditorUserId">
+            <input type="hidden" name="Catalog.Id" value="0" />
             <section class="record-workbench-editor" aria-labelledby="production-catalog-title">
                 <h2 id="production-catalog-title">تعریف کالای جدید</h2>
                 <div class="record-workbench-fields" data-record-fields>
@@ -267,7 +273,9 @@
                 </div>
                 <p class="text-danger mb-0" id="production-catalog-error" role="alert"></p>
             </section>
+            <button type="button" class="record-pane-grip" data-record-resize=".record-workbench-editor" aria-label="تغییر ارتفاع پنل فیلدها"></button>
             <div id="production-catalog-grid" class="production-catalog-grid" data-form-scope data-no-f3></div>
+            <button type="button" class="record-pane-grip" data-record-resize=".base-grid-table-wrap" aria-label="تغییر ارتفاع جدول کالاها"></button>
             <partial name="_RecordActions" model="catalogActions" />
         </form>
     </dialog>
