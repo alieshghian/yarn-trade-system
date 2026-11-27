@@ -4932,6 +4932,13 @@ dialog.standard-record-workbench {
 .record-workbench-editor { height: var(--record-pane-height, auto); overflow: auto; }
 .record-workbench-editor:has([data-layout-editing]) { height: auto; }
 .record-editor-surface { background: var(--form-panel-color, #fff); color: var(--form-panel-ink, #172537); }
+.layout-field:has(.record-inline-label) { container-type: inline-size; }
+.record-inline-label { display: grid; min-width: 0; gap: 4px 10px; align-items: center; }
+.record-inline-label-source, .record-inline-label-source > [data-inline-record-label] { display: contents; }
+.record-inline-label .form-label { margin: 0; }
+@container (min-width: 300px) {
+    .record-inline-label { grid-template-columns: max-content minmax(0, 1fr); }
+}
 .record-editor-heading {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-block-end: 10px;
     background: var(--form-header-color, #fff); color: var(--form-header-ink, #172537);

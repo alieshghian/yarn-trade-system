@@ -125,7 +125,7 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
       {marker&&<div className="layout-drop" data-drop-valid={Boolean(marker.fields)}
         data-drop-label={'ردیف '+marker.row+' · شروع '+marker.start} aria-hidden="true"
         style={{gridRow:marker.row,gridColumn:(marker.start+1)+' / span '+marker.width,
-          marginInlineStart:markerOffset,marginInlineEnd:markerGeometry.gutter-markerOffset}}/>}
+          marginInlineStart:markerOffset,marginInlineEnd:marker.width===tracks?0:markerGeometry.gutter-markerOffset}}/>}
     </div>
   </GridContext.Provider>
 }
@@ -145,7 +145,7 @@ export function LayoutField({id,title,children,enter=true,hidden=false,hideable=
   const offset=offsets.get(id)??0
   const style=layout?.version===2?adapted?{order:((row??1)-1)*tracks+(position?.start??0)}:
     {gridRow:row,gridColumn:position?(position.start+1)+' / span '+position.width:'1 / span '+newWidth(id),
-      marginInlineStart:offset,marginInlineEnd:gutter-offset,
+      marginInlineStart:offset,marginInlineEnd:position?.width===tracks?0:gutter-offset,
       marginBlockStart:position?.rowGap??((row??1)>1?'var(--layout-default-row-gap)':0)}:
     layout?{order:index<0?99:index,gridColumn:'span '+Math.min(field&&'span' in field?field.span:1,columns)}:undefined
   return <div className="layout-field" hidden={hidden||layoutHidden} data-layout-id={id} data-layout-title={title} data-layout-enter={enter}
@@ -404,8 +404,15 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const box=occupant&&boxes.get(occupant.id)
     const ratio=box?(x-box.start)/(box.end-box.start):0
     const edge=x-source.offset
-    const {offsets}=inlineGeometry(peers)
+    const {offsets,gutter}=inlineGeometry(peers)
     const offset=row===field.row?offsets.get(field.id)??0:0
+    const fieldWidth=field.width*unit-(field.width===tracks?0:gutter)
+    const boundary=Math.abs(edge)<=1.5*unit?0:
+      Math.abs(edge+fieldWidth-grid.clientWidth)<=1.5*unit?tracks-field.width:undefined
+    if(boundary!==undefined){
+      const aligned=positionField(draft,field,row,boundary)
+      if(aligned)return {row,start:boundary,width:field.width,group,fields:aligned}
+    }
     const previousRow=Math.max(0,...[...rows.keys()].filter(key=>key<row))
     const visualDistance=(peer:PositionedField)=>Math.abs((boxes.get(peer.id)?.start??Infinity)-edge)
     const align=peers.filter(peer=>peer.id!==field.id&&peer.row===previousRow&&

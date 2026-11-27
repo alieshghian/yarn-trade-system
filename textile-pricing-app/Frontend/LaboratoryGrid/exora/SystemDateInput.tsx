@@ -7,6 +7,7 @@ import {
   isoToCalendarParts, localTodayIso, monthName, resolvedEntryYear, decisiveDateSegment, type CalendarKind, type DateParts
 } from './dateCalendar'
 
+type DateLanguage = 'fa' | 'en' | 'zh'
 type Props = {
   value: string
   onChange: (isoDate: string) => void
@@ -14,17 +15,34 @@ type Props = {
   calendar?: CalendarKind // Retained for existing callers; UI language owns the editable calendar.
   disabled?: boolean
   required?: boolean
-  language?: 'fa' | 'en' | 'zh'
+  language?: DateLanguage
   ariaLabel?: string
   suggestToday?: boolean
   focusOnEntry?: boolean
+  showEquivalent?: boolean
 }
 
 const emptyParts: DateParts = { year: 0, month: 0, day: 0 }
 
+export function DateEquivalent({value,language='fa'}:{value:string;language?:DateLanguage}){
+  const fa=language==='fa'
+  const equivalent=isoToCalendarParts(value,fa?'gregorian':'persian')
+  if(!equivalent)return null
+  const style=fa?'gregorian':'jalali'
+  return <output className={'system-date-equivalent '+style} dir={fa?'ltr':'rtl'}
+    aria-label={fa?'معادل میلادی':language==='zh'?'波斯历日期':'Jalali equivalent'}>
+    <span className="system-date-equivalent-label">{fa?'میلادی':language==='zh'?'波斯历':'Jalali'}:</span>
+    <span className={'system-date-equivalent-value '+style}>
+      <span className="year">{equivalent.year}</span><span className="year-separator">/</span>
+      <span className="month">{String(equivalent.month).padStart(2,'0')}</span><span className="day-separator">/</span>
+      <span className="day">{String(equivalent.day).padStart(2,'0')}</span>
+    </span>
+  </output>
+}
+
 export default function SystemDateInput({
   value, onChange, onError, disabled, required, language = 'fa',
-  ariaLabel, suggestToday = false, focusOnEntry = false
+  ariaLabel, suggestToday = false, focusOnEntry = false, showEquivalent = true
 }: Props) {
   const fa = language === 'fa'
   const calendar: CalendarKind = fa ? 'persian' : 'gregorian'
@@ -344,8 +362,6 @@ export default function SystemDateInput({
   const todayParts = isoToCalendarParts(localTodayIso(), calendar)
   const selected = isoToCalendarParts(value, calendar)
   const title = fullDateLabel(value, calendar, language)
-  const equivalentCalendar: CalendarKind = calendar === 'persian' ? 'gregorian' : 'persian'
-  const equivalent = isoToCalendarParts(value, equivalentCalendar)
 
   return <div ref={rootRef} dir={calendar === 'persian' ? 'rtl' : 'ltr'} className={`system-date-input calendar-${calendar} ${localError ? 'invalid' : ''} ${open ? 'open' : ''}`}
     aria-label={ariaLabel} title={title} onFocusCapture={enterField}
@@ -387,14 +403,7 @@ export default function SystemDateInput({
         <span className="system-calendar-icon" aria-hidden="true"/>
       </button>
     </div>
-    {equivalent && <output className={`system-date-equivalent ${equivalentCalendar === 'persian' ? 'jalali' : 'gregorian'}`} dir={equivalentCalendar === 'persian' ? 'rtl' : 'ltr'} aria-label={fa ? 'معادل میلادی' : language === 'zh' ? '波斯历日期' : 'Jalali equivalent'}>
-      <span className="system-date-equivalent-label">{fa ? 'میلادی' : language === 'zh' ? '波斯历' : 'Jalali'}:</span>
-      <span className={`system-date-equivalent-value ${equivalentCalendar === 'persian' ? 'jalali' : 'gregorian'}`}>
-        <span className="year">{equivalent.year}</span><span className="year-separator">/</span>
-        <span className="month">{String(equivalent.month).padStart(2, '0')}</span><span className="day-separator">/</span>
-        <span className="day">{String(equivalent.day).padStart(2, '0')}</span>
-      </span>
-    </output>}
+    {showEquivalent&&<DateEquivalent value={value} language={language}/>}
     {localError && !onError && <small>{localError}</small>}
     {open && <div className="system-calendar" role="dialog" aria-label={text.openCalendar}>
       <div className="calendar-step">

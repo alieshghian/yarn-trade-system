@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { FormAppearance, appearanceColor, foregroundFor, type FormAppearanceValue } from './exora/FormAppearance'
@@ -20,14 +20,16 @@ function FieldContent({ node, entry }: { node: HTMLElement; entry: boolean }) {
   useLayoutEffect(() => { slot.current?.append(node) }, [node])
   const date = node.querySelector<HTMLInputElement>('[data-shared-date]')
   const [dateValue, setDateValue] = useState(date?.value ?? '')
-  return <>
-    <div ref={slot} />
+  const inlineLabel = node.hasAttribute('data-inline-record-label')
+  const contents = <>
+    <div ref={slot} className={inlineLabel ? 'record-inline-label-source' : undefined} />
     {date && <SystemDateInput value={dateValue} onChange={value => {
       date.value = value
       setDateValue(value)
       date.dispatchEvent(new Event('change', { bubbles: true }))
     }} disabled={!entry} ariaLabel="تاریخ آنالیز" />}
   </>
+  return inlineLabel ? <div className="record-inline-label">{contents}</div> : contents
 }
 
 function RecordEditor({ fields, title, titleId, storage, defaults, entry, layoutId }: {
@@ -36,8 +38,84 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
   const panel = useRef<HTMLDivElement>(null)
   const [appearance, setAppearance] = useState(() => readSetting<FormAppearanceValue>(storage + '.appearance', defaultAppearance))
   const layout = useFormLayout(layoutId, storage)
+  const effectiveLayout = useMemo(() => {
+    const saved = layout.effective
+    if (saved?.version !== 2 || defaults.version !== 2) return saved ?? defaults
+
+    const inlineIds = new Set(fields.filter(field => field.node.hasAttribute('data-inline-record-label')).map(field => field.id))
+    const additions = defaults.fields.filter(field => inlineIds.has(field.id) && !saved.fields.some(item => item.id === field.id))
+    const row = additions[0]?.row
+    // A pre-existing organizational layout can predate these fields. Add their default row in the view.
+    if (!row || saved.fields.some(field => field.row >= 64)) return saved
+    return {
+      version: 2,
+      fields: [
+        ...saved.fields.map(field => field.row >= row ? { ...field, row: field.row + 1 } : field),
+        ...additions.map((field, index) => ({ ...field, order: index + 1 }))
+      ]
+    } satisfies Layout
+  }, [defaults, fields, layout.effective])
   const [design, setDesign] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  useEffect(() => {
+    const surface = panel.current
+    if (!design || !surface) return
+
+    let scroller: HTMLElement | null = null
+    let velocity = 0
+    let frame = 0
+
+    function stop() {
+      cancelAnimationFrame(frame)
+      frame = 0
+      velocity = 0
+      scroller = null
+    }
+
+    function scroll() {
+      if (!scroller || !velocity) {
+        frame = 0
+        return
+      }
+      const previous = scroller.scrollTop
+      scroller.scrollTop += velocity
+      frame = scroller.scrollTop === previous ? 0 : requestAnimationFrame(scroll)
+    }
+
+    function start(event: DragEvent) {
+      const handle = event.target instanceof Element ? event.target.closest('.layout-field-select[draggable="true"]') : null
+      scroller = handle?.closest<HTMLElement>('.layout-grid') ?? null
+    }
+
+    function move(event: DragEvent) {
+      if (!scroller || !surface) return
+      const bounds = scroller.getBoundingClientRect()
+      const edge = Math.min(72, bounds.height / 4)
+      const inside = event.clientX >= bounds.left && event.clientX <= bounds.right &&
+        event.clientY >= surface.getBoundingClientRect().top && event.clientY <= bounds.bottom + edge
+
+      velocity = !inside ? 0 : event.clientY < bounds.top + edge
+        ? -Math.ceil(18 * Math.min(edge, bounds.top + edge - event.clientY) / edge)
+        : event.clientY > bounds.bottom - edge
+          ? Math.ceil(18 * Math.min(edge, event.clientY - bounds.bottom + edge) / edge)
+          : 0
+      if (velocity && !frame) scroll()
+    }
+
+    surface.addEventListener('dragstart', start, true)
+    window.addEventListener('dragover', move, true)
+    window.addEventListener('dragend', stop, true)
+    window.addEventListener('drop', stop, true)
+    window.addEventListener('blur', stop)
+    return () => {
+      stop()
+      surface.removeEventListener('dragstart', start, true)
+      window.removeEventListener('dragover', move, true)
+      window.removeEventListener('dragend', stop, true)
+      window.removeEventListener('drop', stop, true)
+      window.removeEventListener('blur', stop)
+    }
+  }, [design])
   const panelColor = appearanceColor(appearance, 'panelColor')
   const headerColor = appearanceColor(appearance, 'headerColor')
   function changeAppearance(next: FormAppearanceValue) {
@@ -64,10 +142,10 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
           layout={layout.canPublish || layout.error ? { open: () => setDesign(true), loaded: layout.loaded, error: layout.error } : undefined} />
       </div>
     </header>
-    <LayoutDesigner root={panel} effective={layout.effective ?? defaults} storage={storage}
+    <LayoutDesigner root={panel} effective={effectiveLayout} storage={storage}
       editing={design} fieldWidth={230} close={() => setDesign(false)} write={layout.write}>
       <LayoutGrid className="record-workbench-fields">
-        {fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label} enter={field.id !== 'production-catalog-trigger'} hideable={field.node.hasAttribute('data-layout-hideable')}>
+        {fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label} enter={!field.node.hasAttribute('data-layout-skip-entry')} hideable={field.node.hasAttribute('data-layout-hideable')}>
           <FieldContent node={field.node} entry={entry} />
         </LayoutField>)}
       </LayoutGrid>

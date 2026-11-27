@@ -37,7 +37,7 @@
             <select name="draft" class="form-select" aria-label="پیش‌نویس‌های تولید">
                 @foreach (var draft in Model.Drafts)
                 {
-                    <option value="@draft.Id" selected="@(draft.Id == Model.Input.DraftProductId)">@draft.Code — نسخه @draft.Version</option>
+                    <option value="@draft.Id" selected="@(draft.Id == Model.Input.DraftProductId)">شماره @draft.Id — @draft.Code — نسخه @draft.Version</option>
                 }
             </select>
             <button type="submit" class="btn btn-outline-secondary text-nowrap">باز کردن</button>
@@ -92,15 +92,20 @@
                     }
                 </div>
             </div>
-            <div class="col-md-3" data-layout-control="production-catalog-trigger">
+            <div class="col-md-3" data-layout-control="production-catalog-trigger" data-layout-skip-entry>
                 <label for="production-product-name" class="form-label">نام کالا</label>
                 <input id="production-product-name" class="form-control" value="@currentProduct?.Name" readonly />
             </div>
-            <div class="col-md-3" data-layout-control="production-analysis-date">
-                <label class="form-label">تاریخ آنالیز</label>
+            <div class="col-md-3"><label asp-for="Input.Group" class="form-label">گروه کالا</label><input asp-for="Input.Group" class="form-control" maxlength="150" /></div>
+            <div data-layout-control="production-analysis-number" data-inline-record-label data-layout-skip-entry>
+                <label for="production-analysis-number" class="form-label">شمارهٔ آنالیز</label>
+                <input id="production-analysis-number" type="text" class="form-control" readonly tabindex="-1"
+                       value="@Model.Input.DraftProductId" placeholder="پس از ذخیره" />
+            </div>
+            <div data-layout-control="production-analysis-date" data-layout-label="تاریخ آنالیز" data-inline-record-label>
+                <span class="form-label">تاریخ آنالیز</span>
                 <input type="hidden" name="Input.AnalysisDate" value="@Model.Input.AnalysisDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" data-shared-date />
             </div>
-            <div class="col-md-3"><label asp-for="Input.Group" class="form-label">گروه کالا</label><input asp-for="Input.Group" class="form-control" maxlength="150" /></div>
             <div class="col-md-6"><label asp-for="Input.Description" class="form-label">شرح</label><input asp-for="Input.Description" class="form-control" maxlength="250" required /></div>
             <div class="col-md-3">
                 <label asp-for="Input.ProductType" class="form-label">نوع کالا</label>

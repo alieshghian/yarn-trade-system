@@ -38,7 +38,12 @@ export function inlineGeometry(fields:PositionedField[]){
     index++
     space+=trailingSpace(field)
   }
-  return {gutter,offsets:new Map([...positions].map(([id,position])=>[id,position.space-position.index*gutter]))}
+  const offsets=new Map([...positions].map(([id,position])=>[id,position.space-position.index*gutter]))
+  // A field ending at the form edge must reach it even when its row has fewer gutters.
+  for(const field of visible){
+    if(field.start>0&&field.start+field.width===tracks)offsets.set(field.id,gutter)
+  }
+  return {gutter,offsets}
 }
 
 export function arrangeSingleRow(fields:PositionedField[],gridWidth:number,settings:AutoLayoutSettings,row:number){
