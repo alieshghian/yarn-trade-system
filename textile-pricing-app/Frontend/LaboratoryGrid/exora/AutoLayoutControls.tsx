@@ -5,8 +5,8 @@ import { defaultInlineGap, maxInlineGap, maxRowGap, maxRows, type AutoLayoutSett
 const maxFieldsPerRow=12
 type Override={key:number;row:string;count:string}
 
-export function AutoLayoutControls({groups,rowsByGroup,busy,apply}:{
-  groups:string[];rowsByGroup:Map<string,number[]>;busy:boolean;apply:(group:string,settings:AutoLayoutSettings)=>void
+export function AutoLayoutControls({groups,groupTitles,rowsByGroup,busy,apply}:{
+  groups:string[];groupTitles?:Map<string,string>;rowsByGroup:Map<string,number[]>;busy:boolean;apply:(group:string,settings:AutoLayoutSettings)=>void
 }) {
   const [group,setGroup]=useState('')
   const [scope,setScope]=useState('row')
@@ -32,7 +32,7 @@ export function AutoLayoutControls({groups,rowsByGroup,busy,apply}:{
     <summary>چیدمان خودکار ردیف‌ها</summary>
     <div className="layout-navigation-controls">
       {groups.length>1&&<label>بخش فرم <select aria-label="بخش فرم" value={group||groups[0]} onChange={event=>setGroup(event.target.value)}>
-        {groups.map(item=><option key={item} value={item}>{item==='main'?'اصلی':'اطلاعات مالک'}</option>)}
+        {groups.map(item=><option key={item} value={item}>{groupTitles?.get(item)||(item==='main'?'اصلی':'اطلاعات مالک')}</option>)}
       </select></label>}
       <label>محدوده <select aria-label="محدوده" value={scope} onChange={event=>setScope(event.target.value)}>
         <option value="row">فقط یک ردیف</option>

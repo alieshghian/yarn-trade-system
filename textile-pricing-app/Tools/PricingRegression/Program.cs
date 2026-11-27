@@ -419,8 +419,18 @@ Run("organization layouts persist independently for each form and reject invalid
     {
         Fields = [layout.Fields[0], layout.Fields[1] with { Enter = 1 }]
     }));
-    db.Layouts.Write("production-analysis", layout);
+    var nestedLayout = layout with
+    {
+        Fields = [.. layout.Fields, new("warp-yarn", "warp-step", 1, 0, 60, 1, Enter: 1, RowGap: 8)]
+    };
+    Equal(true, FormLayoutStore.IsValid(nestedLayout));
+    Equal(false, FormLayoutStore.IsValid(nestedLayout with
+    {
+        Fields = [.. nestedLayout.Fields, new("warp-repeat", "warp-step", 1, 30, 60, 2, Enter: 2, RowGap: 8)]
+    }));
+    db.Layouts.Write("production-analysis", nestedLayout);
     Equal("Input_Description", db.Layouts.Read("production-analysis")!.Fields[1].Id);
+    Equal("warp-step", db.Layouts.Read("production-analysis")!.Fields[2].Group);
     Equal(true, db.Layouts.Read("fabric-catalog") is null);
     db.Layouts.Write("production-analysis", null);
     Equal(true, db.Layouts.Read("production-analysis") is null);

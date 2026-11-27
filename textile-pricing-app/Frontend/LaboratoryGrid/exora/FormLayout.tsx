@@ -23,7 +23,7 @@ type Design={preview:boolean;busy:boolean;selected:ReadonlySet<string>;ranks:Map
   space:(id:string,event:PointerEvent<HTMLElement>,axis:'inline'|'row')=>void}
 const LayoutContext=createContext<Layout|undefined>(undefined)
 const DesignContext=createContext<Design|undefined>(undefined)
-const GridContext=createContext({columns:1,adapted:false,group:'main',newFields:new Map<string,number>(),
+const GridContext=createContext({columns:1,adapted:false,group:'main',replica:false,newFields:new Map<string,number>(),
   gutter:defaultInlineGap,offsets:new Map<string,number>()})
 const FieldWidthContext=createContext(230)
 const fieldSelector=':scope > [data-layout-id], :scope > .layout-entry > [data-layout-id]'
@@ -67,8 +67,8 @@ function missingRows(ids:string[],fields:PositionedField[]){
   return rows
 }
 
-export function LayoutGrid({children,group='main',className='',entryDisabled,auxiliary}:{
-  children:ReactNode;group?:string;className?:string;entryDisabled?:boolean;auxiliary?:ReactNode
+export function LayoutGrid({children,group='main',className='',entryDisabled,auxiliary,replica=false,compact=false,title}:{
+  children:ReactNode;group?:string;className?:string;entryDisabled?:boolean;auxiliary?:ReactNode;replica?:boolean;compact?:boolean;title?:string
 }) {
   const layout=useContext(LayoutContext)
   const design=useContext(DesignContext)
@@ -97,25 +97,25 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
   const positioned=layout?.version===2?layout.fields.filter(field=>field.group===group&&ids.includes(field.id)):[]
   const {gutter,offsets}=inlineGeometry(positioned)
   const lastRow=Math.max(0,...positioned.map(field=>field.row))
-  const adapted=layout?.version===2&&size.width>0&&(size.width<660||
+  const adapted=layout?.version===2&&size.width>0&&((!compact&&size.width<660)||
     positioned.some(field=>!field.hidden&&field.width<minimumTracks(field.id,size.width,gutter)))
   const explicit=layout?.version===2&&!adapted
   const capacity=Math.max(1,Math.floor((size.width+size.gap)/(min+size.gap)))
   const legacy=layout?.version===1?layout.fields:[]
   const columns=Math.min(8,capacity,Math.max(1,ids.reduce((total,id)=>total+(legacy.find(field=>field.id===id)?.span??1),0)))
-  const source=positioned.find(field=>field.id===design?.source)
-  const marker=explicit&&design&&!design.preview&&design.drop?.group===group?design.drop:undefined
+  const source=!replica&&positioned.find(field=>field.id===design?.source)
+  const marker=!replica&&explicit&&design&&!design.preview&&design.drop?.group===group?design.drop:undefined
   const markerFields=marker?.fields?.filter(field=>field.group===group)
   const markerGeometry=markerFields?inlineGeometry(markerFields):{gutter,offsets}
   const markerOffset=markerGeometry.offsets.get(design?.source??'')??0
   const newRow=explicit&&source&&lastRow<maxRows&&!design?.preview
-  return <GridContext.Provider value={{columns,adapted,group,newFields:missingRows(ids,positioned),gutter,offsets}}>
+  return <GridContext.Provider value={{columns,adapted,group,replica,newFields:missingRows(ids,positioned),gutter,offsets}}>
     {adapted&&<p className="layout-responsive-notice" role="status">عرض پنل برای چیدمان ذخیره‌شده کافی نیست. این نمایش موقت است.</p>}
-    <div ref={grid} className={'fields layout-grid '+className} data-layout-group={group} data-layout-columns={explicit?tracks:adapted?1:columns}
+    <div ref={grid} className={'fields layout-grid '+className} data-layout-group={group} data-layout-replica={replica||undefined} data-layout-group-title={title} data-layout-compact={compact||undefined} data-layout-columns={explicit?tracks:adapted?1:columns}
       data-custom-layout={Boolean(layout)||undefined} data-layout-positioned={explicit||undefined} data-layout-adapted={adapted||undefined}
       data-layout-inline-gutter={gutter}
-      onDragOver={explicit&&design&&!design.preview?event=>design.hover(event):undefined}
-      onDrop={explicit&&design&&!design.preview?event=>design.release(event):undefined}
+      onDragOver={explicit&&source&&design&&!design.preview?event=>design.hover(event):undefined}
+      onDrop={explicit&&source&&design&&!design.preview?event=>design.release(event):undefined}
       style={layout?{gridTemplateColumns:explicit?'repeat(120,minmax(0,1fr))':adapted?'minmax(0,1fr)':'repeat('+columns+',minmax(0,1fr))'}:undefined}>
       {entryDisabled===undefined?children:<fieldset className="bare layout-entry" disabled={entryDisabled}>{children}</fieldset>}
       {auxiliary}
@@ -130,14 +130,14 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
   </GridContext.Provider>
 }
 
-export function LayoutField({id,title,children,enter=true,hidden=false,hideable=false}:{id:string;title:string;children:ReactNode;enter?:boolean;hidden?:boolean;hideable?:boolean}) {
+export function LayoutField({id,title,children,enter=true,hidden=false,hideable=false,section=false}:{id:string;title:string;children:ReactNode;enter?:boolean;hidden?:boolean;hideable?:boolean;section?:boolean}) {
   const layout=useContext(LayoutContext)
   const design=useContext(DesignContext)
-  const {columns,adapted,group,newFields,gutter,offsets}=useContext(GridContext)
+  const {columns,adapted,group,replica,newFields,gutter,offsets}=useContext(GridContext)
   const index=layout?.fields.findIndex(field=>field.id===id)??-1
   const field=layout&&index>=0?layout.fields[index]:undefined
   const position=field&&'row' in field&&field.group===group?field:undefined
-  const editing=design&&!design.preview
+  const editing=design&&!design.preview&&!replica
   const selected=editing&&design.selected.has(id)
   const layoutHidden=hideable&&position?.hidden
   const dragOffset=useRef(0)
@@ -149,12 +149,12 @@ export function LayoutField({id,title,children,enter=true,hidden=false,hideable=
       marginBlockStart:position?.rowGap??((row??1)>1?'var(--layout-default-row-gap)':0)}:
     layout?{order:index<0?99:index,gridColumn:'span '+Math.min(field&&'span' in field?field.span:1,columns)}:undefined
   return <div className="layout-field" hidden={hidden||layoutHidden} data-layout-id={id} data-layout-title={title} data-layout-enter={enter}
-    data-layout-hideable={hideable||undefined}
+    data-layout-hideable={hideable||undefined} data-layout-section={section||undefined}
     data-field-id={id} data-focus-order={enter?(field?.enter??(position?position.row*tracks+position.start:undefined)):undefined}
     data-enter-enabled={field?.skip?'false':undefined}
     data-row={position?.row} data-start={position?.start} data-width={position?.width} data-layout-editable={editing||undefined}
     data-selected={selected||undefined} style={style}>
-    <div className="layout-field-content" inert={Boolean(design)}>{children}</div>
+    <div className="layout-field-content" inert={Boolean(design)&&!section}>{children}</div>
     {editing&&!hidden&&!layoutHidden&&<>
       <span className="layout-hit-area" aria-hidden="true" onClick={event=>design.select(id,event.ctrlKey||event.metaKey)} onContextMenu={event=>{event.preventDefault();design.select(id)}}/>
       <span className="layout-field-select" role="button" tabIndex={0} aria-label={'انتخاب فیلد '+title}
@@ -187,7 +187,7 @@ export function LayoutField({id,title,children,enter=true,hidden=false,hideable=
 function readFields(root:HTMLElement):Definition[] {
   return [...root.querySelectorAll<HTMLElement>('[data-layout-id]')].flatMap(field=>{
     const group=field.closest<HTMLElement>('[data-layout-group]')
-    return group?.dataset.layoutGroup&&field.dataset.layoutId&&field.dataset.layoutTitle
+    return !group?.dataset.layoutReplica&&group?.dataset.layoutGroup&&field.dataset.layoutId&&field.dataset.layoutTitle
       ?[{id:field.dataset.layoutId,title:field.dataset.layoutTitle,group:group.dataset.layoutGroup,
         enter:field.dataset.layoutEnter==='true',hidden:field.hidden,hideable:field.dataset.layoutHideable==='true'}]:[]
   })
@@ -277,8 +277,8 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const panel=root.current
     if(!editing||!panel)return
     const fields=readFields(panel)
-    sizes.current=new Map([...panel.querySelectorAll<HTMLElement>('.layout-grid')].map(grid=>[
-      grid.dataset.layoutGroup!,grid.clientWidth>=660?grid.clientWidth:960
+    sizes.current=new Map([...panel.querySelectorAll<HTMLElement>('.layout-grid:not([data-layout-replica])')].map(grid=>[
+      grid.dataset.layoutGroup!,grid.dataset.layoutCompact||grid.clientWidth>=660?grid.clientWidth:960
     ]))
     const first=fields.find(field=>!field.hidden)
     const baseline=initialFields(fields,sizes.current,fieldWidth,effective)
@@ -288,7 +288,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     setDraftError('')
     try{saved=readDraft<LayoutDraft>(scope)}
     catch(e){setDraftError('خواندن پیش‌نویس چیدمان انجام نشد. '+message(e))}
-    const restored=saved&&initialFields(fields,sizes.current,fieldWidth,{version:2,fields:saved.fields})
+    const restored=saved&&initialFields(fields,sizes.current,fieldWidth,{version:2,fields:[...saved.fields,...baseline.filter(field=>!saved!.fields.some(item=>item.group===field.group))]})
     const session={baseline,scope,base:saved?.base??base}
     activeDraft.current=session
     setDraftSession(session)
@@ -456,13 +456,13 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
   }
 
   function selectedGrid(){
-    return [...(root.current?.querySelectorAll<HTMLElement>('.layout-grid')??[])].find(grid=>grid.dataset.layoutGroup===selected?.group)
+    return [...(root.current?.querySelectorAll<HTMLElement>('.layout-grid:not([data-layout-replica])')??[])].find(grid=>grid.dataset.layoutGroup===selected?.group)
   }
   function defaultRowSpacing(grid:HTMLElement,row:number){
     return row===1?0:Number.parseFloat(getComputedStyle(grid).getPropertyValue('--layout-default-row-gap'))||0
   }
   function spacing(id:string,event:PointerEvent<HTMLElement>,axis:'inline'|'row'){
-    const handle=event.currentTarget,grid=handle.closest<HTMLElement>('.layout-grid')
+    const handle=event.currentTarget,grid=handle.closest<HTMLElement>('.layout-grid:not([data-layout-replica])')
     const field=history.fields.find(item=>item.id===id)
     if(event.button!==0||!field||!grid||busy)return
     const baseline=history.fields
@@ -488,7 +488,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     }
   }
   function resize(id:string,event:PointerEvent<HTMLElement>){
-    const handle=event.currentTarget,grid=handle.closest<HTMLElement>('.layout-grid')
+    const handle=event.currentTarget,grid=handle.closest<HTMLElement>('.layout-grid:not([data-layout-replica])')
     const field=history.fields.find(item=>item.id===id)
     if(event.button!==0||!field||!grid||busy)return
     event.preventDefault();event.stopPropagation()
@@ -529,7 +529,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const container=root.current?.querySelector<HTMLElement>('.layout-grid[data-layout-group="'+group+'"]')
     const width=container?.clientWidth??0
     const fields=history.fields.filter(field=>field.group===group)
-    const referenceWidth=width>=660?width:sizes.current.get(group)??960
+    const referenceWidth=width&&(container?.dataset.layoutCompact||width>=660)?width:sizes.current.get(group)??960
     const result=settings.onlyRow?arrangeSingleRow(fields,referenceWidth,settings,settings.onlyRow):arrangeRows(fields,referenceWidth,settings)
     if(!result.fields){
       setNotice('فیلدهای ردیف '+result.failedRow+' با این تعداد و فاصله جا نمی‌شوند. تعداد یا فاصله را کمتر کنید یا فرم را عریض‌تر کنید.')
@@ -559,16 +559,16 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     }
   }
   function serialized():Layout {
-    let rank=0
+
     const manual=groups.filter(group=>enterOrder(group).some(field=>field.enter!==null))
-    const order=new Map(manual.flatMap(group=>enterOrder(group).map(field=>[field.id,++rank] as const)))
+    const order=new Map(manual.flatMap(group=>enterOrder(group).map((field,index)=>[field.id,index+1] as const)))
     return {version:2,fields:assignOrders(draft).map(field=>({...field,enter:order.get(field.id)??null}))}
   }
   const design=editing?{preview,busy,selected:selection,ranks,drop,source,select,drag,hover,release,resize,space:spacing}:undefined
   const grid=editing?selectedGrid():undefined
   const horizontal=selected&&grid?inlineSpacing(draft,selected,grid.clientWidth):undefined
   const selectedRows=new Set(selectedFields.map(field=>field.group+':'+field.row))
-  const grids=[...(root.current?.querySelectorAll<HTMLElement>('.layout-grid')??[])]
+  const grids=[...(root.current?.querySelectorAll<HTMLElement>('.layout-grid:not([data-layout-replica])')??[])]
   const rowSpacings=new Set(selectedFields.map(field=>{
     const container=grids.find(grid=>grid.dataset.layoutGroup===field.group)
     return Math.round(field.rowGap??(container?defaultRowSpacing(container,field.row):0))
@@ -600,7 +600,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       {error&&<p className="notice error" role="alert">{error}</p>}
       {draftError&&<p className="notice error" role="alert">{draftError}</p>}
       {notice&&<p role="status">{notice}</p>}
-      {!preview&&<AutoLayoutControls groups={groups} rowsByGroup={rowsByGroup} busy={busy} apply={autoArrange}/>}
+      {!preview&&<AutoLayoutControls groups={groups} groupTitles={new Map(grids.map(grid=>[grid.dataset.layoutGroup!,grid.dataset.layoutGroupTitle??'']))} rowsByGroup={rowsByGroup} busy={busy} apply={autoArrange}/>}
       {!preview&&<div className="layout-navigation-controls">
         <button type="button" className="quiet" disabled={busy}
           onClick={()=>setSelection(new Set(readFields(root.current!).filter(field=>!field.hidden).map(field=>field.id)))}>انتخاب همه (Ctrl+A)</button>

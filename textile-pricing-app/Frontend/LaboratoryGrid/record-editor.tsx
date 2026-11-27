@@ -1,15 +1,59 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
-import { flushSync } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { FormAppearance, appearanceColor, foregroundFor, type FormAppearanceValue } from './exora/FormAppearance'
 import { LayoutDesigner, LayoutField, LayoutGrid, useFormLayout } from './exora/FormLayout'
-import type { Layout } from './exora/layoutGeometry'
+import type { Layout, PositionedField } from './exora/layoutGeometry'
 import SystemDateInput from './exora/SystemDateInput'
 import './exora/global-trade-controls.css'
 import './exora/document-date.css'
 
 const defaultAppearance = { fontSize: 14 }
 type Field = { node: HTMLElement; id: string; label: string }
+type NestedField = { id: string; label: string; selector: string; width: number; enter?: boolean }
+type NestedGroup = { parent: string; id: string; label: string; selector: string; fields: NestedField[] }
+type NestedInstance = {
+  key: number; host: HTMLElement; group: NestedGroup; replica: boolean
+  fields: Array<NestedField & { node: HTMLElement }>
+}
+
+function NestedRecordFields({ node, groups, entry }: { node: HTMLElement; groups: NestedGroup[]; entry: boolean }) {
+  const [instances, setInstances] = useState<NestedInstance[]>([])
+  useLayoutEffect(() => {
+    const registered = new WeakMap<HTMLElement, NestedInstance>()
+    let nextKey = 0
+    const refresh = () => {
+      const next = groups.flatMap(group => [...node.querySelectorAll<HTMLElement>(group.selector)].flatMap((row, index) => {
+        const current = registered.get(row)
+        if (current) return [{ ...current, replica: index > 0 }]
+        const fields = group.fields.flatMap(field => {
+          const node = row.querySelector<HTMLElement>(field.selector)
+          return node ? [{ ...field, node }] : []
+        })
+        if (fields.length !== group.fields.length) return []
+        const host = document.createElement('div')
+        host.className = 'record-nested-host'
+        fields[0].node.before(host)
+        const instance = { key: nextKey++, host, group, fields, replica: index > 0 }
+        registered.set(row, instance)
+        return [instance]
+      }))
+      setInstances(previous => previous.length === next.length &&
+        previous.every((item, i) => item.key === next[i].key && item.replica === next[i].replica) ? previous : next)
+    }
+    refresh()
+    const observer = new MutationObserver(refresh)
+    observer.observe(node, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [node, groups])
+
+  return instances.map(instance => createPortal(
+    <LayoutGrid group={instance.group.id} title={instance.group.label} replica={instance.replica} compact className="record-nested-fields">
+      {instance.fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label} enter={field.enter !== false}>
+        <FieldContent node={field.node} label={field.label} entry={entry} />
+      </LayoutField>)}
+    </LayoutGrid>, instance.host, instance.key))
+}
 
 function readSetting<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback }
@@ -37,8 +81,9 @@ function FieldContent({ node, entry, label }: { node: HTMLElement; entry: boolea
   return inlineLabel ? <div className="record-inline-label">{contents}</div> : contents
 }
 
-function RecordEditor({ fields, title, titleId, storage, defaults, entry, layoutId }: {
+function RecordEditor({ fields, title, titleId, storage, defaults, entry, layoutId, nested }: {
   fields: Field[]; title: string; titleId: string; storage: string; defaults: Layout; entry: boolean; layoutId: string
+  nested: Map<string, NestedGroup[]>
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const [appearance, setAppearance] = useState(() => readSetting<FormAppearanceValue>(storage + '.appearance', defaultAppearance))
@@ -49,14 +94,17 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
 
     const inlineIds = new Set(fields.filter(field => field.node.hasAttribute('data-inline-record-label')).map(field => field.id))
     const additions = defaults.fields.filter(field => inlineIds.has(field.id) && !saved.fields.some(item => item.id === field.id))
+    const nestedAdditions = defaults.fields.filter(field => field.group !== 'main' && !saved.fields.some(item => item.group === field.group))
     const row = additions[0]?.row
     // A pre-existing organizational layout can predate these fields. Add their default row in the view.
-    if (!row || saved.fields.some(field => field.row >= 64)) return saved
+    const insertMetadata = row && !saved.fields.some(field => field.group === 'main' && field.row >= 64)
+    if (!insertMetadata && !nestedAdditions.length) return saved
     return {
       version: 2,
       fields: [
-        ...saved.fields.map(field => field.row >= row ? { ...field, row: field.row + 1 } : field),
-        ...additions.map((field, index) => ({ ...field, order: index + 1 }))
+        ...saved.fields.map(field => insertMetadata && field.group === 'main' && field.row >= row ? { ...field, row: field.row + 1 } : field),
+        ...(insertMetadata ? additions.map((field, index) => ({ ...field, order: index + 1 })) : []),
+        ...nestedAdditions
       ]
     } satisfies Layout
   }, [defaults, fields, layout.effective])
@@ -187,15 +235,20 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
     <LayoutDesigner root={panel} effective={effectiveLayout} storage={storage}
       editing={design} fieldWidth={230} close={() => setDesign(false)} write={layout.write}>
       <LayoutGrid className="record-workbench-fields">
-        {fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label} enter={!field.node.hasAttribute('data-layout-skip-entry')} hideable={field.node.hasAttribute('data-layout-hideable')}>
-          <FieldContent node={field.node} entry={entry} label={field.label} />
-        </LayoutField>)}
+        {fields.map(field => {
+          const groups = nested.get(field.id)
+          return <LayoutField key={field.id} id={field.id} title={field.label} enter={!field.node.hasAttribute('data-layout-skip-entry')}
+            section={Boolean(groups)} hideable={field.node.hasAttribute('data-layout-hideable')}>
+            <FieldContent node={field.node} entry={entry} label={field.label} />
+            {groups && <NestedRecordFields node={field.node} groups={groups} entry={entry} />}
+          </LayoutField>
+        })}
       </LayoutGrid>
     </LayoutDesigner>
   </div>
 }
 
-export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: number[], entry: boolean, layoutId: string) {
+export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: number[], entry: boolean, layoutId: string, nestedGroups: NestedGroup[] = []) {
   const title = host.querySelector('h2')!
   const source = host.querySelector<HTMLElement>('[data-record-fields]')!
   const fields = [...source.children].flatMap(node => {
@@ -212,7 +265,17 @@ export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: 
       order: first + index + 1, enter: null, skip: false
     }))
   })
-  const defaults: Layout = { version: 2, fields: positioned }
+  const nested = new Map<string, NestedGroup[]>()
+  for (const group of nestedGroups) nested.set(group.parent, [...(nested.get(group.parent) ?? []), group])
+  const nestedDefaults = nestedGroups.flatMap(group => {
+    let start = 0
+    return group.fields.map((field, index): PositionedField => {
+      const position = { id: field.id, group: group.id, row: 1, start, width: field.width, order: index + 1, enter: null, skip: false }
+      start += field.width
+      return position
+    })
+  })
+  const defaults: Layout = { version: 2, fields: [...positioned, ...nestedDefaults] }
   const error = host.querySelector('[role=alert]')
   const rootHost = document.createElement('div')
   host.insertBefore(rootHost, error)
@@ -220,7 +283,7 @@ export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: 
   source.remove()
   const root = createRoot(rootHost)
   const render = (editing: boolean) => flushSync(() => root.render(<RecordEditor
-    fields={fields} title={title.textContent ?? ''} titleId={title.id} storage={storage} defaults={defaults} entry={editing} layoutId={layoutId}
+    fields={fields} title={title.textContent ?? ''} titleId={title.id} storage={storage} defaults={defaults} entry={editing} layoutId={layoutId} nested={nested}
   />))
   render(entry)
   return { render }

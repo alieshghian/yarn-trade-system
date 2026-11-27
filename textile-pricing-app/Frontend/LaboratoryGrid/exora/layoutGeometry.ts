@@ -11,6 +11,8 @@ export const byPosition=(a:PositionedField,b:PositionedField)=>a.row-b.row||a.st
 export type AutoLayoutSettings={count:number;rowCounts:Record<number,number>;inlineGap:number;rowGap:number;onlyRow?:number}
 
 export function minimumPixels(id:string){
+  if(/^(warp|weft)-(repeat|extra)$/.test(id))return 60
+  if(/^(warp|weft)-remove$/.test(id))return 72
   if(/date$/.test(id))return 168
   if(/exchanger|third-party/.test(id))return 170
   if(/phone|mobile|whatsapp|currency|asset/.test(id))return 148

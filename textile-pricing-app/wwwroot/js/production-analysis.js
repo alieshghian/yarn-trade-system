@@ -83,9 +83,25 @@ import { attachRecordWorkbench } from "./record-workbench.js";
     if (form.dataset.startEntry === "true") startEntry();
     else if (document.activeElement === document.body) form.focus({ preventScroll: true });
 
+    const nestedLayout = [
+        { parent: "production-beams", id: "beam-header", label: "سرنخ چله", selector: "[data-beam] > section", fields: [
+            { id: "beam-ends", label: "تعداد سرنخ", selector: "label:has(> [data-beam-field=Ends])", width: 120 }
+        ] },
+        { parent: "production-beams", id: "warp-step", label: "ردیف نخ چله", selector: "[data-warp-row]", fields: [
+            { id: "warp-yarn", label: "نخ چله", selector: "label:has(> [data-warp-field=YarnId])", width: 50 },
+            { id: "warp-repeat", label: "تکرار نخ چله", selector: "label:has(> [data-warp-field=Repeat])", width: 20 },
+            { id: "warp-extra", label: "اضافه‌طول نخ چله ٪", selector: "label:has(> [data-warp-field=ExtraPercent])", width: 30 },
+            { id: "warp-remove", label: "حذف نخ چله", selector: "div:has(> [data-remove-row])", width: 20, enter: false }
+        ] },
+        { parent: "production-weft", id: "weft-step", label: "مرحلهٔ پود", selector: "[data-weft-row]", fields: [
+            { id: "weft-yarn", label: "نخ پود", selector: "label:has(> [data-weft-field=YarnId])", width: 60 },
+            { id: "weft-repeat", label: "تکرار پود", selector: "label:has(> [data-weft-field=Repeat])", width: 30 },
+            { id: "weft-remove", label: "حذف مرحلهٔ پود", selector: "div:has(> [data-remove-row])", width: 30, enter: false }
+        ] }
+    ];
     import(document.querySelector("#production-grid-module").src).then(({ mountRecordEditor }) => {
         const focused = document.activeElement;
-        editor = mountRecordEditor(editorHost, form.dataset.preferencesKey, [3, 2, 3, 4, 4, 1, 1, 1], entry, "production-analysis");
+        editor = mountRecordEditor(editorHost, form.dataset.preferencesKey, [3, 2, 3, 4, 4, 1, 1, 1], entry, "production-analysis", nestedLayout);
         const description = form.elements.namedItem("Input.Description");
         const descriptionField = description.closest(".layout-field");
         const syncDescriptionVisibility = () => {

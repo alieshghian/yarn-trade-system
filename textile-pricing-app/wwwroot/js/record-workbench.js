@@ -11,8 +11,14 @@ export function attachRecordWorkbench(form, actions) {
     function orderedFields(editor) {
         return [...editor.querySelectorAll("input:not([type=hidden]), select, [data-record-entry-control]")]
             .filter(field => !field.disabled && !field.readOnly && !field.closest("[popover], .system-calendar") && field.getClientRects().length)
-            .sort((a, b) => (Number(a.closest("[data-focus-order]")?.dataset.focusOrder) || 0) -
-                (Number(b.closest("[data-focus-order]")?.dataset.focusOrder) || 0));
+            .map(field => {
+                const layout = field.closest("[data-layout-id]");
+                const section = layout?.parentElement.closest("[data-layout-section]") ?? layout;
+                return { field, sectionOrder: Number(section?.dataset.focusOrder) || 0,
+                    localOrder: Number(layout?.dataset.focusOrder) || 0, grid: layout?.closest(".layout-grid") };
+            })
+            .sort((a, b) => a.sectionOrder - b.sectionOrder || (a.grid === b.grid ? a.localOrder - b.localOrder : 0))
+            .map(item => item.field);
     }
 
     function focusField(field) {

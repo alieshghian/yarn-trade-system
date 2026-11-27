@@ -4980,6 +4980,13 @@ dialog.standard-record-workbench {
 }
 .record-editor-surface[data-form-font="system"] { font-family: Tahoma, Arial, sans-serif; }
 .record-editor-surface .record-workbench-fields { width: 100%; --layout-default-row-gap: 8px; }
+.record-nested-fields {
+    display: grid; gap: 8px; align-items: end; min-width: 0; --layout-default-row-gap: 8px;
+}
+.record-nested-fields .layout-field-content > div > :is(label, [class*="col-"]) { width: 100%; margin: 0; }
+.record-nested-fields[data-layout-group="beam-header"] { margin-block-end: 8px; }
+.layout-field[data-layout-section] > .layout-hit-area { inset-block-end: auto; block-size: 32px; }
+.layout-field[data-layout-section] > :is(.layout-field-select,.layout-resize,.layout-spacing-grip) { z-index: 3; }
 .record-editor-surface .record-workbench-fields :is(label, input, select) { font-size: var(--form-font-size, 14px); }
 .record-editor-surface[data-record-mode="browse"] .record-workbench-fields label { font-weight: 400; color: #53666c; }
 .record-editor-surface .record-workbench-fields :is(input, select):disabled { opacity: 1; color: #263942; background: #f6f9fa; }

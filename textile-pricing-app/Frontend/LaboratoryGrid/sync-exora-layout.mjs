@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { adaptExoraLayout } from './adapt-exora-layout.mjs'
 
 const worktree = process.env.EXORA_LAYOUT_WORKTREE ?? (process.platform === 'win32' ? 'C:/project/exora' : '')
 const source = worktree && resolve(worktree, 'Client', 'src', 'shared')
@@ -35,7 +36,8 @@ if (!source || !existsSync(source)) {
   if (dateStart === -1) throw new Error('Shared Exora document-date styles were not found.')
   const styles = definitions.slice(dateStart)
   const files = [...layoutSources(), ['document-date.css', Buffer.from(styles)]]
-  for (const [file, content] of files) {
+  for (const [file, upstream] of files) {
+    const content = adaptExoraLayout(file, upstream)
     const destination = resolve(fallback, file)
     const previous = existsSync(destination) ? readFileSync(destination) : null
     if (!previous?.equals(content)) {

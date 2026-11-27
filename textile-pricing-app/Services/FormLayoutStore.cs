@@ -52,18 +52,18 @@ public sealed class FormLayoutStore(IWebHostEnvironment environment)
     {
         if (layout is not { Version: 2, Fields.Length: > 0 and <= 64 }) return false;
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        var ranks = new HashSet<int>();
+        var ranks = new HashSet<(string Group, int Rank)>();
         foreach (var field in layout.Fields)
         {
             if (field?.Id is null || !FieldId.IsMatch(field.Id) || !ids.Add(field.Id) ||
-                field.Group != "main" || field.Row is < 1 or > 64 || field.Start is < 0 or >= 120 ||
+                field.Group is null || !FieldId.IsMatch(field.Group) || field.Row is < 1 or > 64 || field.Start is < 0 or >= 120 ||
                 field.Width is < 1 or > 120 || field.Start + field.Width > 120 ||
                 field.Order is < 1 or > 64 || field.InlineGap is < 0 or > 96 || field.RowGap is < 0 or > 160 ||
-                (field.Enter is int enter && (enter is < 1 or > 64 || !ranks.Add(enter))))
+                (field.Enter is int enter && (enter is < 1 or > 64 || !ranks.Add((field.Group, enter)))))
                 return false;
         }
 
-        foreach (var row in layout.Fields.GroupBy(field => field.Row))
+        foreach (var row in layout.Fields.GroupBy(field => (field.Group, field.Row)))
         {
             if (row.Select(field => field.RowGap).Distinct().Count() != 1) return false;
             var end = 0;
