@@ -3,6 +3,31 @@
 
 void import("./frame-resize.js");
 
+const numericInputSelector = 'input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"], input[data-number-format], input[data-select-number]';
+const editableNumberInput = target => target instanceof HTMLInputElement &&
+    target.matches(numericInputSelector) && !target.matches(':disabled, [readonly], [type="hidden"]');
+let pointerNumberEntry;
+
+document.addEventListener("pointerdown", event => {
+    const input = event.target;
+    pointerNumberEntry = event.isPrimary && event.button === 0 && editableNumberInput(input) &&
+        input !== document.activeElement ? input : undefined;
+}, true);
+
+document.addEventListener("focusin", event => {
+    if (editableNumberInput(event.target) && event.target.value !== "") event.target.select();
+}, true);
+
+document.addEventListener("click", event => {
+    const input = pointerNumberEntry;
+    pointerNumberEntry = undefined;
+    // The first mouse click can place a caret after focusin. Later clicks retain normal caret placement.
+    if (input === event.target && input === document.activeElement && editableNumberInput(input) && input.value !== "")
+        input.select();
+}, true);
+
+document.addEventListener("pointercancel", () => { pointerNumberEntry = undefined; }, true);
+
 const parseGroupedInteger = (value) => {
     const raw = String(value || "").replace(/,/g, "").replace(/[^\d.-]/g, "");
     const parsed = Number(raw);

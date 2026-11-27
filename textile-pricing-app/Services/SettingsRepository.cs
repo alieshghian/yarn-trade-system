@@ -20,6 +20,36 @@ public sealed class SettingsRepository
         _auditLogs = auditLogs;
     }
 
+    public const int MaximumSupportedBeams = 3;
+    public const int MaximumSupportedYarnTypes = 120;
+
+    public (int Beams, int YarnTypes) GetProductionLimits()
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        return (Math.Min(MaximumSupportedBeams, ReadInt(connection, "ProductionMaxBeams", 2)),
+            Math.Min(MaximumSupportedYarnTypes, ReadInt(connection, "ProductionMaxYarnTypes", 3)));
+    }
+
+    public void UpdateProductionLimits(int beams, int yarnTypes)
+    {
+        if (beams is < 1 or > MaximumSupportedBeams || yarnTypes is < 1 or > MaximumSupportedYarnTypes)
+            throw new ArgumentOutOfRangeException(nameof(beams), "سقف تعداد چله یا نوع نخ معتبر نیست.");
+
+        var previous = GetProductionLimits();
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        Upsert(connection, transaction, "ProductionMaxBeams", beams);
+        Upsert(connection, transaction, "ProductionMaxYarnTypes", yarnTypes);
+        transaction.Commit();
+        _auditLogs.AddMany([
+            AuditLogRepository.CreateDecimal("تنظیمات", "تنظیمات", "ProductionMaxBeams", "حداکثر تعداد چله‌ها",
+                "تعداد", previous.Beams, beams, "ویرایش", "Number", "Settings"),
+            AuditLogRepository.CreateDecimal("تنظیمات", "تنظیمات", "ProductionMaxYarnTypes", "حداکثر نوع نخ هر چله",
+                "تعداد", previous.YarnTypes, yarnTypes, "ویرایش", "Number", "Settings")
+        ]);
+    }
+
     public PricingSettings Get()
     {
         EnsureInitialized();

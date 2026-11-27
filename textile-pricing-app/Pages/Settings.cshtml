@@ -38,6 +38,25 @@
     </section>
 }
 
+<section class="entity-panel mb-3" id="production-limits">
+    <h2>تنظیمات آنالیز تولید</h2>
+    @if (Model.ProductionLimitsSaved)
+    {
+        <div class="alert alert-success" role="status">تنظیمات آنالیز تولید ذخیره شد.</div>
+    }
+    <form method="post" asp-page-handler="SaveProductionLimits" class="toolbar-form">
+        <label>حداکثر تعداد چله‌ها
+            <input name="productionMaxBeams" type="number" class="form-control" min="1" max="@TextilePricingApp.Services.SettingsRepository.MaximumSupportedBeams" step="1" required value="@Model.ProductionMaxBeams" />
+            @Html.ValidationMessage("ProductionMaxBeams", null, new { @class = "text-danger" })
+        </label>
+        <label>حداکثر تعداد نوع نخ در هر چله
+            <input name="productionMaxYarnTypes" type="number" class="form-control" min="1" max="@TextilePricingApp.Services.SettingsRepository.MaximumSupportedYarnTypes" step="1" required value="@Model.ProductionMaxYarnTypes" />
+            @Html.ValidationMessage("ProductionMaxYarnTypes", null, new { @class = "text-danger" })
+        </label>
+        <button type="submit" class="btn btn-dark">ذخیره تنظیمات آنالیز</button>
+    </form>
+</section>
+
 <section class="crud-layout settings-layout materials-layout">
     <aside class="side-panel settings-panel base-info-side-panel">
         <h2 class="panel-title">نرخ‌ها و مالیات</h2>

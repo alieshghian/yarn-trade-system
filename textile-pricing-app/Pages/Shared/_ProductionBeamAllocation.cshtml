@@ -1,13 +1,13 @@
 @using TextilePricingApp.Models
 @using TextilePricingApp.Services
-@model (ProductionBeamInput Beam, int Index, IReadOnlyDictionary<int, ProductionYarn> Yarns)
+@model (ProductionBeamInput Beam, int Index, IReadOnlyDictionary<int, ProductionYarn> Yarns, int MaxYarnTypes)
 @{
     var prefix = $"Input.Beams[{Model.Index}]";
     var types = Model.Beam.YarnTypes ?? Math.Max(1, ProductionYarnMass.CountTypes(Model.Beam, Model.Yarns));
 }
 <div class="d-flex flex-wrap gap-3 mb-2">
     <label>تعداد نوع نخ
-        <input type="number" min="1" max="120" name="@(prefix + ".YarnTypes")" value="@types" data-beam-field="YarnTypes" class="form-control" />
+        <input type="number" min="1" max="@Model.MaxYarnTypes" name="@(prefix + ".YarnTypes")" value="@types" data-beam-field="YarnTypes" class="form-control" />
     </label>
     <label data-beam-allocation>روش تخصیص سرنخ
         <select name="@(prefix + ".Allocation")" data-beam-field="Allocation" class="form-select">

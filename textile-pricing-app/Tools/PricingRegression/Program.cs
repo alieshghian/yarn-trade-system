@@ -317,6 +317,42 @@ Run("exact warp counts, single yarn, two width bases and metallic yarn evidence"
     var id = db.Production.Save(draft, 1);
     Equal(WarpAllocation.Exact, db.Production.Load(id)!.Beams[0].Allocation);
     Equal(true, db.Production.Drafts().Single().NeedsConfirmation);
+    draft.Beams[0].YarnTypes = 0;
+    try
+    {
+        db.Production.Save(draft, 1);
+        throw new Exception("An invalid yarn type count was saved.");
+    }
+    catch (ArgumentException error) when (error.Message.Contains("تعداد نوع نخ"))
+    {
+    }
+    draft.Beams[0].YarnTypes = 2;
+    Equal((2, 3), db.Settings.GetProductionLimits());
+    try
+    {
+        db.Settings.UpdateProductionLimits(4, 3);
+        throw new Exception("Four warp beams were allowed in settings.");
+    }
+    catch (ArgumentOutOfRangeException)
+    {
+    }
+
+    db.Settings.UpdateProductionLimits(1, 1);
+    Equal((1, 1), db.Settings.GetProductionLimits());
+    var limits = db.Production.ValidateLimits(draft, yarns);
+    Equal(true, limits.ContainsKey("Input.Beams"));
+    Equal(true, limits.ContainsKey("Input.Beams[0].YarnTypes"));
+
+    draft.Code = "P1-THREE-BEAMS";
+    draft.Beams.Add(new() { Slot = ProductionBeamSlot.Third, Ends = 700, YarnTypes = 1,
+        Steps = [new() { YarnId = measured.Id }] });
+    Equal(true, db.Production.ValidateLimits(draft, yarns).ContainsKey("Input.Beams"));
+    db.Settings.UpdateProductionLimits(3, 4);
+    Equal((3, 4), db.Settings.GetProductionLimits());
+    var threeBeamEstimate = ProductionEstimator.Calculate(draft, yarns).Estimate!;
+    Equal(true, threeBeamEstimate.Lines.Any(line => line.Field == nameof(ProductionBeamSlot.Third)));
+    var threeBeamId = db.Production.Save(draft, 1);
+    Equal(ProductionBeamSlot.Third, db.Production.Load(threeBeamId)!.Beams[2].Slot);
     draft.Beams[0].Steps[1].Repeat--;
     Equal(true, ProductionEstimator.Calculate(draft, yarns).Errors.ContainsKey("Input.Beams[0].Ends"));
 });
@@ -558,8 +594,8 @@ sealed class PricingFixture : IDisposable
         var audit = Audit = new AuditLogRepository(environment);
         Materials = new MaterialRepository(environment, audit);
         Analysis = new AnalysisRepository(environment, audit, Materials);
-        Production = new ProductionAnalysisRepository(environment, Analysis, Materials);
         Settings = new SettingsRepository(environment, audit);
+        Production = new ProductionAnalysisRepository(environment, Analysis, Materials, Settings);
         WasteTiers = new WasteTierRepository(environment, audit);
         Pricing = new PricingService(environment, Materials, WasteTiers, Settings, Analysis, _cache);
         FactoryPrices = new FactoryPriceRepository(environment, audit);

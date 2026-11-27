@@ -154,7 +154,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             schedule();
         }
     });
-    const titles = { Single: "چلهٔ تکی", Upper: "چلهٔ بالا", Lower: "چلهٔ پایین", Weft: "پود" };
+    const titles = { Single: "چلهٔ تکی", Upper: "چلهٔ بالا", Lower: "چلهٔ پایین", Third: "چلهٔ سوم", Weft: "پود" };
     const format = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
     const previewUrl = new URL(form.action);
     previewUrl.searchParams.set("handler", "Preview");
@@ -169,7 +169,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
     function reindex() {
         const beamRows = [...beams.querySelectorAll("[data-beam]")];
         beamRows.forEach((beam, index) => {
-            const slot = beamRows.length === 1 ? "Single" : index === 0 ? "Upper" : "Lower";
+            const slot = beamRows.length === 1 ? "Single" : ["Upper", "Lower", "Third"][index];
             beam.querySelector("[data-beam-title]").textContent = titles[slot];
             beam.querySelector("[data-beam-field=Slot]").value = slot;
             const prefix = "Input.Beams[" + index + "]";
@@ -285,16 +285,23 @@ import { attachRecordWorkbench } from "./record-workbench.js";
     }
 
     document.querySelector("#production-toggle-beam").addEventListener("change", event => {
-        if (Number(event.target.value) === beams.children.length) return;
-        if (event.target.value === "1") {
-            const lower = beams.lastElementChild;
-            if ([...lower.querySelectorAll("[data-beam-field=Ends], [data-warp-field]")].some(field => field.value && Number(field.value) !== 0) &&
-                !window.confirm("چلهٔ پایین از پیش‌نویس جاری حذف شود؟")) {
-                event.target.value = "2";
-                return;
-            }
-            lower.remove();
-        } else {
+        const selector = event.target;
+        const target = Number(selector.value);
+        const current = beams.children.length;
+        if (target === current || target < 1 || target > Number(selector.dataset.maxBeams)) {
+            selector.value = String(current);
+            return;
+        }
+
+        const removed = [...beams.children].slice(target);
+        const hasData = removed.some(beam => [...beam.querySelectorAll("[data-beam-field=Ends], [data-warp-field]")]
+            .some(field => field.value && Number(field.value) !== 0));
+        if (hasData && !window.confirm("چله‌های اضافه از پیش‌نویس جاری حذف شوند؟")) {
+            selector.value = String(current);
+            return;
+        }
+        removed.forEach(beam => beam.remove());
+        while (beams.children.length < target) {
             const next = clone("beam");
             next.querySelector("[data-warp-rows]").append(clone("warp"));
             beams.append(next);
@@ -306,18 +313,32 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         const count = event.target;
         if (!count.matches("[data-beam-field=YarnTypes]")) return;
         const size = count.valueAsNumber;
-        if (!Number.isInteger(size) || size < 1 || size > 120) return;
         const rows = count.closest("[data-beam]").querySelector("[data-warp-rows]");
-        while (rows.children.length < size) rows.append(clone("warp"));
+        const valid = Number.isInteger(size) && size >= 1 && size <= Number(count.max);
+        rows.querySelectorAll("[data-provisional-warp-row]").forEach(row => {
+            if (!valid || [...rows.children].indexOf(row) >= size) row.remove();
+        });
+        if (!valid) return;
+        while (rows.children.length < size) {
+            const fragment = clone("warp");
+            fragment.firstElementChild.setAttribute("data-provisional-warp-row", "");
+            rows.append(fragment);
+        }
     });
 
     beams.addEventListener("change", event => {
         const control = event.target;
         if (!control.matches("[data-beam-field=YarnTypes], [data-beam-field=Allocation]")) return;
         const beam = control.closest("[data-beam]");
-        const size = Number(beam.querySelector("[data-beam-field=YarnTypes]").value);
+        const count = beam.querySelector("[data-beam-field=YarnTypes]");
+        const size = count.valueAsNumber;
         const rows = beam.querySelector("[data-warp-rows]");
-        if (!Number.isInteger(size) || size < 1 || size > 120) return;
+        if (!Number.isInteger(size) || size < 1 || size > Number(count.max)) {
+            count.value = count.dataset.accepted || "1";
+            rows.querySelectorAll("[data-provisional-warp-row]").forEach(row => row.remove());
+            schedule();
+            return;
+        }
         const switchMethod = control.matches("[data-beam-field=Allocation]") && control.value !== control.dataset.accepted;
         const discard = [...rows.children].slice(size);
         if ((discard.some(row => row.querySelector("[data-warp-field=YarnId]").value) ||
@@ -332,6 +353,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         while (rows.children.length < size) rows.append(clone("warp"));
         if (switchMethod)
             rows.querySelectorAll("[data-warp-field=Repeat]").forEach(field => { field.value = ""; });
+        rows.querySelectorAll("[data-provisional-warp-row]").forEach(row => row.removeAttribute("data-provisional-warp-row"));
         control.dataset.accepted = control.value;
         schedule();
     });

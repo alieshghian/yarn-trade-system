@@ -6,7 +6,7 @@ using TextilePricingApp.Models;
 namespace TextilePricingApp.Services;
 
 public sealed class ProductionAnalysisRepository(
-    IWebHostEnvironment environment, AnalysisRepository legacy, MaterialRepository materials)
+    IWebHostEnvironment environment, AnalysisRepository legacy, MaterialRepository materials, SettingsRepository settings)
 {
     public const string CommercialProductMessage = "پارچهٔ بازرگانی در مسیر فروش و بازرگانی ثبت و بررسی می‌شود.";
     private const string ProductionDraftFilter = """
@@ -135,6 +135,24 @@ public sealed class ProductionAnalysisRepository(
         return command.ExecuteNonQuery() == 1;
     }
 
+    public (int Beams, int YarnTypes) GetLimits() => settings.GetProductionLimits();
+
+    public Dictionary<string, string> ValidateLimits(ProductionAnalysisInput input, IReadOnlyDictionary<int, ProductionYarn> yarns)
+    {
+        var limits = GetLimits();
+        var errors = new Dictionary<string, string>();
+        if (input.Beams.Count > limits.Beams)
+            errors["Input.Beams"] = $"حداکثر تعداد چله‌ها {limits.Beams} است.";
+        for (var i = 0; i < input.Beams.Count; i++)
+        {
+            var beam = input.Beams[i];
+            if (beam.YarnTypes < 1 || beam.YarnTypes > limits.YarnTypes ||
+                ProductionYarnMass.CountTypes(beam, yarns) > limits.YarnTypes)
+                errors[$"Input.Beams[{i}].YarnTypes"] = $"تعداد نوع نخ هر چله باید بین ۱ و {limits.YarnTypes} باشد.";
+        }
+        return errors;
+    }
+
     public int Save(ProductionAnalysisInput input, int user)
     {
         var selected = input.ExistingProductId.HasValue ? legacy.GetById(input.ExistingProductId.Value) : null;
@@ -164,7 +182,7 @@ public sealed class ProductionAnalysisRepository(
             throw new ArgumentException("کد، شرح، نوع، واحد و برای کالای جدید گروه معتبر لازم است.");
         }
 
-        if (input.Beams.Count > 2 || input.Beams.Select(beam => beam.Slot).Distinct().Count() != input.Beams.Count ||
+        if (input.Beams.Count > SettingsRepository.MaximumSupportedBeams || input.Beams.Select(beam => beam.Slot).Distinct().Count() != input.Beams.Count ||
             input.Beams.Any(beam => !Enum.IsDefined(beam.Slot) || beam.Steps.Count > 120) || input.Weft.Count > 12)
         {
             throw new ArgumentException("تعداد یا ترتیب ردیف‌های چله و پود معتبر نیست.");
@@ -175,6 +193,9 @@ public sealed class ProductionAnalysisRepository(
 
         input.WeftWastePercent = ProductionEstimator.EffectiveWeftWastePercent(input);
         var yarns = Yarns();
+        if (ValidateLimits(input, yarns).Values.FirstOrDefault() is { } limitError)
+            throw new ArgumentException(limitError);
+
         var calculation = ProductionEstimator.Calculate(input, yarns);
         using var db = Open();
         using var transaction = db.BeginTransaction();

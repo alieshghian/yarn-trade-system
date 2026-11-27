@@ -19,6 +19,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public IReadOnlyList<string> ProductGroups { get; private set; } = [];
     public bool StartInEntry { get; private set; }
     public int? ReturnDraftId { get; private set; }
+    public (int Beams, int YarnTypes) Limits { get; private set; }
     public bool CanEdit => access.CanEdit("ProductionAnalysis");
     public int EditorUserId => access.UserId;
     public bool CanReviewYarns => access.CanView("ProductionYarns");
@@ -148,8 +149,11 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
 
         if (Input.DraftProductId is int draftId && production.Load(draftId) is null) return NotFound();
 
-        var result = ProductionEstimator.Calculate(Input, production.Yarns());
+        var yarns = production.Yarns();
+        var result = ProductionEstimator.Calculate(Input, yarns);
         var errors = result.Errors.ToDictionary(pair => pair.Key, pair => pair.Value);
+        foreach (var (field, message) in production.ValidateLimits(Input, yarns))
+            errors[field] = message;
         foreach (var state in ModelState.Where(entry => entry.Value?.Errors.Count > 0))
         {
             errors[state.Key] = "ورودی عددی یا قالب مقدار معتبر نیست.";
@@ -227,6 +231,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         var current = Input.ExistingProductId is int id ? products.GetById(id) : null;
         CurrentProduct = current is not null && FabricCatalogView.Includes(current.ProductType) ? current : null;
         ProductGroups = groups.GetAll().Select(group => group.Name).ToList();
+        Limits = production.GetLimits();
         Drafts = production.Drafts();
         Yarns = production.Yarns();
     }

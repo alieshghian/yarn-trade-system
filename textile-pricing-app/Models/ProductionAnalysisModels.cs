@@ -1,7 +1,7 @@
 namespace TextilePricingApp.Models;
 
 public enum YarnCountSystem { Denier, Dtex, Tex, Nm, Ne }
-public enum ProductionBeamSlot { Single, Upper, Lower }
+public enum ProductionBeamSlot { Single, Upper, Lower, Third }
 public enum WarpAllocation { Pattern, Exact }
 public enum ProductionYarnKind { Ordinary, Metallic, Lame }
 

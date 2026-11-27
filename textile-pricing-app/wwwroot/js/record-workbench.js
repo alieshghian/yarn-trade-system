@@ -24,7 +24,6 @@ export function attachRecordWorkbench(form, actions) {
     function focusField(field) {
         if (!field) return;
         field.focus();
-        if (field instanceof HTMLInputElement && field.type === "number" && field.value !== "") field.select();
     }
 
     form.addEventListener("keydown", event => {

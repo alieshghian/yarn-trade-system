@@ -17,7 +17,7 @@
     actions.Add(new("Esc", "خروج", "exit"));
     string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
     string BeamLabel(ProductionBeamSlot slot) => slot switch {
-        ProductionBeamSlot.Upper => "چلهٔ بالا", ProductionBeamSlot.Lower => "چلهٔ پایین", _ => "چلهٔ تکی"
+        ProductionBeamSlot.Upper => "چلهٔ بالا", ProductionBeamSlot.Lower => "چلهٔ پایین", ProductionBeamSlot.Third => "چلهٔ سوم", _ => "چلهٔ تکی"
     };
 }
 <div dir="rtl" class="standard-record-workbench pricing-laboratory-grid production-analysis-workbench">
@@ -137,7 +137,14 @@
             <div class="col-12" data-layout-control="production-beams" data-layout-label="چله‌ها">
                 <div class="d-flex align-items-center gap-3 mb-2">
                     <h2 class="h5 mb-0">چله‌ها</h2>
-                    <label>تعداد چله‌ها <select id="production-toggle-beam" class="form-select"><option value="1" selected="@(Model.Input.Beams.Count != 2)">تک‌چله</option><option value="2" selected="@(Model.Input.Beams.Count == 2)">دوچله</option></select></label>
+                    <label>تعداد چله‌ها
+                        <select id="production-toggle-beam" class="form-select" data-max-beams="@Model.Limits.Beams">
+                            @for (var count = 1; count <= Math.Max(Model.Limits.Beams, Model.Input.Beams.Count); count++)
+                            {
+                                <option value="@count" selected="@(Math.Max(1, Model.Input.Beams.Count) == count)" disabled="@(count > Model.Limits.Beams)">@(count == 1 ? "تک‌چله" : count == 2 ? "دوچله" : "سه‌چله")</option>
+                            }
+                        </select>
+                    </label>
                 </div>
                 <div id="production-beams" class="row g-3">
                     @for (var i = 0; i < Model.Input.Beams.Count; i++)
@@ -150,7 +157,7 @@
                                 <label class="form-label">تعداد سرنخ
                                     <input name="Input.Beams[@i].Ends" data-beam-field="Ends" type="number" min="1" class="form-control" value="@beam.Ends" />
                                 </label>
-                                <partial name="_ProductionBeamAllocation" model="(beam, i, Model.Yarns)" />
+                                <partial name="_ProductionBeamAllocation" model="(beam, i, Model.Yarns, Model.Limits.YarnTypes)" />
                                 <output class="d-block text-muted small" data-beam-density></output>
                                 <div data-warp-rows>
                                     @for (var j = 0; j < beam.Steps.Count; j++)
@@ -258,7 +265,7 @@
         <h3 class="h6" data-beam-title></h3>
         <input type="hidden" data-beam-field="Slot" />
         <label class="form-label">تعداد سرنخ<input data-beam-field="Ends" type="number" min="1" class="form-control" /></label>
-        <partial name="_ProductionBeamAllocation" model="(new ProductionBeamInput { YarnTypes = 1 }, 0, Model.Yarns)" />
+        <partial name="_ProductionBeamAllocation" model="(new ProductionBeamInput { YarnTypes = 1 }, 0, Model.Yarns, Model.Limits.YarnTypes)" />
         <output class="d-block text-muted small" data-beam-density></output>
         <div data-warp-rows></div>
         <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن مرحله به الگوی تار</button>

@@ -68,8 +68,9 @@ public static class ProductionEstimator
         Check(nameof(input.CycleCapacity), input.CycleCapacity is >= 1 and <= 12, "ظرفیت پود باید بین ۱ و ۱۲ باشد.");
         var slots = input.Beams.Select(beam => beam.Slot).ToHashSet();
         var validSlots = input.Beams.Count == 1 && slots.SetEquals([ProductionBeamSlot.Single]) ||
-            input.Beams.Count == 2 && slots.SetEquals([ProductionBeamSlot.Upper, ProductionBeamSlot.Lower]);
-        Check(nameof(input.Beams), validSlots, "یک چلهٔ تکی یا یک چلهٔ بالا و یک چلهٔ پایین ثبت کنید.");
+            input.Beams.Count == 2 && slots.SetEquals([ProductionBeamSlot.Upper, ProductionBeamSlot.Lower]) ||
+            input.Beams.Count == 3 && slots.SetEquals([ProductionBeamSlot.Upper, ProductionBeamSlot.Lower, ProductionBeamSlot.Third]);
+        Check(nameof(input.Beams), validSlots, "تعداد یا ترتیب چله‌ها معتبر نیست.");
 
         for (var i = 0; i < input.Beams.Count; i++)
         {
