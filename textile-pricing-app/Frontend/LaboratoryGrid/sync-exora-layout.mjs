@@ -22,7 +22,7 @@ function layoutSources() {
       collect(file)
     }
   }
-  for (const file of ['FormLayout.tsx', 'FormAppearance.tsx']) collect(resolve(source, file))
+  for (const file of ['FormLayout.tsx', 'FormAppearance.tsx', 'SystemDateInput.tsx', 'global-trade-controls.css']) collect(resolve(source, file))
   return files.values()
 }
 

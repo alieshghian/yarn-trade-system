@@ -4766,8 +4766,19 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .assignment-relation-remove { flex: 0 0 auto; }
 .assignment-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 .assignment-actions[hidden] { display: none; }
-.production-lookup-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: start; }
-.production-lookup-trigger > span:last-child { color: #285950; }
+.production-code-control { position: relative; }
+.production-code-control > input { padding-inline-end: 46px; }
+.production-code-arrow {
+    position: absolute; inset-block: 1px; inset-inline-end: 1px; width: 42px;
+    border: 0; border-radius: 6px; background: transparent; color: #285950;
+    font-size: 2rem; line-height: 1; display: grid; place-items: center;
+}
+.production-code-arrow:hover:not(:disabled) { background: #e7f2ef; }
+.production-code-arrow:disabled { opacity: .5; }
+.production-analysis-workbench .form-select {
+    background-size: 32px 24px; padding-inline-end: 48px;
+}
+.production-analysis-workbench .record-workbench-editor:has(.system-date-input.open) { overflow: visible; }
 .production-lookup-popup {
     position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 6px; background: #fff;
     color: #203837; border: 1px solid #d7e2e6; border-radius: 8px; box-shadow: 0 9px 24px #102a2a30; overflow: hidden;
@@ -4930,7 +4941,9 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .record-editor-surface .layout-toolbar :is(button, select, input[type=number]) {
     border: 1px solid #cbdcd8; border-radius: 7px; background: #fff; color: #142b40;
 }
-.record-editor-surface .layout-toolbar button { background: #076a61; color: #fff; font-weight: 650; }
+.record-editor-surface .layout-toolbar footer > button:not(.quiet) {
+    background: #076a61; border-color: #076a61; color: #fff; font-weight: 650;
+}
 .record-editor-surface .layout-toolbar button.quiet { background: #e8f2ef; color: #235a54; font-weight: 400; }
 .record-editor-surface .layout-toolbar button:disabled { opacity: .5; }
 .record-editor-heading .form-gear { display: grid; place-items: center; width: 38px; padding: 0; }

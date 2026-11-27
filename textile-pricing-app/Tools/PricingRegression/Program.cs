@@ -268,9 +268,11 @@ Run("commercial fabric is excluded from production even when its posted type is 
     Equal(0, db.Production.Drafts().Count);
 
     draft.ProductType = ProductType.WeavingAndFinishing;
+    draft.AnalysisDate = new DateOnly(2026, 11, 27);
     var draftId = db.Production.Save(draft, 1);
     Equal(draftId, db.Production.Drafts().Single().Id);
     var saved = db.Production.Load(draftId)!;
+    Equal(draft.AnalysisDate, saved.AnalysisDate);
 
     db.Analysis.Save(new()
     {

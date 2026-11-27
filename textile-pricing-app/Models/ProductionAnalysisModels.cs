@@ -5,6 +5,7 @@ public enum ProductionBeamSlot { Single, Upper, Lower }
 
 public sealed class ProductionAnalysisInput
 {
+    public DateOnly? AnalysisDate { get; set; }
     public int? ExistingProductId { get; set; }
     public int? DraftProductId { get; set; }
     public int BaseVersion { get; set; }

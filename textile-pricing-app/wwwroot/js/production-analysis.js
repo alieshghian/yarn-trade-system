@@ -1,4 +1,4 @@
-import { attachFabricCatalog, makeFabricOption, queryFabricGrid, setupCatalogTyping } from "./fabric-catalog.js";
+import { attachFabricCatalog, makeFabricOption, queryFabricGrid } from "./fabric-catalog.js";
 
 import { attachRecordWorkbench } from "./record-workbench.js";
 
@@ -36,7 +36,8 @@ import { attachRecordWorkbench } from "./record-workbench.js";
     function startEntry() {
         if (!canEdit || entry) return;
         setMode(true);
-        const focus = fieldGroups.flatMap(group => [...group.querySelectorAll("input:not([type=hidden]),select,[data-record-entry-control]")])
+        const focus = form.querySelector("[data-production-code-picker]") ??
+            fieldGroups.flatMap(group => [...group.querySelectorAll("input:not([type=hidden]),select,[data-record-entry-control]")])
             .find(control => !control.readOnly && control.getClientRects().length);
         focus?.focus();
     }
@@ -78,7 +79,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
 
     import(document.querySelector("#production-grid-module").src).then(({ mountRecordEditor }) => {
         const focused = document.activeElement;
-        editor = mountRecordEditor(editorHost, form.dataset.preferencesKey, [3, 3, 4, 4, 1, 1, 1], entry, "production-analysis");
+        editor = mountRecordEditor(editorHost, form.dataset.preferencesKey, [4, 3, 4, 4, 1, 1, 1], entry, "production-analysis");
         if (editorHost.contains(focused)) focused.focus({ preventScroll: true });
     }).catch(() => {
         form.querySelector("#production-layout-status").textContent = "تنظیمات چیدمان در دسترس نیست.";
@@ -231,8 +232,10 @@ import { attachRecordWorkbench } from "./record-workbench.js";
 
     function initializeCatalog(popup) {
         const trigger = document.querySelector("#production-catalog-trigger");
-        const search = document.querySelector("#production-catalog-search");
-        const languageButton = popup.querySelector(".production-lookup-language");
+        const search = document.querySelector("[data-production-code-picker]");
+        const name = document.querySelector("#production-product-name");
+        let committedCode = search.value;
+        let query = "";
         const results = document.querySelector("#production-catalog-options");
         const empty = results.querySelector("[data-catalog-empty]");
         const selected = form.elements.namedItem("Input.ExistingProductId");
@@ -266,8 +269,8 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             empty.textContent = "در حال بارگذاری پارچه‌ها…";
             try {
                 const response = await queryFabricGrid(form, {
-                    page: page + 1, pageSize: 30, search: search.value.trim(), searchMode: "contains",
-                    focusId: search.value.trim() ? null : Number(selected.value) || null
+                    page: page + 1, pageSize: 30, search: query, searchMode: "contains",
+                    focusId: query ? null : Number(selected.value) || null
                 }, controller.signal);
                 if (controller.signal.aborted) return;
                 page = response.page;
@@ -331,7 +334,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
 
         function open() {
             if (isOpen()) return;
-            search.value = "";
+            query = search.value === committedCode ? "" : search.value.trim();
             position();
             popup.showPopover();
             search.focus({ preventScroll: true });
@@ -342,12 +345,15 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             queryController?.abort();
             clearTimeout(queryTimer);
             if (isOpen()) popup.hidePopover();
-            if (restoreFocus) trigger.focus({ preventScroll: true });
+            search.value = committedCode;
+            search.removeAttribute("data-no-f3");
+            if (restoreFocus) search.focus({ preventScroll: true });
         }
 
         function choose(item) {
             selected.value = item.dataset.productId;
-            trigger.querySelector("[data-catalog-label]").textContent = item.dataset.name + " · " + item.dataset.productCode;
+            committedCode = item.dataset.productCode;
+            name.value = item.dataset.name;
             options().forEach(option => option.setAttribute("aria-selected", String(option === item)));
             const fields = { Code: "code", Description: "name", Group: "group", ProductType: "type", Unit: "unit" };
             Object.entries(fields).forEach(([field, key]) => {
@@ -358,20 +364,37 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             });
             schedule();
             close(true);
+            workbench.focusNextField(search);
         }
 
         trigger.addEventListener("click", () => isOpen() ? close(true) : open());
-        trigger.addEventListener("keydown", event => {
-            if (!["ArrowDown", "ArrowUp", "Insert"].includes(event.key)) return;
-            event.preventDefault();
-            if (event.key === "Insert") openDialog();
-            else open();
+        search.addEventListener("keydown", event => {
+            if (event.isComposing) return;
+            if (event.key === "Insert") {
+                event.preventDefault();
+                openDialog();
+            } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                if (!isOpen()) open();
+                else if (visible.length) highlight((active + (event.key === "ArrowDown" ? 1 : -1) + visible.length) % visible.length);
+            } else if (event.key === "Enter" && (isOpen() || !selected.value)) {
+                event.preventDefault();
+                if (!isOpen()) open();
+                else if (visible[active]) choose(visible[active]);
+            } else if (event.key === "Escape" && isOpen()) {
+                event.preventDefault();
+                event.stopPropagation();
+                close(true);
+            }
         });
         popup.addEventListener("toggle", () => {
             if (!isOpen()) {
                 queryController?.abort();
                 clearTimeout(queryTimer);
+                search.value = committedCode;
+                search.removeAttribute("aria-activedescendant");
             }
+            search.toggleAttribute("data-no-f3", isOpen());
             trigger.setAttribute("aria-expanded", String(isOpen()));
             search.setAttribute("aria-expanded", String(isOpen()));
         });
@@ -383,18 +406,10 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             } else if (event.key === "Insert") {
                 event.preventDefault();
                 openDialog();
-            } else if (event.target === search && !event.isComposing) {
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                    event.preventDefault();
-                    if (visible.length) highlight((active + (event.key === "ArrowDown" ? 1 : -1) + visible.length) % visible.length);
-                } else if (event.key === "Enter") {
-                    event.preventDefault();
-                    if (visible[active]) choose(visible[active]);
-                }
             }
         });
         popup.addEventListener("focusout", event => {
-            if (event.relatedTarget && !popup.contains(event.relatedTarget) && event.relatedTarget !== trigger) close(false);
+            if (event.relatedTarget && !popup.contains(event.relatedTarget) && event.relatedTarget !== trigger && event.relatedTarget !== search) close(false);
         });
         window.addEventListener("resize", () => { if (isOpen()) position(); });
         window.addEventListener("scroll", event => {
@@ -402,9 +417,15 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         }, true);
         search.addEventListener("input", event => {
             event.stopPropagation();
-            filter();
+            if (!isOpen()) open();
+            else {
+                query = search.value.trim();
+                filter();
+            }
         });
-        setupCatalogTyping(search, languageButton);
+        search.addEventListener("focusout", event => {
+            if (event.relatedTarget && !popup.contains(event.relatedTarget) && event.relatedTarget !== trigger) close(false);
+        });
         results.addEventListener("click", event => {
             const item = event.target.closest("[data-product-id]");
             if (item) choose(item);
@@ -412,23 +433,32 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         document.querySelector("#production-lookup-cancel").addEventListener("click", () => close(true));
 
         const dialog = document.querySelector("#production-catalog-dialog");
+        let chosenInDialog = false;
         const catalog = attachFabricCatalog(dialog, results, {
             selectedId: () => selected.value,
-            choose,
+            choose: item => {
+                chosenInDialog = true;
+                choose(item);
+            },
             removed: option => {
                 if (selected.value !== option.dataset.productId) return;
                 selected.value = "";
-                trigger.querySelector("[data-catalog-label]").textContent = "انتخاب پارچه";
+                search.value = committedCode = "";
+                name.value = "";
             },
             beforeOpen: () => close(false),
-            afterClose: () => trigger.focus({ preventScroll: true })
+            afterClose: () => {
+                if (chosenInDialog) workbench.focusNextField(search);
+                else search.focus({ preventScroll: true });
+                chosenInDialog = false;
+            }
         });
         function openDialog(create = true) { catalog.open(create); }
         document.querySelector("#production-new-product").addEventListener("click", () => openDialog());
         document.querySelector("#production-browse-products").addEventListener("click", () => openDialog(false));
     }
     const scheduleFromField = event => {
-        if (fieldGroups.some(group => group.contains(event.target)) && !event.target.closest("#production-catalog-popup")) schedule();
+        if (fieldGroups.some(group => group.contains(event.target)) && !event.target.closest("#production-catalog-popup, [data-production-code-picker]")) schedule();
     };
     form.addEventListener("input", scheduleFromField);
     form.addEventListener("change", scheduleFromField);

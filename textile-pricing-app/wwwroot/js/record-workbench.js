@@ -8,6 +8,13 @@ export function attachRecordWorkbench(form, actions) {
         buttons.get(command)?.addEventListener("click", run);
     }
 
+    function orderedFields(editor) {
+        return [...editor.querySelectorAll("input:not([type=hidden]), select, [data-record-entry-control]")]
+            .filter(field => !field.disabled && !field.readOnly && !field.closest("[popover], .system-calendar") && field.getClientRects().length)
+            .sort((a, b) => (Number(a.closest("[data-focus-order]")?.dataset.focusOrder) || 0) -
+                (Number(b.closest("[data-focus-order]")?.dataset.focusOrder) || 0));
+    }
+
     form.addEventListener("keydown", event => {
         const editor = event.target.closest("[data-record-fields], .record-workbench-fields");
         if (!editor || form.dataset.recordMode !== "entry") return;
@@ -31,10 +38,7 @@ export function attachRecordWorkbench(form, actions) {
         const navigation = ["Enter", "ArrowLeft", "ArrowRight"];
         if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
             !navigation.includes(event.key)) return;
-        const fields = [...editor.querySelectorAll("input:not([type=hidden]), select, [data-record-entry-control]")]
-            .filter(field => !field.disabled && !field.readOnly && !field.closest("[popover]") && field.getClientRects().length)
-            .sort((a, b) => (Number(a.closest("[data-focus-order]")?.dataset.focusOrder) || 0) -
-                (Number(b.closest("[data-focus-order]")?.dataset.focusOrder) || 0));
+        const fields = orderedFields(editor);
         const eligible = fields.filter(field => !field.closest('[data-enter-enabled="false"]'));
         const index = fields.indexOf(field);
         if (index === -1 || (event.key === "Enter" && field.hasAttribute("data-record-entry-control"))) return;
@@ -66,6 +70,13 @@ export function attachRecordWorkbench(form, actions) {
     setupPaneGrips(form);
     return {
         buttons,
+        focusNextField(field) {
+            const editor = field.closest("[data-record-fields], .record-workbench-fields");
+            if (!editor) return;
+            const fields = orderedFields(editor);
+            const index = fields.indexOf(field);
+            if (index >= 0) fields.slice(index + 1).find(next => !next.closest('[data-enter-enabled="false"]'))?.focus();
+        },
         setMode(mode) {
             form.dataset.recordMode = mode;
             form.toggleAttribute("data-no-f3", mode !== "entry");

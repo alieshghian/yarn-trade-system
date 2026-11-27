@@ -42,7 +42,7 @@
             <button type="submit" class="btn btn-outline-secondary text-nowrap">باز کردن</button>
         </form>
     }
-    <form method="post" asp-page-handler="Save" asp-route-returnDraft="@Model.ReturnDraftId" id="production-estimate" class="record-workbench-layout" tabindex="0" data-enter-submit data-no-f3 data-no-ajax-post="true"
+    <form method="post" asp-page-handler="Save" asp-route-returnDraft="@Model.ReturnDraftId" id="production-estimate" class="record-workbench-layout" tabindex="0" data-form-navigation data-enter-submit data-no-f3 data-no-ajax-post="true"
           data-fabric-grid-url="@Url.Page("/FabricCatalog", "Grid")" data-editable="@(Model.CanEdit ? "true" : "false")"
           data-start-entry="@(Model.StartInEntry ? "true" : "false")"
           data-preferences-key="pricing.production-analysis.@Model.EditorUserId"
@@ -55,25 +55,22 @@
         <fieldset disabled="@(!Model.CanEdit)" class="record-workbench-editor">
             <h2 id="production-analysis-title">ثبت آنالیز تولید</h2>
             <div data-record-fields class="row g-3">
-            <div class="col-md-6" data-layout-control="production-catalog-trigger">
-                <label for="production-catalog-trigger" class="form-label">کالا</label>
+            <div class="col-md-6" data-layout-control="Input_Code">
+                <label for="Input_Code" class="form-label">کد کالا</label>
                 <div id="production-catalog" class="production-lookup">
                     <input asp-for="Input.ExistingProductId" type="hidden" />
                     @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
                     {
-                        <button id="production-catalog-trigger" type="button" class="form-control production-lookup-trigger"
-                                data-record-entry-control aria-expanded="false" aria-haspopup="listbox" aria-controls="production-catalog-options">
-                            <span data-catalog-label>@(currentProduct is null ? "انتخاب کالا" : $"{currentProduct.Name} · {currentProduct.Code}")</span>
-                            <span aria-hidden="true">▾</span>
-                        </button>
+                        <div class="production-code-control">
+                            <input asp-for="Input.Code" type="text" class="form-control" maxlength="80" autocomplete="off"
+                                   role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="production-catalog-options"
+                                   data-production-code-picker placeholder="کد یا نام پارچه" />
+                            <button id="production-catalog-trigger" type="button" class="production-code-arrow"
+                                    aria-label="باز کردن فهرست پارچه‌ها" aria-expanded="false" aria-controls="production-catalog-options">
+                                <span aria-hidden="true">▾</span>
+                            </button>
+                        </div>
                         <div id="production-catalog-popup" class="production-lookup-popup" popover="auto">
-                            <div class="production-lookup-search" data-enter-submit>
-                                <input id="production-catalog-search" type="search" class="form-control" placeholder="نام کالا، کد یا گروه"
-                                       autocomplete="off" aria-label="نام کالا، کد یا گروه" role="combobox" aria-expanded="false"
-                                       aria-controls="production-catalog-options" />
-                                <button type="button" class="production-lookup-language" title="تغییر زبان تایپ به EN (Alt)"
-                                        aria-label="تغییر زبان تایپ به EN">EN</button>
-                            </div>
                             <div id="production-catalog-options" class="production-lookup-results" role="listbox" aria-label="کالاها">
                                 <p data-catalog-empty role="status" hidden>کالایی پیدا نشد.</p>
                             </div>
@@ -86,12 +83,18 @@
                     }
                     else
                     {
-                        <input id="production-catalog-trigger" class="form-control" readonly
-                               value="@(currentProduct is null ? "" : $"{currentProduct.Name} · {currentProduct.Code}")" />
+                        <input asp-for="Input.Code" class="form-control" readonly />
                     }
                 </div>
             </div>
-            <div class="col-md-3"><label asp-for="Input.Code" class="form-label">کد کالا</label><input asp-for="Input.Code" class="form-control" maxlength="80" /></div>
+            <div class="col-md-3" data-layout-control="production-catalog-trigger">
+                <label for="production-product-name" class="form-label">نام کالا</label>
+                <input id="production-product-name" class="form-control" value="@currentProduct?.Name" readonly />
+            </div>
+            <div class="col-md-3" data-layout-control="production-analysis-date">
+                <label class="form-label">تاریخ آنالیز</label>
+                <input type="hidden" name="Input.AnalysisDate" value="@Model.Input.AnalysisDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" data-shared-date />
+            </div>
             <div class="col-md-3"><label asp-for="Input.Group" class="form-label">گروه کالا</label><input asp-for="Input.Group" class="form-control" maxlength="150" /></div>
             <div class="col-md-6"><label asp-for="Input.Description" class="form-label">شرح</label><input asp-for="Input.Description" class="form-control" maxlength="250" required /></div>
             <div class="col-md-3">

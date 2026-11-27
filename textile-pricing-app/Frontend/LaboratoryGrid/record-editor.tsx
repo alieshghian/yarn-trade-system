@@ -4,6 +4,8 @@ import { flushSync } from 'react-dom'
 import { FormAppearance, appearanceColor, foregroundFor, type FormAppearanceValue } from './exora/FormAppearance'
 import { LayoutDesigner, LayoutField, LayoutGrid, useFormLayout } from './exora/FormLayout'
 import type { Layout } from './exora/layoutGeometry'
+import SystemDateInput from './exora/SystemDateInput'
+import './exora/global-trade-controls.css'
 
 const defaultAppearance = { fontSize: 14 }
 type Field = { node: HTMLElement; id: string; label: string }
@@ -13,10 +15,19 @@ function readSetting<T>(key: string, fallback: T): T {
   catch { return fallback }
 }
 
-function FieldContent({ node }: { node: HTMLElement }) {
+function FieldContent({ node, entry }: { node: HTMLElement; entry: boolean }) {
   const slot = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { slot.current?.append(node) }, [node])
-  return <div ref={slot} />
+  const date = node.querySelector<HTMLInputElement>('[data-shared-date]')
+  const [dateValue, setDateValue] = useState(date?.value ?? '')
+  return <>
+    <div ref={slot} />
+    {date && <SystemDateInput value={dateValue} onChange={value => {
+      date.value = value
+      setDateValue(value)
+      date.dispatchEvent(new Event('change', { bubbles: true }))
+    }} disabled={!entry} ariaLabel="تاریخ آنالیز" />}
+  </>
 }
 
 function RecordEditor({ fields, title, titleId, storage, defaults, entry, layoutId }: {
@@ -56,8 +67,8 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
     <LayoutDesigner root={panel} effective={layout.effective ?? defaults} storage={storage}
       editing={design} fieldWidth={230} close={() => setDesign(false)} write={layout.write}>
       <LayoutGrid className="record-workbench-fields">
-        {fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label} hideable={field.node.hasAttribute('data-layout-hideable')}>
-          <FieldContent node={field.node} />
+        {fields.map(field => <LayoutField key={field.id} id={field.id} title={field.label} enter={field.id !== 'production-catalog-trigger'} hideable={field.node.hasAttribute('data-layout-hideable')}>
+          <FieldContent node={field.node} entry={entry} />
         </LayoutField>)}
       </LayoutGrid>
     </LayoutDesigner>
