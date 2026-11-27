@@ -47,34 +47,47 @@
         <div asp-validation-summary="All" class="text-danger"></div>
         <fieldset disabled="@(!Model.CanEdit)" class="row g-3">
             <div class="col-md-6">
-                <label for="production-catalog-search" class="form-label">کالا</label>
-                <div class="d-flex gap-2">
-                    <div class="product-combobox flex-grow-1" id="production-catalog" data-copy-product-combobox>
-                        <input asp-for="Input.ExistingProductId" type="hidden" class="js-copy-product-id" />
-                        <input id="production-catalog-search" type="search" class="form-control js-copy-product-search"
-                               value="@(currentProduct is null ? "" : $"{currentProduct.Code} — {currentProduct.Name}")"
-                               placeholder="جست‌وجوی کد، نام یا گروه کالا" autocomplete="off" role="combobox"
-                               aria-expanded="false" aria-controls="production-catalog-options" readonly="@(Model.Input.DraftProductId.HasValue)" />
-                        @if (!Model.Input.DraftProductId.HasValue)
-                        {
-                            <button class="product-combobox__toggle" type="button" aria-label="نمایش کالاها"></button>
-                        }
-                        <div id="production-catalog-options" class="product-combobox__options">
-                            @if (!Model.Input.DraftProductId.HasValue)
-                            {
-                                @foreach (var product in Model.Products)
-                                {
-                                    <button type="button" class="product-combobox__option" data-product-id="@product.Id"
-                                            data-product-code="@product.Code" data-product-label="@($"{product.Code} — {product.Name}")"
-                                            data-name="@product.Name" data-group="@product.ProductGroupName" data-type="@product.ProductType" data-unit="@product.MeasurementUnit"
-                                            data-product-search="@product.ProductGroupName">@product.Code — @product.Name</button>
-                                }
-                            }
-                        </div>
-                    </div>
+                <label for="production-catalog-trigger" class="form-label">کالا</label>
+                <div id="production-catalog" class="production-lookup">
+                    <input asp-for="Input.ExistingProductId" type="hidden" />
                     @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
                     {
-                        <button id="production-new-product" type="button" class="btn btn-outline-primary text-nowrap">تعریف کالای جدید</button>
+                        <button id="production-catalog-trigger" type="button" class="form-control production-lookup-trigger"
+                                aria-expanded="false" aria-haspopup="listbox" aria-controls="production-catalog-options">
+                            <span data-catalog-label>@(currentProduct is null ? "انتخاب کالا" : $"{currentProduct.Name} · {currentProduct.Code}")</span>
+                            <span aria-hidden="true">▾</span>
+                        </button>
+                        <div id="production-catalog-popup" class="production-lookup-popup" popover="auto">
+                            <div class="production-lookup-search" data-enter-submit>
+                                <input id="production-catalog-search" type="search" class="form-control" placeholder="نام کالا، کد یا گروه"
+                                       autocomplete="off" aria-label="نام کالا، کد یا گروه" role="combobox" aria-expanded="false"
+                                       aria-controls="production-catalog-options" />
+                                <button type="button" class="production-lookup-language" title="تغییر زبان تایپ به EN (Alt)"
+                                        aria-label="تغییر زبان تایپ به EN">EN</button>
+                            </div>
+                            <div id="production-catalog-options" class="production-lookup-results" role="listbox" aria-label="کالاها">
+                            @foreach (var product in Model.Products)
+                            {
+                                <button id="production-catalog-option-@product.Id" type="button" role="option" tabindex="-1"
+                                        aria-selected="@(currentProduct?.Id == product.Id ? "true" : "false")"
+                                        data-product-id="@product.Id" data-product-code="@product.Code"
+                                        data-name="@product.Name" data-group="@product.ProductGroupName" data-type="@product.ProductType" data-unit="@product.MeasurementUnit">
+                                    <span>@product.Name · @product.Code<small>@product.ProductGroupName</small></span>
+                                    <span data-catalog-check aria-hidden="true">✓</span>
+                                </button>
+                            }
+                                <p data-catalog-empty role="status" hidden>کالایی پیدا نشد.</p>
+                            </div>
+                            <div class="production-lookup-actions">
+                                <button id="production-new-product" type="button">ایجاد کالای جدید <kbd>Insert</kbd></button>
+                                <button id="production-lookup-cancel" type="button">انصراف <kbd>Esc</kbd></button>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <input id="production-catalog-trigger" class="form-control" readonly
+                               value="@(currentProduct is null ? "" : $"{currentProduct.Name} · {currentProduct.Code}")" />
                     }
                 </div>
             </div>
@@ -219,7 +232,7 @@
 </div>
 @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
 {
-    <dialog id="production-catalog-dialog" class="rounded border bg-white p-0 w-100" style="max-width: 32rem" dir="rtl" aria-labelledby="production-catalog-title">
+    <dialog id="production-catalog-dialog" class="rounded border bg-white p-0" dir="rtl" aria-labelledby="production-catalog-title">
         <form method="post" asp-page-handler="CreateProduct" id="production-catalog-form" class="p-4" data-no-ajax-post="true">
             <h2 id="production-catalog-title" class="h5">تعریف کالای جدید</h2>
             <div class="d-grid gap-3">
@@ -245,8 +258,15 @@
             </div>
             <p class="text-danger mt-2 mb-0" id="production-catalog-error" role="alert"></p>
             <div class="d-flex gap-2 mt-3">
-                <button type="submit" class="btn btn-primary">ثبت و انتخاب کالا</button>
-                <button type="button" id="production-catalog-cancel" class="btn btn-outline-secondary">انصراف</button>
+                <button type="submit" class="btn btn-primary">ثبت کالا</button>
+                <button type="button" id="production-catalog-cancel" class="btn btn-outline-secondary">انصراف <kbd>Esc</kbd></button>
+            </div>
+            <h3 id="production-catalog-grid-title" class="h6 mt-4">فهرست کالاها</h3>
+            <div class="production-catalog-grid" tabindex="0" role="region" aria-labelledby="production-catalog-grid-title">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th scope="col">کد</th><th scope="col">نام کالا</th><th scope="col">گروه</th><th scope="col">انتخاب</th></tr></thead>
+                    <tbody id="production-catalog-grid"></tbody>
+                </table>
             </div>
         </form>
     </dialog>

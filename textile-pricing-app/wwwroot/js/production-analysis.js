@@ -138,31 +138,196 @@
         }
     });
 
-    const catalog = document.querySelector("#production-catalog");
-    catalog.addEventListener("catalog-product-selected", event => {
-        const item = event.detail;
-        const fields = { Code: "code", Description: "name", Group: "group", ProductType: "type", Unit: "unit" };
-        Object.entries(fields).forEach(([field, key]) => {
-            const input = form.elements.namedItem("Input." + field);
-            const value = key === "code" ? item.dataset.productCode : item.dataset[key];
-            if (input && (!(input instanceof HTMLSelectElement) ||
-                [...input.options].some(option => option.value === value))) input.value = value || "";
+    const popup = document.querySelector("#production-catalog-popup");
+    if (popup) initializeCatalog(popup);
+
+    function initializeCatalog(popup) {
+        const trigger = document.querySelector("#production-catalog-trigger");
+        const search = document.querySelector("#production-catalog-search");
+        const languageButton = popup.querySelector(".production-lookup-language");
+        const results = document.querySelector("#production-catalog-options");
+        const empty = results.querySelector("[data-catalog-empty]");
+        const selected = form.elements.namedItem("Input.ExistingProductId");
+        const options = () => [...results.querySelectorAll("[data-product-id]")];
+        const normalize = value => value.normalize("NFKC")
+            .replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[آأإٱ]/g, "ا")
+            .replace(/[\u200c\u200d]/g, " ").replace(/ـ/g, "").replace(/[\u200e\u200f\u061c]/g, "")
+            .replace(/[\u06f0-\u06f9]/g, digit => String(digit.charCodeAt(0) - 0x06f0))
+            .replace(/[\u0660-\u0669]/g, digit => String(digit.charCodeAt(0) - 0x0660))
+            .toLocaleUpperCase().trim().replace(/\s+/g, " ");
+        const isOpen = () => popup.matches(":popover-open");
+        let visible = [];
+        let active = -1;
+
+        function highlight(index) {
+            visible[active]?.removeAttribute("data-highlighted");
+            active = index;
+            const option = visible[active];
+            if (option) {
+                option.dataset.highlighted = "true";
+                search.setAttribute("aria-activedescendant", option.id);
+                if (isOpen()) option.scrollIntoView({ block: "nearest" });
+            } else {
+                search.removeAttribute("aria-activedescendant");
+            }
+        }
+
+        function filter() {
+            const terms = normalize(search.value).split(" ").filter(Boolean);
+            highlight(-1);
+            visible = options().filter(option => {
+                const { name, productCode, group } = option.dataset;
+                const haystack = normalize([name, productCode, group].join(" "));
+                option.hidden = !terms.every(term => haystack.includes(term));
+                return !option.hidden;
+            });
+            empty.hidden = visible.length > 0;
+            const current = visible.findIndex(option => option.dataset.productId === selected.value);
+            highlight(current < 0 && visible.length ? 0 : current);
+        }
+
+        function position() {
+            const rect = trigger.getBoundingClientRect();
+            const viewportWidth = document.documentElement.clientWidth;
+            const width = Math.min(Math.max(rect.width, 320), viewportWidth - 16);
+            const below = window.innerHeight - rect.bottom;
+            const above = rect.top;
+            const placeAbove = below < 240 && above > below;
+            const available = placeAbove ? above : below;
+            const docked = available < 115;
+            popup.style.width = width + "px";
+            popup.style.left = Math.max(8, Math.min(rect.right - width, viewportWidth - width - 8)) + "px";
+            popup.style.maxHeight = Math.min(320, docked ? window.innerHeight - 16 : available - 12) + "px";
+            popup.style.top = docked ? "8px" : placeAbove ? "auto" : rect.bottom + 4 + "px";
+            popup.style.bottom = placeAbove && !docked ? window.innerHeight - rect.top + 4 + "px" : "auto";
+        }
+
+        function open() {
+            if (isOpen()) return;
+            search.value = "";
+            position();
+            popup.showPopover();
+            search.focus({ preventScroll: true });
+            filter();
+        }
+
+        function close(restoreFocus) {
+            if (isOpen()) popup.hidePopover();
+            if (restoreFocus) trigger.focus({ preventScroll: true });
+        }
+
+        function choose(item) {
+            selected.value = item.dataset.productId;
+            trigger.querySelector("[data-catalog-label]").textContent = item.dataset.name + " · " + item.dataset.productCode;
+            options().forEach(option => option.setAttribute("aria-selected", String(option === item)));
+            const fields = { Code: "code", Description: "name", Group: "group", ProductType: "type", Unit: "unit" };
+            Object.entries(fields).forEach(([field, key]) => {
+                const input = form.elements.namedItem("Input." + field);
+                const value = key === "code" ? item.dataset.productCode : item.dataset[key];
+                if (input && (!(input instanceof HTMLSelectElement) ||
+                    [...input.options].some(option => option.value === value))) input.value = value || "";
+            });
+            schedule();
+            close(true);
+        }
+
+        trigger.addEventListener("click", () => isOpen() ? close(true) : open());
+        trigger.addEventListener("keydown", event => {
+            if (!["ArrowDown", "ArrowUp", "Insert"].includes(event.key)) return;
+            event.preventDefault();
+            if (event.key === "Insert") openDialog();
+            else open();
         });
-        schedule();
-    });
-    const dialog = document.querySelector("#production-catalog-dialog");
-    if (dialog) {
+        popup.addEventListener("toggle", () => {
+            trigger.setAttribute("aria-expanded", String(isOpen()));
+            search.setAttribute("aria-expanded", String(isOpen()));
+        });
+        popup.addEventListener("keydown", event => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                close(true);
+            } else if (event.key === "Insert") {
+                event.preventDefault();
+                openDialog();
+            } else if (event.target === search && !event.isComposing) {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    if (visible.length) highlight((active + (event.key === "ArrowDown" ? 1 : -1) + visible.length) % visible.length);
+                } else if (event.key === "Enter") {
+                    event.preventDefault();
+                    if (visible[active]) choose(visible[active]);
+                }
+            }
+        });
+        popup.addEventListener("focusout", event => {
+            if (event.relatedTarget && !popup.contains(event.relatedTarget) && event.relatedTarget !== trigger) close(false);
+        });
+        window.addEventListener("resize", () => { if (isOpen()) position(); });
+        window.addEventListener("scroll", event => {
+            if (isOpen() && !popup.contains(event.target)) position();
+        }, true);
+        search.addEventListener("input", event => {
+            event.stopPropagation();
+            filter();
+        });
+        setupCatalogTyping(search, languageButton);
+        results.addEventListener("click", event => {
+            const item = event.target.closest("[data-product-id]");
+            if (item) choose(item);
+        });
+        document.querySelector("#production-lookup-cancel").addEventListener("click", () => close(true));
+
+        const dialog = document.querySelector("#production-catalog-dialog");
         const productForm = document.querySelector("#production-catalog-form");
         const error = document.querySelector("#production-catalog-error");
-        document.querySelector("#production-new-product").addEventListener("click", () => {
+        const grid = document.querySelector("#production-catalog-grid");
+        const submit = productForm.querySelector("button[type=submit]");
+
+        function addRow(option, isNew = false) {
+            const row = document.createElement("tr");
+            [option.dataset.productCode, option.dataset.name, option.dataset.group].forEach(value => {
+                row.insertCell().textContent = value;
+            });
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn btn-sm btn-outline-primary";
+            button.textContent = "انتخاب";
+            button.addEventListener("click", () => {
+                if (submit.disabled) return;
+                dialog.close();
+                choose(option);
+            });
+            row.insertCell().append(button);
+            if (isNew) {
+                row.classList.add("table-success");
+                grid.prepend(row);
+                button.focus();
+            } else {
+                grid.append(row);
+            }
+        }
+
+        function openDialog() {
+            if (dialog.open) return;
+            close(false);
             error.textContent = "";
+            grid.replaceChildren();
+            options().forEach(option => addRow(option));
             dialog.showModal();
             productForm.elements.namedItem("Catalog.Code").focus();
+        }
+
+        document.querySelector("#production-new-product").addEventListener("click", openDialog);
+        document.querySelector("#production-catalog-cancel").addEventListener("click", () => {
+            if (!submit.disabled) dialog.close();
         });
-        document.querySelector("#production-catalog-cancel").addEventListener("click", () => dialog.close());
+        dialog.addEventListener("cancel", event => {
+            if (submit.disabled) event.preventDefault();
+        });
+        dialog.addEventListener("close", () => trigger.focus({ preventScroll: true }));
         productForm.addEventListener("submit", async event => {
             event.preventDefault();
-            const submit = productForm.querySelector("button[type=submit]");
             if (submit.disabled) return;
             submit.disabled = true;
             error.textContent = "";
@@ -178,23 +343,92 @@
                 }
                 const option = document.createElement("button");
                 option.type = "button";
-                option.className = "product-combobox__option";
-                const label = data.code + " — " + data.name;
+                option.id = "production-catalog-option-" + data.id;
+                option.tabIndex = -1;
+                option.setAttribute("role", "option");
+                option.setAttribute("aria-selected", "false");
                 Object.assign(option.dataset, {
-                    productId: data.id, productCode: data.code, productLabel: label,
-                    name: data.name, group: data.group, type: data.type, unit: data.unit, productSearch: data.group
+                    productId: data.id, productCode: data.code,
+                    name: data.name, group: data.group, type: data.type, unit: data.unit
                 });
-                option.textContent = label;
-                catalog.querySelector(".product-combobox__options").prepend(option);
-                option.click();
+                const label = document.createElement("span");
+                label.textContent = data.name + " · " + data.code;
+                const group = document.createElement("small");
+                group.textContent = data.group;
+                label.append(group);
+                const check = document.createElement("span");
+                check.textContent = "✓";
+                check.setAttribute("data-catalog-check", "");
+                check.setAttribute("aria-hidden", "true");
+                option.append(label, check);
+                results.prepend(option);
                 productForm.reset();
-                dialog.close();
+                addRow(option, true);
             } catch {
                 error.textContent = "ثبت کالا تأیید نشد. فهرست کالا را بررسی کنید.";
             } finally {
                 submit.disabled = false;
             }
         }, true);
+    }
+    function setupCatalogTyping(input, button) {
+        const rows = [
+            ["KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight", "ضصثقفغعهخحجچ", "ًٌٍَُِّْ][}{"],
+            ["KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote", "شسیبلاتنمکگ", "ؤئيإأآة«»:؛"],
+            ["KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash", "ظطزرذدپو./", "كٓژٰ‌ٔء<>؟"]
+        ];
+        const persian = new Map();
+        for (const [keys, plain, shifted] of rows) {
+            keys.split(" ").forEach((key, index) => persian.set(key, [plain[index], shifted[index]]));
+        }
+        const pairs = {
+            Backquote: ["`", "~"], Minus: ["-", "_"], Equal: ["=", "+"], BracketLeft: ["[", "{"], BracketRight: ["]", "}"],
+            Backslash: ["\\", "|"], Semicolon: [";", ":"], Quote: ["'", '"'], Comma: [",", "<"], Period: [".", ">"], Slash: ["/", "?"]
+        };
+        const persianSymbols = { Backslash: ["پ", "|"], Backquote: ["\u200d", "\u200d"], Minus: ["-", "ـ"], Equal: ["=", "+"] };
+        let isPersian = true;
+        let altOnly = false;
+
+        function toggleLanguage() {
+            isPersian = !isPersian;
+            button.textContent = isPersian ? "EN" : "فا";
+            const label = "تغییر زبان تایپ به " + button.textContent;
+            button.setAttribute("aria-label", label);
+            button.title = label + " (Alt)";
+            input.focus({ preventScroll: true });
+        }
+
+        function character(event) {
+            const { code, shiftKey } = event;
+            const shifted = Number(shiftKey);
+            if (/^Numpad[0-9]$/.test(code)) return code.slice(-1);
+            if (code === "Space") return isPersian && shiftKey ? "\u200c" : " ";
+            if (/^Digit[0-9]$/.test(code)) {
+                const digit = code.slice(-1);
+                return shiftKey ? (isPersian ? ")!٬٫﷼٪×،*(" : ")!@#$%^&*(")[Number(digit)] : digit;
+            }
+            if (isPersian) return (persian.get(code) ?? persianSymbols[code])?.[shifted];
+            if (/^Key[A-Z]$/.test(code)) return shiftKey !== event.getModifierState("CapsLock") ? code.slice(3) : code.slice(3).toLowerCase();
+            return pairs[code]?.[shifted];
+        }
+
+        button.addEventListener("pointerdown", event => { if (event.button === 0) event.preventDefault(); });
+        button.addEventListener("click", toggleLanguage);
+        input.addEventListener("blur", () => { altOnly = false; });
+        input.addEventListener("keydown", event => {
+            altOnly = event.key === "Alt" && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+            if (event.isComposing || event.defaultPrevented) return;
+            if (altOnly) event.preventDefault();
+            if (event.altKey || event.ctrlKey || event.metaKey || event.key.length !== 1) return;
+            const mapped = character(event);
+            if (mapped && mapped !== event.key && document.execCommand("insertText", false, mapped)) event.preventDefault();
+        });
+        input.addEventListener("keyup", event => {
+            if (event.key !== "Alt" || !altOnly) return;
+            event.preventDefault();
+            altOnly = false;
+            toggleLanguage();
+        });
     }
     form.addEventListener("input", schedule);
     form.addEventListener("change", schedule);
