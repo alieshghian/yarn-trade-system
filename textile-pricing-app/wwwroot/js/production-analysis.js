@@ -7,6 +7,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
     if (!form) return;
 
     const editorHost = form.querySelector(".record-workbench-editor");
+    const initialProductId = form.elements.namedItem("Input.ExistingProductId").value;
     const fieldGroups = [...editorHost.querySelector("[data-record-fields]").children];
     if (form.dataset.blankZeroDefaults === "true") {
         for (const field of form.querySelectorAll("[data-default-zero]")) {
@@ -85,6 +86,13 @@ import { attachRecordWorkbench } from "./record-workbench.js";
     import(document.querySelector("#production-grid-module").src).then(({ mountRecordEditor }) => {
         const focused = document.activeElement;
         editor = mountRecordEditor(editorHost, form.dataset.preferencesKey, [3, 2, 3, 4, 4, 1, 1, 1], entry, "production-analysis");
+        const description = form.elements.namedItem("Input.Description");
+        const descriptionField = description.closest(".layout-field");
+        const syncDescriptionVisibility = () => {
+            description.required = !descriptionField.hidden;
+        };
+        new MutationObserver(syncDescriptionVisibility).observe(descriptionField, { attributes: true, attributeFilter: ["hidden"] });
+        syncDescriptionVisibility();
         if (editorHost.contains(focused)) focused.focus({ preventScroll: true });
     }).catch(() => {
         form.querySelector("#production-layout-status").textContent = "تنظیمات چیدمان در دسترس نیست.";
@@ -503,6 +511,12 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         if (!entry || form.querySelector("[data-layout-editing]")) {
             event.preventDefault();
             return;
+        }
+        const description = form.elements.namedItem("Input.Description");
+        if (description.closest(".layout-field")?.hidden && !description.value.trim()) {
+            const product = form.elements.namedItem("Input.ExistingProductId");
+            const savedDescription = product.value === initialProductId ? description.defaultValue.trim() : "";
+            description.value = savedDescription || form.querySelector("#production-product-name").value;
         }
         clearTimeout(timer);
         pending?.abort();

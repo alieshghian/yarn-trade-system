@@ -106,7 +106,7 @@
                 <span class="form-label">تاریخ آنالیز</span>
                 <input type="hidden" name="Input.AnalysisDate" value="@Model.Input.AnalysisDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" data-shared-date />
             </div>
-            <div class="col-md-6"><label asp-for="Input.Description" class="form-label">شرح</label><input asp-for="Input.Description" class="form-control" maxlength="250" required /></div>
+            <div class="col-md-6" data-layout-hideable><label asp-for="Input.Description" class="form-label">شرح</label><input asp-for="Input.Description" class="form-control" maxlength="250" required /></div>
             <div class="col-md-3">
                 <label asp-for="Input.ProductType" class="form-label">نوع کالا</label>
                 <select asp-for="Input.ProductType" class="form-select">
