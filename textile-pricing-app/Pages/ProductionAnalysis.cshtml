@@ -18,7 +18,8 @@
         new("Insert", "ویرایش", "edit", Disabled: true),
         new("Delete", "حذف", "delete", Disabled: true, Danger: true),
         new("F3", "ثبت کالا", "save", Submit: true, EntryOnly: true),
-        new("Esc", "خروج", "cancel", Always: true)
+        new("Esc", "خروج", "cancel", Always: true),
+        new("Enter", "انتخاب", "choose", Disabled: true)
     ];
     var currentProduct = Model.Products.FirstOrDefault(item => item.Id == Model.Input.ExistingProductId);
     string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);

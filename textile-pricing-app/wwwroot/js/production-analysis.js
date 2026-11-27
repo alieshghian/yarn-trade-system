@@ -293,8 +293,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             { id: "code", label: "کد", width: 125, type: "text", value: row => row.option.dataset.productCode },
             { id: "name", label: "نام کالا", width: 260, type: "text", value: row => row.option.dataset.name },
             { id: "group", label: "گروه", width: 160, type: "text", value: row => row.option.dataset.group },
-            { id: "type", label: "نوع محصول", width: 125, type: "text", value: row => row.option.dataset.typeLabel },
-            { id: "choose", label: "انتخاب", width: 90, type: "text", alwaysVisible: true, value: () => "" }
+            { id: "type", label: "نوع محصول", width: 125, type: "text", value: row => row.option.dataset.typeLabel }
         ];
         let catalogGrid;
         let catalogEditor;
@@ -310,7 +309,8 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             "copy-selected": () => startEntry(selectedOption()),
             edit: () => startEntry(selectedOption(), true),
             delete: deleteSelected,
-            cancel: exit
+            cancel: exit,
+            choose: returnSelection
         });
         const actionButtons = workbench.buttons;
         const language = productForm.querySelector("[data-record-name-language]");
@@ -332,6 +332,14 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             actionButtons.get("copy-selected").disabled = busy || !gridSelection;
             actionButtons.get("edit").disabled = busy || !gridSelection;
             actionButtons.get("delete").disabled = busy || !gridSelection;
+            actionButtons.get("choose").disabled = busy || entry || !gridSelection;
+        }
+
+        function returnSelection() {
+            const option = selectedOption();
+            if (entry || busy || !option) return;
+            dialog.close();
+            choose(option);
         }
 
         function showFields(option, edit = false) {
@@ -378,9 +386,9 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             } else dialog.close();
         }
 
-        function renderGrid(focusId) {
+        function renderGrid(focusSelection = false) {
             const rows = options().map(option => ({ id: option.dataset.productId, option }));
-            catalogGrid?.render(rows, gridSelection, gridReset, focusId ? { id: focusId, sequence: gridReset } : undefined);
+            catalogGrid?.render(rows, gridSelection, gridReset, focusSelection ? gridReset : undefined);
         }
 
         async function openDialog(create = true) {
@@ -404,11 +412,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
                 }
                 if (!catalogGrid) {
                     grid.textContent = "";
-                    catalogGrid = mountLaboratoryGrid(grid, columns, row => row.id, row => {
-                        if (entry || busy) return;
-                        dialog.close();
-                        choose(row.option);
-                    }, row => {
+                    catalogGrid = mountLaboratoryGrid(grid, columns, returnSelection, row => {
                         gridSelection = row?.id ?? null;
                         if (!entry) showFields(selectedOption());
                         updateActions();
@@ -483,7 +487,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
                 gridSelection = option.dataset.productId;
                 gridReset++;
                 browse();
-                renderGrid(gridSelection);
+                renderGrid(true);
             } catch {
                 error.textContent = "ثبت کالا تأیید نشد. فهرست کالا را بررسی کنید.";
             } finally {
