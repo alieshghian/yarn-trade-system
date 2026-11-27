@@ -1,0 +1,232 @@
+@page
+@model TextilePricingApp.Pages.ProductionAnalysisModel
+@using System.Globalization
+@using TextilePricingApp.Models
+@{
+    ViewData["Title"] = "ثبت آنالیز تولید";
+    string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
+    string BeamLabel(ProductionBeamSlot slot) => slot switch {
+        ProductionBeamSlot.Upper => "چلهٔ بالا", ProductionBeamSlot.Lower => "چلهٔ پایین", _ => "چلهٔ تکی"
+    };
+}
+<div dir="rtl">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+        <h1 class="h4 mb-0">ثبت آنالیز تولید</h1>
+        @if (Model.CanReviewYarns)
+        {
+            <a class="btn btn-outline-secondary" asp-page="/ProductionYarns">بررسی درخواست نخ</a>
+        }
+    </div>
+    @if (TempData["ProductionNotice"] is string notice)
+    {
+        <p class="alert alert-info">@notice</p>
+    }
+    @if (Model.Drafts.Count > 0)
+    {
+        <form method="get" class="d-flex gap-2 mb-3">
+            <select name="draft" class="form-select" aria-label="پیش‌نویس‌های تولید">
+                @foreach (var draft in Model.Drafts)
+                {
+                    <option value="@draft.Id" selected="@(draft.Id == Model.Input.DraftProductId)">@draft.Code — نسخه @draft.Version</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-outline-secondary text-nowrap">باز کردن</button>
+            <a asp-page="/ProductionAnalysis" class="btn btn-outline-secondary text-nowrap">ثبت جدید</a>
+        </form>
+    }
+    <form method="post" asp-page-handler="Save" id="production-estimate" class="card shadow-sm p-4" data-editable="@(Model.CanEdit ? "true" : "false")">
+        <input type="hidden" asp-for="Input.DraftProductId" />
+        <input type="hidden" asp-for="Input.BaseVersion" />
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <fieldset disabled="@(!Model.CanEdit)" class="row g-3">
+            <div class="col-md-6">
+                <label asp-for="Input.ExistingProductId" class="form-label">کالای موجود</label>
+                <select asp-for="Input.ExistingProductId" id="production-existing" class="form-select">
+                    <option value="">تعریف کد جدید</option>
+                    @foreach (var product in Model.Products)
+                    {
+                        <option value="@product.Id" data-code="@product.Code" data-name="@product.Name"
+                                data-group="@product.ProductGroupName" data-type="@product.ProductType" data-unit="@product.MeasurementUnit">
+                            @product.Code — @product.Name
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3"><label asp-for="Input.Code" class="form-label">کد کالا</label><input asp-for="Input.Code" class="form-control" maxlength="80" /></div>
+            <div class="col-md-3"><label asp-for="Input.Group" class="form-label">گروه کالا</label><input asp-for="Input.Group" class="form-control" maxlength="150" /></div>
+            <div class="col-md-6"><label asp-for="Input.Description" class="form-label">شرح</label><input asp-for="Input.Description" class="form-control" maxlength="250" required /></div>
+            <div class="col-md-3">
+                <label asp-for="Input.ProductType" class="form-label">نوع کالا</label>
+                <select asp-for="Input.ProductType" class="form-select">
+                    @foreach (var type in ProductTypeCatalog.SaveOptions)
+                    {
+                        <option value="@type.Value">@type.Label</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label asp-for="Input.Unit" class="form-label">مبنای پارچه</label>
+                <select asp-for="Input.Unit" class="form-select">
+                    @foreach (var unit in MeasurementUnitCatalog.Options)
+                    {
+                        <option value="@unit">@unit</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3"><label asp-for="Input.ReedCm" class="form-label">عرض شانه (سانتی‌متر)</label><input asp-for="Input.ReedCm" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.RawWidthCm" class="form-label">عرض خام (سانتی‌متر)</label><input asp-for="Input.RawWidthCm" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.WeftPerCm" class="form-label">تراکم پود در سانتی‌متر</label><input asp-for="Input.WeftPerCm" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.PickExtraCm" class="form-label">اضافه‌طول هر پود (سانتی‌متر)</label><input asp-for="Input.PickExtraCm" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.WarpExtraPercent" class="form-label">اضافه‌طول عمومی تار ٪</label><input asp-for="Input.WarpExtraPercent" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.WarpWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ تار ٪</label><input asp-for="Input.WarpWastePercent" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3"><label asp-for="Input.WeftWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ پود ٪</label><input asp-for="Input.WeftWastePercent" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-2"><label asp-for="Input.CycleCapacity" class="form-label">ظرفیت سیکل پود</label><input asp-for="Input.CycleCapacity" type="number" min="1" max="12" class="form-control" /></div>
+            <div class="col-md-2"><label asp-for="Input.StartPick" class="form-label">شروع سیکل</label><input asp-for="Input.StartPick" type="number" min="1" max="12" class="form-control" /></div>
+            <div class="col-12">
+                <div class="d-flex align-items-center gap-3 mb-2">
+                    <h2 class="h5 mb-0">چله‌ها</h2>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="production-toggle-beam">تغییر تعداد چله</button>
+                </div>
+                <div id="production-beams" class="row g-3">
+                    @for (var i = 0; i < Model.Input.Beams.Count; i++)
+                    {
+                        var beam = Model.Input.Beams[i];
+                        <div class="col-12" data-beam>
+                            <section class="border rounded p-3">
+                                <h3 class="h6" data-beam-title>@BeamLabel(beam.Slot)</h3>
+                                <input type="hidden" name="Input.Beams[@i].Slot" data-beam-field="Slot" value="@beam.Slot" />
+                                <label class="form-label">تعداد سرنخ
+                                    <input name="Input.Beams[@i].Ends" data-beam-field="Ends" type="number" min="1" class="form-control" value="@beam.Ends" />
+                                </label>
+                                <div data-warp-rows>
+                                    @for (var j = 0; j < beam.Steps.Count; j++)
+                                    {
+                                        var step = beam.Steps[j];
+                                        <div class="row g-2 align-items-end mb-2" data-warp-row>
+                                            <label class="col-md-5">نخ
+                                                <select name="Input.Beams[@i].Steps[@j].YarnId" data-warp-field="YarnId" class="form-select">
+                                                    <option value="">انتخاب نخ تأییدشده</option>
+                                                    @foreach (var yarn in Model.Yarns.Values)
+                                                    {
+                                                        <option value="@yarn.Id" selected="@(step.YarnId == yarn.Id)">@yarn.Name — @yarn.Count @yarn.CountSystem</option>
+                                                    }
+                                                </select>
+                                            </label>
+                                            <label class="col-md-2">تکرار<input name="Input.Beams[@i].Steps[@j].Repeat" data-warp-field="Repeat" type="number" min="1" class="form-control" value="@step.Repeat" /></label>
+                                            <label class="col-md-3">اضافه‌طول ٪<input name="Input.Beams[@i].Steps[@j].ExtraPercent" data-warp-field="ExtraPercent" type="number" step="any" class="form-control" value="@Number(step.ExtraPercent)" /></label>
+                                            <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
+                                        </div>
+                                    }
+                                </div>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن نخ به چله</button>
+                            </section>
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="col-12">
+                <h2 class="h5">ترتیب سیکل پود</h2>
+                <output id="production-cycle" class="d-block small mb-2 text-muted"></output>
+                <div id="production-weft">
+                    @for (var i = 0; i < Model.Input.Weft.Count; i++)
+                    {
+                        var step = Model.Input.Weft[i];
+                        <div class="row g-2 align-items-end mb-2" data-weft-row>
+                            <label class="col-md-6">نخ
+                                <select name="Input.Weft[@i].YarnId" data-weft-field="YarnId" class="form-select">
+                                    <option value="">انتخاب نخ تأییدشده</option>
+                                    @foreach (var yarn in Model.Yarns.Values)
+                                    {
+                                        <option value="@yarn.Id" selected="@(step.YarnId == yarn.Id)">@yarn.Name — @yarn.Count @yarn.CountSystem</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="col-md-3">تکرار<input name="Input.Weft[@i].Repeat" data-weft-field="Repeat" type="number" min="1" max="12" class="form-control" value="@step.Repeat" /></label>
+                            <div class="col-md-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف مرحله</button></div>
+                        </div>
+                    }
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="production-add-weft">افزودن مرحلهٔ پود</button>
+            </div>
+            @if (Model.CanEdit)
+            {
+                <div class="col-12"><button class="btn btn-primary" type="submit">ذخیرهٔ نسخهٔ پیش‌نویس</button></div>
+            }
+        </fieldset>
+        <ul id="production-errors" class="text-danger mt-2 mb-0" aria-live="polite"></ul>
+        <section class="border-top mt-3 pt-3" aria-live="polite">
+            <h2 class="h5">برآورد نظری مصرف در هر متر</h2>
+            <div id="production-result">
+                @if (Model.Estimate is { } estimate)
+                {
+                    <p class="mb-1">
+                        تراکم تار @decimal.Truncate(estimate.WarpDensity) سرنخ/سانتی‌متر · طول هر پود @estimate.PickLengthCm سانتی‌متر ·
+                        @estimate.GramsPerMeter.ToString("0.###") گرم/متر · GSM @estimate.Gsm.ToString("0.###") ·
+                        ضایعات جداگانه @estimate.PlannedWasteGrams.ToString("0.###") گرم/متر
+                    </p>
+                    <ul>
+                        @foreach (var line in estimate.Lines)
+                        {
+                            <li>@(line.Field == "Weft" ? "پود" : BeamLabel(Enum.Parse<ProductionBeamSlot>(line.Field))) — @Model.Yarns[line.YarnId].Name — @line.Count — @line.Grams.ToString("0.###") گرم/متر</li>
+                        }
+                    </ul>
+                }
+                else
+                {
+                    <p class="text-muted">پس از تکمیل اطلاعات و انتخاب نخ تأییدشده، برآورد نمایش داده می‌شود.</p>
+                }
+            </div>
+        </section>
+    </form>
+    @if (Model.CanEdit)
+    {
+        <form method="post" asp-page-handler="RequestYarn" class="card p-3 mt-3">
+            <input type="hidden" name="draft" value="@Model.Input.DraftProductId" />
+            <label for="production-request" class="form-label">درخواست تعریف یا تکمیل مشخصات نخ</label>
+            <div class="d-flex gap-2">
+                <input id="production-request" name="description" maxlength="250" class="form-control" required />
+                <button class="btn btn-outline-primary text-nowrap" type="submit">ثبت درخواست</button>
+            </div>
+            <small class="text-muted mt-2">پیش از ارسال درخواست، تغییرات فرم آنالیز را ذخیره کنید.</small>
+        </form>
+    }
+</div>
+<template id="production-beam-template">
+    <div class="col-12" data-beam><section class="border rounded p-3">
+        <h3 class="h6" data-beam-title></h3>
+        <input type="hidden" data-beam-field="Slot" />
+        <label class="form-label">تعداد سرنخ<input data-beam-field="Ends" type="number" min="1" class="form-control" /></label>
+        <div data-warp-rows></div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن نخ به چله</button>
+    </section></div>
+</template>
+<template id="production-warp-template">
+    <div class="row g-2 align-items-end mb-2" data-warp-row>
+        <label class="col-md-5">نخ<select data-warp-field="YarnId" class="form-select">
+            <option value="">انتخاب نخ تأییدشده</option>
+            @foreach (var yarn in Model.Yarns.Values)
+            {
+                <option value="@yarn.Id">@yarn.Name — @yarn.Count @yarn.CountSystem</option>
+            }
+        </select></label>
+        <label class="col-md-2">تکرار<input data-warp-field="Repeat" type="number" min="1" class="form-control" /></label>
+        <label class="col-md-3">اضافه‌طول ٪<input data-warp-field="ExtraPercent" type="number" step="any" class="form-control" value="0" /></label>
+        <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
+    </div>
+</template>
+<template id="production-weft-template">
+    <div class="row g-2 align-items-end mb-2" data-weft-row>
+        <label class="col-md-6">نخ<select data-weft-field="YarnId" class="form-select">
+            <option value="">انتخاب نخ تأییدشده</option>
+            @foreach (var yarn in Model.Yarns.Values)
+            {
+                <option value="@yarn.Id">@yarn.Name — @yarn.Count @yarn.CountSystem</option>
+            }
+        </select></label>
+        <label class="col-md-3">تکرار<input data-weft-field="Repeat" type="number" min="1" max="12" class="form-control" value="1" /></label>
+        <div class="col-md-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف مرحله</button></div>
+    </div>
+</template>
+@section Scripts {
+    <script src="~/js/production-analysis.js" asp-append-version="true" defer></script>
+}

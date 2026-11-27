@@ -1,0 +1,135 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using TextilePricingApp.Models;
+using TextilePricingApp.Services;
+
+namespace TextilePricingApp.Pages;
+
+public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAnalysisRepository production,
+    AnalysisRepository products, PageAccessService access) : PageModel
+{
+    [BindProperty]
+    public ProductionAnalysisInput Input { get; set; } = new();
+
+    public IReadOnlyList<ProductRecipe> Products { get; private set; } = [];
+    public IReadOnlyList<ProductionDraft> Drafts { get; private set; } = [];
+    public IReadOnlyDictionary<int, ProductionYarn> Yarns { get; private set; } = new Dictionary<int, ProductionYarn>();
+    public ProductionEstimate? Estimate { get; private set; }
+    public bool CanEdit => access.CanEdit("ProductionAnalysis");
+    public bool CanReviewYarns => access.CanView("ProductionYarns");
+    private bool Enabled => config.GetValue<bool>("Features:ProductionAnalysis");
+
+    public IActionResult OnGet(int? draft)
+    {
+        if (!Enabled)
+        {
+            return NotFound();
+        }
+
+        var saved = draft.HasValue ? production.Load(draft.Value) : null;
+        if (draft.HasValue && saved is null)
+        {
+            return NotFound();
+        }
+
+        Input = saved ?? new()
+        {
+            CycleCapacity = Math.Clamp(config.GetValue("ProductionAnalysis:CycleCapacity", 8), 1, 12),
+            PickExtraCm = Math.Clamp(config.GetValue("ProductionAnalysis:PickExtraCm", 10m), 0, 3000),
+            Beams = [new() { Slot = ProductionBeamSlot.Single, Steps = [new()] }],
+            Weft = [new()]
+        };
+        LoadChoices();
+        if (saved is not null)
+        {
+            var result = ProductionEstimator.Calculate(Input, Yarns);
+            Estimate = result.Estimate;
+            foreach (var (field, message) in result.Errors)
+            {
+                ModelState.AddModelError(field, message);
+            }
+        }
+        return Page();
+    }
+
+    public IActionResult OnPostPreview()
+    {
+        if (!Enabled)
+        {
+            return NotFound();
+        }
+
+        if (!CanEdit)
+        {
+            return Forbid();
+        }
+
+        var result = ProductionEstimator.Calculate(Input, production.Yarns());
+        var errors = result.Errors.ToDictionary(pair => pair.Key, pair => pair.Value);
+        foreach (var state in ModelState.Where(entry => entry.Value?.Errors.Count > 0))
+        {
+            errors[state.Key] = "ورودی عددی یا قالب مقدار معتبر نیست.";
+        }
+        return new JsonResult(new { estimate = errors.Count == 0 ? result.Estimate : null, errors });
+    }
+
+    public IActionResult OnPostSave()
+    {
+        if (!Enabled)
+        {
+            return NotFound();
+        }
+
+        if (!CanEdit)
+        {
+            return Forbid();
+        }
+
+        if (ModelState.IsValid)
+        {
+            try
+            {
+                var id = production.Save(Input, access.UserId);
+                return RedirectToPage(new { draft = id });
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+            {
+                ModelState.AddModelError(string.Empty, error.Message);
+            }
+        }
+
+        LoadChoices();
+        return Page();
+    }
+
+    public IActionResult OnPostRequestYarn(string? description, int? draft)
+    {
+        if (!Enabled)
+        {
+            return NotFound();
+        }
+
+        if (!CanEdit)
+        {
+            return Forbid();
+        }
+
+        try
+        {
+            production.RequestYarn(description ?? "", access.UserId);
+            TempData["ProductionNotice"] = "درخواست مشخصات نخ برای بررسی مدیر ثبت شد.";
+        }
+        catch (ArgumentException error)
+        {
+            TempData["ProductionNotice"] = error.Message;
+        }
+        return RedirectToPage(new { draft });
+    }
+
+    private void LoadChoices()
+    {
+        Products = products.GetAll();
+        Drafts = production.Drafts();
+        Yarns = production.Yarns();
+    }
+}

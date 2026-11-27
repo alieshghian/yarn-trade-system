@@ -61,6 +61,7 @@ builder.Services.AddSingleton<TextilePricingApp.Services.ProductGroupRepository>
 builder.Services.AddSingleton<TextilePricingApp.Services.SettingsRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.AnalysisRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.ProductAnalysisRuleEngine>();
+builder.Services.AddSingleton<ProductionAnalysisRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.MaterialSuggestionService>();
 builder.Services.AddSingleton<TextilePricingApp.Services.FactoryPriceRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.CustomerRepository>();
@@ -70,9 +71,12 @@ builder.Services.AddSingleton<MaterialsPdfService>();
 builder.Services.AddSingleton<RubikaBotService>();
 builder.Services.AddSingleton<RubikaBotConnectionRepository>();
 builder.Services.AddSingleton<RubikaBotUpdatesWorker>();
-builder.Services.AddHostedService(provider => provider.GetRequiredService<RubikaBotUpdatesWorker>());
 builder.Services.AddSingleton<RubikaDispatchRepository>();
-builder.Services.AddHostedService<RubikaDispatchWorker>();
+if (builder.Configuration.GetValue("Rubika:EnableBackgroundWorkers", true))
+{
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<RubikaBotUpdatesWorker>());
+    builder.Services.AddHostedService<RubikaDispatchWorker>();
+}
 builder.Services.AddSingleton<TextilePricingApp.Services.CustomerPriceRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.CustomerPriceReportService>();
 builder.Services.AddSingleton<TextilePricingApp.Services.PriceSnapshotRepository>();

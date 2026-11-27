@@ -16,6 +16,8 @@ public sealed class PermissionPageFilter : IAsyncPageFilter
         ["/ProductGroups"] = "ProductGroups",
         ["/Settings"] = "Settings",
         ["/Analyses"] = "Analyses",
+        ["/ProductionAnalysis"] = "ProductionAnalysis",
+        ["/ProductionYarns"] = "ProductionYarns",
         ["/Index"] = "PriceAnalysis",
         ["/TemporaryPrice"] = "TemporaryPrice",
         ["/FactoryPrices"] = "FactoryPrices",
@@ -43,10 +45,12 @@ public sealed class PermissionPageFilter : IAsyncPageFilter
     };
 
     private readonly AuthRepository _auth;
+    private readonly IConfiguration _config;
 
-    public PermissionPageFilter(AuthRepository auth)
+    public PermissionPageFilter(AuthRepository auth, IConfiguration config)
     {
         _auth = auth;
+        _config = config;
     }
 
     public Task OnPageHandlerSelectionAsync(PageHandlerSelectedContext context)
@@ -57,6 +61,12 @@ public sealed class PermissionPageFilter : IAsyncPageFilter
     public Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
     {
         var page = context.ActionDescriptor.ViewEnginePath;
+        if (page is ("/ProductionAnalysis" or "/ProductionYarns") && !_config.GetValue<bool>("Features:ProductionAnalysis"))
+        {
+            context.Result = new NotFoundResult();
+            return Task.CompletedTask;
+        }
+
         if (AnonymousPages.Contains(page))
         {
             return next();

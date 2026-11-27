@@ -158,7 +158,108 @@ Run("two-pass synchronization takes an additional run for a reverse-ordered chai
     Equal(2000m, db.Pricing.Calculate("Z-OUTER").Summary.CashCost);
 });
 
-Console.WriteLine("All seven phase-zero pricing regressions passed.");
+Run("fresh production schema, yarn units, plies, two beams, ordered weft and estimated mass", db =>
+{
+    Equal(0, db.Production.Drafts().Count);
+    Equal(0, db.Production.Drafts().Count);
+    Equal(100m / 3, ProductionEstimator.Tex(YarnCountSystem.Denier, 300, 1, false));
+    Equal(20m, ProductionEstimator.Tex(YarnCountSystem.Dtex, 100, 2, true));
+    Equal(10m, ProductionEstimator.Tex(YarnCountSystem.Tex, 10, 3, false));
+    Equal(20m, ProductionEstimator.Tex(YarnCountSystem.Nm, 50, 1, false));
+    Equal(10m, ProductionEstimator.Tex(YarnCountSystem.Ne, 59.0541247m, 1, false));
+    var yarns = new Dictionary<int, ProductionYarn>
+    {
+        [1] = new(1, 1, "Yarn A", "filament", YarnCountSystem.Tex, 10, 1, false),
+        [2] = new(2, 2, "Yarn B", "filament", YarnCountSystem.Tex, 20, 1, false)
+    };
+    var draft = SampleProduction(1, 2);
+    var estimate = ProductionEstimator.Calculate(draft, yarns).Estimate!;
+    Equal(33.5m, estimate.WarpDensity);
+    Equal(33m, decimal.Truncate(estimate.WarpDensity));
+    Equal(170m, estimate.PickLengthCm);
+    Equal(1334, estimate.Lines[0].Count);
+    Equal(666, estimate.Lines[1].Count);
+    Equal("Lower", estimate.Lines[2].Field);
+    Equal("2,1,2", string.Join(",", estimate.Lines.Skip(3).Select(line => line.Count)));
+    Equal(53.762m, estimate.GramsPerMeter);
+    Equal(53.762m, estimate.Gsm);
+    Equal(5.3864m, estimate.PlannedWasteGrams);
+    draft.CycleCapacity = 3;
+    if (!ProductionEstimator.Calculate(draft, yarns).Errors.ContainsKey("Input.Weft"))
+    {
+        throw new InvalidOperationException("Over-capacity cycle was accepted.");
+    }
+});
+
+Run("production migration idempotency, yarn review and draft isolation from legacy prices", db =>
+{
+    db.Settings.Update(new());
+    db.SetMaterial("Phase one yarn", 1200);
+    var legacyId = db.AddRecipe("P1-LEGACY", "Phase one yarn");
+    var legacyPrice = db.Pricing.Calculate("P1-LEGACY").Summary.CashFinal;
+    var production = db.Production;
+    Equal(0, production.Drafts().Count);
+    production.RequestYarn("Phase one technical yarn", 1);
+    Equal(0, production.Yarns().Count);
+    var request = production.PendingYarns().Single();
+    var material = db.Materials.GetAll().Single(row => row.Name == "Phase one yarn");
+    var approval = new ProductionYarnApproval
+    {
+        RequestId = request.Id, MaterialId = material.Id, YarnType = "filament", CountSystem = YarnCountSystem.Tex,
+        Count = 10, Plies = 1
+    };
+    Equal(true, production.ApproveYarn(approval, 2));
+    Equal(false, production.ApproveYarn(approval, 2));
+    Equal(0, production.PendingYarns().Count);
+
+    var yarn = production.Yarns().Values.Single();
+    var draft = SampleProduction(yarn.Id, yarn.Id);
+    draft.ExistingProductId = legacyId;
+    var id = production.Save(draft, 1);
+    var loaded = production.Load(id)!;
+    Equal("P1-LEGACY", loaded.Code);
+    Equal(1, loaded.BaseVersion);
+    Equal(2, loaded.Beams.Count);
+    production.Save(loaded, 1);
+    Equal(2, production.Load(id)!.BaseVersion);
+    try
+    {
+        production.Save(loaded, 1);
+        throw new Exception("A stale draft was allowed to overwrite newer work.");
+    }
+    catch (InvalidOperationException)
+    {
+        // The older draft must be reloaded before saving again.
+    }
+
+    var newDraft = SampleProduction(yarn.Id, yarn.Id);
+    newDraft.Code = "P1-NEW";
+    newDraft.Weft[0].YarnId = int.MaxValue;
+    if (ProductionEstimator.Calculate(newDraft, production.Yarns()).Estimate is not null)
+    {
+        throw new InvalidOperationException("An unapproved yarn produced a complete estimate.");
+    }
+
+    production.Save(newDraft, 1);
+    Equal(2, production.Drafts().Count);
+    Equal(1, db.Pricing.Recipes.Count);
+    Equal("", db.Pricing.Calculate("P1-NEW").Recipe.Code);
+    Equal(legacyPrice, db.Pricing.Calculate("P1-LEGACY").Summary.CashFinal);
+});
+
+Console.WriteLine("All seven phase-zero and two phase-one regressions passed.");
+
+static ProductionAnalysisInput SampleProduction(int yarnA, int yarnB) => new()
+{
+    Code = "P1-DRAFT", Description = "Phase one test", Group = "Synthetic",
+    ReedCm = 160, RawWidthCm = 100, WeftPerCm = 0.05m, StartPick = 4,
+    WarpWastePercent = 10, WeftWastePercent = 20,
+    Beams = [
+        new() { Slot = ProductionBeamSlot.Upper, Ends = 2000, Steps = [new() { YarnId = yarnA, Repeat = 2 }, new() { YarnId = yarnB, Repeat = 1 }] },
+        new() { Slot = ProductionBeamSlot.Lower, Ends = 1350, Steps = [new() { YarnId = yarnB, Repeat = 1 }] }
+    ],
+    Weft = [new() { YarnId = yarnA, Repeat = 2 }, new() { YarnId = yarnB, Repeat = 1 }, new() { YarnId = yarnA, Repeat = 1 }]
+};
 
 static void Run(string name, Action<PricingFixture> test)
 {
@@ -209,6 +310,7 @@ sealed class PricingFixture : IDisposable
         var audit = new AuditLogRepository(environment);
         Materials = new MaterialRepository(environment, audit);
         Analysis = new AnalysisRepository(environment, audit, Materials);
+        Production = new ProductionAnalysisRepository(environment, Analysis, Materials);
         Settings = new SettingsRepository(environment, audit);
         WasteTiers = new WasteTierRepository(environment, audit);
         Pricing = new PricingService(environment, Materials, WasteTiers, Settings, Analysis, _cache);
@@ -221,6 +323,7 @@ sealed class PricingFixture : IDisposable
     }
 
     public AnalysisRepository Analysis { get; }
+    public ProductionAnalysisRepository Production { get; }
     public MaterialRepository Materials { get; }
     public SettingsRepository Settings { get; }
     public WasteTierRepository WasteTiers { get; }

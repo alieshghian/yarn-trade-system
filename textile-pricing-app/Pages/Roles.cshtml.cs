@@ -8,10 +8,13 @@ namespace TextilePricingApp.Pages;
 public class RolesModel : PageModel
 {
     private readonly AuthRepository _auth;
+    private readonly bool _productionEnabled;
 
-    public RolesModel(AuthRepository auth)
+    public RolesModel(AuthRepository auth, IConfiguration config)
     {
         _auth = auth;
+        _productionEnabled = config.GetValue<bool>("Features:ProductionAnalysis");
+        Forms = _productionEnabled ? [.. AuthRepository.Forms, .. AuthRepository.ProductionForms] : AuthRepository.Forms;
     }
 
     [BindProperty(SupportsGet = true)]
@@ -24,7 +27,7 @@ public class RolesModel : PageModel
     public List<PermissionEditInput> Permissions { get; set; } = [];
 
     public IReadOnlyList<AppRole> Roles { get; private set; } = [];
-    public IReadOnlyList<AppFormDefinition> Forms { get; private set; } = AuthRepository.Forms;
+    public IReadOnlyList<AppFormDefinition> Forms { get; }
     public IReadOnlyDictionary<string, AppFormPermission> CurrentPermissions { get; private set; } = new Dictionary<string, AppFormPermission>();
     public bool Saved { get; private set; }
 
@@ -47,6 +50,13 @@ public class RolesModel : PageModel
         }
 
         var id = _auth.SaveRole(Input);
+        if (!_productionEnabled)
+        {
+            var hiddenKeys = AuthRepository.ProductionForms.Select(form => form.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Permissions.RemoveAll(permission => hiddenKeys.Contains(permission.FormKey));
+            Permissions.AddRange(_auth.GetRolePermissions(id).Values.Where(permission => hiddenKeys.Contains(permission.FormKey))
+                .Select(permission => new PermissionEditInput { FormKey = permission.FormKey, CanView = permission.CanView, CanEdit = permission.CanEdit }));
+        }
         _auth.SaveRolePermissions(id, Permissions);
         return RedirectToPage(new { EditId = id, saved = true });
     }

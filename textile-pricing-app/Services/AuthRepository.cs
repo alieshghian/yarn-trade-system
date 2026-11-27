@@ -37,6 +37,12 @@ public sealed class AuthRepository
         new() { Key = "Security", Title = "مدیریت کاربران", PagePath = "/Users" }
     ];
 
+    public static IReadOnlyList<AppFormDefinition> ProductionForms { get; } =
+    [
+        new() { Key = "ProductionAnalysis", Title = "ثبت آنالیز تولید", PagePath = "/ProductionAnalysis" },
+        new() { Key = "ProductionYarns", Title = "بررسی درخواست نخ", PagePath = "/ProductionYarns" }
+    ];
+
     public AppUser? ValidateUser(string userName, string password)
     {
         var user = GetByUserName(userName);

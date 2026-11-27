@@ -1,0 +1,300 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using TextilePricingApp.Models;
+
+namespace TextilePricingApp.Services;
+
+public sealed class ProductionAnalysisRepository(
+    IWebHostEnvironment environment, AnalysisRepository legacy, MaterialRepository materials)
+{
+    private const int SchemaVersion = 1;
+    private readonly string _database = Path.Combine(environment.ContentRootPath, "App_Data", "pricing.db");
+
+    public IReadOnlyList<ProductionDraft> Drafts()
+    {
+        using var db = Open();
+        using var command = Command(db, null, """
+            SELECT p.Id, p.Code, MAX(v.Version)
+            FROM ProductionProducts p JOIN ProductionAnalysisVersions v ON v.ProductId=p.Id
+            GROUP BY p.Id ORDER BY p.Code
+            """);
+        using var reader = command.ExecuteReader();
+        var rows = new List<ProductionDraft>();
+        while (reader.Read())
+        {
+            rows.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2)));
+        }
+
+        return rows;
+    }
+
+    public ProductionAnalysisInput? Load(int id)
+    {
+        using var db = Open();
+        using var command = Command(db, null, """
+            SELECT Version, InputJson FROM ProductionAnalysisVersions
+            WHERE ProductId=$id ORDER BY Version DESC LIMIT 1
+            """, ("$id", id));
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            return null;
+        }
+
+        var input = JsonSerializer.Deserialize<ProductionAnalysisInput>(reader.GetString(1))!;
+        input.DraftProductId = id;
+        input.BaseVersion = reader.GetInt32(0);
+        return input;
+    }
+
+    public IReadOnlyDictionary<int, ProductionYarn> Yarns()
+    {
+        using var db = Open();
+        using var command = Command(db, null, """
+            SELECT y.Id, y.MaterialId, y.Name, y.YarnType, y.CountSystem, y.CountValue, y.Plies, y.SinglePlyCount
+            FROM ProductionYarns y JOIN Materials m ON m.Id=y.MaterialId
+            WHERE trim(m.Kind) = 'نخ' ORDER BY y.Name, y.Id
+            """);
+        using var reader = command.ExecuteReader();
+        var yarns = new Dictionary<int, ProductionYarn>();
+        while (reader.Read())
+        {
+            var id = reader.GetInt32(0);
+            yarns.Add(id, new(id, reader.GetInt32(1), reader.GetString(2), reader.GetString(3),
+                Enum.Parse<YarnCountSystem>(reader.GetString(4)), decimal.Parse(reader.GetString(5), CultureInfo.InvariantCulture),
+                reader.GetInt32(6), reader.GetBoolean(7)));
+        }
+
+        return yarns;
+    }
+
+    public IReadOnlyList<ProductionYarnRequest> PendingYarns()
+    {
+        using var db = Open();
+        using var command = Command(db, null, """
+            SELECT r.Id, r.Description FROM ProductionYarnRequests r
+            WHERE NOT EXISTS (SELECT 1 FROM ProductionYarns y WHERE y.RequestId=r.Id)
+            ORDER BY r.Id DESC
+            """);
+        using var reader = command.ExecuteReader();
+        var rows = new List<ProductionYarnRequest>();
+        while (reader.Read())
+        {
+            rows.Add(new(reader.GetInt32(0), reader.GetString(1)));
+        }
+
+        return rows;
+    }
+
+    public void RequestYarn(string description, int user)
+    {
+        if (string.IsNullOrWhiteSpace(description) || description.Trim().Length > 250)
+        {
+            throw new ArgumentException("شرح نخ باید بین ۱ تا ۲۵۰ نویسه باشد.");
+        }
+
+        using var db = Open();
+        using var command = Command(db, null, """
+            INSERT INTO ProductionYarnRequests (Description, RequestedBy, RequestedAt) VALUES ($description,$user,$at)
+            """, ("$description", description.Trim()), ("$user", user), ("$at", Timestamp()));
+        command.ExecuteNonQuery();
+    }
+
+    public bool ApproveYarn(ProductionYarnApproval input, int user)
+    {
+        var material = materials.GetById(input.MaterialId);
+        if (material?.Kind.Trim() != "نخ" || string.IsNullOrWhiteSpace(input.YarnType) || input.YarnType.Trim().Length > 80)
+        {
+            throw new ArgumentException("نخ موجود در فهرست مواد و نوع فنی نخ را وارد کنید.");
+        }
+
+        ProductionEstimator.Tex(input.CountSystem, input.Count, input.Plies, input.SinglePlyCount);
+        using var db = Open();
+        using var command = Command(db, null, """
+            INSERT INTO ProductionYarns
+                (RequestId, MaterialId, Name, YarnType, CountSystem, CountValue, Plies, SinglePlyCount, ApprovedBy, ApprovedAt)
+            SELECT r.Id,$material,$name,$type,$system,$count,$plies,$single,$user,$at
+            FROM ProductionYarnRequests r WHERE r.Id=$request
+              AND NOT EXISTS (SELECT 1 FROM ProductionYarns y WHERE y.RequestId=r.Id)
+            """, ("$material", material.Id), ("$name", material.Name), ("$type", input.YarnType.Trim()),
+            ("$system", input.CountSystem.ToString()), ("$count", Number(input.Count)), ("$plies", input.Plies),
+            ("$single", input.SinglePlyCount ? 1 : 0), ("$user", user), ("$at", Timestamp()), ("$request", input.RequestId));
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    public int Save(ProductionAnalysisInput input, int user)
+    {
+        var selected = input.ExistingProductId.HasValue ? legacy.GetById(input.ExistingProductId.Value) : null;
+        if (input.ExistingProductId.HasValue && selected is null)
+        {
+            throw new ArgumentException("کالای موجود پیدا نشد.");
+        }
+
+        input.Code = (selected?.Code ?? input.Code ?? "").Trim();
+        input.Description = (input.Description ?? "").Trim();
+        input.Group = (input.Group ?? "").Trim();
+        if (input.Code.Length is 0 or > 80 || input.Description.Length is 0 or > 250 || input.Group.Length > 150 ||
+            selected is null && input.Group.Length == 0 ||
+            !ProductTypeCatalog.SaveOptions.Any(option => option.Value == input.ProductType) ||
+            input.Unit is not (MeasurementUnitCatalog.Meter or MeasurementUnitCatalog.Kilogram))
+        {
+            throw new ArgumentException("کد، شرح، نوع، واحد و برای کالای جدید گروه معتبر لازم است.");
+        }
+
+        if (input.Beams.Count > 2 || input.Beams.Select(beam => beam.Slot).Distinct().Count() != input.Beams.Count ||
+            input.Beams.Any(beam => !Enum.IsDefined(beam.Slot) || beam.Steps.Count > 120) || input.Weft.Count > 12)
+        {
+            throw new ArgumentException("تعداد یا ترتیب ردیف‌های چله و پود معتبر نیست.");
+        }
+
+        var yarns = Yarns();
+        var calculation = ProductionEstimator.Calculate(input, yarns);
+        using var db = Open();
+        using var transaction = db.BeginTransaction();
+        var productId = IdentifyProduct(db, transaction, input, selected);
+        using var version = Command(db, transaction, """
+            SELECT COALESCE(MAX(Version),0) FROM ProductionAnalysisVersions WHERE ProductId=$id
+            """, ("$id", productId));
+        var current = Convert.ToInt32(version.ExecuteScalar(), CultureInfo.InvariantCulture);
+        if (current != input.BaseVersion)
+        {
+            throw new InvalidOperationException("نسخهٔ دیگری ثبت شده است. آخرین پیش‌نویس را باز کنید.");
+        }
+
+        using var insert = Command(db, transaction, """
+            INSERT INTO ProductionAnalysisVersions (ProductId, Version, InputJson, EstimateJson, Source, SavedBy, SavedAt)
+            VALUES ($product,$version,$input,$estimate,'theoretical',$user,$at) RETURNING Id
+            """, ("$product", productId), ("$version", current + 1), ("$input", JsonSerializer.Serialize(input)),
+            ("$estimate", calculation.Estimate is null ? null : JsonSerializer.Serialize(calculation.Estimate)),
+            ("$user", user), ("$at", Timestamp()));
+        var versionId = Convert.ToInt32(insert.ExecuteScalar(), CultureInfo.InvariantCulture);
+        SaveRows(db, transaction, versionId, input, yarns);
+        transaction.Commit();
+        return productId;
+    }
+
+    private static int IdentifyProduct(SqliteConnection db, SqliteTransaction transaction, ProductionAnalysisInput input, ProductRecipe? existing)
+    {
+        if (input.DraftProductId.HasValue)
+        {
+            using var find = Command(db, transaction, "SELECT LegacyRecipeId, Code FROM ProductionProducts WHERE Id=$id",
+                ("$id", input.DraftProductId.Value));
+            using var reader = find.ExecuteReader();
+            if (!reader.Read() || (reader.IsDBNull(0) ? (int?)null : reader.GetInt32(0)) != existing?.Id ||
+                existing is null && !string.Equals(reader.GetString(1), input.Code, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("هویت و کد پیش‌نویس را نمی‌توان از فرم تغییر داد.");
+            }
+
+            return input.DraftProductId.Value;
+        }
+
+        using var duplicate = Command(db, transaction, """
+            SELECT EXISTS(SELECT 1 FROM ProductionProducts WHERE Code=$code OR LegacyRecipeId=$legacy)
+                OR EXISTS(SELECT 1 FROM ProductRecipes WHERE Code=$code COLLATE NOCASE AND ($legacy IS NULL OR Id<>$legacy))
+            """, ("$code", input.Code), ("$legacy", existing?.Id));
+        if (Convert.ToInt32(duplicate.ExecuteScalar(), CultureInfo.InvariantCulture) != 0)
+        {
+            throw new ArgumentException("کد تکراری است. کالای موجود یا پیش‌نویس قبلی را باز کنید.");
+        }
+
+        using var insert = Command(db, transaction, """
+            INSERT INTO ProductionProducts (LegacyRecipeId, Code) VALUES ($legacy,$code) RETURNING Id
+            """, ("$legacy", existing?.Id), ("$code", input.Code));
+        return Convert.ToInt32(insert.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    private static void SaveRows(SqliteConnection db, SqliteTransaction transaction, int version,
+        ProductionAnalysisInput input, IReadOnlyDictionary<int, ProductionYarn> yarns)
+    {
+        object? ApprovedId(int? id) => id is int value && yarns.ContainsKey(value) ? value : null;
+
+        foreach (var beam in input.Beams)
+        {
+            var slot = beam.Slot.ToString();
+            using var insertBeam = Command(db, transaction,
+                "INSERT INTO ProductionWarpBeams VALUES ($version,$slot,$ends)", ("$version", version), ("$slot", slot), ("$ends", beam.Ends));
+            insertBeam.ExecuteNonQuery();
+            for (var i = 0; i < beam.Steps.Count; i++)
+            {
+                var step = beam.Steps[i];
+                using var insertStep = Command(db, transaction,
+                    "INSERT INTO ProductionWarpSteps VALUES ($version,$slot,$position,$yarn,$repeat,$extra)",
+                    ("$version", version), ("$slot", slot), ("$position", i), ("$yarn", ApprovedId(step.YarnId)),
+                    ("$repeat", step.Repeat), ("$extra", Number(step.ExtraPercent)));
+                insertStep.ExecuteNonQuery();
+            }
+        }
+
+        for (var i = 0; i < input.Weft.Count; i++)
+        {
+            var step = input.Weft[i];
+            using var insert = Command(db, transaction, "INSERT INTO ProductionWeftSteps VALUES ($version,$position,$yarn,$repeat)",
+                ("$version", version), ("$position", i), ("$yarn", ApprovedId(step.YarnId)), ("$repeat", step.Repeat));
+            insert.ExecuteNonQuery();
+        }
+    }
+
+    private SqliteConnection Open()
+    {
+        // The legacy material and recipe tables must also exist on a fresh database.
+        legacy.GetAll(take: 1);
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _database, ForeignKeys = true }.ToString());
+        try
+        {
+            db.Open();
+            EnsureSchema(db);
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
+    }
+
+    private static void EnsureSchema(SqliteConnection db)
+    {
+        using var transaction = db.BeginTransaction();
+        using var ledger = Command(db, transaction, """
+            CREATE TABLE IF NOT EXISTS ProductionSchemaMigrations (
+                Version INTEGER PRIMARY KEY,
+                AppliedAt TEXT NOT NULL
+            )
+            """);
+        ledger.ExecuteNonQuery();
+        using var exists = Command(db, transaction, "SELECT EXISTS(SELECT 1 FROM ProductionSchemaMigrations WHERE Version=$version)",
+            ("$version", SchemaVersion));
+        if (Convert.ToInt32(exists.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+        {
+            using var resource = typeof(ProductionAnalysisRepository).Assembly.GetManifestResourceStream("Production.001_initial.sql")
+                ?? throw new InvalidOperationException("Production SQLite migration is missing.");
+            using var reader = new StreamReader(resource);
+            using var schema = Command(db, transaction, reader.ReadToEnd());
+            schema.ExecuteNonQuery();
+            using var mark = Command(db, transaction, "INSERT INTO ProductionSchemaMigrations VALUES ($version,$at)",
+                ("$version", SchemaVersion), ("$at", Timestamp()));
+            mark.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    private static SqliteCommand Command(SqliteConnection db, SqliteTransaction? transaction, string sql,
+        params (string Name, object? Value)[] parameters)
+    {
+        var command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        }
+
+        return command;
+    }
+
+    private static string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
+    private static string Timestamp() => DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+}

@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.4" />
+    <EmbeddedResource Include="Database/Production/001_initial.sql" LogicalName="Production.001_initial.sql" />
   </ItemGroup>
 
   <ItemGroup>

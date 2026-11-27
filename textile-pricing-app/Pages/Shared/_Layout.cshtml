@@ -1,5 +1,6 @@
 @inject TextilePricingApp.Services.PriceFreshnessService PriceFreshness
 @inject TextilePricingApp.Services.PageAccessService Access
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
     var freshnessStatus = PriceFreshness.GetStatus();
     var pagePath = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
@@ -14,6 +15,8 @@
         "/ProductGroups" => "ProductGroups",
         "/Settings" => "Settings",
         "/Analyses" => "Analyses",
+        "/ProductionAnalysis" => "ProductionAnalysis",
+        "/ProductionYarns" => "ProductionYarns",
         "/Index" => "PriceAnalysis",
         "/TemporaryPrice" => "TemporaryPrice",
         "/FactoryPrices" => "FactoryPrices",
@@ -28,7 +31,8 @@
     var canEditCurrentPage = string.IsNullOrWhiteSpace(formKey) || Access.CanEdit(formKey);
     var bodyClass = Access.IsAuthenticated && !canEditCurrentPage ? "view-only" : "";
     var baseInfoPages = new[] { "/Materials", "/ProductGroups", "/Customers", "/CustomerProductAssignments", "/ProfitTiers", "/WasteTiers", "/Settings" };
-    var productAnalysisPages = new[] { "/Analyses", "/MaterialUsage", "/Index" };
+    var productAnalysisPages = new[] { "/Analyses", "/ProductionAnalysis", "/ProductionYarns", "/MaterialUsage", "/Index" };
+    var productionEnabled = Configuration.GetValue<bool>("Features:ProductionAnalysis");
     var pricingPages = new[] { "/FactoryPrices", "/CustomerPrices", "/CustomerPanel", "/PriceSnapshots", "/TemporaryPrice" };
     var managementPages = new[] { "/Users", "/Roles", "/AuditLogs" };
     var isEmbedded = Context.Request.Query.ContainsKey("embedded") ||
@@ -98,6 +102,8 @@
                                     محصولات و آنالیز
                                 </a>
                                 <ul class="dropdown-menu">
+                                    @if (productionEnabled && Access.CanView("ProductionAnalysis")) { <li><a class="dropdown-item" asp-page="/ProductionAnalysis">ثبت آنالیز تولید</a></li> }
+                                    @if (productionEnabled && Access.CanView("ProductionYarns")) { <li><a class="dropdown-item" asp-page="/ProductionYarns">بررسی درخواست نخ</a></li> }
                                     @if (Access.CanView("Analyses")) { <li><a class="dropdown-item @(pagePath == "/Analyses" ? "active" : "")" asp-area="" asp-page="/Analyses">تعریف و آنالیز محصول</a></li> }
                                     @if (Access.CanView("MaterialUsage")) { <li><a class="dropdown-item @(pagePath == "/MaterialUsage" ? "active" : "")" asp-area="" asp-page="/MaterialUsage">گزارش مصرف مواد</a></li> }
                                     @if (Access.CanView("PriceAnalysis")) { <li><a class="dropdown-item @(pagePath == "/Index" ? "active" : "")" href="/QuickPrice">محاسبه قیمت آنالیز</a></li> }
