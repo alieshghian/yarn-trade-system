@@ -164,15 +164,9 @@
                                     {
                                         var step = beam.Steps[j];
                                         <div class="row g-2 align-items-end mb-2" data-warp-row>
-                                            <label class="col-md-5">نخ
-                                                <select name="Input.Beams[@i].Steps[@j].YarnId" data-warp-field="YarnId" class="form-select">
-                                                    <option value="">انتخاب نخ تأییدشده</option>
-                                                    @foreach (var yarn in Model.Yarns.Values)
-                                                    {
-                                                        <option value="@yarn.Id" selected="@(step.YarnId == yarn.Id)">@yarn.Name (کد ماده @yarn.MaterialId) — @yarn.YarnType — @yarn.Count.ToString("0.######") @yarn.CountSystem · @yarn.Plies لا @(yarn.Details?.NeedsConfirmation == true ? "— تخمینی" : "")</option>
-                                                    }
-                                                </select>
-                                            </label>
+                                            <div class="col-md-5 production-yarn-field">نخ
+                                                <partial name="_ProductionYarnPicker" model='((int?)step.YarnId, Model.YarnLabel(step.YarnId), $"Input.Beams[{i}].Steps[{j}].YarnId", true)' />
+                                            </div>
                                             <label class="col-md-2"><span data-warp-quantity-label>تکرار الگو</span><input name="Input.Beams[@i].Steps[@j].Repeat" data-warp-field="Repeat" type="number" min="1" class="form-control" value="@step.Repeat" /></label>
                                             <label class="col-md-3">اضافه‌طول ٪<input name="Input.Beams[@i].Steps[@j].ExtraPercent" data-warp-field="ExtraPercent" type="number" step="any" class="form-control" value="@(blankZeroDefaults && step.ExtraPercent == 0 ? "" : Number(step.ExtraPercent))" /></label>
                                             <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
@@ -193,15 +187,9 @@
                     {
                         var step = Model.Input.Weft[i];
                         <div class="row g-2 align-items-end mb-2" data-weft-row>
-                            <label class="col-md-6">نخ
-                                <select name="Input.Weft[@i].YarnId" data-weft-field="YarnId" class="form-select">
-                                    <option value="">انتخاب نخ تأییدشده</option>
-                                    @foreach (var yarn in Model.Yarns.Values)
-                                    {
-                                        <option value="@yarn.Id" selected="@(step.YarnId == yarn.Id)">@yarn.Name (کد ماده @yarn.MaterialId) — @yarn.YarnType — @yarn.Count.ToString("0.######") @yarn.CountSystem · @yarn.Plies لا @(yarn.Details?.NeedsConfirmation == true ? "— تخمینی" : "")</option>
-                                    }
-                                </select>
-                            </label>
+                            <div class="col-md-6 production-yarn-field">نخ
+                                <partial name="_ProductionYarnPicker" model='((int?)step.YarnId, Model.YarnLabel(step.YarnId), $"Input.Weft[{i}].YarnId", false)' />
+                            </div>
                             <label class="col-md-3">تکرار<input name="Input.Weft[@i].Repeat" data-weft-field="Repeat" type="number" min="1" max="12" class="form-control" value="@step.Repeat" /></label>
                             <div class="col-md-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف مرحله</button></div>
                         </div>
@@ -239,6 +227,20 @@
                 }
             </div>
         </section>
+        <div id="production-yarn-popup" class="production-lookup-popup" popover="auto"
+             data-options-url="@Url.Page("/ProductionAnalysis", "YarnOptions")"
+             data-create-url="@(Model.CanDefineYarn ? Url.Page("/Materials", new { KindFilter = "نخ" }) : null)">
+            <div id="production-yarn-options" class="production-lookup-results" role="listbox" aria-label="نخ‌ها">
+                <p data-catalog-empty role="status" hidden></p>
+            </div>
+            <div class="production-lookup-actions">
+                @if (Model.CanDefineYarn)
+                {
+                    <button type="button" data-define-yarn>تعریف نخ جدید <kbd>Insert</kbd></button>
+                }
+                <button type="button" data-cancel-yarn>انصراف <kbd>Esc</kbd></button>
+            </div>
+        </div>
         <partial name="_RecordActions" model="actions" />
     </form>
     @if (Model.CanEdit)
@@ -273,13 +275,7 @@
 </template>
 <template id="production-warp-template">
     <div class="row g-2 align-items-end mb-2" data-warp-row>
-        <label class="col-md-5">نخ<select data-warp-field="YarnId" class="form-select">
-            <option value="">انتخاب نخ تأییدشده</option>
-            @foreach (var yarn in Model.Yarns.Values)
-            {
-                <option value="@yarn.Id">@yarn.Name (کد ماده @yarn.MaterialId) — @yarn.YarnType — @yarn.Count.ToString("0.######") @yarn.CountSystem · @yarn.Plies لا @(yarn.Details?.NeedsConfirmation == true ? "— تخمینی" : "")</option>
-            }
-        </select></label>
+        <div class="col-md-5 production-yarn-field">نخ<partial name="_ProductionYarnPicker" model="((int?)null, string.Empty, (string?)null, true)" /></div>
         <label class="col-md-2"><span data-warp-quantity-label>تکرار الگو</span><input data-warp-field="Repeat" type="number" min="1" class="form-control" /></label>
         <label class="col-md-3">اضافه‌طول ٪<input data-warp-field="ExtraPercent" type="number" step="any" class="form-control" /></label>
         <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
@@ -287,13 +283,7 @@
 </template>
 <template id="production-weft-template">
     <div class="row g-2 align-items-end mb-2" data-weft-row>
-        <label class="col-md-6">نخ<select data-weft-field="YarnId" class="form-select">
-            <option value="">انتخاب نخ تأییدشده</option>
-            @foreach (var yarn in Model.Yarns.Values)
-            {
-                <option value="@yarn.Id">@yarn.Name (کد ماده @yarn.MaterialId) — @yarn.YarnType — @yarn.Count.ToString("0.######") @yarn.CountSystem · @yarn.Plies لا @(yarn.Details?.NeedsConfirmation == true ? "— تخمینی" : "")</option>
-            }
-        </select></label>
+        <div class="col-md-6 production-yarn-field">نخ<partial name="_ProductionYarnPicker" model="((int?)null, string.Empty, (string?)null, false)" /></div>
         <label class="col-md-3">تکرار<input data-weft-field="Repeat" type="number" min="1" max="12" class="form-control" value="1" /></label>
         <div class="col-md-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف مرحله</button></div>
     </div>

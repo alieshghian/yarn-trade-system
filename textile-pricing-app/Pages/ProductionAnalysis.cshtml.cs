@@ -16,6 +16,20 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public IReadOnlyList<ProductionDraft> Drafts { get; private set; } = [];
     public IReadOnlyDictionary<int, ProductionYarn> Yarns { get; private set; } = new Dictionary<int, ProductionYarn>();
     public ProductionEstimate? Estimate { get; private set; }
+    public IReadOnlyDictionary<int, string> PendingYarnLabels { get; private set; } = new Dictionary<int, string>();
+    public bool CanDefineYarn => access.CanEdit("Materials");
+    public string YarnLabel(int? id) => id is not int key ? "" :
+        Yarns.TryGetValue(key, out var yarn) ? $"{yarn.MaterialId} — {yarn.Name}" : PendingYarnLabels.GetValueOrDefault(key, "");
+
+    public IActionResult OnGetYarnOptions(string? search, int offset = 0)
+    {
+        if (!Enabled) return NotFound();
+        if (!CanEdit) return Forbid();
+        if (offset < 0 || search?.Length > 120) return BadRequest();
+        var (items, hasMore) = production.FindYarnChoices(search, offset);
+        return new JsonResult(new { items, hasMore });
+    }
+
     public IReadOnlyList<string> ProductGroups { get; private set; } = [];
     public bool StartInEntry { get; private set; }
     public int? ReturnDraftId { get; private set; }
@@ -234,5 +248,8 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         Limits = production.GetLimits();
         Drafts = production.Drafts();
         Yarns = production.Yarns();
+        PendingYarnLabels = Input.Beams.SelectMany(beam => beam.Steps.Select(step => step.YarnId))
+            .Concat(Input.Weft.Select(step => step.YarnId)).OfType<int>().Where(id => id < 0)
+            .Distinct().ToDictionary(id => id, production.CatalogYarnLabel);
     }
 }

@@ -357,6 +357,24 @@ Run("exact warp counts, single yarn, two width bases and metallic yarn evidence"
     Equal(true, ProductionEstimator.Calculate(draft, yarns).Errors.ContainsKey("Input.Beams[0].Ends"));
 });
 
+Run("production yarn lookup pages the pricing catalog and preserves an unapproved selection", db =>
+{
+    for (var i = 1; i <= 32; i++) db.SetMaterial($"Catalog yarn {i:00}", 100);
+    var all = db.Production.FindYarnChoices(null, 0);
+    Equal(30, all.Items.Count);
+    Equal(true, all.HasMore);
+    Equal(2, db.Production.FindYarnChoices(null, 30).Items.Count);
+    var material = db.Materials.GetAll().Single(row => row.Name == "Catalog yarn 32");
+    var search = db.Production.FindYarnChoices($"yarn {material.Id.ToString().Replace('3', '۳').Replace('2', '۲')} Catalog", 0);
+    var choice = search.Items.Single(row => row.MaterialId == material.Id);
+    Equal(-material.Id, choice.Id);
+    var draft = SampleProduction(choice.Id, choice.Id);
+    var id = db.Production.Save(draft, 1);
+    Equal(choice.Id, db.Production.Load(id)!.Beams[0].Steps[0].YarnId!.Value);
+    Equal(choice.Id, db.Production.Load(id)!.Weft[0].YarnId!.Value);
+    Equal(true, ProductionEstimator.Calculate(draft, db.Production.Yarns()).Errors["Input.Weft[0].YarnId"].Contains("تأیید"));
+});
+
 Run("commercial fabric is excluded from production even when its posted type is changed", db =>
 {
     var commercialId = db.Analysis.Save(new()

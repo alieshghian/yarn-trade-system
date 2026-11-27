@@ -93,7 +93,7 @@ public static class ProductionEstimator
             {
                 var step = beam.Steps[j];
                 var stepField = $"{field}.Steps[{j}]";
-                Check(stepField + ".YarnId", step.YarnId is int id && yarns.ContainsKey(id), "نخ معتبر و تأییدشده انتخاب کنید.");
+                Check(stepField + ".YarnId", step.YarnId is int id && yarns.ContainsKey(id), step.YarnId < 0 ? "مشخصات فنی نخ انتخاب‌شده باید تأیید شود." : "نخ معتبر و تأییدشده انتخاب کنید.");
                 Check(stepField + ".Repeat", automatic || step.Repeat is > 0 and <= 4_000_000, "تعداد سرنخ یا تکرار باید مثبت باشد.");
                 Check(stepField + ".ExtraPercent", Percent(step.ExtraPercent), "اضافه‌طول این نخ باید بین صفر تا صد باشد.");
             }
@@ -105,7 +105,7 @@ public static class ProductionEstimator
         for (var i = 0; i < input.Weft.Count; i++)
         {
             var step = input.Weft[i];
-            Check($"Weft[{i}].YarnId", step.YarnId is int id && yarns.ContainsKey(id), "نخ معتبر و تأییدشده انتخاب کنید.");
+            Check($"Weft[{i}].YarnId", step.YarnId is int id && yarns.ContainsKey(id), step.YarnId < 0 ? "مشخصات فنی نخ انتخاب‌شده باید تأیید شود." : "نخ معتبر و تأییدشده انتخاب کنید.");
             Check($"Weft[{i}].Repeat", step.Repeat is > 0 and <= 12, "تعداد تکرار پود معتبر نیست.");
         }
 

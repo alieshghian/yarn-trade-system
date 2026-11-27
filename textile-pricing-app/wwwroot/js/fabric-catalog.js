@@ -15,10 +15,10 @@ export async function queryFabricGrid(form, query, signal) {
     return response.json();
 }
 
-export function makeFabricOption(row) {
+export function makeFabricOption(row, idPrefix = "production-catalog-option-") {
     const option = document.createElement("button");
     option.type = "button";
-    option.id = "production-catalog-option-" + row.id;
+    option.id = idPrefix + row.id;
     option.tabIndex = -1;
     option.setAttribute("role", "option");
     option.setAttribute("aria-selected", "false");

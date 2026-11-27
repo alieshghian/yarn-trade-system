@@ -1,0 +1,20 @@
+@model (int? Id, string DisplayText, string? FieldName, bool Warp)
+<div class="production-code-control">
+    @if (Model.Warp)
+    {
+        <input type="hidden" name="@Model.FieldName" value="@Model.Id" data-warp-field="YarnId" />
+    }
+    else
+    {
+        <input type="hidden" name="@Model.FieldName" value="@Model.Id" data-weft-field="YarnId" />
+    }
+    <input type="text" class="form-control" value="@Model.DisplayText" data-production-yarn-picker
+           aria-label="نخ" placeholder="کد یا نام نخ" autocomplete="off" maxlength="120"
+           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="production-yarn-options" />
+    <button type="button" class="production-code-arrow" data-production-yarn-trigger tabindex="-1"
+            aria-label="باز کردن فهرست نخ‌ها" aria-controls="production-yarn-options">
+        <svg aria-hidden="true" width="16" height="12" viewBox="0 0 16 16" fill="none">
+            <path d="m2 5 6 6 6-6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+        </svg>
+    </button>
+</div>

@@ -79,6 +79,51 @@ public sealed class ProductionAnalysisRepository(
         return yarns;
     }
 
+    public sealed record YarnChoice(int Id, int MaterialId, string Name, string Detail);
+
+    public (IReadOnlyList<YarnChoice> Items, bool HasMore) FindYarnChoices(string? search, int offset)
+    {
+        const int pageSize = 30;
+        using var db = Open();
+        db.CreateFunction<string, string, bool>("yarn_matches", (text, query) =>
+            MaterialRepository.SearchMatches(AsciiDigits(text), query), isDeterministic: true);
+        using var command = Command(db, null, """
+            WITH choices AS (
+                SELECT y.Id, m.Id AS MaterialId, m.Name, y.YarnType || ' · ' || y.CountValue || ' ' ||
+                    y.CountSystem || ' · ' || y.Plies || ' لا' AS Detail
+                FROM ProductionYarns y JOIN Materials m ON m.Id=y.MaterialId
+                WHERE trim(m.Kind) = 'نخ'
+                UNION ALL
+                SELECT -m.Id, m.Id, m.Name, 'نیازمند تأیید مشخصات فنی'
+                FROM Materials m WHERE trim(m.Kind) = 'نخ'
+                    AND NOT EXISTS (SELECT 1 FROM ProductionYarns y WHERE y.MaterialId=m.Id)
+            )
+            SELECT Id, MaterialId, Name, Detail FROM choices
+            WHERE $search = '' OR yarn_matches(MaterialId || ' ' || Name || ' ' || Detail, $search)
+            ORDER BY Name, MaterialId, Id
+            LIMIT $limit OFFSET $offset
+            """, ("$search", AsciiDigits(search?.Trim() ?? "")), ("$limit", pageSize + 1), ("$offset", offset));
+        using var reader = command.ExecuteReader();
+        var choices = new List<YarnChoice>();
+        while (choices.Count < pageSize && reader.Read())
+            choices.Add(new(reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3)));
+        return (choices, reader.Read());
+    }
+
+    private static string AsciiDigits(string text) => string.Concat(text.Select(character => character switch
+    {
+        >= '۰' and <= '۹' => (char)('0' + character - '۰'),
+        >= '٠' and <= '٩' => (char)('0' + character - '٠'),
+        _ => character
+    }));
+
+    public string CatalogYarnLabel(int id)
+    {
+        if (id < 0 && id != int.MinValue && materials.GetById(-id) is { } material && material.Kind.Trim() == "نخ")
+            return $"{material.Id} — {material.Name}";
+        return "";
+    }
+
     public IReadOnlyList<ProductionYarnRequest> PendingYarns()
     {
         using var db = Open();

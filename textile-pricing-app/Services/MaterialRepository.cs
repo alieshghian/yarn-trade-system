@@ -475,7 +475,7 @@ public sealed class MaterialRepository
         };
     }
 
-    private static bool SearchMatches(string haystack, string? query)
+    internal static bool SearchMatches(string haystack, string? query)
     {
         var normalizedQuery = NormalizeSearchText(query);
         if (string.IsNullOrWhiteSpace(normalizedQuery))

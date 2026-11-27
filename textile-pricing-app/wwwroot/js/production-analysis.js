@@ -1,5 +1,6 @@
 import { attachFabricCatalog, makeFabricOption, queryFabricGrid } from "./fabric-catalog.js";
 
+import { attachProductionLookup } from "./production-lookup.js";
 import { attachRecordWorkbench } from "./record-workbench.js";
 
 (() => {
@@ -90,13 +91,13 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             { id: "beam-allocation", label: "روش تخصیص سرنخ", selector: "[data-beam-allocation]", width: 40 }
         ] },
         { parent: "production-beams", id: "warp-step", label: "ردیف نخ چله", selector: "[data-warp-row]", fields: [
-            { id: "warp-yarn", label: "نخ چله", selector: "label:has(> [data-warp-field=YarnId])", width: 50 },
+            { id: "warp-yarn", label: "نخ چله", selector: ".production-yarn-field:has([data-warp-field=YarnId])", width: 50 },
             { id: "warp-repeat", label: "تکرار یا تعداد سرنخ نخ چله", selector: "label:has(> [data-warp-field=Repeat])", width: 20 },
             { id: "warp-extra", label: "اضافه‌طول نخ چله ٪", selector: "label:has(> [data-warp-field=ExtraPercent])", width: 30 },
             { id: "warp-remove", label: "حذف نخ چله", selector: "div:has(> [data-remove-row])", width: 20, enter: false }
         ] },
         { parent: "production-weft", id: "weft-step", label: "مرحلهٔ پود", selector: "[data-weft-row]", fields: [
-            { id: "weft-yarn", label: "نخ پود", selector: "label:has(> [data-weft-field=YarnId])", width: 60 },
+            { id: "weft-yarn", label: "نخ پود", selector: ".production-yarn-field:has([data-weft-field=YarnId])", width: 60 },
             { id: "weft-repeat", label: "تکرار پود", selector: "label:has(> [data-weft-field=Repeat])", width: 30 },
             { id: "weft-remove", label: "حذف مرحلهٔ پود", selector: "div:has(> [data-remove-row])", width: 30, enter: false }
         ] }
@@ -205,9 +206,9 @@ import { attachRecordWorkbench } from "./record-workbench.js";
 
     function updateCycle() {
         cycle.textContent = [...weft.querySelectorAll("[data-weft-row]")].map(row => {
-            const yarn = row.querySelector("select");
-            const repeat = row.querySelector("input");
-            return yarn.value && Number(repeat.value) > 0 ? yarn.selectedOptions[0].textContent.trim() + " × " + repeat.value : "";
+            const yarn = row.querySelector("[data-production-yarn-picker]");
+            const repeat = row.querySelector("[data-weft-field=Repeat]");
+            return yarn.defaultValue && Number(repeat.value) > 0 ? yarn.defaultValue + " × " + repeat.value : "";
         }).filter(Boolean).join(" ← ");
     }
 
@@ -216,7 +217,10 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         form.querySelectorAll(".is-invalid").forEach(field => field.classList.remove("is-invalid"));
         Object.entries(data.errors || {}).forEach(([name, message]) => {
             const field = form.elements.namedItem(name);
-            if (field instanceof HTMLElement) field.classList.add("is-invalid");
+            if (field instanceof HTMLElement) {
+                const visibleField = field.parentElement.querySelector("[data-production-yarn-picker]");
+                (visibleField && field.type === "hidden" ? visibleField : field).classList.add("is-invalid");
+            }
             const item = document.createElement("li");
             item.textContent = message;
             errors.append(item);
@@ -239,9 +243,10 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         const list = document.createElement("ul");
         value.lines.forEach(line => {
             const item = document.createElement("li");
-            const option = [...document.querySelector("#production-weft-template").content.querySelectorAll("option")]
+            const selected = [...form.querySelectorAll("[data-warp-field=YarnId], [data-weft-field=YarnId]")]
                 .find(candidate => Number(candidate.value) === line.yarnId);
-            item.textContent = (titles[line.field] || line.field) + " — " + (option?.textContent.trim() || line.yarnId) +
+            const label = selected?.parentElement.querySelector("[data-production-yarn-picker]").defaultValue;
+            item.textContent = (titles[line.field] || line.field) + " — " + (label || line.yarnId) +
                 " — " + format.format(line.count) + " — " + format.format(line.meters) + " متر نخ — " + format.format(line.grams) + " گرم/متر" +
                 (line.needsConfirmation ? " — تخمینی، نیازمند تأیید" : "");
             list.append(item);
@@ -381,6 +386,134 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         }
     });
 
+
+    const yarnPopup = form.querySelector("#production-yarn-popup");
+    const yarnResults = yarnPopup.querySelector("[role=listbox]");
+    let yarnInput;
+    let committedYarn;
+    const isYarnOpen = () => yarnPopup.matches(":popover-open");
+    const yarnPicker = attachProductionLookup(yarnPopup, {
+        input: () => yarnInput,
+        selected: () => committedYarn?.id,
+        noun: "نخ‌ها",
+        async load(search, offset, signal) {
+            const url = new URL(yarnPopup.dataset.optionsUrl, window.location.href);
+            url.searchParams.set("search", search);
+            url.searchParams.set("offset", offset);
+            const response = await fetch(url, { signal });
+            if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
+                throw new Error("yarn lookup");
+            const page = await response.json();
+            return { items: page.items, next: page.hasMore ? offset + page.items.length : null };
+        },
+        makeOption: row => makeFabricOption({
+            id: row.id, code: String(row.materialId), name: row.name, group: row.detail
+        }, "production-yarn-option-")
+    });
+
+    function closeYarn(restoreFocus) {
+        if (!yarnInput) return;
+        const input = yarnInput;
+        yarnPicker.cancel();
+        if (isYarnOpen()) yarnPopup.hidePopover();
+        input.value = committedYarn.label;
+        input.setAttribute("aria-expanded", "false");
+        input.removeAttribute("aria-activedescendant");
+        input.removeAttribute("data-no-f3");
+        yarnInput = undefined;
+        if (restoreFocus) input.focus({ preventScroll: true });
+    }
+
+    function openYarn(input, query = "") {
+        if (input.disabled || !entry) return;
+        if (yarnInput !== input) {
+            closeYarn(false);
+            yarnInput = input;
+            const value = input.parentElement.querySelector("input[type=hidden]");
+            committedYarn = { value, id: value.value, label: input.defaultValue };
+        }
+        yarnPicker.position();
+        if (!isYarnOpen()) yarnPopup.showPopover();
+        input.focus({ preventScroll: true });
+        input.setAttribute("aria-expanded", "true");
+        input.setAttribute("data-no-f3", "");
+        if (!query) input.select();
+        yarnPicker.filter(query, !query);
+    }
+
+    function chooseYarn(option) {
+        if (!yarnInput || !option) return;
+        const input = yarnInput;
+        committedYarn.id = option.dataset.productId;
+        committedYarn.value.value = committedYarn.id;
+        committedYarn.label = option.dataset.productCode + " — " + option.dataset.name;
+        input.defaultValue = committedYarn.label;
+        closeYarn(true);
+        schedule();
+        workbench.focusNextField(input);
+    }
+
+    function defineYarn() {
+        if (!yarnPopup.dataset.createUrl) return;
+        closeYarn(true);
+        window.open(yarnPopup.dataset.createUrl, "_blank", "noopener");
+    }
+
+    form.addEventListener("keydown", event => {
+        const input = event.target;
+        if (!input.matches("[data-production-yarn-picker]") || event.isComposing || input.disabled ||
+            event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const open = yarnInput === input && isYarnOpen();
+        if (event.key === "Escape" && open) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            closeYarn(true);
+        } else if (event.key === "Insert" && yarnPopup.dataset.createUrl) {
+            event.preventDefault();
+            defineYarn();
+        } else if (["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) {
+            event.preventDefault();
+            if (!open) openYarn(input);
+            else if (event.key === "Enter") chooseYarn(yarnPicker.highlighted);
+            else yarnPicker.move(event.key === "ArrowDown" ? 1 : -1);
+        }
+    }, true);
+
+    form.addEventListener("input", event => {
+        const input = event.target;
+        if (!input.matches("[data-production-yarn-picker]")) return;
+        event.stopImmediatePropagation();
+        if (yarnInput !== input || !isYarnOpen()) openYarn(input, input.value.trim());
+        else yarnPicker.filter(input.value.trim());
+    });
+
+    form.addEventListener("click", event => {
+        const trigger = event.target.closest("[data-production-yarn-trigger]");
+        if (!trigger) return;
+        const input = trigger.parentElement.querySelector("[data-production-yarn-picker]");
+        if (yarnInput === input && isYarnOpen()) closeYarn(true);
+        else openYarn(input);
+    });
+
+    form.addEventListener("focusout", event => {
+        if (!yarnInput || !event.relatedTarget) return;
+        if (yarnPopup.contains(event.target) || yarnInput.parentElement.contains(event.target)) {
+            if (!yarnPopup.contains(event.relatedTarget) && !yarnInput.parentElement.contains(event.relatedTarget))
+                closeYarn(false);
+        }
+    });
+    yarnPopup.addEventListener("toggle", () => { if (!isYarnOpen()) closeYarn(false); });
+    yarnPopup.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            closeYarn(true);
+        }
+    });
+    yarnResults.addEventListener("click", event => chooseYarn(event.target.closest("[role=option]")));
+    yarnPopup.querySelector("[data-define-yarn]")?.addEventListener("click", defineYarn);
+    yarnPopup.querySelector("[data-cancel-yarn]").addEventListener("click", () => closeYarn(true));
+
     const popup = document.querySelector("#production-catalog-popup");
     if (popup) initializeCatalog(popup);
 
@@ -389,115 +522,32 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         const search = document.querySelector("[data-production-code-picker]");
         const name = document.querySelector("#production-product-name");
         let committedCode = search.value;
-        let query = "";
         const results = document.querySelector("#production-catalog-options");
-        const empty = results.querySelector("[data-catalog-empty]");
         const selected = form.elements.namedItem("Input.ExistingProductId");
         const options = () => [...results.querySelectorAll("[data-product-id]")];
         const isOpen = () => popup.matches(":popover-open");
-        let visible = [];
-        let active = -1;
-        let queryController;
-        let queryTimer;
-        let page = 0;
-        let total = 0;
-        let loading = false;
-
-        function highlight(index) {
-            visible[active]?.removeAttribute("data-highlighted");
-            active = index;
-            const option = visible[active];
-            if (option) {
-                option.dataset.highlighted = "true";
-                search.setAttribute("aria-activedescendant", option.id);
-                if (isOpen()) option.scrollIntoView({ block: "nearest" });
-            } else {
-                search.removeAttribute("aria-activedescendant");
-            }
-        }
-
-        async function loadOptions(controller) {
-            if (loading || !isOpen()) return;
-            loading = true;
-            empty.hidden = page > 0;
-            empty.textContent = "در حال بارگذاری پارچه‌ها…";
-            try {
+        const lookup = attachProductionLookup(popup, {
+            input: () => search, selected: () => selected.value, noun: "پارچه‌ها", makeOption: makeFabricOption,
+            async load(search, cursor, signal) {
                 const response = await queryFabricGrid(form, {
-                    page: page + 1, pageSize: 30, search: query, searchMode: "contains",
-                    focusId: query ? null : Number(selected.value) || null
-                }, controller.signal);
-                if (controller.signal.aborted) return;
-                page = response.page;
-                total = response.total;
-                for (const row of response.items) {
-                    const option = makeFabricOption(row);
-                    option.setAttribute("aria-selected", String(option.dataset.productId === selected.value));
-                    empty.before(option);
-                    visible.push(option);
-                }
-                empty.hidden = visible.length > 0;
-                empty.textContent = "کالایی پیدا نشد.";
-                if (active < 0 && visible.length) highlight(0);
-            } catch (error) {
-                if (!controller.signal.aborted) {
-                    empty.textContent = "دریافت پارچه‌ها انجام نشد.";
-                    empty.hidden = false;
-                }
-            } finally {
-                if (!controller.signal.aborted) loading = false;
+                    page: cursor || 1, pageSize: 30, search, searchMode: "contains",
+                    focusId: search ? null : Number(selected.value) || null
+                }, signal);
+                return { items: response.items, next: response.page * 30 < response.total ? response.page + 1 : null };
             }
-        }
-
-        function filter(immediate = false) {
-            queryController?.abort();
-            clearTimeout(queryTimer);
-            queryController = new AbortController();
-            const controller = queryController;
-            highlight(-1);
-            options().forEach(option => option.remove());
-            visible = [];
-            page = 0;
-            total = 0;
-            loading = false;
-            empty.textContent = "در حال بارگذاری پارچه‌ها…";
-            empty.hidden = false;
-            if (immediate) void loadOptions(controller);
-            else queryTimer = setTimeout(() => void loadOptions(controller), 200);
-        }
-
-        results.addEventListener("scroll", () => {
-            if (page && visible.length < total && results.scrollHeight - results.scrollTop - results.clientHeight < 80)
-                void loadOptions(queryController);
         });
-
-        function position() {
-            const rect = search.getBoundingClientRect();
-            const viewportWidth = document.documentElement.clientWidth;
-            const width = Math.min(rect.width, viewportWidth - 16);
-            const below = window.innerHeight - rect.bottom;
-            const above = rect.top;
-            const placeAbove = below < 240 && above > below;
-            const available = placeAbove ? above : below;
-            const docked = available < 115;
-            popup.style.width = width + "px";
-            popup.style.left = Math.max(8, Math.min(rect.right - width, viewportWidth - width - 8)) + "px";
-            popup.style.maxHeight = Math.min(320, docked ? window.innerHeight - 16 : available - 12) + "px";
-            popup.style.top = docked ? "8px" : placeAbove ? "auto" : rect.bottom + 4 + "px";
-            popup.style.bottom = placeAbove && !docked ? window.innerHeight - rect.top + 4 + "px" : "auto";
-        }
 
         function open() {
             if (isOpen()) return;
-            query = search.value === committedCode ? "" : search.value.trim();
-            position();
+            const query = search.value === committedCode ? "" : search.value.trim();
+            lookup.position();
             popup.showPopover();
             search.focus({ preventScroll: true });
-            filter(true);
+            lookup.filter(query, true);
         }
 
         function close(restoreFocus) {
-            queryController?.abort();
-            clearTimeout(queryTimer);
+            lookup.cancel();
             if (isOpen()) popup.hidePopover();
             search.value = committedCode;
             search.removeAttribute("data-no-f3");
@@ -530,11 +580,11 @@ import { attachRecordWorkbench } from "./record-workbench.js";
             } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
                 if (!isOpen()) open();
-                else if (visible.length) highlight((active + (event.key === "ArrowDown" ? 1 : -1) + visible.length) % visible.length);
+                else lookup.move(event.key === "ArrowDown" ? 1 : -1);
             } else if (event.key === "Enter" && (isOpen() || !selected.value)) {
                 event.preventDefault();
                 if (!isOpen()) open();
-                else if (visible[active]) choose(visible[active]);
+                else if (lookup.highlighted) choose(lookup.highlighted);
             } else if (event.key === "Escape" && isOpen()) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -543,8 +593,7 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         });
         popup.addEventListener("toggle", () => {
             if (!isOpen()) {
-                queryController?.abort();
-                clearTimeout(queryTimer);
+                lookup.cancel();
                 search.value = committedCode;
                 search.removeAttribute("aria-activedescendant");
             }
@@ -565,17 +614,10 @@ import { attachRecordWorkbench } from "./record-workbench.js";
         popup.addEventListener("focusout", event => {
             if (event.relatedTarget && !popup.contains(event.relatedTarget) && event.relatedTarget !== trigger && event.relatedTarget !== search) close(false);
         });
-        window.addEventListener("resize", () => { if (isOpen()) position(); });
-        window.addEventListener("scroll", event => {
-            if (isOpen() && !popup.contains(event.target)) position();
-        }, true);
         search.addEventListener("input", event => {
             event.stopPropagation();
             if (!isOpen()) open();
-            else {
-                query = search.value.trim();
-                filter();
-            }
+            else lookup.filter(search.value.trim());
         });
         search.addEventListener("focusout", event => {
             if (event.relatedTarget && !popup.contains(event.relatedTarget) && event.relatedTarget !== trigger) close(false);
