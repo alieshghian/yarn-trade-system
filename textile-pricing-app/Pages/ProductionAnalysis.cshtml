@@ -4,6 +4,13 @@
 @using TextilePricingApp.Models
 @{
     ViewData["Title"] = "ثبت آنالیز تولید";
+    var catalogFields = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
+    {
+        ["CatalogGroups"] = Model.ProductGroups,
+        ["CatalogGroupRequired"] = true
+    };
+    catalogFields.TemplateInfo.HtmlFieldPrefix = "Catalog";
+    var currentProduct = Model.Products.FirstOrDefault(item => item.Id == Model.Input.ExistingProductId);
     string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
     string BeamLabel(ProductionBeamSlot slot) => slot switch {
         ProductionBeamSlot.Upper => "چلهٔ بالا", ProductionBeamSlot.Lower => "چلهٔ پایین", _ => "چلهٔ تکی"
@@ -40,17 +47,36 @@
         <div asp-validation-summary="All" class="text-danger"></div>
         <fieldset disabled="@(!Model.CanEdit)" class="row g-3">
             <div class="col-md-6">
-                <label asp-for="Input.ExistingProductId" class="form-label">کالای موجود</label>
-                <select asp-for="Input.ExistingProductId" id="production-existing" class="form-select">
-                    <option value="">تعریف کد جدید</option>
-                    @foreach (var product in Model.Products)
+                <label for="production-catalog-search" class="form-label">کالا</label>
+                <div class="d-flex gap-2">
+                    <div class="product-combobox flex-grow-1" id="production-catalog" data-copy-product-combobox>
+                        <input asp-for="Input.ExistingProductId" type="hidden" class="js-copy-product-id" />
+                        <input id="production-catalog-search" type="search" class="form-control js-copy-product-search"
+                               value="@(currentProduct is null ? "" : $"{currentProduct.Code} — {currentProduct.Name}")"
+                               placeholder="جست‌وجوی کد، نام یا گروه کالا" autocomplete="off" role="combobox"
+                               aria-expanded="false" aria-controls="production-catalog-options" readonly="@(Model.Input.DraftProductId.HasValue)" />
+                        @if (!Model.Input.DraftProductId.HasValue)
+                        {
+                            <button class="product-combobox__toggle" type="button" aria-label="نمایش کالاها"></button>
+                        }
+                        <div id="production-catalog-options" class="product-combobox__options">
+                            @if (!Model.Input.DraftProductId.HasValue)
+                            {
+                                @foreach (var product in Model.Products)
+                                {
+                                    <button type="button" class="product-combobox__option" data-product-id="@product.Id"
+                                            data-product-code="@product.Code" data-product-label="@($"{product.Code} — {product.Name}")"
+                                            data-name="@product.Name" data-group="@product.ProductGroupName" data-type="@product.ProductType" data-unit="@product.MeasurementUnit"
+                                            data-product-search="@product.ProductGroupName">@product.Code — @product.Name</button>
+                                }
+                            }
+                        </div>
+                    </div>
+                    @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
                     {
-                        <option value="@product.Id" data-code="@product.Code" data-name="@product.Name"
-                                data-group="@product.ProductGroupName" data-type="@product.ProductType" data-unit="@product.MeasurementUnit">
-                            @product.Code — @product.Name
-                        </option>
+                        <button id="production-new-product" type="button" class="btn btn-outline-primary text-nowrap">تعریف کالای جدید</button>
                     }
-                </select>
+                </div>
             </div>
             <div class="col-md-3"><label asp-for="Input.Code" class="form-label">کد کالا</label><input asp-for="Input.Code" class="form-control" maxlength="80" /></div>
             <div class="col-md-3"><label asp-for="Input.Group" class="form-label">گروه کالا</label><input asp-for="Input.Group" class="form-control" maxlength="150" /></div>
@@ -191,6 +217,40 @@
         </form>
     }
 </div>
+@if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
+{
+    <dialog id="production-catalog-dialog" class="rounded border bg-white p-0 w-100" style="max-width: 32rem" dir="rtl" aria-labelledby="production-catalog-title">
+        <form method="post" asp-page-handler="CreateProduct" id="production-catalog-form" class="p-4" data-no-ajax-post="true">
+            <h2 id="production-catalog-title" class="h5">تعریف کالای جدید</h2>
+            <div class="d-grid gap-3">
+                <partial name="_ProductCatalogIdentity" model="new ProductRecipeInput()" view-data="catalogFields" />
+                <div>
+                    <label for="Catalog_ProductType">نوع محصول</label>
+                    <select id="Catalog_ProductType" name="Catalog.ProductType" class="form-select">
+                        @foreach (var type in ProductTypeCatalog.SaveOptions)
+                        {
+                            <option value="@type.Value" selected="@(type.Value == ProductType.WeavingAndFinishing)">@type.Label</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="Catalog_MeasurementUnit">واحد محصول</label>
+                    <select id="Catalog_MeasurementUnit" name="Catalog.MeasurementUnit" class="form-select">
+                        @foreach (var unit in MeasurementUnitCatalog.Options)
+                        {
+                            <option value="@unit">@unit</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <p class="text-danger mt-2 mb-0" id="production-catalog-error" role="alert"></p>
+            <div class="d-flex gap-2 mt-3">
+                <button type="submit" class="btn btn-primary">ثبت و انتخاب کالا</button>
+                <button type="button" id="production-catalog-cancel" class="btn btn-outline-secondary">انصراف</button>
+            </div>
+        </form>
+    </dialog>
+}
 <template id="production-beam-template">
     <div class="col-12" data-beam><section class="border rounded p-3">
         <h3 class="h6" data-beam-title></h3>

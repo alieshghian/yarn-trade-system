@@ -1,4 +1,4 @@
-﻿// Please see documentation at https://learn.microsoft.com/aspnet/core/client-side/bundling-and-minification
+// Please see documentation at https://learn.microsoft.com/aspnet/core/client-side/bundling-and-minification
 // for details on configuring this project to bundle and minify static web assets.
 
 const parseGroupedInteger = (value) => {
@@ -785,8 +785,8 @@ function bindFactoryPriceInputs(root = document) {
                 const search = combo.querySelector(".js-copy-product-search");
                 const hidden = combo.querySelector(".js-copy-product-id");
                 const toggle = combo.querySelector(".product-combobox__toggle");
-                const options = [...combo.querySelectorAll(".product-combobox__option")];
-                if (!search || !hidden) {
+                const options = () => [...combo.querySelectorAll(".product-combobox__option")];
+                if (!search || !hidden || search.readOnly) {
                     return;
                 }
 
@@ -802,8 +802,8 @@ function bindFactoryPriceInputs(root = document) {
 
                 const filter = () => {
                     const term = search.value;
-                    options.forEach((option) => {
-                        const haystack = `${option.dataset.productCode || ""} ${option.dataset.productLabel || ""}`;
+                    options().forEach((option) => {
+                        const haystack = `${option.dataset.productCode || ""} ${option.dataset.productLabel || ""} ${option.dataset.productSearch || ""}`;
                         option.hidden = !searchMatches(haystack, term);
                     });
                 };
@@ -812,6 +812,7 @@ function bindFactoryPriceInputs(root = document) {
                     hidden.value = option.dataset.productId || "";
                     search.value = option.dataset.productLabel || option.dataset.productCode || "";
                     close();
+                    combo.dispatchEvent(new CustomEvent("catalog-product-selected", { detail: option }));
                 };
 
                 search.addEventListener("focus", () => {
@@ -826,7 +827,7 @@ function bindFactoryPriceInputs(root = document) {
                 search.addEventListener("keydown", (event) => {
                     if (event.key === "Enter") {
                         event.preventDefault();
-                        const firstVisible = options.find((option) => !option.hidden);
+                        const firstVisible = options().find((option) => !option.hidden);
                         if (firstVisible) {
                             choose(firstVisible);
                         }
@@ -841,7 +842,10 @@ function bindFactoryPriceInputs(root = document) {
                     combo.classList.contains("open") ? close() : open();
                     search.focus();
                 });
-                options.forEach((option) => option.addEventListener("click", () => choose(option)));
+                combo.querySelector(".product-combobox__options")?.addEventListener("click", event => {
+                    const option = event.target.closest(".product-combobox__option");
+                    if (option) choose(option);
+                });
                 document.addEventListener("click", (event) => {
                     if (!combo.contains(event.target)) {
                         close();
@@ -1864,7 +1868,9 @@ document.querySelectorAll("[data-copy-product-combobox]").forEach((combo) => {
     const search = combo.querySelector(".js-copy-product-search");
     const hidden = combo.querySelector(".js-copy-product-id");
     const toggle = combo.querySelector(".product-combobox__toggle");
-    const options = [...combo.querySelectorAll(".product-combobox__option")];
+    const options = () => [...combo.querySelectorAll(".product-combobox__option")];
+    if (!search || !hidden || search.readOnly || combo.dataset.copyProductComboboxBound) return;
+    combo.dataset.copyProductComboboxBound = "1";
 
     const open = () => {
         combo.classList.add("open");
@@ -1878,8 +1884,8 @@ document.querySelectorAll("[data-copy-product-combobox]").forEach((combo) => {
 
     const filter = () => {
         const term = search.value;
-        options.forEach((option) => {
-            const haystack = `${option.dataset.productCode || ""} ${option.dataset.productLabel || ""}`;
+        options().forEach((option) => {
+            const haystack = `${option.dataset.productCode || ""} ${option.dataset.productLabel || ""} ${option.dataset.productSearch || ""}`;
             option.hidden = !searchMatches(haystack, term);
         });
     };
@@ -1888,6 +1894,7 @@ document.querySelectorAll("[data-copy-product-combobox]").forEach((combo) => {
         hidden.value = option.dataset.productId || "";
         search.value = option.dataset.productLabel || option.dataset.productCode || "";
         close();
+        combo.dispatchEvent(new CustomEvent("catalog-product-selected", { detail: option }));
     };
 
     search.addEventListener("focus", () => {
@@ -1904,7 +1911,7 @@ document.querySelectorAll("[data-copy-product-combobox]").forEach((combo) => {
     search.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
             event.preventDefault();
-            const firstVisible = options.find((option) => !option.hidden);
+            const firstVisible = options().find((option) => !option.hidden);
             if (firstVisible) {
                 choose(firstVisible);
             }
@@ -1921,8 +1928,9 @@ document.querySelectorAll("[data-copy-product-combobox]").forEach((combo) => {
         search.focus();
     });
 
-    options.forEach((option) => {
-        option.addEventListener("click", () => choose(option));
+    combo.querySelector(".product-combobox__options")?.addEventListener("click", event => {
+        const option = event.target.closest(".product-combobox__option");
+        if (option) choose(option);
     });
 
     document.addEventListener("click", (event) => {

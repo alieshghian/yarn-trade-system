@@ -138,17 +138,64 @@
         }
     });
 
-    const existing = document.querySelector("#production-existing");
-    existing.addEventListener("change", () => {
-        const item = existing.selectedOptions[0];
-        if (!item?.value) return;
+    const catalog = document.querySelector("#production-catalog");
+    catalog.addEventListener("catalog-product-selected", event => {
+        const item = event.detail;
         const fields = { Code: "code", Description: "name", Group: "group", ProductType: "type", Unit: "unit" };
         Object.entries(fields).forEach(([field, key]) => {
             const input = form.elements.namedItem("Input." + field);
-            if (input && item.dataset[key] && (!(input instanceof HTMLSelectElement) ||
-                [...input.options].some(option => option.value === item.dataset[key]))) input.value = item.dataset[key];
+            const value = key === "code" ? item.dataset.productCode : item.dataset[key];
+            if (input && (!(input instanceof HTMLSelectElement) ||
+                [...input.options].some(option => option.value === value))) input.value = value || "";
         });
+        schedule();
     });
+    const dialog = document.querySelector("#production-catalog-dialog");
+    if (dialog) {
+        const productForm = document.querySelector("#production-catalog-form");
+        const error = document.querySelector("#production-catalog-error");
+        document.querySelector("#production-new-product").addEventListener("click", () => {
+            error.textContent = "";
+            dialog.showModal();
+            productForm.elements.namedItem("Catalog.Code").focus();
+        });
+        document.querySelector("#production-catalog-cancel").addEventListener("click", () => dialog.close());
+        productForm.addEventListener("submit", async event => {
+            event.preventDefault();
+            const submit = productForm.querySelector("button[type=submit]");
+            if (submit.disabled) return;
+            submit.disabled = true;
+            error.textContent = "";
+            try {
+                const response = await fetch(productForm.action, {
+                    method: "POST", body: new FormData(productForm), headers: { "X-Requested-With": "XMLHttpRequest" }
+                });
+                if (!response.headers.get("content-type")?.includes("application/json")) throw new Error();
+                const data = await response.json();
+                if (!response.ok) {
+                    error.textContent = data.error || "ثبت کالا انجام نشد.";
+                    return;
+                }
+                const option = document.createElement("button");
+                option.type = "button";
+                option.className = "product-combobox__option";
+                const label = data.code + " — " + data.name;
+                Object.assign(option.dataset, {
+                    productId: data.id, productCode: data.code, productLabel: label,
+                    name: data.name, group: data.group, type: data.type, unit: data.unit, productSearch: data.group
+                });
+                option.textContent = label;
+                catalog.querySelector(".product-combobox__options").prepend(option);
+                option.click();
+                productForm.reset();
+                dialog.close();
+            } catch {
+                error.textContent = "ثبت کالا تأیید نشد. فهرست کالا را بررسی کنید.";
+            } finally {
+                submit.disabled = false;
+            }
+        }, true);
+    }
     form.addEventListener("input", schedule);
     form.addEventListener("change", schedule);
     form.addEventListener("submit", reindex);

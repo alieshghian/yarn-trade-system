@@ -2,6 +2,11 @@
 @model AnalysesModel
 @{
     ViewData["Title"] = "آنالیز محصولات";
+    var catalogFields = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
+    {
+        ["CatalogGroups"] = Model.ProductGroups
+    };
+    catalogFields.TemplateInfo.HtmlFieldPrefix = "Input";
 }
 
 <section class="page-heading">
@@ -83,29 +88,7 @@
                 <input type="hidden" name="Query" value="@Model.Query" />
                 <fieldset class="product-fields-fieldset" disabled="@(!Model.IsProductFormEditable)">
 
-                <div>
-                    <label asp-for="Input.Code">کد محصول</label>
-                    <input asp-for="Input.Code" class="form-control" />
-                    <span asp-validation-for="Input.Code" class="analysis-validation-tooltip product-field-validation"></span>
-                </div>
-
-                <div>
-                    <label asp-for="Input.Name">نام محصول</label>
-                    <input asp-for="Input.Name" class="form-control" />
-                    <span asp-validation-for="Input.Name" class="analysis-validation-tooltip product-field-validation"></span>
-                </div>
-
-                <div>
-                    <label asp-for="Input.ProductGroupName">دسته‌بندی فرعی (اختیاری)</label>
-                    <select asp-for="Input.ProductGroupName" class="form-select">
-                        <option value="">انتخاب کنید</option>
-                        @foreach (var group in Model.ProductGroups)
-                        {
-                            <option value="@group">@group</option>
-                        }
-                    </select>
-                    <span asp-validation-for="Input.ProductGroupName" class="analysis-validation-tooltip product-field-validation"></span>
-                </div>
+                <partial name="_ProductCatalogIdentity" model="Model.Input" view-data="catalogFields" />
 
                 <div class="product-image-field">
                     <label asp-for="ProductImage">تصویر محصول</label>

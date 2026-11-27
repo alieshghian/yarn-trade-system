@@ -6,7 +6,7 @@ using TextilePricingApp.Services;
 namespace TextilePricingApp.Pages;
 
 public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAnalysisRepository production,
-    AnalysisRepository products, PageAccessService access) : PageModel
+    AnalysisRepository products, ProductGroupRepository groups, PageAccessService access) : PageModel
 {
     [BindProperty]
     public ProductionAnalysisInput Input { get; set; } = new();
@@ -15,6 +15,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public IReadOnlyList<ProductionDraft> Drafts { get; private set; } = [];
     public IReadOnlyDictionary<int, ProductionYarn> Yarns { get; private set; } = new Dictionary<int, ProductionYarn>();
     public ProductionEstimate? Estimate { get; private set; }
+    public IReadOnlyList<string> ProductGroups { get; private set; } = [];
     public bool CanEdit => access.CanEdit("ProductionAnalysis");
     public bool CanReviewYarns => access.CanView("ProductionYarns");
     private bool Enabled => config.GetValue<bool>("Features:ProductionAnalysis");
@@ -52,6 +53,40 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         return Page();
     }
 
+    public IActionResult OnPostCreateProduct([Bind(Prefix = "Catalog")] ProductRecipeInput input)
+    {
+        if (!Enabled) return NotFound();
+        if (!CanEdit) return Forbid();
+
+        var code = input.Code?.Trim() ?? "";
+        var name = input.Name?.Trim() ?? "";
+        var group = groups.GetAll().FirstOrDefault(row =>
+            string.Equals(row.Name, input.ProductGroupName?.Trim(), StringComparison.CurrentCultureIgnoreCase));
+        if (code.Length is 0 or > 80 || name.Length is 0 or > 250 || group is null ||
+            ModelState["Catalog.ProductType"]?.Errors.Count > 0 || !ProductTypeCatalog.CanSave(input.ProductType) || !MeasurementUnitCatalog.IsValid(input.MeasurementUnit))
+        {
+            return BadRequest(new { error = "کد، نام، گروه، نوع و واحد معتبر کالا را وارد کنید." });
+        }
+
+        // Only register identity and catalog fields here. The technical draft is stored separately.
+        // Opening the draft catalog also ensures its migration has run before the uniqueness check.
+        production.Drafts();
+        var id = products.Save(new ProductRecipeInput
+        {
+            Code = code, Name = name, ProductGroupName = group.Name, ProductType = input.ProductType,
+            MeasurementUnit = input.MeasurementUnit
+        }, requireUniqueCatalogCode: true);
+        if (id == 0)
+        {
+            return new JsonResult(new { error = "این کد قبلاً ثبت یا در پیش‌نویس رزرو شده است. کالا یا پیش‌نویس موجود را انتخاب کنید." })
+            {
+                StatusCode = StatusCodes.Status409Conflict
+            };
+        }
+
+        return new JsonResult(new { id, code, name, group = group.Name, type = input.ProductType.ToString(), unit = input.MeasurementUnit });
+    }
+
     public IActionResult OnPostPreview()
     {
         if (!Enabled)
@@ -83,6 +118,11 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         if (!CanEdit)
         {
             return Forbid();
+        }
+
+        if (!Input.ExistingProductId.HasValue && !Input.DraftProductId.HasValue)
+        {
+            ModelState.AddModelError("Input.ExistingProductId", "کالا را انتخاب کنید یا با دکمهٔ «تعریف کالای جدید» در فهرست ثبت کنید.");
         }
 
         if (ModelState.IsValid)
@@ -129,6 +169,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     private void LoadChoices()
     {
         Products = products.GetAll();
+        ProductGroups = groups.GetAll().Select(group => group.Name).ToList();
         Drafts = production.Drafts();
         Yarns = production.Yarns();
     }

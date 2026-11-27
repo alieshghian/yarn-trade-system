@@ -1,0 +1,26 @@
+@model TextilePricingApp.Models.ProductRecipeInput
+@{
+    var groups = (IReadOnlyList<string>?)ViewData["CatalogGroups"] ?? [];
+    var requiresGroup = ViewData["CatalogGroupRequired"] is true;
+}
+<div>
+    <label asp-for="Code">کد محصول</label>
+    <input asp-for="Code" class="form-control" maxlength="@(requiresGroup ? "80" : null)" required="@requiresGroup" />
+    <span asp-validation-for="Code" class="analysis-validation-tooltip product-field-validation"></span>
+</div>
+<div>
+    <label asp-for="Name">نام محصول</label>
+    <input asp-for="Name" class="form-control" maxlength="@(requiresGroup ? "250" : null)" required="@requiresGroup" />
+    <span asp-validation-for="Name" class="analysis-validation-tooltip product-field-validation"></span>
+</div>
+<div>
+    <label asp-for="ProductGroupName">@(requiresGroup ? "گروه محصول" : "دسته‌بندی فرعی (اختیاری)")</label>
+    <select asp-for="ProductGroupName" class="form-select" required="@requiresGroup">
+        <option value="">انتخاب کنید</option>
+        @foreach (var group in groups)
+        {
+            <option value="@group">@group</option>
+        }
+    </select>
+    <span asp-validation-for="ProductGroupName" class="analysis-validation-tooltip product-field-validation"></span>
+</div>

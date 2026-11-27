@@ -226,7 +226,7 @@ public sealed class AnalysisRepository
         return groups;
     }
 
-    public int Save(ProductRecipeInput input)
+    public int Save(ProductRecipeInput input, bool requireUniqueCatalogCode = false)
     {
         EnsureInitialized();
         var old = input.Id > 0 ? GetById(input.Id) : null;
@@ -272,11 +272,20 @@ public sealed class AnalysisRepository
 
         command.CommandText = """
             INSERT INTO ProductRecipes (Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, ProductStatus, MeasurementUnit, LaminationOrigin, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, BrushingMode, FinishingType, ContainerMeters, ProductPurchasePrice)
-            VALUES ($code, $name, $productGroupName, $imagePath, $profitCategoryName, $wasteCategoryName, $productType, $productStatus, $measurementUnit, $laminationOrigin, $warpDensity, $weftDensity, $weftCount, $dyeType, $layerType, $chainType, $gramPerMeter, $faceGramPerMeter, $liningGramPerMeter, $brushingMode, $finishingType, $containerMeters, $productPurchasePrice);
-            SELECT last_insert_rowid();
-        """;
+            SELECT $code, $name, $productGroupName, $imagePath, $profitCategoryName, $wasteCategoryName, $productType, $productStatus, $measurementUnit, $laminationOrigin, $warpDensity, $weftDensity, $weftCount, $dyeType, $layerType, $chainType, $gramPerMeter, $faceGramPerMeter, $liningGramPerMeter, $brushingMode, $finishingType, $containerMeters, $productPurchasePrice
+            """;
+        if (requireUniqueCatalogCode)
+        {
+            command.CommandText += """
+
+                WHERE NOT EXISTS (SELECT 1 FROM ProductRecipes WHERE Code = $code COLLATE NOCASE)
+                  AND NOT EXISTS (SELECT 1 FROM ProductionProducts WHERE Code = $code)
+                """;
+        }
+        command.CommandText += "; SELECT CASE WHEN changes() = 1 THEN last_insert_rowid() ELSE 0 END;";
         AddRecipeParameters(command, input);
         var id = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        if (id == 0) return 0;
         _auditLogs.AddMany(BuildRecipeLogs(null, GetById(id), "ثبت"));
         return id;
     }
