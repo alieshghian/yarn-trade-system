@@ -4,6 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Frontend/LaboratoryGrid/node_modules/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(LicenseFreeBuild)' == 'true'">
@@ -24,10 +25,19 @@
     <Compile Remove="Tools\**\*.cs" />
     <Content Include="RubikaBridge\**\*" Exclude="RubikaBridge\**\__pycache__\**;RubikaBridge\**\*.pyc" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Remove="Tools\**\*" />
+    <Content Remove="Frontend\**\*;wwwroot\laboratory-grid\**\*" />
     <None Remove="Tools\**\*" />
     <Content Remove="artifacts\**\*;publish\**\*;release\**\*;App_Data\**\*;output\**\*;tmp\**\*" />
     <None Remove="artifacts\**\*;publish\**\*;release\**\*;App_Data\**\*;output\**\*;tmp\**\*" />
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
+
+  <Target Name="BuildLaboratoryGrid" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec WorkingDirectory="Frontend/LaboratoryGrid" Command="npm ci --no-audit --no-fund" Condition="!Exists('Frontend/LaboratoryGrid/node_modules/vite/package.json')" />
+    <Exec WorkingDirectory="Frontend/LaboratoryGrid" Command="npm run build" />
+    <ItemGroup>
+      <Content Include="wwwroot\laboratory-grid\**\*" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
 </Project>

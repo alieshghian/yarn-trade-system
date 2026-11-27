@@ -4795,9 +4795,8 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .production-lookup-actions button { border: 1px solid #d5e7e2; border-radius: 8px; padding: 6px 10px; background: #e7f2ef; color: #285950; font-weight: 700; }
 .production-lookup-actions button:last-child { background: #fff; }
 .production-lookup-actions kbd, #production-catalog-cancel kbd { background: transparent; color: inherit; }
-#production-catalog-dialog { width: min(45rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); }
-.production-catalog-grid { max-height: 12rem; overflow: auto; }
-.production-catalog-grid thead { position: sticky; top: 0; }
+#production-catalog-dialog { width: min(52rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); }
+.production-catalog-grid .base-grid-boundary:not(.is-expanded) .base-grid-table-wrap { max-height: 15rem; }
 @media (max-width: 850px) {
     .assignment-workspace { grid-template-columns: 1fr; }
     .assignment-list { max-height: 40vh; }

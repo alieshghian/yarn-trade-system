@@ -12,6 +12,8 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     public ProductionAnalysisInput Input { get; set; } = new();
 
     public IReadOnlyList<ProductRecipe> Products { get; private set; } = [];
+    public IReadOnlyList<ProductTypeOption> ProductTypes { get; } = ProductTypeCatalog.SaveOptions
+        .Where(option => option.Value != ProductType.Commercial).ToArray();
     public IReadOnlyList<ProductionDraft> Drafts { get; private set; } = [];
     public IReadOnlyDictionary<int, ProductionYarn> Yarns { get; private set; } = new Dictionary<int, ProductionYarn>();
     public ProductionEstimate? Estimate { get; private set; }
@@ -57,6 +59,10 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
     {
         if (!Enabled) return NotFound();
         if (!CanEdit) return Forbid();
+        if (input.ProductType == ProductType.Commercial)
+        {
+            return BadRequest(new { error = ProductionAnalysisRepository.CommercialProductMessage });
+        }
 
         var code = input.Code?.Trim() ?? "";
         var name = input.Name?.Trim() ?? "";
@@ -98,6 +104,17 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         {
             return Forbid();
         }
+
+        if (Input.ProductType == ProductType.Commercial ||
+            Input.ExistingProductId is int productId && products.GetById(productId)?.ProductType == ProductType.Commercial)
+        {
+            return new JsonResult(new { estimate = (ProductionEstimate?)null, errors = new Dictionary<string, string>
+            {
+                ["Input.ProductType"] = ProductionAnalysisRepository.CommercialProductMessage
+            } });
+        }
+
+        if (Input.DraftProductId is int draftId && production.Load(draftId) is null) return NotFound();
 
         var result = ProductionEstimator.Calculate(Input, production.Yarns());
         var errors = result.Errors.ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -168,7 +185,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
 
     private void LoadChoices()
     {
-        Products = products.GetAll();
+        Products = products.GetAll().Where(product => product.ProductType != ProductType.Commercial).ToArray();
         ProductGroups = groups.GetAll().Select(group => group.Name).ToList();
         Drafts = production.Drafts();
         Yarns = production.Yarns();

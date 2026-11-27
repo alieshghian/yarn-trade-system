@@ -283,39 +283,47 @@
         const error = document.querySelector("#production-catalog-error");
         const grid = document.querySelector("#production-catalog-grid");
         const submit = productForm.querySelector("button[type=submit]");
+        const columns = [
+            { id: "code", label: "کد", width: 125, type: "text", value: row => row.option.dataset.productCode },
+            { id: "name", label: "نام کالا", width: 260, type: "text", value: row => row.option.dataset.name },
+            { id: "group", label: "گروه", width: 160, type: "text", value: row => row.option.dataset.group },
+            { id: "choose", label: "انتخاب", width: 90, type: "text", value: () => "" }
+        ];
+        let catalogGrid;
+        let gridInitialization;
+        let gridReset = 0;
+        let gridSelection = null;
 
-        function addRow(option, isNew = false) {
-            const row = document.createElement("tr");
-            [option.dataset.productCode, option.dataset.name, option.dataset.group].forEach(value => {
-                row.insertCell().textContent = value;
-            });
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "btn btn-sm btn-outline-primary";
-            button.textContent = "انتخاب";
-            button.addEventListener("click", () => {
-                if (submit.disabled) return;
-                dialog.close();
-                choose(option);
-            });
-            row.insertCell().append(button);
-            if (isNew) {
-                row.classList.add("table-success");
-                grid.prepend(row);
-                button.focus();
-            } else {
-                grid.append(row);
-            }
+        function renderGrid() {
+            const rows = options().map(option => ({ id: option.dataset.productId, option }));
+            catalogGrid?.render(rows, gridSelection, gridReset);
         }
 
-        function openDialog() {
+        async function openDialog() {
             if (dialog.open) return;
             close(false);
             error.textContent = "";
-            grid.replaceChildren();
-            options().forEach(option => addRow(option));
+            gridSelection = selected.value || null;
             dialog.showModal();
             productForm.elements.namedItem("Catalog.Code").focus();
+            if (!catalogGrid) grid.textContent = "در حال بارگذاری فهرست کالاها…";
+            try {
+                gridInitialization ??= import(document.querySelector("#production-grid-module").src);
+                const { mountLaboratoryGrid } = await gridInitialization;
+                if (!dialog.open) return;
+                if (!catalogGrid) {
+                    grid.textContent = "";
+                    catalogGrid = mountLaboratoryGrid(grid, columns, row => row.id, row => {
+                        if (submit.disabled) return;
+                        dialog.close();
+                        choose(row.option);
+                    });
+                }
+                renderGrid();
+            } catch {
+                gridInitialization = undefined;
+                grid.textContent = "بارگذاری فهرست کالاها انجام نشد.";
+            }
         }
 
         document.querySelector("#production-new-product").addEventListener("click", openDialog);
@@ -363,7 +371,9 @@
                 option.append(label, check);
                 results.prepend(option);
                 productForm.reset();
-                addRow(option, true);
+                gridSelection = option.dataset.productId;
+                gridReset++;
+                renderGrid();
             } catch {
                 error.textContent = "ثبت کالا تأیید نشد. فهرست کالا را بررسی کنید.";
             } finally {

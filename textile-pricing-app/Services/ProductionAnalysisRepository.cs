@@ -9,16 +9,24 @@ public sealed class ProductionAnalysisRepository(
     IWebHostEnvironment environment, AnalysisRepository legacy, MaterialRepository materials)
 {
     private const int SchemaVersion = 1;
+    public const string CommercialProductMessage = "پارچهٔ بازرگانی در مسیر فروش و بازرگانی ثبت و بررسی می‌شود.";
+    private const string ProductionDraftFilter = """
+        COALESCE(trim(r.ProductType), '') <> $commercialType
+        AND COALESCE(json_extract(v.InputJson, '$.ProductType'), -1) <> $commercialValue
+        """;
     private readonly string _database = Path.Combine(environment.ContentRootPath, "App_Data", "pricing.db");
 
     public IReadOnlyList<ProductionDraft> Drafts()
     {
         using var db = Open();
-        using var command = Command(db, null, """
-            SELECT p.Id, p.Code, MAX(v.Version)
+        using var command = Command(db, null, $"""
+            SELECT p.Id, p.Code, v.Version
             FROM ProductionProducts p JOIN ProductionAnalysisVersions v ON v.ProductId=p.Id
-            GROUP BY p.Id ORDER BY p.Code
-            """);
+            LEFT JOIN ProductRecipes r ON r.Id=p.LegacyRecipeId
+            WHERE v.Version=(SELECT MAX(latest.Version) FROM ProductionAnalysisVersions latest WHERE latest.ProductId=p.Id)
+                AND {ProductionDraftFilter}
+            ORDER BY p.Code
+            """, ("$commercialType", ProductTypeCatalog.ToStorage(ProductType.Commercial)), ("$commercialValue", (int)ProductType.Commercial));
         using var reader = command.ExecuteReader();
         var rows = new List<ProductionDraft>();
         while (reader.Read())
@@ -32,10 +40,13 @@ public sealed class ProductionAnalysisRepository(
     public ProductionAnalysisInput? Load(int id)
     {
         using var db = Open();
-        using var command = Command(db, null, """
-            SELECT Version, InputJson FROM ProductionAnalysisVersions
-            WHERE ProductId=$id ORDER BY Version DESC LIMIT 1
-            """, ("$id", id));
+        using var command = Command(db, null, $"""
+            SELECT v.Version, v.InputJson FROM ProductionProducts p
+            JOIN ProductionAnalysisVersions v ON v.ProductId=p.Id
+            LEFT JOIN ProductRecipes r ON r.Id=p.LegacyRecipeId
+            WHERE p.Id=$id AND v.Version=(SELECT MAX(latest.Version) FROM ProductionAnalysisVersions latest WHERE latest.ProductId=p.Id)
+                AND {ProductionDraftFilter}
+            """, ("$id", id), ("$commercialType", ProductTypeCatalog.ToStorage(ProductType.Commercial)), ("$commercialValue", (int)ProductType.Commercial));
         using var reader = command.ExecuteReader();
         if (!reader.Read())
         {
@@ -129,6 +140,16 @@ public sealed class ProductionAnalysisRepository(
         if (input.ExistingProductId.HasValue && selected is null)
         {
             throw new ArgumentException("کالای موجود پیدا نشد.");
+        }
+
+        if (input.ProductType == ProductType.Commercial || selected?.ProductType == ProductType.Commercial)
+        {
+            throw new ArgumentException(CommercialProductMessage);
+        }
+
+        if (input.DraftProductId is int draftId && Load(draftId) is null)
+        {
+            throw new ArgumentException("پیش‌نویس در کارتابل تولید در دسترس نیست.");
         }
 
         input.Code = (selected?.Code ?? input.Code ?? "").Trim();

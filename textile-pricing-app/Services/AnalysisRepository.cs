@@ -1193,6 +1193,7 @@ public sealed class AnalysisRepository
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "کد محصول", oldRecipe?.Code, newRecipe?.Code, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "نام محصول", oldRecipe?.Name, newRecipe?.Name, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "گروه محصول", oldRecipe?.ProductGroupName, newRecipe?.ProductGroupName, operation, "Text", "Analyses"),
+            AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "نوع محصول", oldRecipe is null ? null : ProductTypeCatalog.Label(oldRecipe.ProductType), newRecipe is null ? null : ProductTypeCatalog.Label(newRecipe.ProductType), operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "تصویر محصول", oldRecipe?.ImagePath, newRecipe?.ImagePath, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "چله", oldRecipe?.ChainType, newRecipe?.ChainType, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "وضعیت کالا", oldRecipe is null ? null : StoreProductStatus(oldRecipe.ProductStatus), newRecipe is null ? null : StoreProductStatus(newRecipe.ProductStatus), operation, "Text", "Analyses"),

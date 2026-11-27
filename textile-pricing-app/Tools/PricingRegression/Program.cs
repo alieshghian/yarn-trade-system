@@ -247,7 +247,74 @@ Run("production migration idempotency, yarn review and draft isolation from lega
     Equal(legacyPrice, db.Pricing.Calculate("P1-LEGACY").Summary.CashFinal);
 });
 
-Console.WriteLine("All seven phase-zero and two phase-one regressions passed.");
+Run("commercial fabric is excluded from production even when its posted type is changed", db =>
+{
+    var commercialId = db.Analysis.Save(new()
+    {
+        Code = "P1-COMMERCIAL", Name = "Commercial fabric", ProductType = ProductType.Commercial
+    });
+    var draft = SampleProduction(1, 1);
+    draft.ExistingProductId = commercialId;
+    Equal(ProductType.WeavingAndFinishing, draft.ProductType);
+    ExpectCommercialRejection(draft);
+
+    var manufacturedId = db.Analysis.Save(new()
+    {
+        Code = "P1-MANUFACTURED", Name = "Manufactured fabric", ProductType = ProductType.WeavingAndFinishing
+    });
+    draft.ExistingProductId = manufacturedId;
+    draft.ProductType = ProductType.Commercial;
+    ExpectCommercialRejection(draft);
+    Equal(0, db.Production.Drafts().Count);
+
+    draft.ProductType = ProductType.WeavingAndFinishing;
+    var draftId = db.Production.Save(draft, 1);
+    Equal(draftId, db.Production.Drafts().Single().Id);
+    var saved = db.Production.Load(draftId)!;
+
+    db.Analysis.Save(new()
+    {
+        Id = manufacturedId, Code = "P1-MANUFACTURED", Name = "Manufactured fabric", ProductType = ProductType.Commercial
+    });
+    Equal(0, db.Production.Drafts().Count);
+    Equal(true, db.Production.Load(draftId) is null);
+    ExpectCommercialRejection(saved);
+    Equal(ProductType.Commercial, db.Analysis.GetById(commercialId)!.ProductType);
+
+    void ExpectCommercialRejection(ProductionAnalysisInput input)
+    {
+        try
+        {
+            db.Production.Save(input, 1);
+        }
+        catch (ArgumentException error) when (error.Message == ProductionAnalysisRepository.CommercialProductMessage)
+        {
+            return;
+        }
+        throw new Exception("A commercial fabric was accepted in production.");
+    }
+});
+
+Run("the existing product editor retains a before-and-after log of a change to laminated fabric", db =>
+{
+    var recipe = new ProductRecipeInput
+    {
+        Code = "P1-LAMINATION", Name = "Face fabric", ProductType = ProductType.WeavingAndFinishing
+    };
+    recipe.Id = db.Analysis.Save(recipe);
+    recipe.ProductType = ProductType.Laminated;
+    recipe.FaceGramPerMeter = 160;
+    recipe.LiningGramPerMeter = 80;
+    db.Analysis.Save(recipe);
+    db.Analysis.Save(recipe);
+
+    var change = db.Audit.Get(new() { EntityName = recipe.Code, FieldName = "نوع محصول", Operation = "ویرایش" }).Single();
+    Equal("بافت و تکمیل", change.OldValue);
+    Equal("لمینتی", change.NewValue);
+    Equal(recipe.Code, db.Analysis.GetById(recipe.Id)!.Code);
+});
+
+Console.WriteLine("All seven phase-zero and four phase-one regressions passed.");
 
 static ProductionAnalysisInput SampleProduction(int yarnA, int yarnB) => new()
 {
@@ -307,7 +374,7 @@ sealed class PricingFixture : IDisposable
             Args = [],
             ContentRootPath = _root.FullName
         }).Environment;
-        var audit = new AuditLogRepository(environment);
+        var audit = Audit = new AuditLogRepository(environment);
         Materials = new MaterialRepository(environment, audit);
         Analysis = new AnalysisRepository(environment, audit, Materials);
         Production = new ProductionAnalysisRepository(environment, Analysis, Materials);
@@ -323,6 +390,7 @@ sealed class PricingFixture : IDisposable
     }
 
     public AnalysisRepository Analysis { get; }
+    public AuditLogRepository Audit { get; }
     public ProductionAnalysisRepository Production { get; }
     public MaterialRepository Materials { get; }
     public SettingsRepository Settings { get; }

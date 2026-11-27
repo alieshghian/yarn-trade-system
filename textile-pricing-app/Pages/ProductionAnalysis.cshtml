@@ -97,7 +97,7 @@
             <div class="col-md-3">
                 <label asp-for="Input.ProductType" class="form-label">نوع کالا</label>
                 <select asp-for="Input.ProductType" class="form-select">
-                    @foreach (var type in ProductTypeCatalog.SaveOptions)
+                    @foreach (var type in Model.ProductTypes)
                     {
                         <option value="@type.Value">@type.Label</option>
                     }
@@ -232,7 +232,7 @@
 </div>
 @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
 {
-    <dialog id="production-catalog-dialog" class="rounded border bg-white p-0" dir="rtl" aria-labelledby="production-catalog-title">
+    <dialog id="production-catalog-dialog" class="pricing-laboratory-grid rounded border bg-white p-0" dir="rtl" aria-modal="true" aria-labelledby="production-catalog-title">
         <form method="post" asp-page-handler="CreateProduct" id="production-catalog-form" class="p-4" data-no-ajax-post="true">
             <h2 id="production-catalog-title" class="h5">تعریف کالای جدید</h2>
             <div class="d-grid gap-3">
@@ -240,7 +240,7 @@
                 <div>
                     <label for="Catalog_ProductType">نوع محصول</label>
                     <select id="Catalog_ProductType" name="Catalog.ProductType" class="form-select">
-                        @foreach (var type in ProductTypeCatalog.SaveOptions)
+                        @foreach (var type in Model.ProductTypes)
                         {
                             <option value="@type.Value" selected="@(type.Value == ProductType.WeavingAndFinishing)">@type.Label</option>
                         }
@@ -261,13 +261,7 @@
                 <button type="submit" class="btn btn-primary">ثبت کالا</button>
                 <button type="button" id="production-catalog-cancel" class="btn btn-outline-secondary">انصراف <kbd>Esc</kbd></button>
             </div>
-            <h3 id="production-catalog-grid-title" class="h6 mt-4">فهرست کالاها</h3>
-            <div class="production-catalog-grid" tabindex="0" role="region" aria-labelledby="production-catalog-grid-title">
-                <table class="table table-sm mb-0">
-                    <thead><tr><th scope="col">کد</th><th scope="col">نام کالا</th><th scope="col">گروه</th><th scope="col">انتخاب</th></tr></thead>
-                    <tbody id="production-catalog-grid"></tbody>
-                </table>
-            </div>
+            <div id="production-catalog-grid" class="production-catalog-grid mt-3" data-enter-submit data-form-scope></div>
         </form>
     </dialog>
 }
@@ -308,5 +302,7 @@
     </div>
 </template>
 @section Scripts {
+    <link rel="stylesheet" href="~/laboratory-grid/pricing-grid.css" asp-append-version="true" />
+    <script id="production-grid-module" src="~/laboratory-grid/pricing-grid.js" asp-append-version="true" type="module"></script>
     <script src="~/js/production-analysis.js" asp-append-version="true" defer></script>
 }
