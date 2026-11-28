@@ -10,10 +10,11 @@ public sealed partial class YarnPurchasePhaseOneController
 {
     private IQueryable<FreightCargo> FreightCargoRows(Guid invoiceId) => db.Database.SqlQuery<FreightCargo>($"""
         SELECT a.Id, a.RowVersion, a.ShipmentContainerId AS ContainerId, i.PurchaseInvoiceId AS InvoiceId,
-            i.OriginalDescription AS Goods, a.CommercialCbm AS Cbm, a.NetWeightKg,
+            p.InternalNumber AS InvoiceNumber, p.Status AS InvoiceStatus, i.OriginalDescription AS Goods, a.CommercialCbm AS Cbm, a.NetWeightKg,
             s.PercentOfFreight, s.OriginalAmount, s.BookedUsd, s.Cbm AS PreviousCbm, s.NetWeightKg AS PreviousNetWeight
         FROM dbo.YarnPurchaseCargoAllocations a
         JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
+        JOIN dbo.PurchaseInvoices p ON p.Id = i.PurchaseInvoiceId
         LEFT JOIN dbo.YarnPurchaseContainerFreightShares s ON s.AllocationId = a.Id
         WHERE a.Status = 'Allocated' AND EXISTS (
             SELECT 1 FROM dbo.YarnPurchaseCargoAllocations candidate
@@ -39,10 +40,11 @@ public sealed partial class YarnPurchasePhaseOneController
                 Amount = Exact(container.Amount), container.Currency, TotalCbm = Exact(cargo.Sum(row => row.Cbm)),
                 TotalWeight = Exact(cargo.Sum(row => row.NetWeightKg)),
                 Shared = cargo.Any(row => row.InvoiceId != invoiceId),
+                Frozen = container.BookedUsd.HasValue || cargo.Any(row => row.InvoiceStatus != (int)DocumentStatus.Draft),
                 ReconfirmationRequired = container.Amount.HasValue && cargo.Any(row => row.PreviousCbm != row.Cbm || row.PreviousNetWeight != row.NetWeightKg),
-                Items = cargo.Where(row => row.InvoiceId == invoiceId).Select(row => new
+                Items = cargo.Select(row => new
                 {
-                    row.Id, row.RowVersion, row.Goods, Cbm = Exact(row.Cbm), Weight = Exact(row.NetWeightKg),
+                    row.Id, row.RowVersion, row.Goods, row.InvoiceNumber, Cbm = Exact(row.Cbm), Weight = Exact(row.NetWeightKg),
                     Percent = Exact(row.PercentOfFreight), Amount = Exact(row.OriginalAmount), Usd = Exact(row.BookedUsd),
                     UsdPerKg = row.BookedUsd.HasValue ? Exact(row.BookedUsd / row.NetWeightKg) : null,
                     SuggestedPercent = suggested is null ? null : Exact(suggested[row.Id].Percent)
@@ -92,8 +94,8 @@ public sealed partial class YarnPurchasePhaseOneController
             if (container.Currency is not null and not Currency.USD)
                 return Conflict(new { code = "HISTORICAL_FREIGHT_CURRENCY_LOCKED" });
             var cargo = rows[input.ContainerId].ToArray();
-            if (cargo.Any(row => row.InvoiceId != invoiceId) || container.InvoiceId is Guid owner && owner != invoiceId)
-                return Conflict(new { code = "SHARED_CONTAINER_FREIGHT_REQUIRES_JOINT_ALLOCATION" });
+            if (container.BookedUsd.HasValue || cargo.Any(row => row.InvoiceStatus != (int)DocumentStatus.Draft))
+                return Conflict(new { code = "CONTAINER_FREIGHT_FINALIZED" });
             if (!(container.RowVersion ?? []).SequenceEqual(input.RowVersion ?? []))
                 return Conflict(new { code = "CONCURRENCY_CONFLICT" });
             if (input.Rows.Any(row => row is null || row.RowVersion is not { Length: 8 })
@@ -136,15 +138,20 @@ public sealed partial class YarnPurchasePhaseOneController
     public sealed record FreightCargoShareInput(Guid Id, byte[] RowVersion, decimal? Percent);
 
     private IQueryable<StoredFreightShare> StoredFreightShares(Guid invoiceId) => db.Database.SqlQuery<StoredFreightShare>($"""
-        SELECT s.ContainerId, s.AllocationId, s.Cbm, s.NetWeightKg, s.OriginalAmount
+        SELECT s.ContainerId, s.AllocationId, i.PurchaseInvoiceId AS InvoiceId, s.Cbm, s.NetWeightKg, s.OriginalAmount
         FROM dbo.YarnPurchaseContainerFreightShares s
-        JOIN dbo.YarnPurchaseContainerFreight f ON f.ContainerId = s.ContainerId WHERE f.InvoiceId = {invoiceId}
+        JOIN dbo.YarnPurchaseCargoAllocations a ON a.Id = s.AllocationId
+        JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
+        WHERE EXISTS (SELECT 1 FROM dbo.YarnPurchaseCargoAllocations adjacent
+            JOIN dbo.PurchaseInvoiceItems line ON line.Id = adjacent.PurchaseInvoiceItemId
+            WHERE adjacent.ShipmentContainerId = s.ContainerId AND line.PurchaseInvoiceId = {invoiceId})
         """);
 
     private sealed class StoredFreightShare
     {
         public Guid ContainerId { get; set; }
         public Guid AllocationId { get; set; }
+        public Guid InvoiceId { get; set; }
         public decimal Cbm { get; set; }
         public decimal NetWeightKg { get; set; }
         public decimal OriginalAmount { get; set; }
@@ -155,6 +162,8 @@ public sealed partial class YarnPurchasePhaseOneController
         public Guid Id { get; set; }
         public Guid ContainerId { get; set; }
         public Guid InvoiceId { get; set; }
+        public string InvoiceNumber { get; set; } = "";
+        public int InvoiceStatus { get; set; }
         public byte[] RowVersion { get; set; } = [];
         public string Goods { get; set; } = "";
         public decimal Cbm { get; set; }

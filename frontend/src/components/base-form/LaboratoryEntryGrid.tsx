@@ -8,6 +8,7 @@ import type { FormSchemaTable } from './formSchema'
 import { printTabularDocument, type PrintedField } from './printTabularDocument'
 import { purchaseInvoiceCurrency } from './purchaseInvoiceCurrency'
 import { BillRosterDisplay, BillRosterEditor, ShipmentContainerDetails } from './InvoiceBillOfLading'
+import type { InvoiceAttachmentTransport } from './InvoiceAttachments'
 import { containerAllocations, containerKey, measuredWeight, occupiedVolume, shipmentKey, type BillRoster, type ShipmentData, type ShipmentInvoice } from './invoiceShipments'
 import type { DemoContainer } from './ContainerLoadPreview'
 import { InvoiceContainerPerspective } from './InvoiceContainerIndicator'
@@ -35,7 +36,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, o
   invoiceLoading?: {onOpen:(number:string)=>void;openNumber:string; invoiceId?:string; cargoSelection?:{rowId:string}}
   printDocument?: {title:string;fields:PrintedField[]}
   summaryDraft?: DesignerDraft; summaryDesign?: InvoiceTabDesign
-  shipmentContext?: { id: string; number: string; supplier: string; others: readonly ShipmentInvoice[] }
+  shipmentContext?: { id: string; number: string; supplier: string; others: readonly ShipmentInvoice[]; packingList?: (invoiceId:string, containerNumber:string) => InvoiceAttachmentTransport }
 }) {
   const [selectedId, setSelectedId] = useState<string | number | null>(null)
   const [editingId, setEditingId] = useState<string | number | null>(null)
@@ -209,7 +210,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, o
     </div>}
     {billRow && shipmentDisplay && editable && <BillRosterEditor initialNumber={invoiceBillNumber(billRow)} container={invoiceContainerNumber(billRow)}
       invoices={[...shipmentDisplay.others,shipmentDisplay.invoice]} language={props.language} onSave={applyRoster} onClose={()=>setBillRow(null)}/>}
-    {documentContainer && shipmentDisplay && <ShipmentContainerDetails {...shipmentDisplay} container={documentContainer} editable={editable}
+    {documentContainer && shipmentDisplay && <ShipmentContainerDetails {...shipmentDisplay} container={documentContainer} editable={editable} packingList={shipmentContext?.packingList}
       onChange={shipment=>{if(editable)onChange({...demo,shipment})}}
       onPreview={()=>{const row=rows.find(item=>containerKey(invoiceContainerNumber(item))===containerKey(documentContainer));setDocumentContainer('');if(row){onContainerHover?.(row);invoiceLoading?.onOpen(invoiceContainerNumber(row))}}}
       onClose={()=>setDocumentContainer('')}/>}

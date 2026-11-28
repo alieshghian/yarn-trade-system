@@ -190,31 +190,32 @@ public sealed partial class YarnPurchasePhaseOneController
                 return Conflict(new { code = "PURCHASE_COST_SHARES_REQUIRED" });
             var freight = await ValueFreight(invoiceId, date, ct);
             if (freight is null) return Conflict(new { code = "FINAL_FREIGHT_RATE_REQUIRED" });
-            if (freight.Count > 0 && invoice.InternationalFreight != 0)
+            var shares = (await StoredFreightShares(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
+            var freightCargo = shares.Count == 0 ? null : (await FreightCargoRows(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
+            var freightContainers = shares.Count == 0 ? null : await FreightRows(invoiceId).ToDictionaryAsync(row => row.ContainerId, ct);
+            var bookedShares = new Dictionary<Guid, decimal>();
+            foreach (var container in shares)
+            {
+                var saved = container.ToDictionary(row => row.AllocationId);
+                var cargo = freightCargo![container.Key].ToArray();
+                if (!freightContainers!.TryGetValue(container.Key, out var master) || master.Currency != Currency.USD
+                    || master.Amount != saved.Values.Sum(row => row.OriginalAmount) || saved.Count != cargo.Length
+                    || cargo.Any(row => !saved.TryGetValue(row.Id, out var share) || share.Cbm != row.Cbm || share.NetWeightKg != row.NetWeightKg))
+                    return Conflict(new { code = "FREIGHT_CARGO_CHANGED" });
+                foreach (var share in saved.Values.Where(row => row.InvoiceId == invoiceId))
+                    bookedShares.Add(share.AllocationId, share.OriginalAmount);
+            }
+            var legacyFreight = freight.Where(entry => !shares.Contains(entry.ContainerId)).ToArray();
+            var hasFreight = legacyFreight.Length > 0 || bookedShares.Count > 0;
+            if (hasFreight && invoice.InternationalFreight != 0)
                 return Conflict(new { code = "LEGACY_FREIGHT_ALREADY_RECORDED" });
-            var freightUsd = freight.Count > 0 ? freight.Sum(entry => entry.Usd) : invoice.InternationalFreight;
+            var freightUsd = hasFreight ? legacyFreight.Sum(entry => entry.Usd) + bookedShares.Values.Sum() : invoice.InternationalFreight;
             var result = YarnPurchaseCurrency.Calculate(rate.Rate, input.OriginalCny, terms.VatPercent);
             var goodsAndFreight = result.InvoiceUsd + freightUsd;
             var grandTotal = goodsAndFreight + invoice.OtherForeignCosts;
             if (!FitsPrecision(result.EffectiveRate) || !FitsPrecision(result.InvoiceUsd) || !FitsPrecision(grandTotal)
                 || freight.Any(entry => !FitsPrecision(entry.Usd)))
                 return BadRequest(new { code = "CURRENCY_AMOUNT_OUT_OF_RANGE" });
-            var shares = (await StoredFreightShares(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
-            var freightCargo = shares.Count == 0 ? null : (await FreightCargoRows(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
-            var bookedShares = new Dictionary<Guid, decimal>();
-            foreach (var entry in freight.Where(entry => shares.Contains(entry.ContainerId)))
-            {
-                var saved = shares[entry.ContainerId].ToDictionary(row => row.AllocationId);
-                var cargo = freightCargo![entry.ContainerId].ToArray();
-                if (saved.Count != cargo.Length || cargo.Any(row => row.InvoiceId != invoiceId
-                    || !saved.TryGetValue(row.Id, out var share) || share.Cbm != row.Cbm || share.NetWeightKg != row.NetWeightKg))
-                    return Conflict(new { code = "FREIGHT_CARGO_CHANGED" });
-                foreach (var share in YarnContainerFreightAllocation.ConvertTotal(entry.Usd,
-                    saved.Values.Select(row => (row.AllocationId, row.OriginalAmount)).ToArray()))
-                    bookedShares.Add(share.Key, share.Value);
-            }
-            if (shares.Count > 0 && shares.Sum(group => group.Count()) != bookedShares.Count)
-                return Conflict(new { code = "FREIGHT_CARGO_CHANGED" });
             var orderedLines = items.Select(item => new YarnPurchaseCurrency.LineCny(item.Id, cnyById[item.Id])).ToArray();
             var lines = YarnPurchaseCurrency.AllocateLines(orderedLines, result).Select((line, index) => line with
             {
@@ -224,12 +225,17 @@ public sealed partial class YarnPurchasePhaseOneController
             var linesJson = System.Text.Json.JsonSerializer.Serialize(lines);
             var source = string.IsNullOrWhiteSpace(rate.Source) ? "ExchangeRates" : rate.Source;
             if (source.Length > 256) source = source[..256];
-            foreach (var entry in freight)
+            foreach (var entry in legacyFreight)
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE dbo.YarnPurchaseContainerFreight SET BookedUsd = {Money("bookedUsd", entry.Usd)},
                         RateDate = {date}, RateSourceId = {entry.Rate?.Id}, CurrencyPerUsd = {Money("freightRate", entry.Rate?.Rate ?? 1)},
                         RateSource = {(entry.Rate?.Source is { } name ? name[..Math.Min(name.Length, 256)] : null)}
                     WHERE ContainerId = {entry.ContainerId} AND InvoiceId = {invoiceId};
+                    """, ct);
+            foreach (var container in shares)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE dbo.YarnPurchaseContainerFreight SET BookedUsd = Amount, RateDate = {date}, CurrencyPerUsd = 1
+                    WHERE ContainerId = {container.Key} AND BookedUsd IS NULL;
                     """, ct);
             foreach (var (allocationId, bookedUsd) in bookedShares)
                 await db.Database.ExecuteSqlInterpolatedAsync($"""

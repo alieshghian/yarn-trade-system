@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { apiRequest } from '../api'
+import { apiRequest, downloadAttachment } from '../api'
 import FormLaboratoryPage from '../FormLaboratoryPage'
 import type { Language } from '../i18n'
 import type { LaboratoryOperationalAdapter } from '../components/base-form/laboratoryOperationalAdapter'
@@ -15,7 +15,8 @@ type Purchase = { id: string; internalNumber: string; invoiceDate: string; suppl
 type Workbench = { people: { items: Choice[] }; yarns: { items: { id: string; code: string; nameFa?: string; comprehensiveName?: string }[] } }
 type Choices = { workbench: Workbench; orders: Order[]; contracts: Contract[] }
 type FreightRequest = { quotes: FreightContainerQuote[]; finish: (input: FreightContainerSave[]) => void; cancel: () => void }
-type Allocation = { id: string; invoiceLineId: string; packaging: string; packageCount: number; netWeightKg: number; grossWeightKg: number; commercialCbm: number; containerNumber: string; billNumber: string }
+type Allocation = { id: string; invoiceLineId: string; packaging: string; packageCount: number; netWeightKg: number; grossWeightKg: number; commercialCbm: number; containerId: string; containerNumber: string; billNumber: string }
+type PackingDocument = { attachmentId: string; containerId: string; category: string; originalFileName: string }
 const phase = '/api/yarn-purchase-phase1'
 const dispatchId = 'field.8625c812-66b0-4d45-9252-bd3f7ccab843'
 const itemsKey = '__invoiceItems:demo.items'
@@ -53,6 +54,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
   const adapter = useMemo<LaboratoryOperationalAdapter | undefined>(() => {
     if (!choices) return
     const { workbench, orders, contracts } = choices
+    const attachmentRetries = new Map<string, string>()
     const people = workbench.people.items
     const yarns = workbench.yarns.items.map(yarn => ({ id: yarn.id, label: yarn.comprehensiveName ?? yarn.nameFa ?? yarn.code }))
     const template = approved.form.schema.tables?.find(table => table.id === 'demo.items')?.settings?.demoEntries as DemoGridSettings
@@ -111,6 +113,44 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
       createDefaults: () => ({ internalNumber: `PUR-${crypto.randomUUID().replaceAll('-', '').toUpperCase()}`,
         [itemsKey]: JSON.stringify(grid) }),
       editValues: record => ({ ...record.values, [itemsKey]: record.values.__editRows }),
+      packingList: (invoiceId, containerNumber) => {
+        const path = `${invoicePath(invoiceId)}/shipment-documents`
+        const findContainer = async (signal: AbortSignal) => {
+          const containers = [...new Set((await readAllocations(invoiceId, signal)).filter(row => row.containerNumber === containerNumber).map(row => row.containerId))]
+          if (containers.length !== 1) throw new Error('کانتینر ثبت‌شده به‌صورت یکتا در این فاکتور پیدا نشد.')
+          return containers[0]
+        }
+        return {
+          list: async signal => {
+            const containerId = await findContainer(signal)
+            const items: PackingDocument[] = []
+            for (let page = 1; ; page++) {
+              const result = await apiRequest<{items:PackingDocument[];total:number;pageSize:number}>(`${path}?page=${page}&pageSize=100`, {signal})
+              items.push(...result.items.filter(row => row.containerId === containerId && row.category === 'PackingList'))
+              if (page * result.pageSize >= result.total) break
+            }
+            return items.map(item => ({id:item.attachmentId,name:item.originalFileName}))
+          },
+          upload: async file => {
+            const signal = AbortSignal.timeout(30_000)
+            const containerId = await findContainer(signal)
+            const key = JSON.stringify([invoiceId, containerId, file.name, file.size, file.lastModified])
+            let id = attachmentRetries.get(key)
+            if (!id) {
+              const body = new FormData()
+              body.set('file', file)
+              body.set('entityType', 'PurchaseInvoice')
+              body.set('entityId', invoiceId)
+              body.set('documentType', 'PackingList')
+              id = (await apiRequest<{id:string}>('/api/attachments', {method:'POST',body,signal})).id
+              attachmentRetries.set(key,id)
+            }
+            await apiRequest(path, {method:'POST',body:JSON.stringify({containerId,attachmentId:id,category:'PackingList'}),signal})
+            attachmentRetries.delete(key)
+          },
+          download: downloadAttachment,
+        }
+      },
       read: async signal => {
         const list = await apiRequest<{ items: { id: string }[] }>('/api/purchases?page=1&pageSize=25', { signal })
         return Promise.all([...new Set([...(initialInvoiceId ? [initialInvoiceId] : []), ...list.items.map(item => item.id)])].map(id => load(id, signal)))

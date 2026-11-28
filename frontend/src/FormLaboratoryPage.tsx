@@ -3828,7 +3828,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   } : undefined
   const shipmentContext = shipmentEnabled && invoiceLoading ? {
     id:invoiceLoading.invoiceId, number:invoiceValues?.internalNumber || invoiceValues?.externalInvoiceNumber || '',
-    supplier:invoiceLoading.supplier, others:otherShipmentInvoices
+    supplier:invoiceLoading.supplier, others:otherShipmentInvoices, packingList:operationalAdapter?.packingList
   } : undefined
   const invoicePrintFields=invoiceLoading ? documentSchema.fields.flatMap(field=>{
     if((field.componentId===invoiceContainerIndicatorId||field.componentId===invoiceAttachmentsComponentId)||field.kind==='button'||field.kind==='hidden'||field.kind==='file')return []

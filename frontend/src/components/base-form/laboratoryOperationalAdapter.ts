@@ -1,5 +1,6 @@
 import type { FormTestRecord } from './formBehavior'
 import type { RecoverableForm } from './formDocumentRecovery'
+import type { InvoiceAttachmentTransport } from './InvoiceAttachments'
 
 export type OperationalRecordSave = {
   mode: 'create' | 'edit'
@@ -14,6 +15,7 @@ export type LaboratoryOperationalAdapter = {
   fieldOptions?: Readonly<Record<string, string[]>>
   createDefaults?: () => Readonly<Record<string, string>>
   editValues?: (record: FormTestRecord) => Record<string, string>
+  packingList?: (invoiceId: string, containerNumber: string) => InvoiceAttachmentTransport
   save: (request: OperationalRecordSave, signal: AbortSignal) => Promise<FormTestRecord>
   remove?: (recordId: string, signal: AbortSignal) => Promise<void>
   onClose?: () => void

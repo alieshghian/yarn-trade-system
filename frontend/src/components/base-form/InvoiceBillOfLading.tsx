@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { FormDocumentDialog } from './FormDocumentDialog'
-import { InvoiceAttachments } from './InvoiceAttachments'
+import { InvoiceAttachments, type InvoiceAttachmentTransport } from './InvoiceAttachments'
 import { formatInvoiceNumber, invoiceContainerNumber } from './invoiceItemGroups'
 import { containerAllocations, containerKey, measuredWeight, occupiedVolume, shipmentKey, shipmentRoster, type BillRoster, type ContainerDocuments, type ShipmentData, type ShipmentInvoice } from './invoiceShipments'
 import './invoiceBillOfLading.css'
@@ -108,14 +108,16 @@ export function BillRosterDisplay({ bill, invoice, others, language, capacityFor
   </div>
 }
 
-export function ShipmentContainerDetails({ container, invoice, others, capacityFor, language, editable, onChange, onPreview, onClose }: ShipmentDisplay & {
+export function ShipmentContainerDetails({ container, invoice, others, capacityFor, language, editable, onChange, onPreview, onClose, packingList }: ShipmentDisplay & {
   container: string; editable: boolean; onChange: (data: ShipmentData) => void; onPreview: () => void; onClose: () => void
+  packingList?: (invoiceId: string, containerNumber: string) => InvoiceAttachmentTransport
 }) {
   const fa = language === 'fa'
   const allocations = containerAllocations(container, [...others, invoice])
   const rows = allocations.flatMap(item => item.rows)
   const capacity = capacityFor(container), used = occupiedVolume(rows)
   const own = allocations.find(item => item.id === invoice.id)
+  const packing = useMemo(() => invoice.id !== 'draft' ? packingList?.(invoice.id,container) : undefined, [invoice.id,container,packingList])
   const docFor = (data?: ShipmentData) => data?.containerDocuments?.find(item => containerKey(item.container) === containerKey(container))
   const updateDocument = (kind: Exclude<keyof ContainerDocuments,'container'>, value: string) => {
     const data = invoice.shipment
@@ -151,7 +153,9 @@ export function ShipmentContainerDetails({ container, invoice, others, capacityF
           <p>{fa ? 'سهم فاکتور' : 'Invoice allocation'} <bdi>{volume(occupiedVolume(item.rows))}</bdi> · {fa ? 'وزن ناخالص' : 'Gross weight'} <bdi>{weight(measuredWeight(item.rows,'grossWeight'))}</bdi></p>
           <div className="invoice-shipment-documents">
             {categories.map(([kind, title]) => <div key={kind}><span>{title}</span>
-              <InvoiceAttachments title={title} language={language} value={documents?.[kind] ?? ''} editable={canEdit} onChange={value => updateDocument(kind,value)}/>
+              <InvoiceAttachments title={title} language={language} value={documents?.[kind] ?? ''}
+                editable={canEdit || Boolean(packing && current && kind === 'packingList')} transport={current && kind === 'packingList' ? packing : undefined}
+                onChange={value => updateDocument(kind,value)}/>
             </div>)}
             <div><span>{fa ? 'اینویس تجاری مشترک' : 'Shared commercial invoice'}</span>
               <InvoiceAttachments title={fa ? 'اینویس تجاری' : 'Commercial invoice'} language={language} value={item.shipment?.commercialInvoice ?? ''}

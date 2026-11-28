@@ -20,6 +20,11 @@ const copy = {
   zh: {title:'附件', empty:'没有附件', download:'下载文件', noPreview:'请下载文件后查看。', readError:'无法读取文件。'}
 }
 type Attachment={name:string;url:string}
+export type InvoiceAttachmentTransport = {
+  list: (signal: AbortSignal) => Promise<{id:string;name:string}[]>
+  upload: (file: File) => Promise<void>
+  download: (id: string, name: string) => Promise<void>
+}
 type Attachments={files:Attachment[];notes?:string}
 
 function readAttachments(value:string):Attachments {
@@ -69,9 +74,9 @@ function AttachmentPreview({file,language}:{file:Attachment;language:'fa'|'en'|'
   </>
 }
 
-export function InvoiceAttachments({value,onChange,editable,language,draft=previewDraft,designerMode=false,fieldId,title}:{
+export function InvoiceAttachments({value,onChange,editable,language,draft=previewDraft,designerMode=false,fieldId,title,transport}:{
   value:string;onChange:(value:string)=>void;editable:boolean;language:'fa'|'en'|'zh';draft?:DesignerDraft;designerMode?:boolean
-  fieldId?:string;title?:string
+  fieldId?:string;title?:string;transport?:InvoiceAttachmentTransport
 }) {
   const [open,setOpen]=useState(false)
   const [selectedFile,setSelectedFile]=useState<number|null>(null)
@@ -83,24 +88,38 @@ export function InvoiceAttachments({value,onChange,editable,language,draft=previ
   current.current={value,editable,onChange}
   const mounted=useRef(false)
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
+  const [remoteFiles, setRemoteFiles] = useState<{id:string;name:string}[]>([])
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    if (!transport || !open) return
+    const request = new AbortController()
+    void transport.list(request.signal).then(items => { if (!request.signal.aborted) setRemoteFiles(items) })
+      .catch(error => { if (!request.signal.aborted) setError(String(error.message)) })
+    return () => request.abort()
+  }, [transport,open,revision])
   const {files,notes}=readAttachments(value)
+  const visibleFiles = transport ? remoteFiles.map(file => ({ ...file, url:'' })) : files
   const strings=copy[language]
-  const activeFile=selectedFile===null?undefined:files[selectedFile]
+  const activeFile=selectedFile===null?undefined:visibleFiles[selectedFile]
   const append=async (newFiles:File[])=>{
     if(!newFiles.length||busy)return
     setBusy(true);setError('')
     try {
+      if (transport) {
+        for (const file of newFiles) await transport.upload(file)
+        return
+      }
       const added=await Promise.all(newFiles.map(readFile))
       if(!mounted.current||!current.current.editable)return
       const latest=readAttachments(current.current.value)
       current.current.onChange(JSON.stringify({...latest,files:[...latest.files,...added]}))
-    } catch {
-      if(mounted.current)setError(strings.readError)
-    } finally {if(mounted.current)setBusy(false)}
+    } catch (error) {
+      if(mounted.current)setError(transport && error instanceof Error ? error.message : strings.readError)
+    } finally {if(mounted.current){setBusy(false);if(transport)setRevision(value=>value+1)}}
   }
   const dialogTitle=title??strings.title
-  const count=files.length.toLocaleString(language)
-  const summary=files.length ? (language==='fa'?`${count} فایل`:language==='zh'?`${count} 个文件`:`${count} ${files.length===1?'file':'files'}`) : strings.empty
+  const count=visibleFiles.length.toLocaleString(language)
+  const summary=visibleFiles.length ? (language==='fa'?`${count} فایل`:language==='zh'?`${count} 个文件`:`${count} ${visibleFiles.length===1?'file':'files'}`) : strings.empty
   const [addAction,openAction]=invoiceAttachmentActions(fieldId)
   const openStyle = designerActionStyle(draft,openAction.id)
   for (const [oldToken,fieldToken] of [['--lab-action-bg','--lab-bg'],['--lab-action-text','--lab-text'],['--lab-action-border','--lab-border']]) {
@@ -142,12 +161,13 @@ export function InvoiceAttachments({value,onChange,editable,language,draft=previ
       </button>
       {error&&<p role="alert">{error}</p>}
       {notes&&<p>{notes}</p>}
-      {files.length ? <ul className="invoice-attachment-list">{files.map((file,index)=><li key={index}>
+      {visibleFiles.length ? <ul className="invoice-attachment-list">{visibleFiles.map((file,index)=><li key={index}>
         <button type="button" data-attachment-file aria-pressed={selectedFile===index} onClick={()=>setSelectedFile(index)}><bdi>{file.name}</bdi></button>
       </li>)}</ul> : <p>{strings.empty}</p>}
       {activeFile&&<div className="attachment-viewer">
         <h3><bdi>{activeFile.name}</bdi></h3>
-        <AttachmentPreview key={selectedFile} file={activeFile} language={language}/>
+        {transport && 'id' in activeFile ? <button type="button" onClick={() => void transport.download(String(activeFile.id), activeFile.name).catch(error => setError(String(error.message)))}>{strings.download}</button>
+          : <AttachmentPreview key={selectedFile} file={activeFile} language={language}/>}
       </div>}
     </FormDocumentDialog>}
   </div>

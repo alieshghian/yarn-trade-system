@@ -86,7 +86,7 @@ try {
       }
     }` })
   // Use read-only browser checks. Never press Save against the live database.
-  const [releasePath, registrationPath, isolatedInvoiceId] = process.argv.slice(2)
+  const [releasePath, registrationPath, isolatedInvoiceId, packingListFixture] = process.argv.slice(2)
   assert.ok(releasePath && registrationPath, 'Pass the immutable server handoff and its menu registration')
   const readArtifact = async path => JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
   const release = await readArtifact(releasePath)
@@ -160,6 +160,31 @@ try {
     })
     assert.deepEqual(deviations, [], 'Editor geometry must match the approved section Canvas')
     console.log(`PASS: ${comparable.length} field parts match the approved section Canvas`)
+    if (packingListFixture) {
+      await until('!!document.querySelector(".invoice-container-documents-trigger")', 'allocated container document button')
+      const number = await evaluate('document.querySelector(".invoice-container-documents-trigger").parentElement.querySelector("[data-invoice-container]").dataset.invoiceContainer')
+      const documentButton = `document.querySelector('[data-invoice-container="'+CSS.escape(${JSON.stringify(number)})+'"]')?.parentElement.querySelector('.invoice-container-documents-trigger')`
+      const openPacking = async () => {
+        await until(`!!(${documentButton})`, 'same allocated container document button')
+        await evaluate(`(${documentButton}).click()`)
+        await until(`!!document.querySelector('[role=dialog] [aria-label^="پکینگ لیست"]')`, 'existing packing-list control')
+        await evaluate(`document.querySelector('[role=dialog] [aria-label^="پکینگ لیست"]').click()`)
+      }
+      await openPacking()
+      const { root } = await cdp('DOM.getDocument')
+      const { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector: '.attachment-manager input[type=file]' })
+      assert.ok(nodeId, 'Packing-list file picker is present')
+      await cdp('DOM.setFileInputFiles', { nodeId, files: [packingListFixture] })
+      const fileName = packingListFixture.split(/[\\/]/).at(-1)
+      const found = `[...document.querySelectorAll('[data-attachment-file]')].some(button => button.textContent === ${JSON.stringify(fileName)})`
+      await until(found, 'packing list persisted through the API')
+      await evaluate('window.__oldPurchaseDocument = true')
+      await cdp('Page.reload')
+      await until('!window.__oldPurchaseDocument && !!document.querySelector(".invoice-container-documents-trigger")', 'reload the saved invoice')
+      await openPacking()
+      await until(found, 'packing list reloads from SQL')
+      console.log('PASS: packing list upload and reload through the approved shared control')
+    }
   } else {
   await cdp('Page.navigate', { url: base + '/?form=commerce' })
   await until(`Boolean(document.querySelector('.form-tab-pane.active .base-grid-table-wrap')

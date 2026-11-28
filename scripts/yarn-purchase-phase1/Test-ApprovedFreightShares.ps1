@@ -1,4 +1,4 @@
-param([string]$Api = 'http://127.0.0.1:5225', [switch]$Finalize)
+param([string]$Api = 'http://127.0.0.1:5225', [switch]$Finalize, [switch]$Shared)
 $ErrorActionPreference = 'Stop'
 $phase = '/api/yarn-purchase-phase1'
 $database = 'YarnTrade_LocalPurchaseRestore_ac221c709d'
@@ -35,6 +35,85 @@ INSERT dbo.PurchaseOrderItems(Id,PurchaseOrderId,LineNumber,YarnItemId,Descripti
 VALUES(NEWID(),'$order',1,'$yarn',N'SYNTHETIC CBM SHARE',70,N'KG');
 "@
 if ($LASTEXITCODE) { throw ($seedResult | Out-String) }
+
+if ($Shared) {
+    $orders = @($order,[Guid]::NewGuid())
+    $secondOrder = $orders[1]
+    $seedResult = & sqlcmd -S . -E -d $database -b -Q @"
+SET QUOTED_IDENTIFIER ON;
+IF DB_NAME() <> N'$database' OR NOT EXISTS (SELECT 1 FROM sys.database_recovery_status
+    WHERE database_id=DB_ID() AND database_guid='$databaseGuid') THROW 51000, 'Wrong test database', 1;
+INSERT dbo.PurchaseOrders(Id,OrderNumber,OrderDate,Priority,Currency,RequestedByUserId,PreferredSupplierId,Status,CreatedAtUtc)
+SELECT '$secondOrder','CBM-S-$tag',OrderDate,Priority,Currency,RequestedByUserId,PreferredSupplierId,Status,SYSUTCDATETIME()
+FROM dbo.PurchaseOrders WHERE Id='$order';
+INSERT dbo.PurchaseOrderItems(Id,PurchaseOrderId,LineNumber,YarnItemId,DescriptionSnapshot,Quantity,Unit)
+VALUES(NEWID(),'$secondOrder',1,'$yarn',N'SYNTHETIC CBM SHARE',70,N'KG');
+"@
+    if ($LASTEXITCODE) { throw ($seedResult | Out-String) }
+    $ids = @(foreach ($index in 0..1) {
+        (Request POST "$phase/drafts" @{ internalNumber="CBM-S-$tag-$index"; invoiceDate=$date; supplierId=$supplier; purchaseOrderId=$orders[$index]; contractId=$contract;
+            items=@(@{ yarnItemId=$yarn; netWeight=10; grossWeight=11; packageCount=1 }) }).id
+    })
+    $bill = Request POST "$phase/bills" @{ id=[Guid]::NewGuid(); number="CBM-S-BILL-$tag" }
+    $container = Request POST "$phase/bills/$($bill.id)/containers" @{ id=[Guid]::NewGuid(); number="CBM-SHARED-$tag"; type='40HC'; verifiedPayloadKg=1000 }
+    foreach ($index in 0..1) {
+        $invoice = Request GET "/api/purchases/$($ids[$index])"
+        $allocated = Request POST "$phase/containers/$($container.id)/allocations" @{
+            requestId=[Guid]::NewGuid(); invoiceLineId=$invoice.items[0].id; invoiceRowVersion=$invoice.rowVersion;
+            containerRowVersion=$container.rowVersion; quantityKg=10; netWeightKg=10; grossWeightKg=11; packageCount=1;
+            packaging='SACK'; commercialCbm=@(30,20)[$index] }
+        $container = $allocated.container
+    }
+    $firstPath = "$phase/invoices/$($ids[0])"
+    $secondPath = "$phase/invoices/$($ids[1])"
+    $quote = @(Request GET "$firstPath/freight-shares")[0]
+    if (!$quote.shared -or $quote.items.Count -ne 2 -or ($quote.items | Where-Object cbm -eq '30').suggestedPercent -ne '60') { throw 'Quote omitted contributing invoices.' }
+    $split = @{containerId=$container.id; amount=1000; currency='USD'; rowVersion=$quote.rowVersion; rows=@($quote.items | ForEach-Object { @{id=$_.id;rowVersion=$_.rowVersion} })}
+    Request PUT "$firstPath/freight-shares" @($split) 204 | Out-Null
+    Request PUT "$secondPath/freight-shares" @($split) 409 | Out-Null
+    $quote = @(Request GET "$secondPath/freight-shares")[0]
+    if (($quote.items | Where-Object cbm -eq '20').amount -ne '400') { throw 'Second invoice cannot read the same saved split.' }
+    $split.rowVersion = $quote.rowVersion
+    foreach ($index in 0..1) {
+        $invoice = Request GET "/api/purchases/$($ids[$index])"
+        $path = "$phase/invoices/$($invoice.id)"
+        $final = @{ partnerInvoiceNumber="CBM-S-FINAL-$tag-$index"; partnerInvoiceDate=$date; originalCny='743'; rowVersion=$invoice.rowVersion;
+            lines=@(@{ invoiceLineId=$invoice.items[0].id; amountCny='743' }) }
+        Request POST "$path/partner-invoice" $final | Out-Null
+        Request POST "$path/partner-invoice" $final | Out-Null
+        $posted = Request GET "/api/purchases/$($invoice.id)"
+        if ($posted.internationalFreight -ne @(600,400)[$index] -or $posted.grandTotal -ne @(700,500)[$index]) {
+            throw 'Finalization charged more than the invoice share.'
+        }
+        if ($index -eq 0) {
+            $frozen = @(Request GET "$secondPath/freight-shares")[0]
+            if (!$frozen.frozen) { throw 'Finalization did not freeze shared allocation.' }
+            $split.rowVersion = $frozen.rowVersion
+            Request PUT "$secondPath/freight-shares" @($split) 409 | Out-Null
+        }
+    }
+    $receipt = @{ warehouseId=$choices.warehouses[0].id; rowVersion=$container.rowVersion }
+    if ((Request POST "$phase/containers/$($container.id)/receipt" $receipt).code -ne 'RECEIVED' -or
+        (Request POST "$phase/containers/$($container.id)/receipt" $receipt).code -ne 'ALREADY_RECEIVED') {
+        throw 'Shared stock receipt did not preserve idempotency.'
+    }
+    $result = & sqlcmd -S . -E -d $database -b -Q @"
+IF DB_NAME() <> N'$database' OR NOT EXISTS (SELECT 1 FROM sys.database_recovery_status
+    WHERE database_id=DB_ID() AND database_guid='$databaseGuid') THROW 51000, 'Wrong test database', 1;
+IF NOT EXISTS (SELECT 1 FROM dbo.YarnPurchaseContainerFreight WHERE ContainerId='$($container.id)' AND Amount=1000 AND BookedUsd=1000)
+    THROW 51000, 'Shared container master was not established exactly once.', 1;
+IF NOT EXISTS (SELECT 1 FROM dbo.YarnPurchaseContainerFreightShares WHERE ContainerId='$($container.id)'
+    GROUP BY ContainerId HAVING COUNT(*)=2 AND SUM(BookedUsd)=1000) THROW 51000,'Shared USD does not reconcile',1;
+IF (SELECT SUM(CreditUSD) FROM dbo.PartnerLedgerEntries WHERE SourceDocumentId IN ('$($ids[0])','$($ids[1])')) <> 1200
+    THROW 51000,'Duplicate or missing partner posting.',1;
+IF (SELECT SUM(l.UnitInternationalFreightUSD * l.OriginalQuantity) FROM dbo.InventoryLayers l
+    JOIN dbo.PurchaseInvoiceItems i ON i.Id=l.PurchaseInvoiceItemId WHERE i.PurchaseInvoiceId IN ('$($ids[0])','$($ids[1])')) <> 1000
+    THROW 51000,'Shared freight was not allocated once in stock.',1;
+"@
+    if ($LASTEXITCODE) { throw ($result | Out-String) }
+    [pscustomobject]@{ container=$container.id; invoiceShares='600, 400 USD'; oneCharge=$true; finalizedReplay=$true }
+    return
+}
 
 $invoice = Request POST "$phase/drafts" @{ internalNumber="CBM-$tag"; invoiceDate=$date; supplierId=$supplier; purchaseOrderId=$order; contractId=$contract;
     items=@(@{ yarnItemId=$yarn; netWeight=20; grossWeight=22; packageCount=2 }, @{ yarnItemId=$yarn; netWeight=50; grossWeight=55; packageCount=5 }) }

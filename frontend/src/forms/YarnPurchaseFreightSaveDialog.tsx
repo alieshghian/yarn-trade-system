@@ -15,8 +15,8 @@ const decimal = (value: bigint) => `${value / scale}.${(value % scale).toString(
 
 export type FreightContainerQuote = {
   containerId: string; containerNumber: string; rowVersion?: string; amount: string | null; currency: Currency | null
-  totalCbm: string; totalWeight: string; shared: boolean; reconfirmationRequired: boolean
-  items: { id: string; rowVersion: string; goods: string; cbm: string; weight: string; percent: string | null; suggestedPercent: string | null }[]
+  totalCbm: string; totalWeight: string; shared: boolean; frozen: boolean; reconfirmationRequired: boolean
+  items: { id: string; rowVersion: string; goods: string; invoiceNumber: string; cbm: string; weight: string; percent: string | null; suggestedPercent: string | null }[]
 }
 export type FreightContainerSave = {
   containerId: string; rowVersion?: string; amount: string; currency: 'USD'
@@ -46,7 +46,7 @@ function review(quote: FreightContainerQuote, entry: Entry) {
   const shares = computed ? divide(percentTotal, computed, ids) : undefined
   const parts = computed && amount !== undefined ? divide(amount, computed, ids) : undefined
   const pending = !entry.amount.trim() && quote.amount === null
-  const readOnly = quote.shared || historicalCurrency(quote)
+  const readOnly = quote.frozen || historicalCurrency(quote)
   const save: FreightContainerSave | undefined = !readOnly && !pending && parts && shares && amount !== undefined ? {
     containerId: quote.containerId, rowVersion: quote.rowVersion, amount: decimal(amount), currency: 'USD',
     rows: quote.items.map((item, index) => ({ id: item.id, rowVersion: item.rowVersion, percent: entry.manual ? decimal(shares[index]) : undefined })),
@@ -73,15 +73,16 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, onConfirm, onC
     }}>
       {quotes.map((quote, index) => {
         const entry = entries[index], result = results[index]
-        return <fieldset key={quote.containerId} disabled={quote.shared || historicalCurrency(quote)}>
+        return <fieldset key={quote.containerId} disabled={quote.frozen || historicalCurrency(quote)}>
           <legend><bdi>{quote.containerNumber}</bdi> · <bdi>{quote.totalWeight} kg</bdi> · <bdi>{quote.totalCbm} CBM</bdi></legend>
-          {quote.shared && <p>{fa ? 'این کانتینر بین چند فاکتور مشترک است و کرایهٔ آن به تخصیص مشترک نیاز دارد.' : 'This container requires freight allocation across invoices.'}</p>}
-          {quote.reconfirmationRequired && !quote.shared && <p>{fa ? 'ترکیب بارگیری یا مبنای تقسیم تغییر کرده است. سهم‌ها را دوباره بررسی کنید.' : 'Review the shares for the current cargo and allocation basis.'}</p>}
+          {quote.shared && <p>{fa ? 'کرایه یک‌بار برای کانتینر ثبت می‌شود و هر فاکتور سهم خودش را می‌گیرد.' : 'One charge for the container, with a separate share for each invoice.'}</p>}
+          {quote.frozen && <p>{fa ? 'کرایهٔ این کانتینر در قطعی‌سازی تثبیت شده است.' : 'This container freight is frozen.'}</p>}
+          {quote.reconfirmationRequired && !quote.frozen && <p>{fa ? 'ترکیب بارگیری یا مبنای تقسیم تغییر کرده است. سهم‌ها را دوباره بررسی کنید.' : 'Review the shares for the current cargo and allocation basis.'}</p>}
           {historicalCurrency(quote) && <p>{fa ? 'کرایهٔ تاریخی با ارز ثبت‌شده نمایش داده می‌شود.' : 'Historical freight is shown in its original currency.'}</p>}
           <label>{fa ? 'مبلغ کرایه' : 'Freight amount'} <input inputMode="decimal" value={entry.amount} onChange={event => update(index, { amount: event.target.value })}/> <bdi>{quote.currency ?? 'USD'}</bdi></label>
           <label><input type="checkbox" checked={entry.manual} onChange={event => update(index, { manual: event.target.checked })}/>{fa ? 'سهم دستی' : 'Manual split'}</label>
           <table><thead><tr>{(fa ? ['کالا', 'وزن (kg)', 'حجم (CBM)', 'سهم (%)', 'کرایه'] : ['Goods', 'Weight (kg)', 'Volume (CBM)', 'Share (%)', 'Freight']).map(label => <th key={label}>{label}</th>)}</tr></thead>
-            <tbody>{quote.items.map((item, row) => <tr key={item.id}><td>{item.goods}</td><td>{item.weight}</td><td>{item.cbm}</td><td>{entry.manual
+            <tbody>{quote.items.map((item, row) => <tr key={item.id}><td>{item.goods}{quote.shared && <> · <bdi>{item.invoiceNumber}</bdi></>}</td><td>{item.weight}</td><td>{item.cbm}</td><td>{entry.manual
               ? <input aria-label={`${item.goods} %`} inputMode="decimal" value={entry.percentages[row]} onChange={event => update(index, { percentages: entry.percentages.map((value, cursor) => cursor === row ? event.target.value : value) })}/>
               : result.shares ? decimal(result.shares[row]) : '—'}</td><td>{result.parts ? <bdi>{decimal(result.parts[row])}</bdi> : '—'}</td></tr>)}</tbody>
           </table>

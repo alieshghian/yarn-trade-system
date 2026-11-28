@@ -264,8 +264,10 @@ public sealed partial class PostingService
             SELECT COALESCE(SUM(s.BookedUsd), 0) AS DistributedUsd,
                 COALESCE(MAX(CASE WHEN s.AllocationId = {allocationId} THEN s.BookedUsd END), 0) AS LineUsd,
                 COALESCE(MAX(CASE WHEN s.AllocationId = {allocationId} AND s.BookedUsd IS NOT NULL THEN s.NetWeightKg END), 1) AS LineWeight
-            FROM dbo.YarnPurchaseContainerFreightShares s JOIN dbo.YarnPurchaseContainerFreight f ON f.ContainerId = s.ContainerId
-            WHERE f.InvoiceId = {invoice.Id}
+            FROM dbo.YarnPurchaseContainerFreightShares s
+            JOIN dbo.YarnPurchaseCargoAllocations a ON a.Id = s.AllocationId
+            JOIN dbo.PurchaseInvoiceItems line ON line.Id = a.PurchaseInvoiceItemId
+            WHERE line.PurchaseInvoiceId = {invoice.Id}
             """).SingleAsync(ct);
         var freightPerKg = (invoice.InternationalFreight - freight.DistributedUsd) / invoice.TotalNetWeight
             + freight.LineUsd / freight.LineWeight;

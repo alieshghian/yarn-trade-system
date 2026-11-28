@@ -40,17 +40,6 @@ public static class YarnContainerFreightAllocation
             (decimal)amounts[index] / Scale)).ToArray();
     }
 
-    public static Dictionary<Guid, decimal> ConvertTotal(decimal amount, IReadOnlyList<(Guid Id, decimal Amount)> originalShares)
-    {
-        if (amount == 0) return originalShares.ToDictionary(row => row.Id, _ => 0m);
-        var cargo = originalShares.Select(row => new Cargo(row.Id, row.Amount)).ToArray();
-        var weights = cargo.Select(row => Units(row.Cbm)).ToArray();
-        var divisor = weights.Aggregate(BigInteger.Zero, (sum, weight) => sum + weight);
-        var converted = Split(Units(amount), cargo, weights, divisor);
-        return cargo.Select((row, index) => (row.Id, Amount: (decimal)converted[index] / Scale))
-            .ToDictionary(row => row.Id, row => row.Amount);
-    }
-
     private static BigInteger[] Split(BigInteger total, IReadOnlyList<Cargo> cargo, BigInteger[] weights, BigInteger divisor)
     {
         var amounts = new BigInteger[cargo.Count];

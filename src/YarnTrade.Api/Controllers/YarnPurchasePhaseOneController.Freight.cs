@@ -59,6 +59,8 @@ public sealed partial class YarnPurchasePhaseOneController
                 return Conflict(new { code = "PARTNER_INVOICE_FINALIZED" });
             var row = await FreightRows(invoiceId).SingleOrDefaultAsync(x => x.ContainerId == containerId, ct);
             if (row is null) return NotFound();
+            if (await FreightCargoRows(invoiceId).AnyAsync(cargo => cargo.ContainerId == containerId && cargo.InvoiceId != invoiceId, ct))
+                return Conflict(new { code = "USE_CONTAINER_FREIGHT_SHARES" });
             if (row.Currency is not null and not Currency.USD)
                 return Conflict(new { code = "HISTORICAL_FREIGHT_CURRENCY_LOCKED" });
             if (row.InvoiceId is Guid owner && owner != invoiceId)
