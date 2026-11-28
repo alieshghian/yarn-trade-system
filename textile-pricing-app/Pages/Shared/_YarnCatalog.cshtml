@@ -35,11 +35,18 @@
         }
         <section class="record-workbench-editor" aria-labelledby="yarn-catalog-title">
             <h2 id="yarn-catalog-title">تعریف نخ</h2>
-            <div data-record-caption class="yarn-record-name">
-                <label asp-for="Input.Name">نام نخ</label>
-                <input asp-for="Input.Name" class="form-control" data-yarn-name maxlength="160" required readonly="@(Model.Input.Id > 0)" />
-            </div>
+            <p data-record-caption data-yarn-name-caption class="yarn-record-name">@Model.Input.Name</p>
             <div class="record-workbench-fields" data-record-fields>
+                <div data-yarn-name-entry hidden="@(Model.Input.Id > 0)">
+                    <label asp-for="Input.Name">نام نخ</label>
+                    <input asp-for="Input.Name" class="form-control" data-yarn-name maxlength="160"
+                           placeholder="مثلاً اسپان ویسکوز" required />
+                </div>
+                <div data-layout-hideable>
+                    <label asp-for="Input.Yarn!.Description">شرح نخ</label>
+                    <input asp-for="Input.Yarn!.Description" class="form-control" maxlength="250"
+                           placeholder="مثلاً ترکیب، رنگ یا ساختار خاص نخ" />
+                </div>
                 <div>
                     <label asp-for="Input.Yarn!.Code">کد نخ</label>
                 <input asp-for="Input.Yarn!.Code" class="form-control" data-val="false" maxlength="40" placeholder="در صورت خالی بودن، کد سیستمی ساخته می‌شود" />
@@ -72,15 +79,15 @@
                 </div>
                 <div><label><input asp-for="Input.Yarn!.SinglePlyCount" data-yarn-per-ply /> نمره برای هر لا است</label></div>
                 <div><label><input asp-for="Input.Yarn!.Estimated" /> نمره تخمینی است</label></div>
-                <div>
+                <div data-layout-hideable>
                     <label for="yarn-equivalent-denier">دنیر معادل نخ نهایی</label>
                 <input id="yarn-equivalent-denier" data-yarn-denier class="form-control" value="@yarn.EquivalentDenier?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" readonly />
                 </div>
-                <div data-wire-dimensions hidden="@(yarn.Kind != ProductionYarnKind.Metallic)">
+                <div data-wire-dimensions data-layout-hideable hidden="@(yarn.Kind != ProductionYarnKind.Metallic)">
                     <label asp-for="Input.Yarn!.ThicknessMicrons">ضخامت سیم (میکرون)</label>
                     <input asp-for="Input.Yarn!.ThicknessMicrons" class="form-control" min="1" max="10000" />
                 </div>
-                <div data-wire-dimensions hidden="@(yarn.Kind != ProductionYarnKind.Metallic)">
+                <div data-wire-dimensions data-layout-hideable hidden="@(yarn.Kind != ProductionYarnKind.Metallic)">
                     <label asp-for="Input.Yarn!.CutsPerInch">تعداد برش در اینچ</label>
                     <input asp-for="Input.Yarn!.CutsPerInch" class="form-control" min="1" max="10000" />
                 </div>

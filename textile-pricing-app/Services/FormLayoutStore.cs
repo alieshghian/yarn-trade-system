@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using TextilePricingApp.Models;
 
 namespace TextilePricingApp.Services;
 
@@ -46,6 +47,32 @@ public sealed class FormLayoutStore(IWebHostEnvironment environment)
                 File.Delete(temp);
             }
         }
+    }
+
+    public static string? HiddenFieldConflict(string form, OrganizationLayout layout,
+        Func<IReadOnlyDictionary<int, CatalogYarnDefinition>> readYarns)
+    {
+        foreach (var field in layout.Fields.Where(item => item.Hidden))
+        {
+            if (form == "production-analysis" && field.Id is "Input_Description" or "Input_WarpExtraPercent" or
+                "Input_WarpWastePercent" or "Input_WeftWastePercent") continue;
+
+            if (form == "yarn-catalog")
+            {
+                if (field.Id is "yarn-equivalent-denier" or "Input_Yarn_Description") continue;
+                if (field.Id is "Input_Yarn_ThicknessMicrons" or "Input_Yarn_CutsPerInch")
+                {
+                    var thickness = field.Id == "Input_Yarn_ThicknessMicrons";
+                    var recorded = readYarns().Values.Any(yarn => thickness ? yarn.ThicknessMicrons.HasValue : yarn.CutsPerInch.HasValue);
+                    if (!recorded) continue;
+                    return thickness
+                        ? "ضخامت سیم برای نخ‌های موجود ثبت شده است. فیلد ضخامت سیم باید در فرم بماند."
+                        : "تعداد برش برای نخ‌های موجود ثبت شده است. فیلد تعداد برش باید در فرم بماند.";
+                }
+            }
+            return "یکی از فیلدهای انتخاب‌شده برای ثبت یا محاسبه لازم است و از چیدمان حذف نمی‌شود.";
+        }
+        return null;
     }
 
     public static bool IsValid(OrganizationLayout? layout)

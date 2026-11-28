@@ -4768,9 +4768,7 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .assignment-actions[hidden] { display: none; }
 .materials-layout.materials-price-list { grid-template-columns: minmax(0, 1fr); }
 .yarn-record-name { margin: 0 auto 12px; width: min(100%, 42rem); text-align: center; }
-.yarn-record-name label { display: block; margin-bottom: 4px; }
-.yarn-record-name input { text-align: center; font-size: max(1rem, var(--form-font-size, 14px)); font-weight: 700; }
-.yarn-record-name input[readonly] { background: transparent; border-color: transparent; opacity: 1; color: inherit; }
+.yarn-record-name { font-size: max(1rem, var(--form-font-size, 14px)); font-weight: 700; }
 .yarn-catalog-page .record-workbench-editor {
     max-height: min(46dvh, 42rem);
     max-height: var(--record-pane-height, min(46dvh, 42rem));
@@ -5113,3 +5111,15 @@ dialog.standard-record-workbench {
     .assignment-workspace { grid-template-columns: 1fr; }
     .assignment-list { max-height: 40vh; }
 }
+
+.layout-field-removal-menu {
+    position: fixed; z-index: 1200; display: grid; gap: 6px; width: 246px; padding: 8px;
+    background: #fff; color: #203830; border: 1px solid #aecbc3; border-radius: 8px;
+    box-shadow: 0 6px 24px #273c3433;
+}
+.layout-field-removal-menu button {
+    padding: 6px 10px; text-align: right; background: #f7efed; color: #923b2c;
+    border: 1px solid #e6cac4; border-radius: 5px;
+}
+.layout-field-removal-menu button:disabled { color: #637571; background: #f3f6f5; border-color: #d3dedb; }
+.layout-field-removal-menu small { padding-inline: 4px; }

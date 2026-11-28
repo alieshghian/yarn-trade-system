@@ -15,6 +15,8 @@ export async function attachYarnCatalog(surface) {
     const input = name => form.querySelector(`[name="Input.${name}"]`);
     const code = input("Yarn.Code");
     const name = input("Name");
+    const nameEntry = form.querySelector("[data-yarn-name-entry]");
+    const nameCaption = form.querySelector("[data-yarn-name-caption]");
     const count = input("Yarn.Count");
     const unit = input("Yarn.CountSystem");
     const plies = input("Yarn.Plies");
@@ -56,7 +58,11 @@ export async function attachYarnCatalog(surface) {
             field.disabled = !entry;
         const existing = Number(input("Id").value) > 0;
         code.readOnly = existing;
-        name.readOnly = !entry || existing;
+        const newYarn = entry && !existing;
+        name.disabled = !newYarn;
+        nameEntry.hidden = !newYarn;
+        nameCaption.hidden = newYarn || !name.value;
+        nameCaption.textContent = nameCaption.hidden ? "" : name.value;
         input("MeasurementUnit").disabled = !entry || existing;
         lameNote.hidden = input("Yarn.Kind").value !== "Lame";
         editor?.render(entry);
@@ -70,6 +76,7 @@ export async function attachYarnCatalog(surface) {
         input("Id").value = edit ? String(row.id) : "0";
         name.value = edit || !entry ? row?.name ?? "" : "";
         const yarn = row?.definition;
+        input("Yarn.Description").value = yarn?.description ?? "";
         code.value = (edit || !entry) ? row?.code ?? "" : "";
         input("Yarn.Kind").value = yarnKinds[yarn?.kind] ?? "Ordinary";
         input("Yarn.Count").value = row?.count ?? "";
@@ -188,11 +195,6 @@ export async function attachYarnCatalog(surface) {
     }
 
     form.addEventListener("input", updateTechnicalFields);
-    name.addEventListener("keydown", event => {
-        if (event.key !== "Enter" || !entry || name.readOnly) return;
-        event.preventDefault();
-        if (name.reportValidity()) code.focus();
-    });
     surface.addEventListener("keydown", event => {
         if (event.key !== "Escape" || event.defaultPrevented || event.target.closest('[role="dialog"], .grid-column-visibility-list')) return;
         event.preventDefault();
@@ -202,14 +204,14 @@ export async function attachYarnCatalog(surface) {
     try {
         const { mountLaboratoryGrid, mountRecordEditor } = await import(surface.querySelector("#yarn-grid-module").src);
         editor = mountRecordEditor(form.querySelector(".record-workbench-editor"),
-            form.dataset.preferencesKey, [3, 4, 4], entry, "yarn-catalog");
+            form.dataset.preferencesKey, [4, 4, 4, 1], entry, "yarn-catalog");
         if (entry) {
             if (form.dataset.keepEntry !== "true" && !focusId) showRow(null);
             else {
                 updateTechnicalFields();
                 syncFields();
             }
-            (name.readOnly ? count : name).focus();
+            (name.disabled ? count : name).focus();
         } else showRow(null);
         updateActions();
         grid = mountLaboratoryGrid(host, columns, () => openEntry(selected, true), selectRow, loadGrid,

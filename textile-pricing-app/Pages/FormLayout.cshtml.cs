@@ -4,7 +4,7 @@ using TextilePricingApp.Services;
 
 namespace TextilePricingApp.Pages;
 
-public sealed class FormLayoutModel(FormLayoutStore layouts, PageAccessService access, IConfiguration config) : PageModel
+public sealed class FormLayoutModel(FormLayoutStore layouts, PageAccessService access, IConfiguration config, MaterialRepository materials) : PageModel
 {
     public IActionResult OnGet(string form)
     {
@@ -20,6 +20,8 @@ public sealed class FormLayoutModel(FormLayoutStore layouts, PageAccessService a
         if (!access.IsAdmin) return Forbid();
         if (!ModelState.IsValid || !FormLayoutStore.IsValid(layout))
             return BadRequest(new { error = "چیدمان معتبر نیست. محدوده و هم‌پوشانی فیلدها را بررسی کنید." });
+        if (FormLayoutStore.HiddenFieldConflict(form, layout!, materials.YarnDefinitions) is { } conflict)
+            return BadRequest(new { error = conflict });
         layouts.Write(form, layout);
         return new NoContentResult();
     }

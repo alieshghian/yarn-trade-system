@@ -542,6 +542,9 @@ public class MaterialsModel : PageModel
     {
         var yarn = YarnForm;
         yarn.Code = (yarn.Code ?? "").Trim();
+        yarn.Description = string.IsNullOrWhiteSpace(yarn.Description) ? null : yarn.Description.Trim();
+        if (yarn.Description?.Length > 250)
+            ModelState.AddModelError("Input.Yarn.Description", "شرح نخ حداکثر ۲۵۰ نویسه است.");
         if (yarn.Code.Length > 40 || !string.IsNullOrEmpty(yarn.Code) && _materials.YarnCodeExists(yarn.Code, Input.Id))
             ModelState.AddModelError("Input.Yarn.Code", "کد نخ باید یکتا و حداکثر ۴۰ نویسه باشد.");
         if (!Enum.IsDefined(yarn.Kind) || yarn.Count is < 0.000001m or > 1_000_000)

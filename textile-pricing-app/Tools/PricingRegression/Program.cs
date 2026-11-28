@@ -413,6 +413,7 @@ Run("catalog yarn review is atomic and structured yarns are used in production",
     db.Materials.UpdatePrices([new() { Id = first.Id, Price = 150 }], 1);
     var priced = db.Materials.GetById(first.Id)!;
     specification.ShortName = "Technical rename";
+    specification.Description = "Checked textile construction";
     specification.Code = "should be preserved";
     Equal(true, db.Materials.UpdateYarnDefinition(first.Id, specification));
     var after = db.Materials.GetById(first.Id)!;
@@ -422,6 +423,7 @@ Run("catalog yarn review is atomic and structured yarns are used in production",
     Equal(priced.LastEditedAt, after.LastEditedAt);
     Equal("YARN-X", db.Materials.YarnDefinitions()[first.Id].Code);
     Equal("Structured yarn", db.Materials.YarnDefinitions()[first.Id].ShortName);
+    Equal("Checked textile construction", db.Materials.YarnDefinitions()[first.Id].Description);
     var yarns = db.Production.Yarns();
     Equal(false, yarns.ContainsKey(-lame.Id));
     Equal(true, yarns[-first.Id].SinglePlyCount);
@@ -597,6 +599,16 @@ Run("organization layouts persist independently for each form and reject invalid
     {
         Fields = [layout.Fields[0], layout.Fields[1] with { Enter = 1 }]
     }));
+    OrganizationLayout WithHidden(string field) => new(2, [new(field, "main", 1, 0, 40, 1, Hidden: true)]);
+    Equal<string?>(null, FormLayoutStore.HiddenFieldConflict("yarn-catalog", WithHidden("yarn-equivalent-denier"), db.Materials.YarnDefinitions));
+    Equal(true, FormLayoutStore.HiddenFieldConflict("yarn-catalog", WithHidden("Input_Yarn_Count"), db.Materials.YarnDefinitions) is not null);
+    Equal<string?>(null, FormLayoutStore.HiddenFieldConflict("production-analysis", WithHidden("Input_Description"), db.Materials.YarnDefinitions));
+    IReadOnlyDictionary<int, CatalogYarnDefinition> ExistingWire() => new Dictionary<int, CatalogYarnDefinition>
+    {
+        [1] = new() { Kind = ProductionYarnKind.Metallic, ThicknessMicrons = 25, CutsPerInch = 60 }
+    };
+    Equal(true, FormLayoutStore.HiddenFieldConflict("yarn-catalog", WithHidden("Input_Yarn_ThicknessMicrons"), ExistingWire) is not null);
+    Equal(true, FormLayoutStore.HiddenFieldConflict("yarn-catalog", WithHidden("Input_Yarn_CutsPerInch"), ExistingWire) is not null);
     var nestedLayout = layout with
     {
         Fields = [.. layout.Fields, new("warp-yarn", "warp-step", 1, 0, 60, 1, Enter: 1, RowGap: 8)]

@@ -6,6 +6,39 @@ export function adaptExoraLayout(file, content) {
     source = source.replace(before, after)
   }
   if (file === 'FormLayout.tsx') {
+    replace("import { createContext", "import { createPortal } from 'react-dom'\nimport { createContext")
+    replace("selected:ReadonlySet<string>;ranks:", "selected:ReadonlySet<string>;hide:(id:string,hidden:boolean)=>void;ranks:")
+    replace("selected:selection,ranks,drop", "selected:selection,hide,ranks,drop")
+    replace("const click=(event:MouseEvent)=>{if(!allowed(event.target))block(event)}", "const click=(event:MouseEvent)=>{if(event.target instanceof Element&&event.target.closest('.layout-field-removal-menu'))return;if(!allowed(event.target))block(event)}")
+    replace("  const dragOffset=useRef(0)", `  const dragOffset=useRef(0)
+  const [removalMenu,setRemovalMenu]=useState<{x:number;y:number;host:Element}>()
+  const menuRef=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(!removalMenu||!editing)return
+    function closeOutside(event:globalThis.PointerEvent){
+      if(event.target instanceof Node&&!menuRef.current?.contains(event.target))setRemovalMenu(undefined)
+    }
+    menuRef.current?.focus()
+    document.addEventListener('pointerdown',closeOutside,true)
+    return ()=>document.removeEventListener('pointerdown',closeOutside,true)
+  },[removalMenu,editing])
+  useEffect(()=>{if(!editing)setRemovalMenu(undefined)},[editing])`)
+    replace('  return <div className="layout-field" hidden=', `  return <div className="layout-field" onContextMenu={editing&&!hidden&&!layoutHidden?event=>{
+      event.preventDefault()
+      event.stopPropagation()
+      design.select(id)
+      setRemovalMenu({x:Math.max(6,Math.min(event.clientX,window.innerWidth-258)),y:Math.max(6,Math.min(event.clientY,window.innerHeight-120)),host:event.currentTarget.closest('dialog[open]')??document.body})
+    }:undefined} hidden=`)
+    replace(' onContextMenu={event=>{event.preventDefault();design.select(id)}}', '')
+    replace('    {editing&&!hidden&&!layoutHidden&&<>', `    {editing&&removalMenu&&createPortal(<div ref={menuRef} tabIndex={-1} className="layout-field-removal-menu" dir="rtl"
+      style={{left:removalMenu.x,top:removalMenu.y}} aria-label={'عملیات چیدمان '+title}
+      onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setRemovalMenu(undefined)}}}>
+      <button type="button" disabled={!hideable||design.busy}
+        onClick={()=>{design.hide(id,true);setRemovalMenu(undefined)}}>حذف از چیدمان</button>
+      <small>{hideable?'پس از انتشار اعمال می‌شود.':'این فیلد در ثبت یا محاسبه استفاده می‌شود.'}</small>
+    </div>,removalMenu.host)}
+    {editing&&!hidden&&!layoutHidden&&<>`)
+    replace('مخفی کردن «{definition.title}»', 'حذف «{definition.title}» از چیدمان')
     replace("  function undo(){", `  useLayoutEffect(()=>{
     const panel=root.current
     if(!editing||!panel)return
@@ -70,7 +103,7 @@ export function adaptExoraLayout(file, content) {
     return ()=>panel.removeEventListener('pricing-frame-width-changed',resizeFrame)
   },[editing,root])
   function undo(){`)
-    replace("if(event.key==='Escape'){block(event);", "if(event.target instanceof Element&&event.target.closest('.pricing-frame-edge')&&event.key.startsWith('Arrow'))return\n      if(event.key==='Escape'){block(event);")
+    replace("if(event.key==='Escape'){block(event);", "if(event.target instanceof Element&&event.target.closest('.layout-field-removal-menu'))return\n      if(event.target instanceof Element&&event.target.closest('.pricing-frame-edge')&&event.key.startsWith('Arrow'))return\n      if(event.key==='Escape'){block(event);")
     replace("import './form-layout.css'", "import { trackLayoutPointer, type LayoutPointer } from '../layout-pointer-drag'\nimport './form-layout.css'")
     replace("select:(id:string,toggle?:boolean)=>void;", "pointerDrag:(id:string,event:PointerEvent<HTMLElement>,offset:number)=>void;select:(id:string,toggle?:boolean)=>void;")
     replace("group:'main',newFields", "group:'main',replica:false,newFields")

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState,
   type DragEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { request, message } from '../api'
@@ -18,7 +19,7 @@ type Drop={row:number;start:number;width:number;group:string;edge?:'top'|'bottom
 type History={past:PositionedField[][];fields:PositionedField[];future:PositionedField[][]}
 type LayoutDraft={base:string;fields:PositionedField[]}
 type DraftSession={baseline:PositionedField[];scope:string;base:string}
-type Design={preview:boolean;busy:boolean;selected:ReadonlySet<string>;ranks:Map<string,number>;drop?:Drop;source?:string;
+type Design={preview:boolean;busy:boolean;selected:ReadonlySet<string>;hide:(id:string,hidden:boolean)=>void;ranks:Map<string,number>;drop?:Drop;source?:string;
   pointerDrag:(id:string,event:PointerEvent<HTMLElement>,offset:number)=>void;select:(id:string,toggle?:boolean)=>void;drag:(id?:string,offset?:number)=>void;hover:(event:DragEvent<HTMLDivElement>,append?:boolean)=>void;
   release:(event:DragEvent<HTMLDivElement>,append?:boolean)=>void;resize:(id:string,event:PointerEvent<HTMLElement>)=>void
   space:(id:string,event:PointerEvent<HTMLElement>,axis:'inline'|'row')=>void}
@@ -143,6 +144,18 @@ export function LayoutField({id,title,children,enter=true,hidden=false,hideable=
   const selected=editing&&design.selected.has(id)
   const layoutHidden=hideable&&position?.hidden
   const dragOffset=useRef(0)
+  const [removalMenu,setRemovalMenu]=useState<{x:number;y:number;host:Element}>()
+  const menuRef=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(!removalMenu||!editing)return
+    function closeOutside(event:globalThis.PointerEvent){
+      if(event.target instanceof Node&&!menuRef.current?.contains(event.target))setRemovalMenu(undefined)
+    }
+    menuRef.current?.focus()
+    document.addEventListener('pointerdown',closeOutside,true)
+    return ()=>document.removeEventListener('pointerdown',closeOutside,true)
+  },[removalMenu,editing])
+  useEffect(()=>{if(!editing)setRemovalMenu(undefined)},[editing])
   const row=position?.row??newFields.get(id)
   const offset=offsets.get(id)??0
   const style=layout?.version===2?adapted?{order:((row??1)-1)*tracks+(position?.start??0)}:
@@ -150,15 +163,27 @@ export function LayoutField({id,title,children,enter=true,hidden=false,hideable=
       marginInlineStart:offset,marginInlineEnd:position?.width===tracks?0:gutter-offset,
       marginBlockStart:position?.rowGap??((row??1)>1?'var(--layout-default-row-gap)':0)}:
     layout?{order:index<0?99:index,gridColumn:'span '+Math.min(field&&'span' in field?field.span:1,columns)}:undefined
-  return <div className="layout-field" hidden={hidden||layoutHidden} data-layout-id={id} data-layout-title={title} data-layout-enter={enter}
+  return <div className="layout-field" onContextMenu={editing&&!hidden&&!layoutHidden?event=>{
+      event.preventDefault()
+      event.stopPropagation()
+      design.select(id)
+      setRemovalMenu({x:Math.max(6,Math.min(event.clientX,window.innerWidth-258)),y:Math.max(6,Math.min(event.clientY,window.innerHeight-120)),host:event.currentTarget.closest('dialog[open]')??document.body})
+    }:undefined} hidden={hidden||layoutHidden} data-layout-id={id} data-layout-title={title} data-layout-enter={enter}
     data-layout-hideable={hideable||undefined} data-layout-section={section||undefined}
     data-field-id={id} data-focus-order={enter?(field?.enter??(position?position.row*tracks+position.start:undefined)):undefined}
     data-enter-enabled={field?.skip?'false':undefined}
     data-row={position?.row} data-start={position?.start} data-width={position?.width} data-layout-editable={editing||undefined}
     data-selected={selected||undefined} style={style}>
     <div className="layout-field-content" inert={Boolean(design)&&!section}>{children}</div>
+    {editing&&removalMenu&&createPortal(<div ref={menuRef} tabIndex={-1} className="layout-field-removal-menu" dir="rtl"
+      style={{left:removalMenu.x,top:removalMenu.y}} aria-label={'عملیات چیدمان '+title}
+      onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setRemovalMenu(undefined)}}}>
+      <button type="button" disabled={!hideable||design.busy}
+        onClick={()=>{design.hide(id,true);setRemovalMenu(undefined)}}>حذف از چیدمان</button>
+      <small>{hideable?'پس از انتشار اعمال می‌شود.':'این فیلد در ثبت یا محاسبه استفاده می‌شود.'}</small>
+    </div>,removalMenu.host)}
     {editing&&!hidden&&!layoutHidden&&<>
-      <span className="layout-hit-area" aria-hidden="true" onClick={event=>design.select(id,event.ctrlKey||event.metaKey)} onContextMenu={event=>{event.preventDefault();design.select(id)}}/>
+      <span className="layout-hit-area" aria-hidden="true" onClick={event=>design.select(id,event.ctrlKey||event.metaKey)}/>
       <span className="layout-field-select" role="button" tabIndex={0} aria-label={'انتخاب فیلد '+title}
         aria-pressed={selected} draggable={!compact&&!design.busy&&!adapted} data-layout-pointer-grip={compact&&!design.busy&&!adapted||undefined}
         onPointerDown={event=>{
@@ -367,8 +392,9 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const allowed=(element:EventTarget|null)=>element instanceof Element&&panel.contains(element)&&Boolean(element.closest(
       '.layout-toolbar,.layout-hit-area,.layout-field-select,.layout-resize,.layout-spacing-grip,.directory-tab-buttons button[aria-controls$="-owner"]'))
     const block=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation()}
-    const click=(event:MouseEvent)=>{if(!allowed(event.target))block(event)}
+    const click=(event:MouseEvent)=>{if(event.target instanceof Element&&event.target.closest('.layout-field-removal-menu'))return;if(!allowed(event.target))block(event)}
     const keys=(event:KeyboardEvent)=>{
+      if(event.target instanceof Element&&event.target.closest('.layout-field-removal-menu'))return
       if(event.target instanceof Element&&event.target.closest('.pricing-frame-edge')&&event.key.startsWith('Arrow'))return
       if(event.key==='Escape'){block(event);if(!pending.current)close();return}
       if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='a'&&
@@ -689,7 +715,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const order=new Map(manual.flatMap(group=>enterOrder(group).map((field,index)=>[field.id,index+1] as const)))
     return {version:2,fields:assignOrders(draft).map(field=>({...field,enter:order.get(field.id)??null}))}
   }
-  const design=editing?{preview,busy,selected:selection,ranks,drop,source,pointerDrag,select,drag,hover,release,resize,space:spacing}:undefined
+  const design=editing?{preview,busy,selected:selection,hide,ranks,drop,source,pointerDrag,select,drag,hover,release,resize,space:spacing}:undefined
   const grid=editing?selectedGrid():undefined
   const horizontal=selected&&grid?inlineSpacing(draft,selected,grid.clientWidth):undefined
   const selectedRows=new Set(selectedFields.map(field=>field.group+':'+field.row))
@@ -740,7 +766,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
               onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur()}}}
               onBlur={event=>previewRowSpacing(event.currentTarget,true)}/></label>}
         {selected&&definition?.hideable&&<button type="button" className="quiet" disabled={busy}
-          onClick={()=>hide(selected.id,true)}>مخفی کردن «{definition.title}»</button>}
+          onClick={()=>hide(selected.id,true)}>حذف «{definition.title}» از چیدمان</button>}
         {hiddenFields.map(field=><button type="button" className="quiet" key={field.id} disabled={busy}
           onClick={()=>hide(field.id,false)}>بازگرداندن «{field.title}»</button>)}
       </div>}

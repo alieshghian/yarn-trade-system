@@ -11,6 +11,8 @@ public sealed class CatalogYarnDefinition
     [System.ComponentModel.DataAnnotations.DisplayFormat(ConvertEmptyStringToNull = false)]
     public string Code { get; set; } = "";
     public string ShortName { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
     public ProductionYarnKind Kind { get; set; }
     [ModelBinder(typeof(ProductionDecimalBinder))]
     public decimal Count { get; set; }
