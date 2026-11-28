@@ -26,7 +26,8 @@ public sealed partial class YarnPurchasePhaseOneController
             || !ValidHeader(request.SupplierDispatchReference, request.Payer) || request.InvoiceDate == default
             || request.InvoiceDate > DateOnly.FromDateTime(DateTime.Today) || request.Items is not { Count: > 0 and <= 200 }
             || request.Items.Any(x => x is null || x.YarnItemId == Guid.Empty || x.NetWeight <= 0
-                || x.GrossWeight <= x.NetWeight || x.PackageCount < 0 || !FitsPrecision(x.NetWeight) || !FitsPrecision(x.GrossWeight)))
+                || x.GrossWeight <= x.NetWeight || x.PackageCount < 0 || !FitsPrecision(x.NetWeight) || !FitsPrecision(x.GrossWeight)
+                || !ValidDraftPrice(x.UnitPriceCny, x.NetWeight)))
             return BadRequest(new { error = "تاریخ، شماره، وزن خالص و ناخالص یا تعداد اقلام معتبر نیست." });
         var totalNet = request.Items.Sum(x => x.NetWeight);
         var totalGross = request.Items.Sum(x => x.GrossWeight);
@@ -69,6 +70,8 @@ public sealed partial class YarnPurchasePhaseOneController
             };
             db.PurchaseInvoices.Add(invoice);
             await db.SaveChangesAsync(ct);
+            foreach (var item in invoice.Items.OrderBy(item => item.LineNumber))
+                if (request.Items[item.LineNumber - 1].UnitPriceCny is decimal price) await WriteDraftPrice(item.Id, price, ct);
             await WriteHeader(invoice.Id, request.SupplierDispatchReference, request.Payer, ct);
             return Ok(new { invoice.Id });
         }, ct);
@@ -76,5 +79,5 @@ public sealed partial class YarnPurchasePhaseOneController
 
     public sealed record PurchaseDraft(string InternalNumber, string? ExternalInvoiceNumber, string? PaymentTerms, DateOnly InvoiceDate, Guid SupplierId,
         Guid PurchaseOrderId, Guid ContractId, IReadOnlyList<DraftPurchaseLine> Items, string? SupplierDispatchReference, string? Payer);
-    public sealed record DraftPurchaseLine(Guid YarnItemId, decimal NetWeight, decimal GrossWeight, int PackageCount);
+    public sealed record DraftPurchaseLine(Guid YarnItemId, decimal NetWeight, decimal GrossWeight, int PackageCount, decimal? UnitPriceCny = null);
 }

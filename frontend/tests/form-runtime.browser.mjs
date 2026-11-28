@@ -111,6 +111,7 @@ try {
     await send('Input.insertText',{text:String(value)});await pause(120)
   }
   const sendKey=async(key)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key});await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key});await pause(140)}
+  if (!process.argv.includes('--adapter-only')) {
   await navigatePage({url:base+'/tests/form-designer.html'});await mode('laboratory')
   await click('ایجاد فرم از قالب آزمایشگاه');await mode('independent')
   await check('shared in-form access strip exposes test entry, JSON export and a stable address', `(()=>{const strip=document.querySelector('.laboratory-form-frame .laboratory-form-access');const input=strip?.querySelector('input');return !!strip&&input?.readOnly&&!!new URL(input.value).searchParams.get('formDesign')&&strip.textContent.includes('ورود اطلاعات آزمایشی')&&strip.textContent.includes('خروجی JSON همین فرم')})()`)
@@ -375,6 +376,26 @@ try {
   await reloadPage()
   await until(`document.querySelector('[data-managed-form-id]')?.dataset.managedFormId===${JSON.stringify(exportedDesign.form.id)}`)
   results.push('direct form address survives refresh')
+  }
+  await navigatePage({url:base+'/tests/form-designer.html?operationalAdapter'})
+  const reference = "document.querySelector('[data-field-id=reference] input')"
+  await until(`${reference}?.value==='READ'`)
+  await evaluate(`document.querySelector('.laboratory-form-frame-area').focus()`)
+  await sendKey(' ')
+  await check('the same Laboratory surface enters inline create with the opt-in adapter', `document.querySelector('[data-runtime-mode]')?.dataset.runtimeMode==='create'&&!document.querySelector('[role=dialog]')&&document.activeElement===${reference}`)
+  await inputValue(reference,'entered')
+  await sendKey('Enter')
+  await check('the adapter preserves ordered Enter', "document.activeElement?.closest('[data-field-id]')?.dataset.fieldId==='notes'")
+  await sendKey('F3')
+  await check('a rejected operational save retains the entered draft', `${reference}.value==='entered'&&document.body.textContent.includes('fixture refused save')`)
+  await sendKey('F3')
+  await check('the form returns the adapter response instead of creating a sample', `${reference}.value==='STORED'&&document.querySelector('[data-runtime-mode]').dataset.runtimeMode==='view'&&sessionStorage.getItem('adapter-fixture-saves')==='2'`)
+  await evaluate(`document.querySelector('.laboratory-form-frame-area').focus()`)
+  await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'ArrowRight',code:'ArrowRight',modifiers:1,windowsVirtualKeyCode:39})
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight',modifiers:1,windowsVirtualKeyCode:39})
+  await check('adapter form width can change through the existing frame controls', "document.querySelector('.laboratory-form-frame').dataset.previewWidth==='1016'")
+  await reloadPage()
+  await check('personal form width survives remount', "document.querySelector('.laboratory-form-frame')?.dataset.previewWidth==='1016'")
   assert.deepEqual(errors,[],'no unexpected requests or browser errors')
   console.log(JSON.stringify({passed:results.length,results},null,2))
 

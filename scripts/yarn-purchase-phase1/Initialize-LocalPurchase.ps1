@@ -1,6 +1,7 @@
 param(
     [ValidateSet('Restore', 'Local')][string]$Target = 'Restore',
-    [string]$BackupPath
+    [string]$BackupPath,
+    [string]$VerifiedRestore = 'YarnTrade_LocalPurchaseRestore_ac221c709d'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -10,10 +11,14 @@ $database, $guid = if ($Target -eq 'Restore') {
     'YarnTrade', 'B2FD3041-7800-4292-A535-1193F8DA9854'
 }
 if ($Target -eq 'Local') {
-    if (-not $BackupPath -or -not (Test-Path -LiteralPath $BackupPath -PathType Leaf)) {
+    if (-not $BackupPath -or -not [IO.Path]::IsPathFullyQualified($BackupPath)) {
         throw 'Supply the checked local database backup.'
     }
-    $backup = (Resolve-Path -LiteralPath $BackupPath).Path.Replace("'", "''")
+    if ($VerifiedRestore -cne 'YarnTrade_LocalPurchaseRestore_ac221c709d' -and
+        $VerifiedRestore -cnotmatch '^YarnTrade_FreightVerify_[0-9a-f]{10}$') {
+        throw 'Unexpected verification database name.'
+    }
+    $backup = [IO.Path]::GetFullPath($BackupPath).Replace("'", "''")
     & sqlcmd -E -S . -d master -b -Q "RESTORE VERIFYONLY FROM DISK = N'$backup' WITH CHECKSUM;"
     if ($LASTEXITCODE -ne 0) { throw 'SQL backup verification failed.' }
     & sqlcmd -E -S . -d master -b -Q @"
@@ -21,9 +26,12 @@ IF NOT EXISTS (
     SELECT 1 FROM msdb.dbo.restorehistory r
     JOIN msdb.dbo.backupset s ON s.backup_set_id = r.backup_set_id
     JOIN msdb.dbo.backupmediafamily m ON m.media_set_id = s.media_set_id
-    WHERE r.destination_database_name = N'YarnTrade_LocalPurchaseRestore_ac221c709d'
+    WHERE r.destination_database_name = N'$VerifiedRestore'
         AND s.database_name = N'YarnTrade' AND m.physical_device_name = N'$backup'
 ) THROW 51000, 'Restore and verify this exact backup before local activation.', 1;
+IF DATABASEPROPERTYEX(N'$VerifiedRestore', N'Status') <> N'ONLINE'
+    THROW 51000, 'The verification database is not online.', 1;
+DBCC CHECKDB ([$VerifiedRestore]) WITH NO_INFOMSGS;
 "@
     if ($LASTEXITCODE -ne 0) { throw 'The verified backup was not restored to the expected test catalog.' }
 }

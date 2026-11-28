@@ -84,10 +84,12 @@ public sealed partial class YarnPurchasePhaseOneController
                 CONVERT(bit, CASE WHEN MIN(CASE WHEN lines.ExpectedKg > 0 AND lines.ReceivedKg = lines.ExpectedKg
                     THEN 1 ELSE 0 END) = 1 THEN 1 ELSE 0 END) Complete
             FROM (
-                SELECT i.NetWeight AS ExpectedKg, COALESCE(SUM(m.Quantity), 0) AS ReceivedKg
+                SELECT i.NetWeight AS ExpectedKg, COALESCE(SUM(CASE WHEN r.ContainerId IS NULL THEN 0
+                    WHEN d.CorrectedAtUtc IS NULL THEN COALESCE(d.ActualNetKg, a.NetWeightKg) ELSE a.NetWeightKg END), 0) AS ReceivedKg
                 FROM dbo.PurchaseInvoiceItems i
-                LEFT JOIN dbo.InventoryMovements m ON m.PurchaseInvoiceItemId = i.Id
-                    AND m.SourceDocumentType IN (N'YarnPurchaseCargoAllocation', N'YarnPurchaseReceiptCorrection')
+                LEFT JOIN dbo.YarnPurchaseCargoAllocations a ON a.PurchaseInvoiceItemId = i.Id AND a.Status = 'Allocated'
+                LEFT JOIN dbo.YarnPurchaseContainerReceipts r ON r.ContainerId = a.ShipmentContainerId
+                LEFT JOIN dbo.YarnPurchaseReceiptDiscrepancies d ON d.AllocationId = a.Id
                 WHERE i.PurchaseInvoiceId = {invoiceId}
                 GROUP BY i.Id, i.NetWeight
             ) lines
@@ -127,13 +129,13 @@ public sealed partial class YarnPurchasePhaseOneController
         return await ReadCurrencyAsync(invoiceId, ct) is { } snapshot ? Ok(snapshot) : NotFound();
     }
 
-    [HttpPost("invoices/{invoiceId:guid}/partner-invoice"), RequirePermission("commerce.edit"), RequirePermission("purchases.edit")]
+    [HttpPost("invoices/{invoiceId:guid}/partner-invoice"), RequirePermission("commerce.edit"), RequirePermission("purchases.post")]
     public async Task<IActionResult> FinalizePartnerInvoice(Guid invoiceId, PartnerInvoiceRequest input, CancellationToken ct)
     {
         if (!Enabled) return NotFound();
         if (ActorId is not Guid actor) return Unauthorized();
         var number = Normalize(input.PartnerInvoiceNumber);
-        if (number.Length is 0 or > 120 || input.PartnerInvoiceDate == default || input.OriginalCny < 0
+        if (number.Length is 0 or > 120 || input.PartnerInvoiceDate == default || input.PartnerInvoiceDate > DateOnly.FromDateTime(DateTime.Today) || input.OriginalCny < 0
             || !FitsPrecision(input.OriginalCny) || input.RowVersion?.Length != 8) return BadRequest();
         var submittedLines = input.Lines ?? [];
         if (submittedLines.Any(line => line is null || line.InvoiceLineId == Guid.Empty
@@ -177,10 +179,42 @@ public sealed partial class YarnPurchasePhaseOneController
                 SELECT EffectiveFrom, VatPercent FROM dbo.YarnPurchaseTaxTerms WHERE EffectiveFrom <= {date}
                 """).OrderByDescending(x => x.EffectiveFrom).FirstOrDefaultAsync(ct);
             if (terms is null) return Conflict(new { code = "TAX_TERMS_REQUIRED" });
+            var contract = await db.BusinessContractVersions.AsNoTracking().SingleAsync(row => row.Id == contractId, ct);
+            if (contract.PrimaryInvestorId is not Guid owner || contract.PartnerInvestorId is not Guid partner || owner == partner)
+                return Conflict(new { code = "PURCHASE_PARTIES_REQUIRED" });
+            var allocations = System.Text.Json.JsonSerializer.Deserialize<CostResponsibilityInput[]>(contract.CostResponsibilitiesJson) ?? [];
+            var goodsShare = allocations.SingleOrDefault(x => x.CostType == "GoodsPurchase");
+            var freightShare = allocations.SingleOrDefault(x => x.CostType == "InternationalFreight");
+            if (goodsShare is null || freightShare is null
+                || new[] { goodsShare, freightShare }.Any(x => x.Party1Percent < 0 || x.Party2Percent < 0 || x.Party1Percent + x.Party2Percent != 100))
+                return Conflict(new { code = "PURCHASE_COST_SHARES_REQUIRED" });
+            var freight = await ValueFreight(invoiceId, date, ct);
+            if (freight is null) return Conflict(new { code = "FINAL_FREIGHT_RATE_REQUIRED" });
+            if (freight.Count > 0 && invoice.InternationalFreight != 0)
+                return Conflict(new { code = "LEGACY_FREIGHT_ALREADY_RECORDED" });
+            var freightUsd = freight.Count > 0 ? freight.Sum(entry => entry.Usd) : invoice.InternationalFreight;
             var result = YarnPurchaseCurrency.Calculate(rate.Rate, input.OriginalCny, terms.VatPercent);
-            var grandTotal = result.InvoiceUsd + invoice.InternationalFreight + invoice.OtherForeignCosts;
-            if (!FitsPrecision(result.EffectiveRate) || !FitsPrecision(result.InvoiceUsd) || !FitsPrecision(grandTotal))
+            var goodsAndFreight = result.InvoiceUsd + freightUsd;
+            var grandTotal = goodsAndFreight + invoice.OtherForeignCosts;
+            if (!FitsPrecision(result.EffectiveRate) || !FitsPrecision(result.InvoiceUsd) || !FitsPrecision(grandTotal)
+                || freight.Any(entry => !FitsPrecision(entry.Usd)))
                 return BadRequest(new { code = "CURRENCY_AMOUNT_OUT_OF_RANGE" });
+            var shares = (await StoredFreightShares(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
+            var freightCargo = shares.Count == 0 ? null : (await FreightCargoRows(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
+            var bookedShares = new Dictionary<Guid, decimal>();
+            foreach (var entry in freight.Where(entry => shares.Contains(entry.ContainerId)))
+            {
+                var saved = shares[entry.ContainerId].ToDictionary(row => row.AllocationId);
+                var cargo = freightCargo![entry.ContainerId].ToArray();
+                if (saved.Count != cargo.Length || cargo.Any(row => row.InvoiceId != invoiceId
+                    || !saved.TryGetValue(row.Id, out var share) || share.Cbm != row.Cbm || share.NetWeightKg != row.NetWeightKg))
+                    return Conflict(new { code = "FREIGHT_CARGO_CHANGED" });
+                foreach (var share in YarnContainerFreightAllocation.ConvertTotal(entry.Usd,
+                    saved.Values.Select(row => (row.AllocationId, row.OriginalAmount)).ToArray()))
+                    bookedShares.Add(share.Key, share.Value);
+            }
+            if (shares.Count > 0 && shares.Sum(group => group.Count()) != bookedShares.Count)
+                return Conflict(new { code = "FREIGHT_CARGO_CHANGED" });
             var orderedLines = items.Select(item => new YarnPurchaseCurrency.LineCny(item.Id, cnyById[item.Id])).ToArray();
             var lines = YarnPurchaseCurrency.AllocateLines(orderedLines, result).Select((line, index) => line with
             {
@@ -190,6 +224,21 @@ public sealed partial class YarnPurchasePhaseOneController
             var linesJson = System.Text.Json.JsonSerializer.Serialize(lines);
             var source = string.IsNullOrWhiteSpace(rate.Source) ? "ExchangeRates" : rate.Source;
             if (source.Length > 256) source = source[..256];
+            foreach (var entry in freight)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE dbo.YarnPurchaseContainerFreight SET BookedUsd = {Money("bookedUsd", entry.Usd)},
+                        RateDate = {date}, RateSourceId = {entry.Rate?.Id}, CurrencyPerUsd = {Money("freightRate", entry.Rate?.Rate ?? 1)},
+                        RateSource = {(entry.Rate?.Source is { } name ? name[..Math.Min(name.Length, 256)] : null)}
+                    WHERE ContainerId = {entry.ContainerId} AND InvoiceId = {invoiceId};
+                    """, ct);
+            foreach (var (allocationId, bookedUsd) in bookedShares)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE dbo.YarnPurchaseContainerFreightShares SET BookedUsd = {Money("shareUsd", bookedUsd)}
+                    WHERE AllocationId = {allocationId};
+                    """, ct);
+            var partyOne = decimal.Round((result.InvoiceUsd * goodsShare.Party1Percent + freightUsd * freightShare.Party1Percent) / 100, 6, MidpointRounding.AwayFromZero);
+            if (partyOne > 0) await AddPurchaseContribution(owner, invoiceId, date, number, partyOne, ct);
+            if (goodsAndFreight > partyOne) await AddPurchaseContribution(partner, invoiceId, date, number, goodsAndFreight - partyOne, ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT dbo.YarnPurchaseCurrencySnapshots(PurchaseInvoiceId, OriginalCnyAmount, AgreedCnyPerUsd, RecordedUsdAmount,
                     PartnerInvoiceNumber, PartnerInvoiceDate, SupplierInvoiceDate, RateSourceId, RateSource, BaseCnyPerUsd,
@@ -204,8 +253,10 @@ public sealed partial class YarnPurchasePhaseOneController
                     ON line.InvoiceLineId = item.Id
                 WHERE item.PurchaseInvoiceId = {invoiceId};
                 UPDATE dbo.PurchaseInvoices SET GoodsTotal = {Money("goodsTotal", result.InvoiceUsd)},
-                    GrandTotal = {Money("grandTotal", grandTotal)}, UpdatedAtUtc = SYSUTCDATETIME() WHERE Id = {invoiceId};
+                    InternationalFreight = {Money("freightTotal", freightUsd)}, GrandTotal = {Money("grandTotal", grandTotal)},
+                    Status = {(int)DocumentStatus.Posted}, PostedAtUtc = SYSUTCDATETIME(), UpdatedAtUtc = SYSUTCDATETIME() WHERE Id = {invoiceId};
                 """, ct);
+            await posting.StockPreviouslyReceivedYarnAsync(invoiceId, ct);
             return Ok(await ReadCurrencyAsync(invoiceId, ct));
         }, ct);
     }

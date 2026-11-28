@@ -64,9 +64,11 @@ public sealed partial class PostingService
             var invoices = await db.PurchaseInvoices.Where(x => invoiceIds.Contains(x.Id))
                 .Include(x => x.Items).Include(x => x.Costs).AsSplitQuery().ToDictionaryAsync(x => x.Id, ct);
             var sourceItems = invoices.Values.SelectMany(x => x.Items).ToDictionary(x => x.Id);
+            var stockable = new HashSet<Guid>();
             foreach (var invoice in invoices.Values)
             {
-                if (await ReceiptInvoiceProblem(invoice, ct) is { } error) return error;
+                if (!CanReceiveInvoice(invoice)) return "SOURCE_INVOICE_UNAVAILABLE";
+                if (await HasVerifiedYarnStockCost(invoice, ct)) stockable.Add(invoice.Id);
             }
             foreach (var group in lines.GroupBy(x => x.PurchaseInvoiceItemId))
             {
@@ -97,9 +99,9 @@ public sealed partial class PostingService
                         """, ct);
                 }
                 var receivedKg = actual?.NetKg ?? line.NetWeightKg;
-                if (receivedKg > 0)
-                    AddPurchaseInventory(invoices[line.PurchaseInvoiceId], sourceItems[line.PurchaseInvoiceItemId],
-                        warehouseId, receivedKg, CargoSource, line.Id, now);
+                if (receivedKg > 0 && stockable.Contains(line.PurchaseInvoiceId))
+                    await AddPurchaseInventory(invoices[line.PurchaseInvoiceId], sourceItems[line.PurchaseInvoiceItemId],
+                        warehouseId, receivedKg, CargoSource, line.Id, line.Id, now, ct);
             }
             foreach (var invoice in invoices.Values) invoice.UpdatedAtUtc = now;
             db.AuditLogs.Add(new AuditLog
@@ -145,7 +147,8 @@ public sealed partial class PostingService
             if (!await db.Warehouses.AnyAsync(x => x.Id == details.WarehouseId && x.IsActive, ct)) return "WAREHOUSE_UNAVAILABLE";
             var invoice = await db.PurchaseInvoices.Include(x => x.Items).Include(x => x.Costs).AsSplitQuery()
                 .SingleAsync(x => x.Id == details.PurchaseInvoiceId, ct);
-            if (await ReceiptInvoiceProblem(invoice, ct) is { } error) return error;
+            if (!CanReceiveInvoice(invoice)) return "SOURCE_INVOICE_UNAVAILABLE";
+            if (!await HasVerifiedYarnStockCost(invoice, ct)) return "SOURCE_USD_UNVERIFIED";
             var item = invoice.Items.Single(x => x.Id == details.ItemId);
             if (item.YarnItemId is null || item.NetWeight <= 0 || item.UnitPriceUSD < 0) return "INVALID_SOURCE_LINE";
             var alreadyReceived = await db.InventoryMovements.Where(x => x.PurchaseInvoiceItemId == item.Id
@@ -160,7 +163,7 @@ public sealed partial class PostingService
                 UPDATE dbo.YarnPurchaseShipmentContainers SET VerifiedPayloadKg = VerifiedPayloadKg WHERE Id = {containerId};
                 """, ct);
             if (details.RemainingNetKg > 0)
-                AddPurchaseInventory(invoice, item, details.WarehouseId, details.RemainingNetKg, CargoCorrectionSource, id, now);
+                await AddPurchaseInventory(invoice, item, details.WarehouseId, details.RemainingNetKg, CargoCorrectionSource, id, allocationId, now, ct);
             invoice.UpdatedAtUtc = now;
             db.AuditLogs.Add(new AuditLog { UserId = actorId, Action = "ReconcileContainerReceipt",
                 EntityName = "YarnPurchaseCargoAllocation", EntityId = allocationId.ToString() });
@@ -172,17 +175,49 @@ public sealed partial class PostingService
         });
     }
 
-    private async Task<string?> ReceiptInvoiceProblem(PurchaseInvoice invoice, CancellationToken ct)
-    {
-        if (invoice.Status != DocumentStatus.Draft || invoice.TotalNetWeight <= 0
-            || Math.Abs(invoice.TotalNetWeight - invoice.Items.Sum(x => x.NetWeight)) > 0.01m)
-            return "SOURCE_INVOICE_UNAVAILABLE";
-        if (invoice.Currency != Currency.USD && !await db.Database.SqlQuery<Guid>($"""
+    private static bool CanReceiveInvoice(PurchaseInvoice invoice) =>
+        invoice.Status != DocumentStatus.Reversed && invoice.TotalNetWeight > 0
+        && Math.Abs(invoice.TotalNetWeight - invoice.Items.Sum(x => x.NetWeight)) <= 0.01m;
+
+    private async Task<bool> HasVerifiedYarnStockCost(PurchaseInvoice invoice, CancellationToken ct) =>
+        invoice.Currency == Currency.USD && invoice.Status == DocumentStatus.Draft ||
+        await db.Database.SqlQuery<Guid>($"""
             SELECT PurchaseInvoiceId AS Value FROM dbo.YarnPurchaseCurrencySnapshots
             WHERE PurchaseInvoiceId = {invoice.Id} AND FinalizedAtUtc IS NOT NULL
                 AND RecordedUsdAmount = {ReceiptDecimal("goods", invoice.GoodsTotal)}
-            """).AnyAsync(ct)) return "SOURCE_USD_UNVERIFIED";
-        return null;
+            """).AnyAsync(ct);
+
+    internal async Task StockPreviouslyReceivedYarnAsync(Guid invoiceId, CancellationToken ct)
+    {
+        var invoice = await db.PurchaseInvoices.AsNoTracking().Include(x => x.Items).Include(x => x.Costs)
+            .AsSplitQuery().SingleAsync(x => x.Id == invoiceId, ct);
+        var pending = await db.Database.SqlQuery<PendingYarnStock>($"""
+            SELECT a.Id, a.PurchaseInvoiceItemId, r.WarehouseId, r.ReceivedAtUtc,
+                COALESCE(d.ActualNetKg, a.NetWeightKg) AS Quantity
+            FROM dbo.YarnPurchaseCargoAllocations a
+            JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
+            JOIN dbo.YarnPurchaseContainerReceipts r ON r.ContainerId = a.ShipmentContainerId
+            LEFT JOIN dbo.YarnPurchaseReceiptDiscrepancies d ON d.AllocationId = a.Id
+            WHERE i.PurchaseInvoiceId = {invoiceId} AND a.Status = 'Allocated'
+              AND NOT EXISTS (SELECT 1 FROM dbo.InventoryMovements m WHERE m.SourceDocumentType = {CargoSource}
+                              AND m.SourceDocumentId = a.Id)
+            """).ToListAsync(ct);
+        var items = invoice.Items.ToDictionary(item => item.Id);
+        foreach (var row in pending.Where(row => row.Quantity > 0))
+            await AddPurchaseInventory(invoice, items[row.PurchaseInvoiceItemId], row.WarehouseId, row.Quantity, CargoSource, row.Id, row.Id, row.ReceivedAtUtc, ct);
+        if (pending.Count == 0) return;
+        await db.SaveChangesAsync(ct);
+        await CompleteReceivedOrdersAsync([invoice], DateTime.UtcNow, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private sealed class PendingYarnStock
+    {
+        public Guid Id { get; set; }
+        public Guid PurchaseInvoiceItemId { get; set; }
+        public Guid WarehouseId { get; set; }
+        public DateTime ReceivedAtUtc { get; set; }
+        public decimal Quantity { get; set; }
     }
 
     private static bool ValidReceiptActual(YarnReceiptActual value, ReceiptAllocation expected) =>
@@ -222,10 +257,25 @@ public sealed partial class PostingService
         }
     }
 
-    private void AddPurchaseInventory(PurchaseInvoice invoice, PurchaseInvoiceItem item, Guid warehouseId,
-        decimal quantity, string sourceType, Guid sourceId, DateTime receivedAt)
+    private async Task AddPurchaseInventory(PurchaseInvoice invoice, PurchaseInvoiceItem item, Guid warehouseId,
+        decimal quantity, string sourceType, Guid sourceId, Guid allocationId, DateTime receivedAt, CancellationToken ct)
     {
-        var freightPerKg = invoice.InternationalFreight / invoice.TotalNetWeight;
+        var freight = await db.Database.SqlQuery<ReceiptFreight>($"""
+            SELECT COALESCE(SUM(s.BookedUsd), 0) AS DistributedUsd,
+                COALESCE(MAX(CASE WHEN s.AllocationId = {allocationId} THEN s.BookedUsd END), 0) AS LineUsd,
+                COALESCE(MAX(CASE WHEN s.AllocationId = {allocationId} AND s.BookedUsd IS NOT NULL THEN s.NetWeightKg END), 1) AS LineWeight
+            FROM dbo.YarnPurchaseContainerFreightShares s JOIN dbo.YarnPurchaseContainerFreight f ON f.ContainerId = s.ContainerId
+            WHERE f.InvoiceId = {invoice.Id}
+            """).SingleAsync(ct);
+        var freightPerKg = (invoice.InternationalFreight - freight.DistributedUsd) / invoice.TotalNetWeight
+            + freight.LineUsd / freight.LineWeight;
+        AddPurchaseInventory(invoice, item, warehouseId, quantity, sourceType, sourceId, receivedAt, freightPerKg);
+    }
+
+    private void AddPurchaseInventory(PurchaseInvoice invoice, PurchaseInvoiceItem item, Guid warehouseId,
+        decimal quantity, string sourceType, Guid sourceId, DateTime receivedAt, decimal? allocatedFreightPerKg = null)
+    {
+        var freightPerKg = allocatedFreightPerKg ?? invoice.InternationalFreight / invoice.TotalNetWeight;
         var iranianCostUsd = invoice.Costs.Where(x => x.IsReasonableImportCost && x.ResponsiblePartner == PartnerKind.Iranian
             && (x.PurchaseInvoiceItemId == null || x.PurchaseInvoiceItemId == item.Id)).Sum(x =>
                 x.PurchaseInvoiceItemId == item.Id ? x.AmountUSD : x.AmountUSD * item.NetWeight / invoice.TotalNetWeight);
@@ -243,6 +293,13 @@ public sealed partial class PostingService
             SourceDocumentId = sourceId, PurchaseInvoiceItemId = item.Id,
             UnitCostUSD = item.UnitPriceUSD + freightPerKg + unitIranianCost, PostedAtUtc = receivedAt
         });
+    }
+
+    private sealed class ReceiptFreight
+    {
+        public decimal DistributedUsd { get; set; }
+        public decimal LineUsd { get; set; }
+        public decimal LineWeight { get; set; }
     }
 
     private sealed class ReceiptContainer

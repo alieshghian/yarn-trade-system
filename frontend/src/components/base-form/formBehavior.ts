@@ -80,10 +80,11 @@ export function behaviorManifest(schema:FormSchemaDraft,library:FormBehaviorLibr
 export type FormTestRecord={id:string;values:Record<string,string>;details?:BatchValueDetails}
 export type FormTestState={mode:'view'|'create'|'edit';records:FormTestRecord[];selectedId:string|null;draft:Record<string,string>;log:string[]}
 export const initialFormTest=():FormTestState=>({mode:'view',records:[],selectedId:null,draft:{},log:[]})
-export type FormTestEvent={type:'reset'}|{type:'seed';record:FormTestRecord}|{type:'create';defaults:Record<string,string>}|{type:'copy';source:'last'|'selected';defaults:Record<string,string>}|{type:'change';field:string;value:string}|{type:'save';id:string;values?:Record<string,string>;details?:BatchValueDetails}|{type:'close'}|{type:'select';id:string;values?:Record<string,string>}|{type:'edit'}|{type:'delete'}
+export type FormTestEvent={type:'reset'}|{type:'loaded';records:readonly FormTestRecord[];selectedId?:string|null}|{type:'seed';record:FormTestRecord}|{type:'create';defaults:Record<string,string>}|{type:'copy';source:'last'|'selected';defaults:Record<string,string>}|{type:'change';field:string;value:string}|{type:'save';id:string;values?:Record<string,string>;details?:BatchValueDetails}|{type:'close'}|{type:'select';id:string;values?:Record<string,string>}|{type:'edit';values?:Record<string,string>}|{type:'delete'}
 export function formTestReducer(state:FormTestState,event:FormTestEvent):FormTestState{
  switch(event.type){
   case 'reset':return initialFormTest()
+  case 'loaded':return viewFormRecords(event.records,event.selectedId)
   case 'seed':return state.mode==='view'&&!state.records.length?{...state,records:[event.record],selectedId:event.record.id,draft:{...event.record.values}}:state
   case 'create':return {...state,mode:'create',selectedId:null,draft:{...event.defaults},log:[...state.log,'ایجاد رکورد آزمایشی']}
   case 'copy':return state.mode!=='view'?state:{...state,mode:'create',selectedId:null,draft:{...event.defaults},log:[...state.log,event.source==='last'?'کپی آخرین رکورد به ورود جدید آزمایشی':'کپی رکورد انتخاب‌شده به ورود جدید آزمایشی']}
@@ -91,11 +92,16 @@ export function formTestReducer(state:FormTestState,event:FormTestEvent):FormTes
   case 'save':{if(state.mode==='view')return state;const id=state.mode==='edit'?state.selectedId!:event.id;const details=event.details??state.records.find(row=>row.id===id)?.details;const row={id,values:{...(event.values??state.draft)},...(details&&Object.keys(details).length?{details:structuredClone(details)}:{})};return {...state,mode:'view',records:state.mode==='edit'?state.records.map(existing=>existing.id===id?row:existing):[...state.records,row],selectedId:id,log:[...state.log,'ثبت رکورد آزمایشی']}}
   case 'close':return {...state,mode:'view',draft:state.records.find(row=>row.id===state.selectedId)?.values??{},log:[...state.log,'بستن ورود آزمایشی']}
   case 'select':return state.mode!=='view'?state:{...state,selectedId:event.id,draft:{...(event.values??state.records.find(row=>row.id===event.id)?.values??{})}}
-  case 'edit':return !state.selectedId||state.mode!=='view'?state:{...state,mode:'edit',log:[...state.log,'ویرایش رکورد آزمایشی']}
+  case 'edit':return !state.selectedId||state.mode!=='view'?state:{...state,mode:'edit',draft:event.values??state.draft,log:[...state.log,'ویرایش رکورد آزمایشی']}
   case 'delete':return state.mode!=='view'?state:{...state,records:state.records.filter(row=>row.id!==state.selectedId),selectedId:null,draft:{},log:[...state.log,'حذف رکورد آزمایشی']}
  }
 }
 export type FormTestAction='create'|'copyLast'|'copySelected'|'save'|'close'|'edit'|'delete'|'first'|'last'|'previous'|'next'
+
+export function viewFormRecords(records: readonly FormTestRecord[], selectedId?: string | null): FormTestState {
+ const selected = records.find(record => record.id === selectedId) ?? records[0]
+ return {...initialFormTest(), records:[...records], selectedId:selected?.id ?? null, draft:{...selected?.values}}
+}
 /** Bind runtime behavior to stable operation/shortcut IDs, never translated labels. */
 export function formTestActionFor(action:{id:string;operationId?:string;code:string;keys?:readonly string[]}):FormTestAction|undefined{
  const operations:Record<string,FormTestAction>={'new-person':'create','copy-last':'copyLast','copy-selected':'copySelected','operational.copyLast':'copyLast','operational.copySelected':'copySelected','edit-person':'edit','delete-person':'delete','first-record':'first','last-record':'last','previous-page':'previous','next-page':'next','browse-records':'next','demo-save':'save','operational.save':'save','reset-sample':'close'}

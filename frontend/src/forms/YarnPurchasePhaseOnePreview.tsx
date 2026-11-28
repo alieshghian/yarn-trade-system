@@ -89,7 +89,7 @@ export function YarnPurchasePhaseOnePreview({ isolated = false, initialOrderId, 
   const [attachmentsRequest, setAttachmentsRequest] = useState(0)
   const [receiptRevision, setReceiptRevision] = useState(0)
   const [received, setReceived] = useState<{ expectedKg: number; receivedKg: number }>()
-  const [id, setId] = useState(new URLSearchParams(location.search).get('invoice') ?? '')
+  const [id, setId] = useState(new URLSearchParams(location.search).get('invoice')?.toLowerCase() ?? '')
   const [allocations, setAllocations] = useState<Page<Allocation>>()
   const [page, setPage] = useState(1)
   const [containerNumber, setContainerNumber] = useState('')
@@ -284,6 +284,7 @@ export function YarnPurchasePhaseOnePreview({ isolated = false, initialOrderId, 
       {(operationalDraft, controls) => <>
       <div className="yarn-purchase-candidate-actions" hidden={controls.editing}>
         <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        {current && <span>وضعیت مالی {issued ? 'قطعی' : header?.canEdit ? 'پیش‌نویس' : '—'}</span>}
         {ready && <YarnPurchaseWorkflow key={'workflow-' + id} people={people} yarns={yarns} invoiceId={id} containers={receiptContainers}
           attachmentsRequest={attachmentsRequest} focusOrder={approvedFocusOrder}
           actions={approvedSchema.actions} designerDraft={operationalDraft} footerHost={footerHost}

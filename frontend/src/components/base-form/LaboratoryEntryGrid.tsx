@@ -20,6 +20,7 @@ export type DemoGridSettings = {
   editors: Record<string, { type: 'text' | 'number' | 'select'; options?: string[]; readOnly?: boolean }>
   invoiceSummary?: boolean
   readRecordedAmounts?: boolean
+  operational?: boolean
   referenceRate?: number
   vat?: number
   containers?: DemoContainer[]
@@ -71,7 +72,8 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, o
   }))
   const computeSpans = useCallback((visible: readonly Row[]) => invoiceCellSpans(visible,editing),[editing])
   const total = rows.reduce((sum, row) => sum + Number(row.lineAmount), 0)
-  const currency = demo.readRecordedAmounts ? null : purchaseInvoiceCurrency(demo.referenceRate ?? 6.67, total, demo.vat ?? 13)
+  const currency = demo.readRecordedAmounts || demo.operational && (demo.referenceRate === undefined || demo.vat === undefined)
+    ? null : purchaseInvoiceCurrency(demo.referenceRate ?? 6.67, total, demo.vat ?? 13)
   const update = (id: string | number, column: string, value: string) => {
     if (!editable || editing !== id) return
     onChange({...demo,rows:updateInvoiceItem(demo.rows,id,column,value)})
@@ -190,7 +192,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, o
   const summaryValue=(value:string)=> (title:string,style:CSSProperties)=>
     <output aria-label={title}><strong data-summary-value style={style}>{value}</strong></output>
   const values: Record<InvoiceSummaryCardId, string> = {
-    reference:String(demo.referenceRate ?? 6.67),
+    reference:demo.operational ? String(demo.referenceRate ?? '—') : String(demo.referenceRate ?? 6.67),
     effective:currency?.effectiveRate.toFixed(2) ?? '—',
     'total-cny':total.toLocaleString('en'),
     'total-usd':currency?.totalUsd.toLocaleString('en',{minimumFractionDigits:2}) ?? '—',
@@ -203,7 +205,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, o
     {editable && <div className="invoice-row-actions">
       <button type="button" onClick={addRow}>{fa ? 'افزودن ردیف' : 'Add row'}</button>
       {editing !== null && <button type="button" onClick={() => setEditingId(null)}>{fa ? 'پایان اصلاح ردیف' : 'Finish row edit'}</button>}
-      {demo.invoiceSummary && <label>{invoiceSummaryAction(table,'reference').label[props.language]} <input data-invoice-reference-rate-editor type="number" min="0.01" step="0.01" value={demo.referenceRate ?? 6.67} onChange={event=>onChange({...demo,referenceRate:Number(event.target.value)})} /></label>}
+      {demo.invoiceSummary && !demo.operational && <label>{invoiceSummaryAction(table,'reference').label[props.language]} <input data-invoice-reference-rate-editor type="number" min="0.01" step="0.01" value={demo.referenceRate ?? 6.67} onChange={event=>onChange({...demo,referenceRate:Number(event.target.value)})} /></label>}
     </div>}
     {billRow && shipmentDisplay && editable && <BillRosterEditor initialNumber={invoiceBillNumber(billRow)} container={invoiceContainerNumber(billRow)}
       invoices={[...shipmentDisplay.others,shipmentDisplay.invoice]} language={props.language} onSave={applyRoster} onClose={()=>setBillRow(null)}/>}

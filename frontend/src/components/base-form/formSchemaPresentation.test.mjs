@@ -28,7 +28,8 @@ test('design read-only presentation excludes operational adapters and contains n
 })
 
 test('Laboratory and independent forms share the current document, renderer and real controller', () => {
-  contains(laboratory, 'const documentSchema = history.document?.present ?? activeManagedForm?.schema ?? motherSchema ?? createLaboratorySchemaTemplate(visibleDraft)')
+  contains(laboratory, 'const documentSchema = operationalAdapter?.approved.form.schema ?? history.document?.present ?? fallbackSchema ?? createLaboratorySchemaTemplate(visibleDraft)')
+  contains(laboratory, 'initialHistoryLoader: identity => operationalAdapter?.approved.designerHistory ?? normalizeYarnPurchaseHistory(')
   contains(laboratory, '<FormSchemaPresentation schema={activePresentationSchema} designerDraft={visibleDraft}')
   contains(laboratory, 'renderEditor={renderDocumentEditor} renderFooter={renderDocumentFooter} grids={presentationGrids}')
   contains(laboratory, 'readOnly={Boolean(activeManagedForm)&&!formRuntimeTesting}')
@@ -110,8 +111,9 @@ test('recovery is separate from explicit saves, restores native history and flus
   contains(laboratory, 'recoverySnapshotRef.current')
   contains(laboratory, "window.addEventListener('pagehide', flush)")
   contains(laboratory, 'import.meta.hot?.dispose(flush)')
-  contains(laboratory, 'initialHistoryLoader: identity => readFormRecovery')
-  contains(laboratory, "dispatchHistory({ type: 'change', draft: snapshot.designerHistory.present, schema: snapshot.form.schema })")
+  contains(laboratory, 'initialHistoryLoader: identity => operationalAdapter?.approved.designerHistory ?? normalizeYarnPurchaseHistory(readFormRecovery')
+  contains(laboratory, 'const schema = normalizeOptionalCopyActions(normalizeYarnPurchaseSchema(snapshot.form.schema))')
+  contains(laboratory, "dispatchHistory({ type: 'change', draft: snapshot.designerHistory.present, schema })")
   contains(laboratory, ' has-external-sidebar')
   contains(laboratory, 'designerOpen ? " has-designer" : ""')
   contains(laboratory, 'captureCurrentEditorCanvas()')

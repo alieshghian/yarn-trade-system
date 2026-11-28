@@ -119,14 +119,22 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
             var existing = await ReadAllocation(request.RequestId, ct);
             if (existing is not null) return existing.Matches(containerId, request)
                 ? Ok(new { allocation = existing, container }) : Conflict(new { error = "شناسهٔ درخواست قبلاً با مقادیر دیگری ثبت شده است." });
+            if (await db.Database.SqlQuery<Guid>($"""
+                SELECT ContainerId AS Value FROM dbo.YarnPurchaseContainerFreightShares WHERE ContainerId = {containerId} AND BookedUsd IS NOT NULL
+                """).AnyAsync(ct)) return Conflict(new { code = "FINAL_CONTAINER_FREIGHT_CARGO_LOCKED" });
             if (!source.InvoiceRowVersion.SequenceEqual(request.InvoiceRowVersion!)
                 || !container.RowVersion.SequenceEqual(request.ContainerRowVersion!))
                 return Conflict(new { code = "CONCURRENCY_CONFLICT", error = "اطلاعات تغییر کرده است. رکورد را دوباره باز کنید." });
             if (await db.Database.SqlQuery<Guid>($"""
                 SELECT ContainerId AS Value FROM dbo.YarnPurchaseContainerReceipts WHERE ContainerId = {containerId}
                 """).AnyAsync(ct)) return Conflict(new { code = "CONTAINER_RECEIVED" });
-            if (source.Status != (int)DocumentStatus.Draft || !string.Equals(source.Unit, "KG", StringComparison.OrdinalIgnoreCase))
-                return Conflict(new { error = "تخصیص فقط برای ردیف پیش‌نویس با واحد کیلوگرم مجاز است." });
+            if (source.Status != (int)DocumentStatus.Draft && (source.Status != (int)DocumentStatus.Posted ||
+                !await db.Database.SqlQuery<Guid>($"""
+                    SELECT s.PurchaseInvoiceId AS Value FROM dbo.YarnPurchaseCurrencySnapshots s
+                    JOIN dbo.PurchaseInvoiceItems i ON i.PurchaseInvoiceId = s.PurchaseInvoiceId
+                    WHERE i.Id = {request.InvoiceLineId} AND s.FinalizedAtUtc IS NOT NULL
+                    """).AnyAsync(ct)) || !string.Equals(source.Unit, "KG", StringComparison.OrdinalIgnoreCase))
+                return Conflict(new { error = "تخصیص فقط برای ردیف خرید نخ با واحد کیلوگرم مجاز است." });
             if (!TryGetCapacity(container.ContainerType, out var capacity) || container.VerifiedPayloadKg is null)
                 return Conflict(new { error = "ظرفیت وزنی تأییدشدهٔ کانتینر لازم است." });
             if (request.LengthMm is int length && (length > capacity.LengthMm || request.WidthMm > capacity.DoorWidthMm
@@ -193,8 +201,11 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
 
     private async Task<IActionResult> InTransaction(Func<Task<IActionResult>> action, CancellationToken ct)
     {
+        var retry = false;
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
+            if (retry) db.ChangeTracker.Clear();
+            retry = true;
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var response = await action();
             await transaction.CommitAsync(ct);

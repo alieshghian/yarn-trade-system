@@ -98,6 +98,8 @@ public sealed class PurchasesController(AppDbContext db, PostingService posting,
         if (invoice.Status != DocumentStatus.Draft) return Conflict(new { error = "Posted documents are immutable." });
         if (posting.YarnPurchaseEnabled)
         {
+            if (invoice.Currency == Currency.CNY && invoice.PurchaseOrderId.HasValue && invoice.BusinessContractVersionId.HasValue)
+                return Conflict(new { code = "USE_APPROVED_PURCHASE_FORM" });
             var locked = await db.Database.SqlQuery<Guid>($"""
                 SELECT PurchaseInvoiceId AS Value FROM dbo.YarnPurchaseCurrencySnapshots WHERE PurchaseInvoiceId = {id}
                 UNION

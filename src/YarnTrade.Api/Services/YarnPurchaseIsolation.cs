@@ -15,10 +15,10 @@ internal sealed record YarnPurchaseIsolation(string Server, string Database, Gui
     internal static Task<YarnPurchaseIsolation> VerifyLocalAsync(string? connection, bool restore)
         => restore
             ? VerifyAsync(connection, "YarnTrade_LocalPurchaseRestore_ac221c709d", new("477634B1-6254-44CE-9656-0A9CE6D36C86"), true)
-            : VerifyAsync(connection, "YarnTrade", new("B2FD3041-7800-4292-A535-1193F8DA9854"), true, true);
+            : VerifyAsync(connection, "YarnTrade", new("B2FD3041-7800-4292-A535-1193F8DA9854"), true);
 
     private static async Task<YarnPurchaseIsolation> VerifyAsync(string? explicitConnection, string expectedDatabase, Guid expectedId,
-        bool requireSchema = false, bool requireFinancialSetup = false)
+        bool requireSchema = false)
     {
         if (string.IsNullOrWhiteSpace(explicitConnection))
             throw new InvalidOperationException("An explicit isolated SQL connection is required.");
@@ -33,6 +33,9 @@ internal sealed record YarnPurchaseIsolation(string Server, string Database, Gui
             SELECT CONVERT(nvarchar(128), SERVERPROPERTY('ServerName')), DB_NAME(), database_guid,
                 CONVERT(bit, CASE WHEN OBJECT_ID('dbo.YarnPurchaseInvoiceHeaders','U') IS NOT NULL
                     AND COL_LENGTH('dbo.YarnPurchaseCurrencySnapshots','FinalizedLinesJson') IS NOT NULL
+                    AND OBJECT_ID('dbo.YarnPurchaseContainerFreight','U') IS NOT NULL
+                    AND OBJECT_ID('dbo.YarnPurchaseContainerFreightShares','U') IS NOT NULL
+                    AND OBJECT_ID('dbo.YarnPurchaseDraftLinePrices','U') IS NOT NULL
                     AND OBJECT_ID('dbo.YarnPurchaseContainerReceipts','U') IS NOT NULL THEN 1 ELSE 0 END)
             FROM sys.database_recovery_status WHERE database_id = DB_ID()
             """;
@@ -43,19 +46,6 @@ internal sealed record YarnPurchaseIsolation(string Server, string Database, Gui
         if (!string.Equals(actual.Server, ExpectedServer, StringComparison.OrdinalIgnoreCase)
             || actual.Database != expectedDatabase || actual.DatabaseGuid != expectedId || (requireSchema && !reader.GetBoolean(3)))
             throw new InvalidOperationException("The SQL identity or required yarn purchase schema could not be verified.");
-        await reader.DisposeAsync();
-        if (requireFinancialSetup)
-        {
-            command.CommandText = """
-                SELECT CONVERT(bit, CASE WHEN
-                    EXISTS (SELECT 1 FROM dbo.BusinessContractVersions WHERE PartnerPersonId IS NOT NULL AND EffectiveFrom <= CAST(GETDATE() AS date))
-                    AND EXISTS (SELECT 1 FROM dbo.YarnPurchaseTaxTerms WHERE EffectiveFrom <= CAST(GETDATE() AS date))
-                    AND EXISTS (SELECT 1 FROM dbo.ExchangeRates WHERE FromCurrency = 1 AND ToCurrency = 2 AND IsFinal = 1 AND Rate > 0)
-                    THEN 1 ELSE 0 END)
-                """;
-            if (await command.ExecuteScalarAsync() is not true)
-                throw new InvalidOperationException("Local yarn purchase requires a partner agreement, valid tax terms and a confirmed USD/CNY rate.");
-        }
         return actual;
     }
 }

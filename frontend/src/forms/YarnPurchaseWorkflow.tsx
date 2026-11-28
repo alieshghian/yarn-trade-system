@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type R
 import { createPortal } from 'react-dom'
 import { api, apiRequest, ApiError, downloadAttachment } from '../api'
 import { FormDocumentDialog } from '../components/base-form/FormDocumentDialog'
+import { YarnContainerFreight } from './YarnContainerFreight'
 import { DualCalendarInput } from '../components/base-form/DualCalendarInput'
 import { nextOrderedEntryControl } from '../formInteraction'
 import { Shortcut } from '../DefinitionControls'
@@ -37,6 +38,9 @@ function describe(error: unknown) {
   if (code === 'PARTNER_INVOICE_LINE_TOTAL_MISMATCH') return 'جمع مبالغ ردیف‌ها باید با مبلغ فاکتور تأمین‌کننده برابر باشد.'
   if (code === 'FINAL_USD_CNY_RATE_REQUIRED') return 'برای تاریخ صدور، نرخ قطعی CNY/USD ثبت نشده است.'
   if (code === 'TAX_TERMS_REQUIRED') return 'برای تاریخ صدور، شرایط مالیاتی ثبت نشده است.'
+  if (code === 'FINAL_FREIGHT_RATE_REQUIRED') return 'برای ارز کرایه حمل در تاریخ صدور، نرخ قطعی ثبت نشده است.'
+  if (code === 'PURCHASE_COST_SHARES_REQUIRED' || code === 'PURCHASE_PARTIES_REQUIRED') return 'طرف‌ها و سهم خرید و حمل را در قرارداد بررسی کنید.'
+  if (code === 'LEGACY_FREIGHT_ALREADY_RECORDED') return 'کرایه قبلاً در فاکتور ثبت شده است. ثبت هم‌زمان دو منبع کرایه مجاز نیست.'
   return error instanceof Error ? error.message : 'عملیات ثبت نشد.'
 }
 
@@ -364,6 +368,7 @@ export function YarnPurchaseWorkflow({ people, yarns, invoiceId, containers, att
           <fieldset disabled={busy} style={fieldStyle}>{headerInputs(header)}</fieldset>
         </form>}
         {entryActive && footer(true)}
+        {mode === 'finance' && <YarnContainerFreight invoiceId={invoiceId} revision={Number(Boolean(snapshot))}/>}
         {mode === 'finance' && snapshot && <section aria-label="مبالغ قطعی فاکتور شریک">
           <p>نرخ قطعی <bdi>{snapshot.agreedCnyPerUsd.toFixed(2)} CNY/USD</bdi> · مبلغ قطعی <bdi>{snapshot.recordedUsdText} USD</bdi></p>
           <ol>{snapshot.lines.map(line => <li key={line.invoiceLineId}>
@@ -383,6 +388,7 @@ export function YarnPurchaseWorkflow({ people, yarns, invoiceId, containers, att
         </form>}
         {mode === 'finance' && detail && detail.currency !== 'CNY' && <p>این فاکتور به یوان ثبت نشده است.</p>}
         {mode === 'shipping' && detail && <>
+          <YarnContainerFreight invoiceId={invoiceId} editable revision={containers.length}/>
           <form onSubmit={event => void submit(event, allocate)}>
             <fieldset disabled={busy} style={fieldStyle}>
               <legend>تخصیص بارنامه و کانتینر</legend>
