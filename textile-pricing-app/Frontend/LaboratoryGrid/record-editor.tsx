@@ -82,10 +82,12 @@ function FieldContent({ node, entry, label }: { node: HTMLElement; entry: boolea
   return inlineLabel ? <div className="record-inline-label">{contents}</div> : contents
 }
 
-function RecordEditor({ fields, title, titleId, storage, defaults, entry, layoutId, nested }: {
-  fields: Field[]; title: string; titleId: string; storage: string; defaults: Layout; entry: boolean; layoutId: string
+function RecordEditor({ fields, title, titleId, caption, storage, defaults, entry, layoutId, nested }: {
+  fields: Field[]; title: string; titleId: string; caption: HTMLElement | null; storage: string; defaults: Layout; entry: boolean; layoutId: string
   nested: Map<string, NestedGroup[]>
 }) {
+  const captionSlot = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (caption) captionSlot.current?.append(caption) }, [caption])
   const panel = useRef<HTMLDivElement>(null)
   const [appearance, setAppearance] = useState(() => readSetting<FormAppearanceValue>(storage + '.appearance', defaultAppearance))
   const layout = useFormLayout(layoutId, storage)
@@ -242,6 +244,7 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
           layout={layout.canPublish || layout.error ? { open: () => setDesign(true), loaded: layout.loaded, error: layout.error } : undefined} />
       </div>
     </header>
+    {caption && <div ref={captionSlot} />}
     <LayoutDesigner root={panel} effective={effectiveLayout} storage={storage}
       editing={design} fieldWidth={230} close={() => setDesign(false)} write={layout.write}>
       <LayoutGrid className="record-workbench-fields">
@@ -260,6 +263,7 @@ function RecordEditor({ fields, title, titleId, storage, defaults, entry, layout
 
 export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: number[], entry: boolean, layoutId: string, nestedGroups: NestedGroup[] = []) {
   const title = host.querySelector('h2')!
+  const caption = host.querySelector<HTMLElement>('[data-record-caption]')
   const source = host.querySelector<HTMLElement>('[data-record-fields]')!
   const fields = [...source.children].flatMap(node => {
     if (!(node instanceof HTMLElement)) return []
@@ -293,7 +297,7 @@ export function mountRecordEditor(host: HTMLElement, storage: string, rowSizes: 
   source.remove()
   const root = createRoot(rootHost)
   const render = (editing: boolean) => flushSync(() => root.render(<RecordEditor
-    fields={fields} title={title.textContent ?? ''} titleId={title.id} storage={storage} defaults={defaults} entry={editing} layoutId={layoutId} nested={nested}
+    fields={fields} title={title.textContent ?? ''} titleId={title.id} caption={caption} storage={storage} defaults={defaults} entry={editing} layoutId={layoutId} nested={nested}
   />))
   render(entry)
   return { render }

@@ -20,7 +20,7 @@
     <script id="yarn-grid-module" src="~/laboratory-grid/pricing-grid.js" asp-append-version="true" type="module"></script>
     <script id="yarn-catalog-module" src="~/js/yarn-catalog.js" asp-append-version="true" type="module"></script>
     <form method="post" asp-page-handler="Save" id="yarn-catalog-form" class="record-workbench-layout"
-          data-yarn-definition data-grid-url="@Url.Page("/Materials", "YarnGrid")"
+          data-grid-url="@Url.Page("/Materials", "YarnGrid")"
           data-evidence-url="@Url.Page("/Materials", "LameEvidence")"
           data-editable="@(Model.CanEdit ? "true" : "false")" data-entry="@(entryRequested ? "true" : "false")"
           data-keep-entry="@(!ViewData.ModelState.IsValid ? "true" : "false")"
@@ -35,14 +35,14 @@
         }
         <section class="record-workbench-editor" aria-labelledby="yarn-catalog-title">
             <h2 id="yarn-catalog-title">تعریف نخ</h2>
+            <div data-record-caption class="yarn-record-name">
+                <label asp-for="Input.Name">نام نخ</label>
+                <input asp-for="Input.Name" class="form-control" data-yarn-name maxlength="160" required readonly="@(Model.Input.Id > 0)" />
+            </div>
             <div class="record-workbench-fields" data-record-fields>
                 <div>
                     <label asp-for="Input.Yarn!.Code">کد نخ</label>
                 <input asp-for="Input.Yarn!.Code" class="form-control" data-val="false" maxlength="40" placeholder="در صورت خالی بودن، کد سیستمی ساخته می‌شود" />
-                </div>
-                <div>
-                    <label asp-for="Input.Yarn!.ShortName">نام کوتاه</label>
-                <input asp-for="Input.Yarn!.ShortName" class="form-control" data-yarn-name maxlength="160" required />
                 </div>
                 <div>
                     <label asp-for="Input.Yarn!.Kind">ساختار نخ</label>
@@ -54,11 +54,11 @@
                 </div>
                 <div>
                     <label asp-for="Input.Yarn!.Count">نمره یا دنیر</label>
-                <input name="Input.Yarn.Count" value="@(ViewData.ModelState.TryGetValue("Input.Yarn.Count", out var countEntry) ? countEntry.AttemptedValue : yarn.Count > 0 ? yarn.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")" id="Input_Yarn_Count" data-yarn-count class="form-control" type="number" min="0" step="any" />
+                <input name="Input.Yarn.Count" value="@(ViewData.ModelState.TryGetValue("Input.Yarn.Count", out var countEntry) ? countEntry.AttemptedValue : yarn.Count > 0 ? yarn.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")" id="Input_Yarn_Count" data-yarn-count class="form-control" type="number" min="0.000001" max="1000000" step="any" required />
                 </div>
                 <div>
                     <label asp-for="Input.Yarn!.CountSystem">واحد نمره</label>
-                <select asp-for="Input.Yarn!.CountSystem" data-yarn-unit class="form-select">
+                <select asp-for="Input.Yarn!.CountSystem" data-yarn-unit class="form-select" required>
                     <option value="">انتخاب واحد</option>
                     @foreach (var unit in Enum.GetValues<YarnCountSystem>())
                     {
@@ -75,10 +75,6 @@
                 <div>
                     <label for="yarn-equivalent-denier">دنیر معادل نخ نهایی</label>
                 <input id="yarn-equivalent-denier" data-yarn-denier class="form-control" value="@yarn.EquivalentDenier?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" readonly />
-                </div>
-                <div>
-                    <label for="yarn-full-name">نام کامل</label>
-                <input id="yarn-full-name" data-yarn-full-name class="form-control" value="@Model.Input.Name" readonly />
                 </div>
                 <div data-wire-dimensions hidden="@(yarn.Kind != ProductionYarnKind.Metallic)">
                     <label asp-for="Input.Yarn!.ThicknessMicrons">ضخامت سیم (میکرون)</label>

@@ -195,13 +195,18 @@ public sealed partial class MaterialRepository
         using var select = connection.CreateCommand();
         select.Transaction = transaction;
         select.CommandText = """
-            SELECT COALESCE(d.Code,CAST(m.Id AS TEXT))
+            SELECT COALESCE(d.Code,CAST(m.Id AS TEXT)), d.DefinitionJson, m.Name
             FROM Materials m LEFT JOIN CatalogYarnDefinitions d ON d.MaterialId=m.Id
             WHERE m.Id=$id AND m.Kind='نخ'
             """;
         select.Parameters.AddWithValue("$id", id);
-        if (select.ExecuteScalar() is not string code) return false;
-        definition.Code = code;
+        using (var reader = select.ExecuteReader())
+        {
+            if (!reader.Read()) return false;
+            definition.Code = reader.GetString(0);
+            definition.ShortName = reader.IsDBNull(1) ? reader.GetString(2)
+                : JsonSerializer.Deserialize<CatalogYarnDefinition>(reader.GetString(1))!.ShortName;
+        }
         WriteYarnDefinition(connection, transaction, id, definition);
         transaction.Commit();
         return true;

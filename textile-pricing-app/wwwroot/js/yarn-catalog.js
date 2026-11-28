@@ -14,12 +14,16 @@ export async function attachYarnCatalog(surface) {
     const embedded = document.body.classList.contains("app-embedded") && window.parent !== window;
     const input = name => form.querySelector(`[name="Input.${name}"]`);
     const code = input("Yarn.Code");
-    const fullName = form.querySelector("[data-yarn-full-name]");
+    const name = input("Name");
+    const count = input("Yarn.Count");
+    const unit = input("Yarn.CountSystem");
+    const plies = input("Yarn.Plies");
+    const perPly = input("Yarn.SinglePlyCount");
     const focusId = Number(form.dataset.focusId) || null;
     const yarnKinds = ["Ordinary", "Metallic", "Lame"];
     const countSystems = ["Denier", "Dtex", "Tex", "Nm", "Ne"];
     const columns = [
-        ["code", "کد نخ", 108], ["name", "نام کامل", 275], ["shortName", "نام کوتاه", 200], ["count", "نمره", 100],
+        ["code", "کد نخ", 108], ["name", "نام نخ", 335], ["count", "نمره", 100],
         ["countUnit", "واحد نمره", 118], ["plies", "تعداد لا", 107], ["denier", "دنیر معادل", 116],
         ["unit", "واحد مصرف", 110]
     ].map(([id, label, width]) => ({ id, label, width, type: "text", value: row => row[id] }));
@@ -48,10 +52,11 @@ export async function attachYarnCatalog(surface) {
     }
 
     function syncFields() {
-        for (const field of form.querySelectorAll('[name^="Input."]:not([type="hidden"]), [data-yarn-full-name], [data-yarn-denier]'))
+        for (const field of form.querySelectorAll('[name^="Input."]:not([type="hidden"]), [data-yarn-denier]'))
             field.disabled = !entry;
         const existing = Number(input("Id").value) > 0;
         code.readOnly = existing;
+        name.readOnly = !entry || existing;
         input("MeasurementUnit").disabled = !entry || existing;
         lameNote.hidden = input("Yarn.Kind").value !== "Lame";
         editor?.render(entry);
@@ -63,10 +68,9 @@ export async function attachYarnCatalog(surface) {
         lameEvidence.replaceChildren();
         lameEvidence.hidden = true;
         input("Id").value = edit ? String(row.id) : "0";
-        fullName.dataset.originalName = edit || !entry ? row?.name ?? "" : "";
+        name.value = edit || !entry ? row?.name ?? "" : "";
         const yarn = row?.definition;
         code.value = (edit || !entry) ? row?.code ?? "" : "";
-        input("Yarn.ShortName").value = yarn?.shortName ?? "";
         input("Yarn.Kind").value = yarnKinds[yarn?.kind] ?? "Ordinary";
         input("Yarn.Count").value = row?.count ?? "";
         input("Yarn.CountSystem").value = countSystems[yarn?.countSystem] ?? "";
@@ -76,7 +80,7 @@ export async function attachYarnCatalog(surface) {
         input("Yarn.ThicknessMicrons").value = yarn?.thicknessMicrons ?? "";
         input("Yarn.CutsPerInch").value = yarn?.cutsPerInch ?? "";
         input("MeasurementUnit").value = row?.unit ?? "کیلوگرم";
-        code.dispatchEvent(new Event("input", { bubbles: true }));
+        updateTechnicalFields();
         syncFields();
     }
 
@@ -92,7 +96,7 @@ export async function attachYarnCatalog(surface) {
         clearValidation();
         showRow(row, edit);
         updateActions();
-        code.focus();
+        (edit ? count : name).focus();
     }
 
     function exit() {
@@ -169,9 +173,25 @@ export async function attachYarnCatalog(surface) {
         }
     });
 
-    form.addEventListener("input", event => {
-        if (event.target === input("Yarn.Kind")) lameNote.hidden = event.target.value !== "Lame";
-        if (fullName.dataset.originalName) queueMicrotask(() => { fullName.value = fullName.dataset.originalName; });
+    function updateTechnicalFields() {
+        const numeric = Number(count.value);
+        const equivalent = { Denier: numeric, Dtex: numeric * .9, Tex: numeric * 9, Nm: 9000 / numeric, Ne: 5314.871223 / numeric };
+        const denier = equivalent[unit.value] * (perPly.checked ? Number(plies.value) : 1);
+        form.querySelector("[data-yarn-denier]").value =
+            numeric > 0 && (!perPly.checked || Number(plies.value) > 0) && Number.isFinite(denier)
+                ? String(Math.round(denier * 100) / 100) : "";
+        const kind = input("Yarn.Kind").value;
+        for (const field of form.querySelectorAll("[data-wire-dimensions]"))
+            field.hidden = kind !== "Metallic";
+        lameNote.hidden = kind !== "Lame";
+        plies.required = perPly.checked;
+    }
+
+    form.addEventListener("input", updateTechnicalFields);
+    name.addEventListener("keydown", event => {
+        if (event.key !== "Enter" || !entry || name.readOnly) return;
+        event.preventDefault();
+        if (name.reportValidity()) code.focus();
     });
     surface.addEventListener("keydown", event => {
         if (event.key !== "Escape" || event.defaultPrevented || event.target.closest('[role="dialog"], .grid-column-visibility-list')) return;
@@ -182,15 +202,14 @@ export async function attachYarnCatalog(surface) {
     try {
         const { mountLaboratoryGrid, mountRecordEditor } = await import(surface.querySelector("#yarn-grid-module").src);
         editor = mountRecordEditor(form.querySelector(".record-workbench-editor"),
-            form.dataset.preferencesKey, [4, 4, 4, 1], entry, "yarn-catalog");
+            form.dataset.preferencesKey, [3, 4, 4], entry, "yarn-catalog");
         if (entry) {
             if (form.dataset.keepEntry !== "true" && !focusId) showRow(null);
             else {
-            fullName.dataset.originalName = Number(input("Id").value) > 0 ? fullName.value : "";
-            code.dispatchEvent(new Event("input", { bubbles: true }));
-            syncFields();
-        }
-            code.focus();
+                updateTechnicalFields();
+                syncFields();
+            }
+            (name.readOnly ? count : name).focus();
         } else showRow(null);
         updateActions();
         grid = mountLaboratoryGrid(host, columns, () => openEntry(selected, true), selectRow, loadGrid,

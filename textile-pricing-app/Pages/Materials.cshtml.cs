@@ -146,7 +146,7 @@ public class MaterialsModel : PageModel
                 technical = true,
                 rows = yarns.Select(yarn => new
                 {
-                    code = yarn.Code, name = yarn.Name, shortName = yarn.ShortName,
+                    code = yarn.Code, name = yarn.Name,
                     count = yarn.Count, countUnit = yarn.CountUnit, plies = yarn.Plies, denier = yarn.Denier, unit = yarn.Unit
                 })
             }, cancellationToken);
@@ -232,20 +232,28 @@ public class MaterialsModel : PageModel
         ModelState.Remove("Input.RialPrice");
         if (existing is not null)
         {
+            Input.Name = existing.Name;
             Input.MeasurementUnit = existing.MeasurementUnit;
+            ModelState.Remove("Input.Name");
             YarnForm.Code = _materials.YarnDefinitions().GetValueOrDefault(existing.Id)?.Code ?? existing.Id.ToString();
             ModelState.Remove("Input.Yarn.Code");
             ModelState.Remove("Input.MeasurementUnit");
         }
-        else Input.MeasurementUnit = NormalizeMeasurementUnit(Input.MeasurementUnit);
+        else
+        {
+            Input.Name = (Input.Name ?? "").Trim();
+            Input.MeasurementUnit = NormalizeMeasurementUnit(Input.MeasurementUnit);
+            YarnForm.ShortName = Input.Name;
+            if (Input.Name.Length > 160) ModelState.AddModelError("Input.Name", "نام نخ حداکثر ۱۶۰ نویسه است.");
+        }
+        ModelState.Remove("Input.Yarn.ShortName");
 
-        ValidateYarn(existing);
+        ValidateYarn();
         if (existing is null)
         {
             ValidateInput();
             ValidateDuplicateName();
         }
-        else Input.Name = existing.Name;
 
         if (!ModelState.IsValid)
         {
@@ -530,23 +538,18 @@ public class MaterialsModel : PageModel
         return string.Equals(unit?.Trim(), DollarUnit, StringComparison.CurrentCultureIgnoreCase);
     }
 
-    private void ValidateYarn(MaterialItem? old)
+    private void ValidateYarn()
     {
         var yarn = YarnForm;
         yarn.Code = (yarn.Code ?? "").Trim();
-        yarn.ShortName = (yarn.ShortName ?? "").Trim();
-        Input.Name = yarn.FullName;
-        if (yarn.ShortName.Length is 0 or > 160)
-            ModelState.AddModelError("Input.Yarn.ShortName", "نام کوتاه نخ را وارد کنید.");
         if (yarn.Code.Length > 40 || !string.IsNullOrEmpty(yarn.Code) && _materials.YarnCodeExists(yarn.Code, Input.Id))
             ModelState.AddModelError("Input.Yarn.Code", "کد نخ باید یکتا و حداکثر ۴۰ نویسه باشد.");
-        if (!Enum.IsDefined(yarn.Kind) || yarn.Count < 0 || yarn.Count is (> 0 and < 0.000001m) or > 1_000_000 ||
-            yarn.Count == 0 && yarn.Kind != ProductionYarnKind.Lame)
-            ModelState.AddModelError("Input.Yarn.Count", "نمرهٔ معتبر را وارد کنید. برای لمه می‌توان تا زمان اندازه‌گیری آن را خالی گذاشت.");
+        if (!Enum.IsDefined(yarn.Kind) || yarn.Count is < 0.000001m or > 1_000_000)
+            ModelState.AddModelError("Input.Yarn.Count", "نمره یا دنیر معتبر نخ را وارد کنید.");
         if (yarn.Count > 0 && (yarn.CountSystem is not { } system || !Enum.IsDefined(system)))
             ModelState.AddModelError("Input.Yarn.CountSystem", "واحد نمره را انتخاب کنید.");
-        if (yarn.Plies is < 1 or > 100 || yarn.Plies is null && (yarn.SinglePlyCount || old is null && yarn.Count > 0))
-            ModelState.AddModelError("Input.Yarn.Plies", "تعداد لا را مشخص کنید.");
+        if (yarn.Plies is < 1 or > 100 || yarn.Plies is null && yarn.SinglePlyCount)
+            ModelState.AddModelError("Input.Yarn.Plies", "برای نمرهٔ هر لا، تعداد لا را وارد کنید.");
         if (yarn.ThicknessMicrons is < 1 or > 10_000 || yarn.CutsPerInch is < 1 or > 10_000)
             ModelState.AddModelError("Input.Yarn.ThicknessMicrons", "ضخامت و تعداد برش معتبر نیست.");
     }

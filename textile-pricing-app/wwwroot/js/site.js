@@ -3,27 +3,6 @@
 
 void import("./frame-resize.js");
 
-document.addEventListener("input", event => {
-    const definition = event.target.closest?.("[data-yarn-definition]");
-    if (!definition) return;
-    const name = definition.querySelector("[data-yarn-name]").value.trim();
-    const count = definition.querySelector("[data-yarn-count]").value;
-    const units = definition.querySelector("[data-yarn-unit]");
-    const plies = definition.querySelector("[data-yarn-plies]").value;
-    const perPly = definition.querySelector("[data-yarn-per-ply]").checked;
-    const numeric = Number(count);
-    const equivalent = { Denier: numeric, Dtex: numeric * .9, Tex: numeric * 9, Nm: 9000 / numeric, Ne: 5314.871223 / numeric };
-    const denier = equivalent[units.value] * (perPly ? Number(plies) : 1);
-    definition.querySelector("[data-yarn-denier]").value =
-        numeric > 0 && (!perPly || Number(plies) > 0) && Number.isFinite(denier) ? String(Math.round(denier * 100) / 100) : "";
-    for (const field of definition.querySelectorAll("[data-wire-dimensions]"))
-        field.hidden = definition.querySelector("[data-yarn-kind]").value !== "Metallic";
-    const fullName = definition.querySelector("[data-yarn-full-name]");
-    fullName.value = fullName.dataset.originalName ||
-        [name, count ? String(Math.round(numeric * 1000000) / 1000000) : "", count && units.value ? units.selectedOptions[0].textContent : "", plies && plies + " لا"]
-            .filter(Boolean).join(" ");
-});
-
 const numericInputSelector = 'input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"], input[data-number-format], input[data-select-number]';
 const editableNumberInput = target => target instanceof HTMLInputElement &&
     target.matches(numericInputSelector) && !target.matches(':disabled, [readonly], [type="hidden"]');

@@ -400,7 +400,6 @@ Run("catalog yarn review is atomic and structured yarns are used in production",
     var row = db.Materials.QueryYarnCatalog(new(Search: "YARN-X", SearchMode: "exact")).Items.Single();
     Equal(first.Id, row.Id);
     Equal(first.Name, row.Name);
-    Equal("Structured yarn", row.ShortName);
     Equal("Ne", row.CountUnit);
     Equal("2", row.Plies);
     Equal(first.Id, db.Materials.QueryYarnCatalog(new(FocusId: first.Id, PageSize: 1)).Items.Single().Id);
@@ -422,7 +421,7 @@ Run("catalog yarn review is atomic and structured yarns are used in production",
     Equal(priced.RialPrice, after.RialPrice);
     Equal(priced.LastEditedAt, after.LastEditedAt);
     Equal("YARN-X", db.Materials.YarnDefinitions()[first.Id].Code);
-    Equal("Technical rename", db.Materials.YarnDefinitions()[first.Id].ShortName);
+    Equal("Structured yarn", db.Materials.YarnDefinitions()[first.Id].ShortName);
     var yarns = db.Production.Yarns();
     Equal(false, yarns.ContainsKey(-lame.Id));
     Equal(true, yarns[-first.Id].SinglePlyCount);

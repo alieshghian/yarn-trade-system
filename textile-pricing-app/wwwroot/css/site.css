@@ -4767,6 +4767,10 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .assignment-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 .assignment-actions[hidden] { display: none; }
 .materials-layout.materials-price-list { grid-template-columns: minmax(0, 1fr); }
+.yarn-record-name { margin: 0 auto 12px; width: min(100%, 42rem); text-align: center; }
+.yarn-record-name label { display: block; margin-bottom: 4px; }
+.yarn-record-name input { text-align: center; font-size: max(1rem, var(--form-font-size, 14px)); font-weight: 700; }
+.yarn-record-name input[readonly] { background: transparent; border-color: transparent; opacity: 1; color: inherit; }
 .yarn-catalog-page .record-workbench-editor {
     max-height: min(46dvh, 42rem);
     max-height: var(--record-pane-height, min(46dvh, 42rem));
