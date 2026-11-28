@@ -187,6 +187,26 @@ public sealed partial class MaterialRepository
         _auditLogs.AddMany(BuildMaterialLogs(old, GetById(input.Id), "ویرایش", "Materials"));
     }
 
+    public bool UpdateYarnDefinition(int id, CatalogYarnDefinition definition)
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        using var select = connection.CreateCommand();
+        select.Transaction = transaction;
+        select.CommandText = """
+            SELECT COALESCE(d.Code,CAST(m.Id AS TEXT))
+            FROM Materials m LEFT JOIN CatalogYarnDefinitions d ON d.MaterialId=m.Id
+            WHERE m.Id=$id AND m.Kind='نخ'
+            """;
+        select.Parameters.AddWithValue("$id", id);
+        if (select.ExecuteScalar() is not string code) return false;
+        definition.Code = code;
+        WriteYarnDefinition(connection, transaction, id, definition);
+        transaction.Commit();
+        return true;
+    }
+
     public IReadOnlyDictionary<int, CatalogYarnDefinition> YarnDefinitions()
     {
         EnsureInitialized();
@@ -540,7 +560,6 @@ public sealed partial class MaterialRepository
                 SeedMaterials(connection);
             }
 
-            ReconcileYarnNames(connection);
             _initialized = true;
         }
     }
@@ -694,38 +713,6 @@ public sealed partial class MaterialRepository
         using var command = connection.CreateCommand();
         command.CommandText = $"ALTER TABLE Materials ADD COLUMN {name} {definition}";
         command.ExecuteNonQuery();
-    }
-
-    private static void ReconcileYarnNames(SqliteConnection connection)
-    {
-        using var transaction = connection.BeginTransaction();
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            SELECT m.Id,m.Name,d.DefinitionJson FROM Materials m JOIN CatalogYarnDefinitions d ON d.MaterialId=m.Id
-            WHERE trim(m.Kind)='نخ'
-            """;
-        var rows = new List<(int Id, string OldName, string NewName)>();
-        using (var reader = command.ExecuteReader())
-        {
-            while (reader.Read())
-            {
-                var name = JsonSerializer.Deserialize<CatalogYarnDefinition>(reader.GetString(2))!.FullName;
-                if (name.Length > 0 && name != reader.GetString(1))
-                    rows.Add((reader.GetInt32(0), reader.GetString(1), name));
-            }
-        }
-        command.CommandText = "UPDATE Materials SET Name=$name WHERE Id=$id";
-        var newName = command.Parameters.Add("$name", SqliteType.Text);
-        var id = command.Parameters.Add("$id", SqliteType.Integer);
-        foreach (var row in rows)
-        {
-            id.Value = row.Id;
-            newName.Value = row.NewName;
-            command.ExecuteNonQuery();
-            SyncProductComponentMaterialName(connection, row.Id, row.NewName, transaction, row.OldName);
-        }
-        transaction.Commit();
     }
 
     private static void SyncProductComponentMaterialName(SqliteConnection connection, int materialId, string materialName, SqliteTransaction? transaction = null,

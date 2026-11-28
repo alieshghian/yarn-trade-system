@@ -254,7 +254,7 @@ else
         </table>
         <div class="bulk-grid-actions no-print">
             <button class="btn btn-dark" type="submit" form="bulk-price-form">ثبت همه قیمت‌ها (F3)</button>
-            <a class="btn btn-outline-dark" asp-page="/Materials" asp-page-handler="Print" asp-route-KindFilter="@Model.ActiveKind" asp-route-Query="@Model.Query" target="_blank" rel="noopener">چاپ لیست</a>
+            <a class="btn btn-outline-dark" asp-page="/Materials" asp-page-handler="Print" asp-route-PriceList="true" asp-route-KindFilter="@Model.ActiveKind" asp-route-Query="@Model.Query" target="_blank" rel="noopener">چاپ لیست</a>
         </div>
     </main>
 </section>

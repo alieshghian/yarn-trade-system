@@ -18,7 +18,8 @@ document.addEventListener("input", event => {
         numeric > 0 && (!perPly || Number(plies) > 0) && Number.isFinite(denier) ? String(Math.round(denier * 100) / 100) : "";
     for (const field of definition.querySelectorAll("[data-wire-dimensions]"))
         field.hidden = definition.querySelector("[data-yarn-kind]").value !== "Metallic";
-    definition.querySelector("[data-yarn-full-name]").value =
+    const fullName = definition.querySelector("[data-yarn-full-name]");
+    fullName.value = fullName.dataset.originalName ||
         [name, count ? String(Math.round(numeric * 1000000) / 1000000) : "", count && units.value ? units.selectedOptions[0].textContent : "", plies && plies + " لا"]
             .filter(Boolean).join(" ");
 });

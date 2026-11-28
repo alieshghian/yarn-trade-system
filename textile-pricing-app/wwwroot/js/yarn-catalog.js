@@ -14,16 +14,14 @@ export async function attachYarnCatalog(surface) {
     const embedded = document.body.classList.contains("app-embedded") && window.parent !== window;
     const input = name => form.querySelector(`[name="Input.${name}"]`);
     const code = input("Yarn.Code");
-    const price = input("Price");
-    const currency = input("Unit");
+    const fullName = form.querySelector("[data-yarn-full-name]");
     const focusId = Number(form.dataset.focusId) || null;
     const yarnKinds = ["Ordinary", "Metallic", "Lame"];
     const countSystems = ["Denier", "Dtex", "Tex", "Nm", "Ne"];
     const columns = [
-        ["code", "کد نخ", 108], ["name", "نام کامل", 275], ["count", "نمره", 100],
+        ["code", "کد نخ", 108], ["name", "نام کامل", 275], ["shortName", "نام کوتاه", 200], ["count", "نمره", 100],
         ["countUnit", "واحد نمره", 118], ["plies", "تعداد لا", 107], ["denier", "دنیر معادل", 116],
-        ["unit", "واحد مصرف", 110], ["currency", "واحد پولی", 105],
-        ["price", "قیمت", 122], ["rialPrice", "قیمت ریالی", 125]
+        ["unit", "واحد مصرف", 110]
     ].map(([id, label, width]) => ({ id, label, width, type: "text", value: row => row[id] }));
 
     let editor;
@@ -52,6 +50,9 @@ export async function attachYarnCatalog(surface) {
     function syncFields() {
         for (const field of form.querySelectorAll('[name^="Input."]:not([type="hidden"]), [data-yarn-full-name], [data-yarn-denier]'))
             field.disabled = !entry;
+        const existing = Number(input("Id").value) > 0;
+        code.readOnly = existing;
+        input("MeasurementUnit").disabled = !entry || existing;
         lameNote.hidden = input("Yarn.Kind").value !== "Lame";
         editor?.render(entry);
     }
@@ -62,8 +63,7 @@ export async function attachYarnCatalog(surface) {
         lameEvidence.replaceChildren();
         lameEvidence.hidden = true;
         input("Id").value = edit ? String(row.id) : "0";
-        form.querySelector(".js-price-change-confirmed").value = "false";
-        form.dataset.originalRialPrice = edit ? row.rialPrice : "0";
+        fullName.dataset.originalName = edit || !entry ? row?.name ?? "" : "";
         const yarn = row?.definition;
         code.value = (edit || !entry) ? row?.code ?? "" : "";
         input("Yarn.ShortName").value = yarn?.shortName ?? "";
@@ -76,11 +76,7 @@ export async function attachYarnCatalog(surface) {
         input("Yarn.ThicknessMicrons").value = yarn?.thicknessMicrons ?? "";
         input("Yarn.CutsPerInch").value = yarn?.cutsPerInch ?? "";
         input("MeasurementUnit").value = row?.unit ?? "کیلوگرم";
-        currency.value = row?.currency ?? "ریال";
-        price.value = row?.price ?? "0";
-        currency.dispatchEvent(new Event("change", { bubbles: true }));
         code.dispatchEvent(new Event("input", { bubbles: true }));
-        if (!entry && row) form.querySelector("[data-yarn-full-name]").value = row.name;
         syncFields();
     }
 
@@ -175,6 +171,7 @@ export async function attachYarnCatalog(surface) {
 
     form.addEventListener("input", event => {
         if (event.target === input("Yarn.Kind")) lameNote.hidden = event.target.value !== "Lame";
+        if (fullName.dataset.originalName) queueMicrotask(() => { fullName.value = fullName.dataset.originalName; });
     });
     surface.addEventListener("keydown", event => {
         if (event.key !== "Escape" || event.defaultPrevented || event.target.closest('[role="dialog"], .grid-column-visibility-list')) return;
@@ -185,10 +182,14 @@ export async function attachYarnCatalog(surface) {
     try {
         const { mountLaboratoryGrid, mountRecordEditor } = await import(surface.querySelector("#yarn-grid-module").src);
         editor = mountRecordEditor(form.querySelector(".record-workbench-editor"),
-            form.dataset.preferencesKey, [4, 4, 4, 2, 2], entry, "yarn-catalog");
+            form.dataset.preferencesKey, [4, 4, 4, 1], entry, "yarn-catalog");
         if (entry) {
             if (form.dataset.keepEntry !== "true" && !focusId) showRow(null);
-            else syncFields();
+            else {
+            fullName.dataset.originalName = Number(input("Id").value) > 0 ? fullName.value : "";
+            code.dispatchEvent(new Event("input", { bubbles: true }));
+            syncFields();
+        }
             code.focus();
         } else showRow(null);
         updateActions();

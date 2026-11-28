@@ -53,7 +53,6 @@ public class MaterialsModel : PageModel
     public bool IsYarnCatalog => ActiveKind == YarnKind && !PriceList;
     public bool CanEdit => _access.CanEdit("Materials");
     public int UserId => _access.UserId;
-    public decimal OriginalRialPrice => Input.Id > 0 ? _materials.GetById(Input.Id)?.RialPrice ?? 0 : 0;
 
     public IActionResult OnPostYarnGrid([FromBody] FabricGridRequest? query) =>
         query is null || !ModelState.IsValid ? BadRequest() : new JsonResult(_materials.QueryYarnCatalog(query));
@@ -73,7 +72,7 @@ public class MaterialsModel : PageModel
     public string ActiveKind { get; private set; } = YarnKind;
     public IReadOnlyDictionary<int, CatalogYarnDefinition> YarnDefinitions { get; private set; } = new Dictionary<int, CatalogYarnDefinition>();
     public CatalogYarnDefinition YarnForm => Input.Yarn ??= new();
-    public string DisplayName(MaterialItem item) => YarnDefinitions.GetValueOrDefault(item.Id)?.FullName ?? item.Name;
+    public string DisplayName(MaterialItem item) => item.Name;
     public IActionResult OnGetLameEvidence(int id)
     {
         if (id <= 0 || _materials.GetById(id) is not { Kind: YarnKind }) return NotFound();
@@ -126,11 +125,33 @@ public class MaterialsModel : PageModel
         LoadPage();
     }
 
-    public async Task<IActionResult> OnGetPrintAsync(CancellationToken cancellationToken)
+    public async Task<IActionResult> OnGetPrintAsync(CancellationToken cancellationToken, bool download = false)
     {
         LoadPage();
         var calendar = new System.Globalization.PersianCalendar();
         var now = DateTime.Now;
+        if (IsYarnCatalog)
+        {
+            const int pageSize = 100;
+            var firstPage = _materials.QueryYarnCatalog(new(PageSize: pageSize, Search: Query));
+            var yarns = firstPage.Items.ToList();
+            for (var page = 2; (page - 1) * pageSize < firstPage.Total; page++)
+                yarns.AddRange(_materials.QueryYarnCatalog(new(Page: page, PageSize: pageSize, Search: Query)).Items);
+            var technical = await _pdf.RenderAsync(new
+            {
+                companyName = CurrentSettings.CompanyName,
+                title = "فهرست مشخصات فنی نخ‌ها",
+                date = $"{calendar.GetYear(now):0000}/{calendar.GetMonth(now):00}/{calendar.GetDayOfMonth(now):00}",
+                query = Query ?? "",
+                technical = true,
+                rows = yarns.Select(yarn => new
+                {
+                    code = yarn.Code, name = yarn.Name, shortName = yarn.ShortName,
+                    count = yarn.Count, countUnit = yarn.CountUnit, plies = yarn.Plies, denier = yarn.Denier, unit = yarn.Unit
+                })
+            }, cancellationToken);
+            return download ? File(technical, "application/pdf", "yarn-catalog.pdf") : File(technical, "application/pdf");
+        }
         var document = new
         {
             companyName = CurrentSettings.CompanyName,
@@ -171,9 +192,9 @@ public class MaterialsModel : PageModel
         }
 
         var oldMaterial = Input.Id > 0 ? _materials.GetById(Input.Id) : null;
+        if (Input.Kind?.Trim() == YarnKind || oldMaterial?.Kind == YarnKind)
+            return SaveYarn(oldMaterial);
         NormalizeInput();
-        if (Input.Kind == YarnKind)
-            ValidateYarn(oldMaterial);
         if (oldMaterial is not null && PriceChangeConfirmationRequired(oldMaterial.RialPrice, Input.RialPrice) && !PriceChangeConfirmed)
         {
             ModelState.AddModelError(string.Empty, $"تغییر قیمت این کالا/خدمت بیش از آستانه {PriceChangeConfirmationThresholdPercent:N2}٪ است. برای ثبت، تأیید تغییر را انجام دهید.");
@@ -187,18 +208,56 @@ public class MaterialsModel : PageModel
         }
 
         var savedAction = Input.Id > 0 ? "updated" : "created";
-        var savedId = Input.Id;
         if (Input.Id > 0)
         {
             _materials.Update(Input);
         }
         else
         {
-            savedId = _materials.Add(Input);
+            _materials.Add(Input);
         }
         _semiFinishedMaterials.SynchronizeAll();
 
-        return RedirectToPage(new { Query, KindFilter = Input.Kind, saved = savedAction, FocusId = Input.Kind == YarnKind ? savedId : (int?)null });
+        return RedirectToPage(new { Query, KindFilter = Input.Kind, saved = savedAction });
+    }
+
+    private IActionResult SaveYarn(MaterialItem? existing)
+    {
+        if (Input.Id > 0 && existing?.Kind != YarnKind) return NotFound();
+        Input.Kind = YarnKind;
+        Input.Unit = RialUnit;
+        Input.Price = Input.RialPrice = 0;
+        ModelState.Remove("Input.Unit");
+        ModelState.Remove("Input.Price");
+        ModelState.Remove("Input.RialPrice");
+        if (existing is not null)
+        {
+            Input.MeasurementUnit = existing.MeasurementUnit;
+            YarnForm.Code = _materials.YarnDefinitions().GetValueOrDefault(existing.Id)?.Code ?? existing.Id.ToString();
+            ModelState.Remove("Input.Yarn.Code");
+            ModelState.Remove("Input.MeasurementUnit");
+        }
+        else Input.MeasurementUnit = NormalizeMeasurementUnit(Input.MeasurementUnit);
+
+        ValidateYarn(existing);
+        if (existing is null)
+        {
+            ValidateInput();
+            ValidateDuplicateName();
+        }
+        else Input.Name = existing.Name;
+
+        if (!ModelState.IsValid)
+        {
+            KindFilter = YarnKind;
+            PriceList = false;
+            LoadPage();
+            return Page();
+        }
+
+        var id = existing?.Id ?? _materials.Add(Input);
+        if (existing is not null && !_materials.UpdateYarnDefinition(id, YarnForm)) return NotFound();
+        return RedirectToPage(new { KindFilter = YarnKind, saved = existing is null ? "created" : "updated", FocusId = id });
     }
 
     public IActionResult OnPostSavePrices()
@@ -317,8 +376,7 @@ public class MaterialsModel : PageModel
         YarnCount = GetKindCount(countsByKind, YarnKind);
         FabricCount = GetKindCount(countsByKind, FabricKind);
         ServiceCount = GetKindCount(countsByKind, ServiceKind);
-        Items = IsYarnCatalog && !string.Equals(Request.Query["handler"], "Print", StringComparison.OrdinalIgnoreCase)
-            ? [] : _materials.GetByKind(ActiveKind, Query, 200);
+        Items = IsYarnCatalog ? [] : _materials.GetByKind(ActiveKind, Query, 200);
         SystemProductIdsByMaterialId = ActiveKind == FabricKind
             ? BuildSystemProductIdsByMaterialId(Items)
             : new Dictionary<int, int>();

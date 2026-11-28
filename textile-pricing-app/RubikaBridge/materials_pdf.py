@@ -25,22 +25,30 @@ def render(document):
     query_text = RtlText('جست‌وجو: ' + query, 9) if query else None
     query_height = query_text.wrap(width, page_height)[1] if query_text else 0
     top_margin = 112 + query_height
-    widths = [45, 68, 80, 92, 56, width - 373, 32]
-    labels = ['', 'آخرین ویرایش', 'قیمت ریالی', 'قیمت', 'واحد', 'نام کالا / خدمت', 'ردیف']
-    data = [[RtlText(label, 9, 'VazirBold', center=True) for label in labels]]
-    for index, row in enumerate(document['rows'], 1):
-        price = f"{row['price']:,.2f}" if row['currency'] == 'دلار' else f"{row['price']:,.0f}"
-        data.append([
-            '',
-            RtlText(fa(row['lastEdited']), 8, center=True),
-            RtlText(fa(f"{row['rialPrice']:,.0f}"), 9, center=True),
-            RtlText(fa(price) + ' ' + row['currency'], 9, center=True),
-            RtlText(row['measurementUnit'], 8, center=True),
-            RtlText(row['name'], 9),
-            RtlText(fa(index), 8, center=True),
-        ])
+    if document.get('technical'):
+        widths = [45, 43, 42, 44, 35, 100, width - 365, 56]
+        labels = ['واحد مصرف', 'دنیر معادل', 'تعداد لا', 'واحد نمره', 'نمره', 'نام کوتاه', 'نام کامل', 'کد نخ']
+        data = [[RtlText(label, 9, 'VazirBold', center=True) for label in labels]]
+        fields = ['unit', 'denier', 'plies', 'countUnit', 'count', 'shortName', 'name', 'code']
+        for row in document['rows']:
+            data.append([RtlText(fa(row[field]) or '—', 8, center=field not in ('name', 'shortName')) for field in fields])
+    else:
+        widths = [45, 68, 80, 92, 56, width - 373, 32]
+        labels = ['', 'آخرین ویرایش', 'قیمت ریالی', 'قیمت', 'واحد', 'نام کالا / خدمت', 'ردیف']
+        data = [[RtlText(label, 9, 'VazirBold', center=True) for label in labels]]
+        for index, row in enumerate(document['rows'], 1):
+            price = f"{row['price']:,.2f}" if row['currency'] == 'دلار' else f"{row['price']:,.0f}"
+            data.append([
+                '',
+                RtlText(fa(row['lastEdited']), 8, center=True),
+                RtlText(fa(f"{row['rialPrice']:,.0f}"), 9, center=True),
+                RtlText(fa(price) + ' ' + row['currency'], 9, center=True),
+                RtlText(row['measurementUnit'], 8, center=True),
+                RtlText(row['name'], 9),
+                RtlText(fa(index), 8, center=True),
+            ])
     if not document['rows']:
-        data.append(['', RtlText('موردی برای نمایش وجود ندارد.', 10, center=True)] + [''] * 5)
+        data.append(['', RtlText('موردی برای نمایش وجود ندارد.', 10, center=True)] + [''] * (len(labels) - 2))
     table = LongTable(data, colWidths=widths, repeatRows=1, hAlign='CENTER')
     styles = [
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e8edf1')),

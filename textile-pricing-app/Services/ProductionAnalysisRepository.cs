@@ -80,13 +80,14 @@ public sealed class ProductionAnalysisRepository(
                 reader.IsDBNull(9) ? null : reader.GetString(9)));
         }
 
+        var catalogNames = materials.GetByKind("نخ", take: -1).ToDictionary(material => material.Id, material => material.Name);
         foreach (var (id, definition) in materials.YarnDefinitions())
         {
-            if (definition.EquivalentDenier is null || definition.CountSystem is not { } system) continue;
+            if (definition.EquivalentDenier is null || definition.CountSystem is not { } system || !catalogNames.TryGetValue(id, out var name)) continue;
             var details = definition.Estimated
                 ? new ProductionYarnDetails(new() { Kind = definition.Kind }, "catalog-estimate", true)
                 : null;
-            yarns.Add(-id, new(-id, id, definition.FullName, definition.ShortName, system,
+            yarns.Add(-id, new(-id, id, name, definition.ShortName, system,
                 definition.Count, definition.Plies ?? 1, definition.SinglePlyCount, details, definition.Code));
         }
         return yarns;
@@ -106,24 +107,24 @@ public sealed class ProductionAnalysisRepository(
         using var command = Command(db, null, """
             WITH choices AS (
                 SELECT y.Id, m.Id AS MaterialId, m.Name, y.YarnType || ' · ' || y.CountValue || ' ' ||
-                    y.CountSystem || ' · ' || y.Plies || ' لا' AS Detail, CAST(m.Id AS TEXT) AS Code
+                    y.CountSystem || ' · ' || y.Plies || ' لا' AS Detail, CAST(m.Id AS TEXT) AS Code, y.Name AS Aliases
                 FROM ProductionYarns y JOIN Materials m ON m.Id=y.MaterialId
                 WHERE trim(m.Kind) = 'نخ'
                     AND NOT EXISTS (SELECT 1 FROM CatalogYarnDefinitions d WHERE d.MaterialId=m.Id)
                 UNION ALL
-                SELECT -m.Id, m.Id, m.Name, 'نیازمند تأیید مشخصات فنی', CAST(m.Id AS TEXT)
+                SELECT -m.Id, m.Id, m.Name, 'نیازمند تأیید مشخصات فنی', CAST(m.Id AS TEXT), ''
                 FROM Materials m WHERE trim(m.Kind) = 'نخ'
                     AND NOT EXISTS (SELECT 1 FROM ProductionYarns y WHERE y.MaterialId=m.Id)
                     AND NOT EXISTS (SELECT 1 FROM CatalogYarnDefinitions d WHERE d.MaterialId=m.Id)
                 UNION ALL
-                SELECT -m.Id, m.Id, yarn_full_name(d.DefinitionJson),
+                SELECT -m.Id, m.Id, m.Name,
                     CASE WHEN json_extract(d.DefinitionJson,'$.Count') <= 0 THEN 'نمره ثبت نشده'
                         WHEN json_extract(d.DefinitionJson,'$.Estimated') = 1 THEN 'نمره تخمینی'
-                        ELSE 'مشخصات ثبت‌شده' END, d.Code
+                        ELSE 'مشخصات ثبت‌شده' END, d.Code, yarn_full_name(d.DefinitionJson)
                 FROM CatalogYarnDefinitions d JOIN Materials m ON m.Id=d.MaterialId WHERE trim(m.Kind)='نخ'
             )
             SELECT Id, MaterialId, Name, Detail, Code FROM choices
-            WHERE $search = '' OR yarn_matches(Code || ' ' || MaterialId || ' ' || Name || ' ' || Detail, $search)
+            WHERE $search = '' OR yarn_matches(Code || ' ' || MaterialId || ' ' || Name || ' ' || Detail || ' ' || Aliases, $search)
             ORDER BY Name, MaterialId, Id
             LIMIT $limit OFFSET $offset
             """, ("$search", AsciiDigits(search?.Trim() ?? "")), ("$limit", pageSize + 1), ("$offset", offset));
@@ -146,7 +147,7 @@ public sealed class ProductionAnalysisRepository(
         if (id < 0 && id != int.MinValue && materials.GetById(-id) is { } material && material.Kind.Trim() == "نخ")
         {
             var definition = materials.YarnDefinitions().GetValueOrDefault(material.Id);
-            return definition is null ? $"{material.Id} — {material.Name}" : $"{definition.Code} — {definition.FullName}";
+            return definition is null ? $"{material.Id} — {material.Name}" : $"{definition.Code} — {material.Name}";
         }
         return "";
     }
