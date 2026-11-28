@@ -12,6 +12,9 @@ import { laboratoryResizeContract } from './designer.ts'
 import { laboratoryLabelChangeContract } from './labelChanges.ts'
 import { laboratoryToolbarContract } from './toolbarLayoutContract.ts'
 import { laboratoryGeometryContract } from './designerGeometry.ts'
+import { dualCalendarContract } from './dualCalendarContract.ts'
+import { componentPopupOverlayContract } from './componentPopupLayout.ts'
+import { systemDateInputContract } from './systemDateInputContract.ts'
 import { laboratoryLayoutPreviewContract } from './laboratoryLayoutPreview.ts'
 import { cascadingTreeContract } from './cascadingTreeContract.ts'
 import { labelTranslationContract } from './labelTranslationQueue.ts'
@@ -69,16 +72,19 @@ export function currentFormPolicy(id=laboratoryBehaviorId):FormBehaviorPolicy{
 export function behaviorManifest(schema:FormSchemaDraft,library:FormBehaviorLibrary){
  const ids=new Set([behaviorIdFor(schema),...schema.fields.map(field=>String(field.settings?.behaviorId??behaviorIdFor(schema)))])
  for(const id of ids){let definition=library.definitions.find(item=>item.id===id);while(definition?.parentId){ids.add(definition.parentId);definition=library.definitions.find(item=>item.id===definition!.parentId)}}
- return {...(schema.fields.some(field=>field.componentId===packagingVolumeContract.componentId)?{packagingVolumeContract:structuredClone(packagingVolumeContract),packagingTypes:readPackagingTypes(typeof localStorage==='undefined'?undefined:localStorage)}:{}),batchValuePatternContract:structuredClone(batchValuePatternContract),numericSuggestionContract:structuredClone(numericSuggestionContract),colorPickerContract:structuredClone(laboratoryColorPickerContract),designLifecycleContract:structuredClone(laboratoryDesignLifecycleContract),contactListContract:structuredClone(contactListContract),systemLookupContract:structuredClone(systemLookupContract),referenceLookups:schema.fields.filter(field=>field.componentId===systemLookupContract.componentId).map(field=>({fieldId:field.id,sourceId:String((field.settings?.lookupSettings as {sourceId?:string}|undefined)?.sourceId??'')})),integrationContract:structuredClone(laboratoryIntegrationContract),labelTranslationContract:structuredClone(labelTranslationContract),root:laboratoryBehaviorId,componentContracts:schema.fields.some(field=>field.componentId===cascadingTreeContract.componentId)?[structuredClone(cascadingTreeContract)]:[],settingsContract:structuredClone(laboratorySettingsContract),layoutPreviewContract:structuredClone(laboratoryLayoutPreviewContract),geometryContract:structuredClone(laboratoryGeometryContract),toolbarContract:structuredClone(laboratoryToolbarContract),fieldRuleContract:structuredClone(laboratoryFieldRuleContract),resizeContract:structuredClone(laboratoryResizeContract),labelChangeContract:structuredClone(laboratoryLabelChangeContract),definitions:library.definitions.filter(item=>ids.has(item.id)).map(item=>structuredClone(item)),policies:Object.fromEntries([...ids].map(id=>[id,resolveFormBehavior(library,id)])),columnLinkPolicies:Object.fromEntries([...ids].map(id=>[id,resolveColumnLinkBehavior(library,id)]))}
+ const hasDualCalendar = schema.fields.some(field => field.componentId === dualCalendarContract.componentId && field.settings?.[dualCalendarContract.settingsFlag] === true)
+ const hasDateInput = schema.fields.some(field => field.componentId === systemDateInputContract.componentId || field.kind === 'date')
+ return {componentPopupOverlayContract:structuredClone(componentPopupOverlayContract),...(hasDateInput?{systemDateInputContract:structuredClone(systemDateInputContract)}:{}),...(schema.fields.some(field=>field.componentId===packagingVolumeContract.componentId)?{packagingVolumeContract:structuredClone(packagingVolumeContract),packagingTypes:readPackagingTypes(typeof localStorage==='undefined'?undefined:localStorage)}:{}),...(hasDualCalendar?{dualCalendarContract:structuredClone(dualCalendarContract)}:{}),batchValuePatternContract:structuredClone(batchValuePatternContract),numericSuggestionContract:structuredClone(numericSuggestionContract),colorPickerContract:structuredClone(laboratoryColorPickerContract),designLifecycleContract:structuredClone(laboratoryDesignLifecycleContract),contactListContract:structuredClone(contactListContract),systemLookupContract:structuredClone(systemLookupContract),referenceLookups:schema.fields.filter(field=>field.componentId===systemLookupContract.componentId).map(field=>({fieldId:field.id,sourceId:String((field.settings?.lookupSettings as {sourceId?:string}|undefined)?.sourceId??'')})),integrationContract:structuredClone(laboratoryIntegrationContract),labelTranslationContract:structuredClone(labelTranslationContract),root:laboratoryBehaviorId,componentContracts:schema.fields.some(field=>field.componentId===cascadingTreeContract.componentId)?[structuredClone(cascadingTreeContract)]:[],settingsContract:structuredClone(laboratorySettingsContract),layoutPreviewContract:structuredClone(laboratoryLayoutPreviewContract),geometryContract:structuredClone(laboratoryGeometryContract),toolbarContract:structuredClone(laboratoryToolbarContract),fieldRuleContract:structuredClone(laboratoryFieldRuleContract),resizeContract:structuredClone(laboratoryResizeContract),labelChangeContract:structuredClone(laboratoryLabelChangeContract),definitions:library.definitions.filter(item=>ids.has(item.id)).map(item=>structuredClone(item)),policies:Object.fromEntries([...ids].map(id=>[id,resolveFormBehavior(library,id)])),columnLinkPolicies:Object.fromEntries([...ids].map(id=>[id,resolveColumnLinkBehavior(library,id)]))}
 }
 
 export type FormTestRecord={id:string;values:Record<string,string>;details?:BatchValueDetails}
 export type FormTestState={mode:'view'|'create'|'edit';records:FormTestRecord[];selectedId:string|null;draft:Record<string,string>;log:string[]}
 export const initialFormTest=():FormTestState=>({mode:'view',records:[],selectedId:null,draft:{},log:[]})
-export type FormTestEvent={type:'reset'}|{type:'create';defaults:Record<string,string>}|{type:'copy';source:'last'|'selected';defaults:Record<string,string>}|{type:'change';field:string;value:string}|{type:'save';id:string;values?:Record<string,string>;details?:BatchValueDetails}|{type:'close'}|{type:'select';id:string;values?:Record<string,string>}|{type:'edit'}|{type:'delete'}
+export type FormTestEvent={type:'reset'}|{type:'seed';record:FormTestRecord}|{type:'create';defaults:Record<string,string>}|{type:'copy';source:'last'|'selected';defaults:Record<string,string>}|{type:'change';field:string;value:string}|{type:'save';id:string;values?:Record<string,string>;details?:BatchValueDetails}|{type:'close'}|{type:'select';id:string;values?:Record<string,string>}|{type:'edit'}|{type:'delete'}
 export function formTestReducer(state:FormTestState,event:FormTestEvent):FormTestState{
  switch(event.type){
   case 'reset':return initialFormTest()
+  case 'seed':return state.mode==='view'&&!state.records.length?{...state,records:[event.record],selectedId:event.record.id,draft:{...event.record.values}}:state
   case 'create':return {...state,mode:'create',selectedId:null,draft:{...event.defaults},log:[...state.log,'ایجاد رکورد آزمایشی']}
   case 'copy':return state.mode!=='view'?state:{...state,mode:'create',selectedId:null,draft:{...event.defaults},log:[...state.log,event.source==='last'?'کپی آخرین رکورد به ورود جدید آزمایشی':'کپی رکورد انتخاب‌شده به ورود جدید آزمایشی']}
   case 'change':return state.mode==='view'?state:{...state,draft:{...state.draft,[event.field]:event.value}}
@@ -92,7 +98,7 @@ export function formTestReducer(state:FormTestState,event:FormTestEvent):FormTes
 export type FormTestAction='create'|'copyLast'|'copySelected'|'save'|'close'|'edit'|'delete'|'first'|'last'|'previous'|'next'
 /** Bind runtime behavior to stable operation/shortcut IDs, never translated labels. */
 export function formTestActionFor(action:{id:string;operationId?:string;code:string;keys?:readonly string[]}):FormTestAction|undefined{
- const operations:Record<string,FormTestAction>={'new-person':'create','copy-last':'copyLast','copy-selected':'copySelected','operational.copyLast':'copyLast','operational.copySelected':'copySelected','edit-person':'edit','delete-person':'delete','first-record':'first','last-record':'last','previous-page':'previous','next-page':'next','browse-records':'next','demo-save':'save','reset-sample':'close'}
+ const operations:Record<string,FormTestAction>={'new-person':'create','copy-last':'copyLast','copy-selected':'copySelected','operational.copyLast':'copyLast','operational.copySelected':'copySelected','edit-person':'edit','delete-person':'delete','first-record':'first','last-record':'last','previous-page':'previous','next-page':'next','browse-records':'next','demo-save':'save','operational.save':'save','reset-sample':'close'}
  const explicit=action.operationId
  const explicitAction=explicit?.split('.').at(-1)
  if(explicitAction&&['create','copyLast','copySelected','save','close','edit','delete','first','last','previous','next'].includes(explicitAction))return explicitAction as FormTestAction
@@ -102,6 +108,12 @@ export function formTestActionFor(action:{id:string;operationId?:string;code:str
  return shortcuts.map(shortcut=>actionsByShortcut[shortcut]).find((candidate):candidate is FormTestAction=>Boolean(candidate))
 }
 export function testActionVisible(mode:FormTestState['mode'],action:FormTestAction|'browse'){return mode==='view'?action!=='save':action==='save'||action==='close'}
+export function formFooterMode({operationalPreview, runtimeMode, entryActive, designing}: {
+ operationalPreview: boolean; runtimeMode?: FormTestState['mode']; entryActive: boolean; designing: boolean
+}): FormTestState['mode']|'design' {
+ if (operationalPreview) return 'view'
+ return runtimeMode ?? (entryActive ? 'create' : designing ? 'design' : 'view')
+}
 /** Shared visibility gate for designer preview, test entry and operational actions. */
 export function formActionVisible(mode:FormTestState['mode']|'design',action:Parameters<typeof formTestActionFor>[0]):boolean {
  if(mode==='design')return true

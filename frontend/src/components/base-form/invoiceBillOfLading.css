@@ -1,0 +1,20 @@
+.invoice-bill-cell { display: grid; gap: .25rem; padding-block: .2rem; text-align: center; }
+.invoice-bill-containers { display: flex; gap: .2rem; overflow: auto; padding: .15rem; }
+.invoice-bill-containers button { flex: 1 0 auto; display: grid; gap: .1rem; padding: .16rem .35rem; border: 1px solid #bdceca; border-radius: .4rem; background: #f2f5f4; color: #405b58; font: inherit; font-size: .78em; }
+.invoice-bill-containers button[data-current-allocation] { background: #d7f3e5; color: #135940; border-color: #87b8a2; }
+.invoice-bill-containers button:disabled { opacity: .58; }
+.invoice-bill-edit { width: 100%; }
+.invoice-container-cell:has(.invoice-container-documents-trigger) { display: flex; align-items: center; gap: .25rem; }
+.invoice-container-cell:has(.invoice-container-documents-trigger) .invoice-container-gauge { min-width: 0; }
+.invoice-container-documents-trigger { flex: none; padding: .1rem .2rem; font: inherit; font-size: .72em; }
+.invoice-shipment-form, .invoice-shipment-details { display: grid; gap: .75rem; }
+.invoice-shipment-form label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.invoice-shipment-form label input { flex: 1 1 7rem; min-width: 0; }
+.invoice-shipment-slots, .invoice-shipment-documents, .invoice-shipment-details dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(8rem,1fr)); gap: .5rem; }
+.invoice-shipment-slots { max-height: 35vh; overflow: auto; }
+.invoice-shipment-details { max-height: 65vh; overflow: auto; padding: .25rem; }
+.invoice-shipment-details dd { margin: 0; font-weight: 600; }
+.invoice-shipment-details section { border-block-start: 1px solid #bdceca; padding-block-start: .5rem; }
+.invoice-shipment-documents > div { display: grid; gap: .3rem; text-align: start; }
+.laboratory-entry-invoice .base-grid-table td[data-group-end][data-column="billOfLading"] { border-bottom-width: 1px; border-bottom-color: var(--lab-grid-border, #b7cbc7); box-shadow: none; }
+.laboratory-entry-invoice .base-grid-table td[data-bill-group-end] { border-bottom: 3px double #43776c; }

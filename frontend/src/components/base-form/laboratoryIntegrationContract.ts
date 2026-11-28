@@ -1,11 +1,21 @@
 /** Shared release lifecycle; a UI confirmation is never a fabricated deployment receipt. */
 export const laboratoryIntegrationContract = {
-  id:'laboratory.integration-lifecycle', version:6,
+  id:'laboratory.integration-lifecycle', version:7,
   scope:'all-laboratory-forms',
   approval:'capture-current-design-permissions-and-history; save-and-read-back; reject-concurrent-changes',
   saveActions:{placement:'adjacent-at-settings-bottom',save:'explicit-permissions-and-save; prepare-complete-json-and-verify-server-read-back',menuRegistration:'hidden-until-successful-save-in-current-session; exact-prepared-json-required',changed:'hide-registration-enable-save; pending-menu-red',reopen:'hide-registration-until-explicit-save',registration:'reuse-prepared-json; verify-before-yellow-menu; hide-after-registration; never-auto-activate'},
   snapshot:{capture:'rebuild-from-current-unified-document-history-at-save-and-export',identity:'reject-mismatched-form-schema-designer',manifest:'component-bindings-and-editor-geometry-source',runtime:'honor-saved-component-id-and-text-contact-mode; never-infer-from-field-caption',approval:'digest-and-read-back-cover-the-complete-current-export'},
   identity:['formId','releaseId','digest','menuPlacement'],
+  serverRevision:{
+    authority:'latest-verified-server-menu-registration-for-form-id',
+    registrationReason:'integration-registration',
+    immutableExportReason:'integration-handoff',
+    browser:'cache-and-in-progress-drafts-only',
+    subsequentChanges:'start-from-registered-server-json; change-implementation-and-versioned-form-contract-together; create-a-new-approved-release',
+    staleRelease:'block-integration-if-a-newer-approved-server-export-exists',
+    evidence:'bind-server-json-digest-and-release-id-to-runtime-tests-and-deployment-receipt',
+    durability:'server-retained-history-and-off-workstation-backup',
+  },
   menu:{parent:'formLaboratory',approvedColor:'yellow',changedColor:'red',metadata:'nonvisual',contextAction:'request-api-database-integration'},
   changes:'invalidate-approved-release-immediately; persist-invalidation; require-explicit-reapproval-even-after-undo',
   integration:{blockedWhileChanged:true,request:'exact-verified-json-and-owner-confirmation',activation:'only-after-real-source-api-database-integration-tests-and-deployment-receipt',missingExecutor:'retain-pending-status-never-mark-operational',acceptance:'operationalAcceptanceBlockers-must-be-empty-for-each-table-and-hierarchy; exact-release-digest-and-test-artifacts'},

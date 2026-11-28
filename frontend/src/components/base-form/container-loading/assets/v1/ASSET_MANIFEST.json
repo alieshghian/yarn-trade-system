@@ -1,0 +1,152 @@
+{
+  "manifestVersion": "1.0.0",
+  "status": "asset-handoff; no source code modification",
+  "coordinateSystem": "millimeters; X rear-to-door; Y width; Z floor-up",
+  "container40HC": {
+    "interiorMm": {
+      "length": 12032,
+      "width": 2352,
+      "height": 2698
+    },
+    "doorOpeningMm": {
+      "width": 2340,
+      "height": 2585
+    },
+    "operationalPlanningCBM": {
+      "CARTON": 68,
+      "SACK": 68,
+      "PALLET": 50
+    }
+  },
+  "blockTypes": {
+    "CARTON": {
+      "lengthVariantsMm": [
+        280,
+        290,
+        300,
+        310,
+        320
+      ],
+      "nominalLengthMm": 300,
+      "heightMm": 2610,
+      "layers": 9,
+      "layerHeightMm": 290,
+      "widthMm": null,
+      "visualAsset": "assets/CARTON_BLOCK_9_40HQ_SEAMS_TUNED.png",
+      "visualApproval": "APPROVED_FINAL; owner supplied; appearance immutable"
+    },
+    "SACK": {
+      "lengthVariantsMm": [
+        380,
+        390,
+        400,
+        410,
+        420
+      ],
+      "nominalLengthMm": 400,
+      "heightMm": 2600,
+      "layers": 13,
+      "layerHeightMm": 200,
+      "widthMm": null,
+      "visualAsset": "assets/SACK_APPROVED_SINGLE_13_LAYERS.png",
+      "visualApproval": "APPROVED_SOURCE_CROP; appearance immutable",
+      "reference": "assets/SACK_APPROVED_FIVE_BLOCKS_REFERENCE.png",
+      "sourceCropPixels": {
+        "left": 439,
+        "top": 24,
+        "right": 649,
+        "bottom": 1346
+      }
+    },
+    "PALLET": {
+      "lengthVariantsMm": [1200],
+      "nominalLengthMm": 1200,
+      "heightMm": 2600,
+      "tiers": 2,
+      "tierHeightMm": 1300,
+      "singleHeightsMm": [1050, 1100, 1150, 1200, 1250, 1300, 1350],
+      "widthMm": 1000,
+      "visualAsset": "assets/PALLET_YARN_DOUBLE_BLOCK_260CM.png",
+      "visualApproval": "APPROVED_FINAL; default double block; appearance immutable"
+    }
+  },
+  "additionalPotentialVariantsMm": {
+    "CARTON": [
+      270
+    ],
+    "SACK": [
+      370
+    ]
+  },
+  "hardRules": [
+    "Do not generate new sack or pallet artwork",
+    "Do not infer physical dimensions from pixels",
+    "Do not use logo-bearing carton in finished UI",
+    "Do not treat full-height 2600mm and 2610mm visual blocks as rigid physical packages passing through the 2585mm door",
+    "Do not invent verified usable width or payload",
+    "Commercial CBM, physical CBM, operational CBM, and visual allocation are distinct"
+  ],
+  "baselineTestLengthsMm": {
+    "40_carton_blocks": 12000,
+    "30_sack_blocks": 12000,
+    "10_pallet_blocks": 12000,
+    "mixed_2_carton_3_sack_2_pallet": 4200
+  },
+  "files": {
+    "assets/40HQ_BLUE_SHELL_REFERENCE.png": {
+      "sha256": "968d9dc83a1488d48721919ae39af1f91a050301e823a0966703aad6cc6dd2ad",
+      "sizeBytes": 2621945,
+      "imagePixels": [1447, 1087]
+    },
+    "assets/PALLET_YARN_DOUBLE_BLOCK_260CM.png": {
+      "sha256": "9c76e0d90edd7e8efd9e3fbb5af298f21d80208132d4f966ce791db957205469",
+      "sizeBytes": 4097617,
+      "imagePixels": [1200, 2600]
+    },
+    "assets/CARTON_BLOCK_9_40HQ_SEAMS_TUNED.png": {
+      "sha256": "80500778efd5e501587f6bc36a62a4de78d8f93dcf2df51acfe8f94fa0d5c117",
+      "sizeBytes": 702548,
+      "imagePixels": [281, 1848]
+    },
+    "assets/CARTON_PLAIN_CANDIDATE_NOT_APPROVED.png": {
+      "sha256": "1a927233fc6afc8eb4f53f9f0052c59cea16254da6bcacc04e95685b1f46856e",
+      "sizeBytes": 1543622,
+      "imagePixels": [
+        1448,
+        1086
+      ]
+    },
+    "assets/MIXED_LAYOUT_REFERENCE_ONLY_NOT_ASSET_SOURCE.png": {
+      "sha256": "53eabe5a05b7fdad2bf43dedb01223618a56580b19c3217cea53e4718c4f7ca0",
+      "sizeBytes": 2340777,
+      "imagePixels": [
+        1774,
+        887
+      ]
+    },
+    "assets/PALLET_APPROVED_TWO_TIERS_6_LAYERS_EACH.png": {
+      "sha256": "2b972e8b11d5ad5e57a15ffeabf85abd4295bc45eb928d5963975298bf49fcc8",
+      "sizeBytes": 2205351,
+      "imagePixels": [
+        1099,
+        1431
+      ]
+    },
+    "assets/SACK_APPROVED_FIVE_BLOCKS_REFERENCE.png": {
+      "sha256": "39f36a82a1fb8642349944e350e3c5513e385e80c62a2be09b13ce079f9c6a37",
+      "sizeBytes": 3362342,
+      "imagePixels": [
+        1104,
+        1424
+      ]
+    },
+    "assets/SACK_APPROVED_SINGLE_13_LAYERS.png": {
+      "sha256": "39c8390e1ef84bf6be1e07019ca53677da27f4045a12f24a6f4f78f321f926d1",
+      "sizeBytes": 479775,
+      "imagePixels": [
+        210,
+        1322
+      ]
+    }
+  }
+}

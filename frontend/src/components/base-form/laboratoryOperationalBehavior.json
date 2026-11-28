@@ -1,6 +1,6 @@
 {
   "contractId": "yarn-trade.form-laboratory.operational-behavior",
-  "version": 99,
+  "version": 103,
   "source": "Form Laboratory",
   "futureFormPolicy": {
     "scope": "all-forms-created-or-redesigned-through-the-form-laboratory",
@@ -227,6 +227,13 @@
     ],
     "initialScroll": "logical-start",
     "resize": "single-column-logical-inline-end",
+    "keyboardColumnResize": {
+      "direction": "physical-horizontal-same-as-pointer",
+      "stepPixels": 8,
+      "scope": "focused-or-selected-column",
+      "focus": "keep-table-focus-on-header-or-width-grip-when-revealing-sidebar-settings",
+      "persistence": "same-as-pointer"
+    },
     "verticalScrollbarSide": "left-all-languages-and-roles",
     "viewFieldReadability": "full-contrast-values-muted-labels-controls-remain-noneditable",
     "entryFieldReadability": "prominent-labels-preserve-focus-fill",
@@ -251,6 +258,9 @@
   },
   "entryFocus": {
     "retainVisualIndicatorOnBlur": true,
+    "enterSequence": "saved-rank-first; current-present-fields-only; skip-inactive-readonly-display-only-and-unchecked",
+    "rankedSelectEnter": "open-empty-choice; confirm-selected-value-then-advance",
+    "attachmentEntrySurface": "same-idle-and-focused-tokens-as-native-entry-fields",
     "moveIndicatorOnFocus": true,
     "clearIndicatorOn": [
       "save",
@@ -744,6 +754,21 @@
   },
   "ruleEditingScopes": {
     "footerActionVisibility": "shared-formActionVisible-gate; design-shows-all-actions-for-customization; operational-preview-and-view-hide-save; test-and-runtime-create-edit-show-only-save-and-cancel-close; preserve-saved-actions-and-appearance",
+    "recordSaveVisibility": {
+      "operation": "record.save",
+      "visibleDuring": ["create", "edit"],
+      "hiddenDuring": ["view", "operational-preview"],
+      "operationalPreviewOverridesDesignAndEntry": true,
+      "hideAfter": ["save-success", "cancel"],
+      "designerCustomization": "design-mode-only"
+    },
+    "batchFieldLayout": "shared-canvas-and-flow-designer; explicit-horizontal-and-vertical-input-edge-gaps; live-preview-on-edit-confirm-on-apply-or-enter-cancel-on-escape; context-menu-focuses-exact-batch-control; validate-against-current-editor-space; equal-width-height-or-both-from-reference-or-numbers; pinned-reference-and-unselected-fields-stay-fixed; preserve-existing-row-and-column-order; reject-overlaps-and-out-of-bounds-atomically; one-undo-step",
+    "singleLineFieldPresentation": "shared-native-field-theme-for-visible-surfaces; inherit-peer-height-and-label-gap-for-new-canvas-fields; preserve-explicit-sizes; identical-selection-outline-and-operational-surface; compare-actual-input-borders-in-browser-before-release",
+    "copyActionDesign": "copy-last-and-copy-selected-are-optional; support-individual-and-group-deletion; remove-current-actions-from-form-json; migrate-legacy-required-copy-flags",
+    "footerControlDesign": "registered-summary-cards-and-actions; shared-multi-selection-mouse-keyboard-order-size-and-row-alignment; read-only-summary-outside-entry-traversal; optional-design-removal-and-atomic-undo; required-operational-actions-protected; source-values-and-calculations-preserved",
+    "columnVisibility": "persist-by-user-form-table-and-column; refresh-and-reopen-restore-visibility; show-again-only-on-explicit-choice; preserve-column-schema-and-sizing",
+    "calendarFutureJumps": "shared-date-picker; block-month-and-year-jumps-beyond-current-month; show-existing-future-date-error-in-popup; permit-jumps-to-past-and-current-month",
+    "footerDockLayout": "shared-form-bottom-edge; single-green-surface; no-trailing-space; action-bar-height-and-summary-group-movement-reflow-table-live; scroll-content-only-when-needed; preserve-designer-undo-and-saved-height",
     "fieldColumnCardinality": "one-field-to-one-column-per-table; reject-duplicate-source-links-at-all-edit-entrypoints; remove-deleted-duplicate-tombstone-when-a-live-binding-survives; retain-warning-for-true-orphan",
     "editorOverflow": "vertical-scroll-only-when-rendered-fields-exceed-panel; normalize-legacy-forced-scroll-to-auto; no-empty-canvas-tail-or-duplicate-offset-spacer; preserve-saved-geometry",
     "componentConversion": "show-current-schema-component-or-ordinary-field; selection-updates-dialog-draft; no-separate-convert-confirmation; preserve-identities-layout-bindings-and-rules; existing-final-save-discard-contract",

@@ -1,6 +1,24 @@
-import type { FormSchemaField } from './formSchema'
+import type { FormSchemaDraft, FormSchemaField } from './formSchema'
 
-const canReceiveFocus = (field: FormSchemaField) => !field.readOnly && field.kind !== 'hidden' && field.componentId !== 'base-form.derived-display'
+export const canReceiveEntryFocus = (field: FormSchemaField) => !field.readOnly
+  && !['hidden', 'button', 'file'].includes(field.kind)
+  && !['base-form.derived-display', 'base-form.invoice-container-indicator', 'base-form.custom-field'].includes(field.componentId)
+
+export function focusOrderFields(schema: Pick<FormSchemaDraft, 'fields' | 'sections'>): FormSchemaField[] {
+  const sections = new Map(schema.sections.map(section => [section.id, section]))
+  return schema.fields.filter(field => {
+    if (!canReceiveEntryFocus(field)) return false
+    const visited = new Set<string>()
+    let section = sections.get(field.sectionId)
+    while (section) {
+      if (section.enabled === false || visited.has(section.id)) return false
+      visited.add(section.id)
+      if (!section.parentId) return true
+      section = sections.get(section.parentId)
+    }
+    return false
+  })
+}
 
 export type FocusRect = { left: number; right: number; top: number; bottom: number }
 export type FocusItem<T> = { value: T; rect: FocusRect; order?: number }
@@ -28,7 +46,7 @@ export function orderedFocusItems<T>(items: readonly FocusItem<T>[], rtl: boolea
 }
 
 export function fieldFocusSequence(fields: readonly FormSchemaField[], visualIds: readonly string[], includeSkipped = false): string[] {
-  const focusable = fields.filter(field=>canReceiveFocus(field)&&(includeSkipped||field.enterEnabled!==false))
+  const focusable = fields.filter(field=>canReceiveEntryFocus(field)&&(includeSkipped||field.enterEnabled!==false))
   const ids = [...new Set([...visualIds.filter(id => focusable.some(field => field.id === id)), ...focusable.map(field => field.id)])]
   const items = ids.map((id, index) => ({ id, index, order: fields.find(field => field.id === id)?.focusOrder }))
   const orders = items.map(item => item.order).filter((order): order is number => order !== undefined)
@@ -44,7 +62,7 @@ export function moveFieldFocusOrder(fields: readonly FormSchemaField[], visualId
   sorted.splice(position - 1, 0, moved)
   const positions = new Map(sorted.map((id, index) => [id, index + 1]))
   return fields.map(field => {
-    if (!canReceiveFocus(field)) {
+    if (!canReceiveEntryFocus(field)) {
       const { focusOrder: _focusOrder, ...rest } = field
       return rest
     }
@@ -53,7 +71,7 @@ export function moveFieldFocusOrder(fields: readonly FormSchemaField[], visualId
 }
 
 export function hasInvalidFieldFocusOrders(fields: readonly FormSchemaField[]): boolean {
-  const values = fields.filter(canReceiveFocus).map(field => field.focusOrder).filter((order): order is number => order !== undefined)
+  const values = fields.filter(canReceiveEntryFocus).map(field => field.focusOrder).filter((order): order is number => order !== undefined)
   return values.some(order => !Number.isSafeInteger(order) || order < 1) || new Set(values).size !== values.length
 }
 

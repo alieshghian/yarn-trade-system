@@ -1,0 +1,46 @@
+.yarn-partner-report { display: block; height: 100dvh; overflow: auto; padding: 16px; }
+.yarn-partner-report .base-grid-boundary { margin-block: 8px 12px; }
+.yarn-partner-report > section { margin-block-end: 20px; }
+.partner-print-surface { overflow: auto; }
+.partner-print-surface table { border-collapse: collapse; width: 100%; }
+.partner-print-surface th, .partner-print-surface td { padding: 5px; border: 1px solid #bdcdc5; text-align: left; }
+@media print {
+  @page partner-report { size: A4 landscape; margin: 10mm; }
+  html:has(.partner-print-surface), body:has(.partner-print-surface) {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  body:has(.partner-print-surface) > :not(.form-document-dialog-backdrop:has(.partner-print-surface)) { display: none !important; }
+  body .form-document-dialog-backdrop:has(.partner-print-surface), body .form-document-dialog:has(.partner-print-surface) {
+    page: partner-report;
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    display: block !important;
+    overflow: visible !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    box-shadow: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: white;
+  }
+  .form-document-dialog:has(.partner-print-surface) > :not(.partner-print-surface) { display: none !important; }
+  .partner-print-surface { overflow: visible; width: 100%; }
+  .partner-print-surface h2 { font-size: 15pt; margin: 0 0 8pt; }
+  .partner-print-surface table { table-layout: fixed; font-size: 9pt; }
+  .partner-print-surface :is(td,th) { overflow-wrap: anywhere; white-space: normal; vertical-align: top; }
+  .partner-print-surface tr { break-inside: avoid; }
+}

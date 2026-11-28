@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import { FormDocumentDialog } from './FormDocumentDialog'
 import { emptyContainerModels, type ContainerModelId } from './emptyContainerModels'
+import { InvoiceBlockDetails, InvoiceBlockPreview, type InvoiceBlockPresentation, type LoadingHistory } from './container-loading/InvoiceBlockPreview'
+import type { DemoContainer } from './container-loading/demoContainers'
 import './emptyContainerModels.css'
 
-export type DemoContainer = { number:string; type:'20GP'|'40GP'|'40HC'; capacity?:number; finalized?:boolean; billOfLadingConfirmed?:boolean; priorCbm?:number }
+export type { DemoContainer } from './container-loading/demoContainers'
 
-/** Stage 1 is a read-only asset preview; selection never mutates the invoice. */
-export function ContainerLoadPreview({ container, onClose, language, embedded=false }: {
+/** Preview never mutates the invoice or approved assets. */
+export function ContainerLoadPreview({ container, onClose, language, embedded=false, loadingRows, supplier='', invoiceId, loadingHistory, presentation }: {
   container:DemoContainer; currentCbm:number; onChange:(value:DemoContainer)=>void; onClose:()=>void; language:'fa'|'en'|'zh'; readOnly?:boolean; embedded?:boolean
+  loadingRows?:readonly Record<string,string|number>[]; supplier?:string; invoiceId?:string; loadingHistory?:LoadingHistory
+  presentation?:InvoiceBlockPresentation
 }) {
   const [selectedId,setSelectedId]=useState<ContainerModelId>(container.type)
   const selected=emptyContainerModels.find(model=>model.id===selectedId)!
@@ -36,5 +40,14 @@ export function ContainerLoadPreview({ container, onClose, language, embedded=fa
     <p>{fa?'این تصاویر دوبعدی، مدل سه‌بعدیِ مقیاس‌دار نیستند. ابعاد عددی از فایل مرجع خوانده می‌شوند و مشخصات واقعی تجهیز ممکن است متفاوت باشد.':'These bitmaps are not metrically calibrated 3D models. Dimensions come from the supplied reference; actual equipment may differ.'}</p>
     <p>{fa?'در این مرحله بار، چیدمان و ظرفیت عملی محاسبه نمی‌شود. مدل سه‌بعدی و تنظیمات ظرفیت به مرحلهٔ بعد موکول شده‌اند.':'No cargo, packing or practical-capacity calculations in this stage. Scalable geometry and capacity configuration are deferred.'}</p>
   </div>
+  if (loadingRows) {
+    const loadingContent=<div className="empty-container-preview" data-40hq-invoice-preview={container.number}>
+      {container.type==='40HC'
+        ? presentation?<InvoiceBlockDetails presentation={presentation} container={container} directOnly printContext={{language,supplier}}/>
+          : <InvoiceBlockPreview rows={loadingRows} containerNumber={container.number} supplier={supplier} container={container} invoiceId={invoiceId} history={loadingHistory}/>
+        : <><p role="status">{fa?'نمای بارگیری برای 40HQ در دسترس است.':'The loading preview is available for 40HQ.'}</p>{content}</>}
+    </div>
+    return embedded?loadingContent:<FormDocumentDialog panelClassName="container-loading-dialog" title={`${fa?'پیش‌نمایش بارگیری کانتینر':'Container loading preview'} — ${container.number}`} language={language} onClose={onClose}>{loadingContent}</FormDocumentDialog>
+  }
   return embedded?content:<FormDocumentDialog title={`${fa?'مدل خالی کانتینر':'Empty container model'} — ${container.number}`} language={language} onClose={onClose}>{content}</FormDocumentDialog>
 }

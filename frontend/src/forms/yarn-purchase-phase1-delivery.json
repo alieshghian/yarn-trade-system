@@ -1,0 +1,1226 @@
+{
+  "artifact": "yarn-trade.yarn-purchase-phase1-delivery",
+  "version": 1,
+  "source": {
+    "formId": "form.new.yarn-purchase-demo-20261115-9f36c2",
+    "releaseId": "9631b776-5de9-4bb1-b050-5c048e95e550",
+    "digest": "fae2e970954700552e40281a77abe1298ef2d71d7aff9d134468950d7f960b82"
+  },
+  "intendedRoute": "commerce",
+  "activation": "pending",
+  "schema": {
+    "id": "form.new.yarn-purchase-demo-20261115-9f36c2",
+    "schemaVersion": 1,
+    "version": 1,
+    "status": "draft",
+    "mode": "operational",
+    "title": {
+      "fa": "ثبت خرید نخ",
+      "en": "ثبت خرید نخ",
+      "zh": "ثبت خرید نخ"
+    },
+    "settings": {
+      "demoPrototype": true,
+      "shared": {
+        "standardId": "form-laboratory.persons-synthetic",
+        "version": 1,
+        "designer": {
+          "format": "yarn-trade.form-designer-draft",
+          "schemaVersion": 1,
+          "formId": "form-laboratory.persons-synthetic",
+          "overrides": {},
+          "defaults": {
+            "input": {
+              "focusBackgroundColor": "#f6eeb8",
+              "focusBorderColor": "#d8d8d8",
+              "backgroundColor": "#f4f6f5"
+            }
+          },
+          "appearance": {
+            "headerBackground": "#dee2de",
+            "headerBorder": "#3a7d22",
+            "entryFieldBackground": "#d8d8d8"
+          },
+          "layoutMode": "schema"
+        }
+      },
+      "specific": {
+        "values": {
+          "integrationOrigin": {
+            "kind": "new"
+          }
+        },
+        "designer": {
+          "properties": {},
+          "appearance": {},
+          "components": {}
+        }
+      },
+      "invoiceVisual": true,
+      "invoiceContainerIndicatorInstalled": true,
+      "invoiceAttachmentsInstalled": true
+    },
+    "layout": {
+      "direction": "vertical",
+      "gap": 6
+    },
+    "fields": [
+      {
+        "id": "supplierId",
+        "label": {
+          "fa": "تأمین‌کننده",
+          "en": "تأمین‌کننده",
+          "zh": "تأمین‌کننده"
+        },
+        "componentId": "definition.field",
+        "kind": "select",
+        "readOnly": false,
+        "focusOrder": 2,
+        "sectionId": "demo.header",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "Zhejiang Huaxin Yarn",
+          "demoOptions": [
+            "Zhejiang Huaxin Yarn",
+            "Suzhou Textile"
+          ],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 1,
+              "columnSpan": 5,
+              "rowStart": 1
+            }
+          }
+        },
+        "columnLinks": []
+      },
+      {
+        "id": "invoiceDate",
+        "label": {
+          "fa": "تاریخ فاکتور",
+          "en": "تاریخ فاکتور",
+          "zh": "تاریخ فاکتور"
+        },
+        "componentId": "base-form.date-input",
+        "kind": "text",
+        "readOnly": false,
+        "focusOrder": 1,
+        "sectionId": "demo.header",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "2026-11-15",
+          "demoOptions": [],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 6,
+              "columnSpan": 5,
+              "rowStart": 1
+            }
+          },
+          "dualCalendar": true
+        },
+        "columnLinks": []
+      },
+      {
+        "id": "externalInvoiceNumber",
+        "label": {
+          "fa": "شماره فاکتور تأمین‌کننده",
+          "en": "شماره فاکتور تأمین‌کننده",
+          "zh": "شماره فاکتور تأمین‌کننده"
+        },
+        "componentId": "definition.field",
+        "kind": "text",
+        "readOnly": false,
+        "focusOrder": 3,
+        "sectionId": "demo.header",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "",
+          "demoOptions": [],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 11,
+              "columnSpan": 5,
+              "rowStart": 1
+            }
+          }
+        },
+        "columnLinks": []
+      },
+      {
+        "id": "internalNumber",
+        "label": {
+          "fa": "شماره",
+          "en": "شماره فاکتور خرید",
+          "zh": "شماره فاکتور خرید"
+        },
+        "componentId": "definition.field",
+        "kind": "text",
+        "readOnly": true,
+        "sectionId": "demo.header",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "PUR-1405-00217",
+          "demoOptions": [],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 16,
+              "columnSpan": 5,
+              "rowStart": 1
+            }
+          }
+        },
+        "columnLinks": []
+      },
+      {
+        "id": "paymentTerms",
+        "label": {
+          "fa": "شرایط پرداخت",
+          "en": "شرایط پرداخت",
+          "zh": "شرایط پرداخت"
+        },
+        "componentId": "definition.field",
+        "kind": "select",
+        "readOnly": false,
+        "focusOrder": 6,
+        "sectionId": "demo.header",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "۱۲۰ روزه",
+          "demoOptions": [
+            "۱۲۰ روزه",
+            "نقدی",
+            "۶۰ روزه"
+          ],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 1,
+              "columnSpan": 5,
+              "rowStart": 2
+            }
+          }
+        },
+        "columnLinks": []
+      },
+      {
+        "id": "payer",
+        "label": {
+          "fa": "متعهد پرداخت",
+          "en": "متعهد پرداخت",
+          "zh": "متعهد پرداخت"
+        },
+        "componentId": "definition.field",
+        "kind": "select",
+        "readOnly": false,
+        "focusOrder": 5,
+        "sectionId": "demo.header",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "شریک چینی",
+          "demoOptions": [
+            "شریک چینی",
+            "خریدار"
+          ],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 6,
+              "columnSpan": 5,
+              "rowStart": 2
+            }
+          }
+        },
+        "columnLinks": []
+      },
+      {
+        "id": "containerNotes",
+        "label": {
+          "fa": "کانتینر و بارگیری",
+          "en": "کانتینر و بارگیری",
+          "zh": "کانتینر و بارگیری"
+        },
+        "componentId": "definition.field",
+        "kind": "text",
+        "readOnly": false,
+        "focusOrder": 8,
+        "sectionId": "demo.containers",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "40HC — ظرفیت عملیاتی 68 CBM",
+          "demoOptions": [],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 11,
+              "columnSpan": 5,
+              "rowStart": 2
+            }
+          }
+        },
+        "columnLinks": [],
+        "enterEnabled": false
+      },
+      {
+        "id": "paymentNotes",
+        "label": {
+          "fa": "جزئیات پرداخت و اقساط",
+          "en": "جزئیات پرداخت و اقساط",
+          "zh": "جزئیات پرداخت و اقساط"
+        },
+        "componentId": "definition.field",
+        "kind": "text",
+        "readOnly": false,
+        "focusOrder": 9,
+        "sectionId": "demo.payments",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "",
+          "demoOptions": [],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 16,
+              "columnSpan": 5,
+              "rowStart": 2
+            }
+          }
+        },
+        "columnLinks": [],
+        "enterEnabled": false
+      },
+      {
+        "id": "attachmentNotes",
+        "label": {
+          "fa": "مدارک، پیوست‌ها و توضیحات",
+          "en": "مدارک، پیوست‌ها و توضیحات",
+          "zh": "مدارک، پیوست‌ها و توضیحات"
+        },
+        "componentId": "definition.field",
+        "kind": "text",
+        "readOnly": false,
+        "focusOrder": 10,
+        "sectionId": "demo.documents",
+        "span": 5,
+        "minTracks": 5,
+        "settings": {
+          "demoValue": "",
+          "demoOptions": [],
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 1,
+              "columnSpan": 5,
+              "rowStart": 3
+            }
+          }
+        },
+        "columnLinks": [],
+        "enterEnabled": false
+      },
+      {
+        "id": "field.8625c812-66b0-4d45-9252-bd3f7ccab843",
+        "sectionId": "demo.header",
+        "minTracks": 1,
+        "span": 5,
+        "label": {
+          "fa": "شماره حواله تامین کننده",
+          "en": "شماره حواله تامین کننده",
+          "zh": "شماره حواله تامین کننده"
+        },
+        "kind": "text",
+        "componentId": "definition.field",
+        "valueType": "alphanumeric",
+        "labelPolicy": "editable",
+        "settings": {
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 1,
+              "columnSpan": 5,
+              "rowStart": 8
+            }
+          }
+        },
+        "columnLinks": [],
+        "focusOrder": 4
+      },
+      {
+        "id": "demo.containerLoadIndicator",
+        "sectionId": "demo.header",
+        "span": 8,
+        "minTracks": 5,
+        "label": {
+          "fa": "حجم کالا در کانتینر",
+          "en": "Container load",
+          "zh": "集装箱装载量"
+        },
+        "componentId": "base-form.invoice-container-indicator",
+        "kind": "text",
+        "valueType": "text",
+        "readOnly": true,
+        "enterEnabled": false,
+        "settings": {
+          "containerIndicator": {
+            "tableId": "demo.items",
+            "containerColumnId": "containerNumber",
+            "packagingColumnId": "packaging",
+            "volumeColumnId": "cbm"
+          }
+        },
+        "columnLinks": []
+      },
+      {
+        "id": "field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc",
+        "sectionId": "demo.header",
+        "minTracks": 1,
+        "span": 5,
+        "label": {
+          "fa": "ضمائم",
+          "en": "ضمائم",
+          "zh": "ضمائم"
+        },
+        "kind": "custom",
+        "componentId": "base-form.invoice-attachments",
+        "valueType": "text",
+        "labelPolicy": "editable",
+        "enterEnabled": true,
+        "settings": {
+          "layout": {
+            "grid": {
+              "columns": 20,
+              "columnStart": 1,
+              "columnSpan": 5,
+              "rowStart": 9
+            }
+          }
+        },
+        "columnLinks": [],
+        "focusOrder": 7
+      }
+    ],
+    "sections": [
+      {
+        "id": "demo.header",
+        "kind": "editor",
+        "layout": {
+          "columns": 20,
+          "direction": "horizontal",
+          "gap": 12,
+          "minimumWidth": 1440
+        }
+      },
+      {
+        "id": "demo.items",
+        "kind": "grid"
+      },
+      {
+        "id": "demo.containers",
+        "kind": "editor",
+        "title": {
+          "fa": "کانتینر و بارگیری",
+          "en": "کانتینر و بارگیری",
+          "zh": "کانتینر و بارگیری"
+        },
+        "settings": {
+          "collapsible": true,
+          "expanded": false,
+          "detailsGroup": "invoice-lower"
+        },
+        "layout": {
+          "columns": 20,
+          "direction": "horizontal",
+          "gap": 12,
+          "minimumWidth": 1440
+        },
+        "enabled": false
+      },
+      {
+        "id": "demo.payments",
+        "kind": "editor",
+        "title": {
+          "fa": "شرایط پرداخت",
+          "en": "شرایط پرداخت",
+          "zh": "شرایط پرداخت"
+        },
+        "settings": {
+          "collapsible": true,
+          "expanded": false,
+          "detailsGroup": "invoice-lower"
+        },
+        "layout": {
+          "columns": 20,
+          "direction": "horizontal",
+          "gap": 12,
+          "minimumWidth": 1440
+        },
+        "enabled": false
+      },
+      {
+        "id": "demo.documents",
+        "kind": "editor",
+        "title": {
+          "fa": "مدارک و پیوست‌ها",
+          "en": "مدارک و پیوست‌ها",
+          "zh": "مدارک و پیوست‌ها"
+        },
+        "settings": {
+          "collapsible": true,
+          "expanded": false,
+          "detailsGroup": "invoice-lower"
+        },
+        "layout": {
+          "columns": 20,
+          "direction": "horizontal",
+          "gap": 12,
+          "minimumWidth": 1440
+        },
+        "enabled": false
+      },
+      {
+        "id": "demo.footer",
+        "kind": "footer"
+      }
+    ],
+    "tables": [
+      {
+        "id": "demo.items",
+        "sectionId": "demo.items",
+        "title": {
+          "fa": "اقلام فاکتور",
+          "en": "اقلام فاکتور",
+          "zh": "اقلام فاکتور"
+        },
+        "dataSourceId": "synthetic.local",
+        "columns": [
+          {
+            "id": "lineNumber",
+            "label": {
+              "fa": "ردیف",
+              "en": "ردیف",
+              "zh": "ردیف"
+            },
+            "width": 59,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "lineNumber"
+            },
+            "sourceFieldIds": [],
+            "filterable": false,
+            "sortable": false
+          },
+          {
+            "id": "yarn",
+            "label": {
+              "fa": "کالا / نخ",
+              "en": "کالا / نخ",
+              "zh": "کالا / نخ"
+            },
+            "width": 201,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "yarn"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "packaging",
+            "label": {
+              "fa": "بسته‌بندی",
+              "en": "بسته‌بندی",
+              "zh": "بسته‌بندی"
+            },
+            "width": 101,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "packaging"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "packageCount",
+            "label": {
+              "fa": "تعداد بسته",
+              "en": "تعداد بسته",
+              "zh": "تعداد بسته"
+            },
+            "width": 103,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "packageCount"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "netWeight",
+            "label": {
+              "fa": "وزن (kg)",
+              "en": "وزن (kg)",
+              "zh": "وزن (kg)"
+            },
+            "width": 89,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "netWeight"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "grossWeight",
+            "width": 126,
+            "valueType": "number",
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "grossWeight"
+            },
+            "label": {
+              "fa": "وزن ناخالص (kg)",
+              "en": "Gross weight (kg)",
+              "zh": "毛重 (kg)"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "unitPriceCNY",
+            "label": {
+              "fa": "قیمت واحد CNY/kg",
+              "en": "قیمت واحد CNY/kg",
+              "zh": "قیمت واحد CNY/kg"
+            },
+            "width": 104,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "unitPriceCNY"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "lineAmount",
+            "label": {
+              "fa": "مبلغ CNY",
+              "en": "مبلغ CNY",
+              "zh": "مبلغ CNY"
+            },
+            "width": 103,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "lineAmount"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "orderReference",
+            "label": {
+              "fa": "شماره سفارش",
+              "en": "شماره سفارش",
+              "zh": "شماره سفارش"
+            },
+            "width": 95,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "orderReference"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "cbmPerTon",
+            "label": {
+              "fa": "CBM / تن",
+              "en": "CBM / ton",
+              "zh": "立方米 / 吨"
+            },
+            "width": 149,
+            "valueType": "number",
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "cbmPerTon"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "cbm",
+            "label": {
+              "fa": "CBM",
+              "en": "CBM",
+              "zh": "CBM"
+            },
+            "width": 110,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "cbm"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "containerNumber",
+            "label": {
+              "fa": "شماره کانتینر",
+              "en": "شماره کانتینر",
+              "zh": "شماره کانتینر"
+            },
+            "width": 178,
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "containerNumber"
+            },
+            "sourceFieldIds": []
+          },
+          {
+            "id": "billOfLading",
+            "width": 299,
+            "valueType": "text",
+            "binding": {
+              "kind": "dataField",
+              "dataFieldId": "billOfLading"
+            },
+            "label": {
+              "fa": "شماره بارنامه",
+              "en": "Bill of lading",
+              "zh": "提单号"
+            },
+            "sourceFieldIds": []
+          }
+        ],
+        "settings": {
+          "demoEntries": {
+            "invoiceSummary": true,
+            "vat": 13,
+            "editors": {
+              "cbmPerTon": {
+                "type": "number"
+              },
+              "yarn": {
+                "type": "select",
+                "options": [
+                  "نخ پلی‌استر 150D/48F",
+                  "نخ پلی‌استر 300D/96F"
+                ]
+              },
+              "packaging": {
+                "type": "select",
+                "options": [
+                  "کارتن",
+                  "گونی"
+                ]
+              },
+              "packageCount": {
+                "type": "number"
+              },
+              "netWeight": {
+                "type": "number"
+              },
+              "unitPriceCNY": {
+                "type": "number"
+              },
+              "orderReference": {
+                "type": "select",
+                "options": [
+                  "SN0002",
+                  "PO-1405-033"
+                ]
+              },
+              "containerNumber": {
+                "type": "text"
+              }
+            },
+            "rows": []
+          },
+          "toolbar": {
+            "header": {
+              "x": 0,
+              "y": 0,
+              "width": 1304.02783203125,
+              "height": 88.99305725097656
+            }
+          },
+          "liveContainerLoading": true,
+          "invoiceToolbarLayoutVersion": 1,
+          "rowHeight": 36
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "new-person",
+        "code": "Space",
+        "keys": [
+          " "
+        ],
+        "label": {
+          "fa": "فاکتور جدید",
+          "en": "New invoice",
+          "zh": "新建发票"
+        },
+        "primary": true,
+        "required": false,
+        "sectionId": "demo.footer"
+      },
+      {
+        "id": "edit-person",
+        "code": "Insert",
+        "keys": [
+          "Insert"
+        ],
+        "label": {
+          "fa": "ویرایش",
+          "en": "Edit",
+          "zh": "编辑"
+        },
+        "required": false,
+        "sectionId": "demo.footer"
+      },
+      {
+        "id": "delete-person",
+        "code": "Delete",
+        "keys": [
+          "Delete"
+        ],
+        "label": {
+          "fa": "حذف",
+          "en": "Delete",
+          "zh": "删除"
+        },
+        "required": false,
+        "sectionId": "demo.footer"
+      },
+      {
+        "id": "previous-page",
+        "code": "PgUp",
+        "keys": [
+          "PageUp"
+        ],
+        "label": {
+          "fa": "صفحه قبل",
+          "en": "Previous page",
+          "zh": "上一页"
+        },
+        "sectionId": "demo.footer",
+        "required": false
+      },
+      {
+        "id": "next-page",
+        "code": "PgDn",
+        "keys": [
+          "PageDown"
+        ],
+        "label": {
+          "fa": "صفحه بعد",
+          "en": "Next page",
+          "zh": "下一页"
+        },
+        "sectionId": "demo.footer",
+        "required": false
+      },
+      {
+        "id": "demo-save",
+        "code": "F3",
+        "keys": [
+          "F3"
+        ],
+        "label": {
+          "fa": "ذخیره",
+          "en": "Save",
+          "zh": "保存"
+        },
+        "primary": true,
+        "required": false,
+        "sectionId": "demo.footer"
+      },
+      {
+        "id": "reset-sample",
+        "code": "Esc",
+        "keys": [
+          "Escape"
+        ],
+        "label": {
+          "fa": "خروج",
+          "en": "Exit",
+          "zh": "退出"
+        },
+        "required": false,
+        "sectionId": "demo.footer"
+      }
+    ],
+    "behaviorInstruction": "دموی محلی؛ هیچ عملیات خرید یا ثبت مالی اجرا نمی‌شود.",
+    "templateFormId": "form-laboratory.persons-synthetic"
+  },
+  "designerDraft": {
+    "format": "yarn-trade.form-designer-draft",
+    "schemaVersion": 1,
+    "formId": "form.new.yarn-purchase-demo-20261115-9f36c2",
+    "overrides": {
+      "supplierId::input": {
+        "width": 362.80082395686065,
+        "offsetX": -297.6048051359252,
+        "offsetY": 32.37627410888672
+      },
+      "supplierId::label": {
+        "width": 362.80082395686065,
+        "height": 22,
+        "offsetX": -574.7460252286986,
+        "offsetY": 31.80913543701172
+      },
+      "invoiceDate::input": {
+        "width": 362.80082395686065,
+        "height": 34,
+        "offsetX": 56.388236856262324,
+        "offsetY": -12.4305419921875
+      },
+      "invoiceDate::label": {
+        "width": 362.80082395686065,
+        "height": 22,
+        "offsetX": -218.0330583097533,
+        "offsetY": -12.9976806640625,
+        "fontSize": 13,
+        "bold": false,
+        "italic": false,
+        "strikeThrough": false,
+        "textColor": "#263a38"
+      },
+      "externalInvoiceNumber::input": {
+        "width": 206.64,
+        "offsetX": -428.40168701171876,
+        "offsetY": 33.74657440185547
+      },
+      "externalInvoiceNumber::label": {
+        "width": 206.64,
+        "height": 22,
+        "offsetX": -621.5498193359375,
+        "offsetY": 33.17943572998047
+      },
+      "internalNumber::input": {
+        "width": 206.64,
+        "offsetX": -72.89049574964625,
+        "offsetY": -37.25342559814453
+      },
+      "internalNumber::label": {
+        "width": 206.64,
+        "height": 22,
+        "offsetX": -302.7979664527712,
+        "offsetY": -37.82056427001953
+      },
+      "paymentTerms::input": {
+        "width": 164.02825439453125,
+        "offsetX": -481.64262084960933,
+        "offsetY": 42.54973602294922
+      },
+      "paymentTerms::label": {
+        "width": 164.02825439453125,
+        "height": 22,
+        "offsetX": -735.9134719848632,
+        "offsetY": 41.95021057128906
+      },
+      "payer::input": {
+        "width": 163.5124682617187,
+        "offsetX": 58.45451613538842,
+        "offsetY": 42.54973602294922
+      },
+      "payer::label": {
+        "width": 163.5124682617187,
+        "height": 22,
+        "offsetX": -198.5130741966426,
+        "offsetY": 41.98259735107422
+      },
+      "field.8625c812-66b0-4d45-9252-bd3f7ccab843::input": {
+        "offsetX": 955.3774604713261,
+        "offsetY": -89.85186767578125,
+        "width": 177.80940307617186,
+        "height": 34
+      },
+      "field.8625c812-66b0-4d45-9252-bd3f7ccab843::label": {
+        "offsetX": 955.3774604713261,
+        "offsetY": -89.85186767578125,
+        "width": 177.80940307617186
+      },
+      "field.1cb6e04c-f0df-4e7d-bf2a-ab6c70649f5a::input": {
+        "height": 73.03704833984375,
+        "offsetY": -96.29629516601562,
+        "width": 492.1223225318728,
+        "offsetX": -69.15930983656031
+      },
+      "field.1cb6e04c-f0df-4e7d-bf2a-ab6c70649f5a::label": {
+        "offsetY": -96.29629516601562,
+        "width": 492.1223225318728,
+        "offsetX": -69.15930983656031
+      },
+      "demo.containerLoadIndicator::input": {
+        "width": 365.8490481715693,
+        "offsetX": 181.26938584215065,
+        "offsetY": -137.139163189591,
+        "height": 84.54654233998161
+      },
+      "demo.containerLoadIndicator::label": {
+        "width": 365.8490481715693,
+        "offsetX": 222.0741729736328,
+        "offsetY": -142.3243438536535
+      },
+      "demo.invoiceAttachments::label": {
+        "offsetX": -0.74072265625,
+        "offsetY": -2.22222900390625
+      },
+      "field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc::input": {
+        "width": 206.64,
+        "offsetX": -68.88890075683594,
+        "offsetY": -84.18515014648438,
+        "height": 34
+      },
+      "field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc::label": {
+        "width": 206.64,
+        "offsetX": -68.88890075683594,
+        "offsetY": -84.18515014648438
+      }
+    },
+    "defaults": {
+      "input": {
+        "focusBackgroundColor": "#f6eeb8",
+        "focusBorderColor": "#d8d8d8",
+        "backgroundColor": "#f4f6f5",
+        "bold": false
+      },
+      "label": {
+        "bold": false
+      }
+    },
+    "actions": {
+      "invoice-attachments.add": {
+        "offsetX": -104.09723663330078,
+        "offsetY": -81.68988800048828,
+        "width": 165.89117431640625,
+        "height": 35.46295928955078
+      },
+      "invoice-attachments.view": {
+        "offsetX": 0.74072265625
+      },
+      "invoice-summary.demo.items.goods": {
+        "visible": false
+      },
+      "invoice-summary.demo.items.reference": {
+        "order": 0
+      },
+      "invoice-summary.demo.items.effective": {
+        "order": 1
+      },
+      "invoice-summary.demo.items.total-cny": {
+        "order": 4
+      },
+      "invoice-summary.demo.items.weight": {
+        "order": 2
+      },
+      "invoice-summary.demo.items.volume": {
+        "order": 3
+      },
+      "invoice-summary.demo.items.total-usd": {
+        "order": 5
+      }
+    },
+    "appearance": {
+      "headerBackground": "#dee2de",
+      "headerBorder": "#3a7d22",
+      "entryFieldBackground": "#d8d8d8"
+    },
+    "sectionCanvases": {
+      "demo.header": {
+        "width": 1288.9931640625,
+        "height": 366.00463104248047,
+        "fields": {
+          "supplierId": {
+            "input": {
+              "left": 782.3860395906373,
+              "top": 94.62969970703125,
+              "width": 362.80082395686065,
+              "height": 34
+            },
+            "label": {
+              "left": 782.3860395906373,
+              "top": 69.62969970703125,
+              "width": 362.80082395686065,
+              "height": 22
+            },
+            "select": {
+              "left": 1328.3061616609498,
+              "top": 107.45026397705078,
+              "width": 18.993057250976562,
+              "height": 17.9976863861084
+            }
+          },
+          "invoiceDate": {
+            "input": {
+              "left": 782.3860395906373,
+              "top": 25,
+              "width": 362.80082395686065,
+              "height": 34
+            },
+            "label": {
+              "left": 782.3860395906373,
+              "top": 0,
+              "width": 362.80082395686065,
+              "height": 22
+            },
+            "select": {
+              "left": 1350.859745645325,
+              "top": 12.9976806640625,
+              "width": 18.993057250976562,
+              "height": 17.9976863861084
+            }
+          },
+          "externalInvoiceNumber": {
+            "input": {
+              "left": -56.396987304687514,
+              "top": 96,
+              "width": 206.64,
+              "height": 34
+            },
+            "label": {
+              "left": -56.396987304687514,
+              "top": 71,
+              "width": 206.64,
+              "height": 22
+            },
+            "select": {
+              "left": 417.97698974609375,
+              "top": 108.82056427001953,
+              "width": 18.993057250976562,
+              "height": 17.9976863861084
+            }
+          },
+          "internalNumber": {
+            "input": {
+              "left": -54.87889906995875,
+              "top": 25,
+              "width": 206.64,
+              "height": 34
+            },
+            "label": {
+              "left": -54.87889906995875,
+              "top": 0,
+              "width": 206.64,
+              "height": 22
+            },
+            "select": {
+              "left": 286.15363266832253,
+              "top": 37.82056427001953,
+              "width": 18.993057250976562,
+              "height": 17.9976863861084
+            }
+          },
+          "paymentTerms": {
+            "input": {
+              "left": 598.3482238769532,
+              "top": 171.226806640625,
+              "width": 164.02825439453125,
+              "height": 34
+            },
+            "label": {
+              "left": 598.3482238769532,
+              "top": 146.19441986083984,
+              "width": 164.02825439453125,
+              "height": 22
+            },
+            "select": {
+              "left": 1514.1483459472656,
+              "top": 186.47101593017578,
+              "width": 18.993057250976562,
+              "height": 17.9976863861084
+            }
+          },
+          "payer": {
+            "input": {
+              "left": 784.4523188697634,
+              "top": 171.226806640625,
+              "width": 163.5124682617187,
+              "height": 34
+            },
+            "label": {
+              "left": 784.4523188697634,
+              "top": 146.226806640625,
+              "width": 163.5124682617187,
+              "height": 22
+            },
+            "select": {
+              "left": 976.3793684303103,
+              "top": 186.47101593017578,
+              "width": 18.993057250976562,
+              "height": 17.9976863861084
+            }
+          },
+          "field.8625c812-66b0-4d45-9252-bd3f7ccab843": {
+            "label": {
+              "left": 967.3774604713261,
+              "top": 143.226806640625,
+              "width": 177.80940307617186,
+              "height": 24
+            },
+            "input": {
+              "left": 967.3774604713261,
+              "top": 171.226806640625,
+              "width": 177.80940307617186,
+              "height": 34
+            }
+          },
+          "demo.containerLoadIndicator": {
+            "label": {
+              "left": 193.26938584215065,
+              "top": 92.68026430064339,
+              "width": 365.8490481715693,
+              "height": 24
+            },
+            "input": {
+              "left": 193.26938584215065,
+              "top": 120.68026430064339,
+              "width": 365.8490481715693,
+              "height": 84.54654233998161
+            }
+          },
+          "field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc": {
+            "label": {
+              "left": -56.88890075683594,
+              "top": 140,
+              "width": 206.64,
+              "height": 24
+            },
+            "input": {
+              "left": -56.88890075683594,
+              "top": 167,
+              "width": 206.64,
+              "height": 34
+            }
+          }
+        },
+        "preserveHorizontalBounds": true
+      }
+    },
+    "tables": {},
+    "tableColumns": {},
+    "tableHeaders": {},
+    "layoutMode": "canvas",
+    "actionBarOffsetY": 247,
+    "neighborResize": {
+      "horizontal": false,
+      "vertical": false
+    }
+  },
+  "customization": {
+    "colors": true,
+    "typography": true,
+    "formSize": true,
+    "tablePresentation": true
+  },
+  "structurePermissions": {
+    "fieldAddRemove": false,
+    "fieldTypeChange": false,
+    "tableSchemaChange": false,
+    "businessBehaviorChange": false
+  }
+}

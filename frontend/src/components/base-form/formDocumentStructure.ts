@@ -1,5 +1,23 @@
 import type { FormSchemaDraft, FormSchemaSection, FormSchemaTable } from './formSchema.ts'
 
+const legacyRequiredCopyActions = new Set(['copy-last','copy-selected','operational.copyLast','operational.copySelected'])
+
+export function normalizeOptionalCopyActions(schema: FormSchemaDraft): FormSchemaDraft {
+  if (!schema.actions?.some(action => action.required && legacyRequiredCopyActions.has(action.id))) return schema
+  return {...schema,actions:schema.actions.map(action => action.required && legacyRequiredCopyActions.has(action.id) ? {...action,required:false} : action)}
+}
+
+export function mapFormSchemaTimeline<T extends { present: FormSchemaDraft; past: FormSchemaDraft[]; future: FormSchemaDraft[]; transactionStart?: FormSchemaDraft }>(timeline: T, normalize: (schema: FormSchemaDraft) => FormSchemaDraft): T {
+  const present = normalize(timeline.present)
+  const past = timeline.past.map(normalize)
+  const future = timeline.future.map(normalize)
+  const transactionStart = timeline.transactionStart && normalize(timeline.transactionStart)
+  if (present === timeline.present && transactionStart === timeline.transactionStart &&
+    past.every((schema, index) => schema === timeline.past[index]) &&
+    future.every((schema, index) => schema === timeline.future[index])) return timeline
+  return { ...timeline, present, past, future, ...(transactionStart ? { transactionStart } : {}) }
+}
+
 /** Both persisted representations are accepted by the actual grid renderer. */
 export function tableGridSections(schema: Pick<FormSchemaDraft, 'sections'>, table: Pick<FormSchemaTable, 'id' | 'sectionId'>): FormSchemaSection[] {
   return schema.sections.filter(section => section.kind === 'grid' && section.enabled !== false && !section.tableHeaderFor && (section.id === table.sectionId || section.tableIds?.includes(table.id)))

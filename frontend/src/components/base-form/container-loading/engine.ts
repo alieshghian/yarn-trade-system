@@ -1,4 +1,5 @@
 import type { CargoItem, ContainerSpec, Dimensions, LoadingResult, Orientation, PackagingType, Placement, UnplacedReason, ValidationError } from './types.ts'
+import type { SectionPlacement, VirtualSection } from './blockTypes.ts'
 
 const orientations: Record<Orientation, readonly (keyof Dimensions)[]> = {
   LWH: ['length','width','height'], WLH: ['width','length','height'], LHW: ['length','height','width'],
@@ -125,4 +126,28 @@ export function calculateLoading(container: ContainerSpec, cargo: readonly Cargo
   result.operationalUtilization={status:missingTypes.length?'unconfigured':'configured',requestedRatio,placedRatio,missingTypes}
   result.remainingCapacity={geometricCBM:Math.max(0,containerCBM-placedCBM),payloadKg:Math.max(0,container.permittedPayloadKg-weight),operationalRatio:placedRatio===null?null:1-placedRatio}
   return result
+}
+
+/** Virtual assembled sections are not door-loadable packages. Numeric coordinates
+ * still originate here; physical validation above is never relaxed or bypassed. */
+export function placeVirtualSections(internal: Dimensions, sections: readonly VirtualSection[], options?: { preserveInputOrder: boolean; advisoryPalletHeightMm?: number }) {
+  const placements: SectionPlacement[]=[]
+  const unplaced: {sectionId:string;rowId:string;reason:string}[]=[]
+  if(!dimensions(internal))return {placements,unplaced,errors:['INVALID_CONTAINER_DIMENSIONS']}
+  if(!Array.isArray(sections)||sections.length>500)return {placements,unplaced,errors:['INVALID_VIRTUAL_SECTIONS']}
+  const ids=new Set<string>()
+  for(const s of sections){
+    if(!s||!text(s.id)||ids.has(s.id)||!text(s.rowId)||!positive(s.length)||!Number.isSafeInteger(s.length)||!positive(s.height)||!Number.isSafeInteger(s.height)||(s.width!==null&&(!positive(s.width)||!Number.isSafeInteger(s.width)))||[s.loadingOrder,s.unloadingOrder].some(v=>v!==undefined&&(!nonnegative(v)||!Number.isSafeInteger(v))))return {placements,unplaced,errors:['INVALID_VIRTUAL_SECTIONS']}
+    ids.add(s.id)
+  }
+  const sorted=options?.preserveInputOrder?sections:[...sections].sort((a,b)=>(a.loadingOrder??Number.MAX_SAFE_INTEGER)-(b.loadingOrder??Number.MAX_SAFE_INTEGER)||(b.unloadingOrder??-1)-(a.unloadingOrder??-1)||a.length-b.length||compare(a.rowId,b.rowId)||compare(a.id,b.id))
+  let x=0
+  for(const section of sorted){
+    const orderConflict=placements.some(p=>section.loadingOrder!==undefined&&p.loadingOrder!==undefined&&section.loadingOrder<p.loadingOrder||section.unloadingOrder!==undefined&&p.unloadingOrder!==undefined&&section.unloadingOrder>p.unloadingOrder)
+    const advisoryOverheight=section.category==='PALLET'&&section.height===options?.advisoryPalletHeightMm&&section.height-internal.height<=2
+    const reason=orderConflict?'ORDER_CONSTRAINT':section.height>internal.height&&!advisoryOverheight||section.width!==null&&section.width>internal.width?'SECTION_BOUNDS':x+section.length>internal.length?'NO_SPACE':null
+    if(reason){unplaced.push({sectionId:section.id,rowId:section.rowId,reason});continue}
+    placements.push({...section,x,y:0,z:0});x+=section.length
+  }
+  return {placements,unplaced,errors:[] as string[]}
 }

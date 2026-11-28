@@ -47,20 +47,20 @@
 .operational-form-frame .grid-search-options label[data-search-active="true"]{font-weight:700!important}
 .operational-form-frame .grid-search-options label[data-search-active="false"]{font-weight:400!important}
 .operational-form-frame .designer-context-menu>strong{display:block;padding:6px 10px;font-size:12px;color:var(--muted,#667773)}
-.form-laboratory-page[data-entry-active=true] .laboratory-editor .designer-input-part[data-entry-focus-indicator=true] :is(input,select,textarea){background:var(--form-entry-focus-background,#ffffe0)!important;outline:none!important;box-shadow:0 0 0 2px #cbd2ce!important}
+.form-laboratory-page[data-entry-active=true] .laboratory-editor .designer-input-part[data-entry-focus-indicator=true] :is(input,select,textarea):not(.system-date-segment){background:var(--form-entry-focus-background,#ffffe0)!important;outline:none!important;box-shadow:0 0 0 2px #cbd2ce!important}
 
 /* Entry highlighting is shared by legacy and designed forms; Designer selection is separate. */
 
 /* View values stay readable; entry labels remain prominent without enabling view controls. */
 .laboratory-editor[data-field-presentation=view] .designer-input-part :is(input,textarea,select){opacity:1!important;color:var(--ink,#263a38)!important;-webkit-text-fill-color:var(--ink,#263a38)!important;font-weight:500}
-.laboratory-editor[data-field-presentation=view] .designer-label-part{color:var(--muted,#738481)!important;font-weight:400!important}
-.laboratory-editor[data-field-presentation=entry] .designer-label-part{color:var(--ink,#263a38)!important;font-weight:700!important}
+.laboratory-editor[data-field-presentation=view] :is(.designer-label-part,.laboratory-calendar-label){color:var(--muted,#738481)!important;font-weight:400!important}
+.laboratory-editor[data-field-presentation=entry] :is(.designer-label-part,.laboratory-calendar-label){color:var(--ink,#263a38)!important;font-weight:700!important}
 
 /* Empty/view/entry are distinct; only populated view labels are muted. */
-#root [data-record-presentation=empty] .laboratory-form-grid .designer-label-part,
-#root .laboratory-editor[data-field-presentation=empty] .designer-label-part{color:var(--ink,#263a38)!important;font-weight:700!important;opacity:1!important}
-#root [data-record-presentation=entry] .laboratory-form-grid .designer-label-part{color:var(--ink,#263a38)!important;font-weight:700!important;opacity:1!important}
-#root [data-record-presentation=view] .laboratory-form-grid .designer-label-part{color:var(--muted,#738481)!important;font-weight:400!important;opacity:.78}
+#root [data-record-presentation=empty] .laboratory-form-grid :is(.designer-label-part,.laboratory-calendar-label),
+#root .laboratory-editor[data-field-presentation=empty] :is(.designer-label-part,.laboratory-calendar-label){color:var(--ink,#263a38)!important;font-weight:700!important;opacity:1!important}
+#root [data-record-presentation=entry] .laboratory-form-grid :is(.designer-label-part,.laboratory-calendar-label){color:var(--ink,#263a38)!important;font-weight:700!important;opacity:1!important}
+#root [data-record-presentation=view] .laboratory-form-grid :is(.designer-label-part,.laboratory-calendar-label){color:var(--muted,#738481)!important;font-weight:400!important;opacity:.78}
 
 :is(.operational-form-frame,.operational-personal-host)[data-custom-action-bar-height] [data-operational-action-bar]{min-height:var(--operational-action-bar-height);box-sizing:border-box}
 :is(.operational-form-frame,.operational-personal-host) [data-operational-action-bar].personal-selected{position:relative;z-index:2}

@@ -19,8 +19,10 @@ export type GridQuery = { page: number, pageSize: number, search: string, search
 export type GridPage<Row> = { items: Row[], total: number, page: number, pageSize: number, filterValues?: GridValue[], colorValues?: (string | null)[] }
 export type ExcelGridColumn<Row> = {
   id: string
+  filterable?: boolean
   label: string
   width: number
+  minWidth?: number
   type: GridValueType
   value: (row: Row) => GridValue
   multiline?: boolean
@@ -37,9 +39,9 @@ export function reconcileGridColumns<Row>(incoming: readonly ExcelGridColumn<Row
   })
 }
 
-export function resizedGridColumnWidth(width: number, startX: number, currentX: number, direction: 'rtl' | 'ltr'): number {
+export function resizedGridColumnWidth(width: number, startX: number, currentX: number, direction: 'rtl' | 'ltr', minWidth = 80): number {
   const delta = direction === 'rtl' ? startX - currentX : currentX - startX
-  return Math.max(80, Math.round(width + delta))
+  return Math.max(minWidth, Math.round(width + delta))
 }
 
 export const BLANK_VALUE = '\u0000blank'

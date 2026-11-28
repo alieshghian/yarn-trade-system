@@ -11,7 +11,7 @@ using YarnTrade.Api.Services;
 namespace YarnTrade.Api.Controllers;
 
 [ApiController, Route("api/attachments"), Authorize]
-public sealed class AttachmentsController(AppDbContext db, AttachmentSecurityService storage) : ControllerBase
+public sealed class AttachmentsController(AppDbContext db, AttachmentSecurityService storage, YarnPurchaseRuntime? yarnPurchase = null) : ControllerBase
 {
     [RequirePermission("commerce.upload")]
     [HttpPost]
@@ -83,6 +83,11 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
                 (x.Status == PurchaseOrderStatus.SubmittedToCommerce || x.Status == PurchaseOrderStatus.InCommerce), ct);
             if (!editable) return Conflict(new { error = "مدرک سفارش تکمیل‌شده قابل حذف نیست." });
         }
+        if (yarnPurchase?.Enabled == true
+            && await db.Database.SqlQuery<Guid>($"""
+                SELECT Id AS Value FROM dbo.YarnPurchaseShipmentDocuments WHERE AttachmentId = {id}
+                """).AnyAsync(ct))
+            return Conflict(new { code = "ATTACHMENT_REFERENCED_BY_SHIPMENT" });
         db.Attachments.Remove(item);
         db.AuditLogs.Add(AttachmentSecurityService.Audit("AttachmentDeleted", item, actor));
         await db.SaveChangesAsync(ct);

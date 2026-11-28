@@ -126,6 +126,17 @@ function boxesOverlap(a: LayoutBox, b: LayoutBox): boolean {
   return a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1
 }
 
+export function mismatchedSingleLineSurfaces(root: ParentNode): string[] {
+  return Array.from(root.querySelectorAll<HTMLElement>('.has-fixed-geometry .designer-input-part [data-form-field-surface="single"]')).flatMap(surface => {
+    if (!surface.getClientRects().length) return []
+    const field = surface.closest<HTMLElement>('[data-field-id]')
+    const input = surface.closest('.designer-input-part')?.getBoundingClientRect()
+    const actual = surface.getBoundingClientRect()
+    return field?.dataset.fieldId && input && (Math.abs(actual.height-input.height)>1 || Math.abs(actual.width-input.width)>1)
+      ? [field.dataset.fieldId] : []
+  })
+}
+
 /** Reads real computed styles and browser geometry; it never changes form data. */
 export function inspectRenderedFormLayout(
   grid: HTMLElement,
@@ -170,10 +181,19 @@ export function inspectRenderedFormLayout(
     }
   }
 
-  const measured = fields.map(field => ({ id: field.dataset.fieldId!, box: fieldBox(field) }))
+  if (contract.kind === 'designer-canvas') {
+    const sizeMismatches = mismatchedSingleLineSurfaces(grid)
+    if (sizeMismatches.length) issues.push('Visible field size differs from its assigned geometry: ' + sizeMismatches.join(', '))
+  }
+  const measured = fields.map(field => {
+    const attachment=field.querySelector('[data-invoice-attachments]')
+    const parts=attachment?Array.from(field.querySelectorAll('.designer-label-part,[data-form-field-surface="single"]')):[]
+    const boxes=parts.length?parts.map(part=>part.getBoundingClientRect()).filter(box=>box.width&&box.height):[fieldBox(field)]
+    return {id:field.dataset.fieldId!,boxes}
+  })
   for (let index = 0; index < measured.length; index++) {
     for (const other of measured.slice(index + 1)) {
-      if (boxesOverlap(measured[index].box, other.box)) issues.push(`Fields overlap: ${measured[index].id} and ${other.id}`)
+      if (measured[index].boxes.some(box=>other.boxes.some(otherBox=>boxesOverlap(box,otherBox)))) issues.push(`Fields overlap: ${measured[index].id} and ${other.id}`)
     }
   }
   if (contract.firstRowFieldIds?.length) {

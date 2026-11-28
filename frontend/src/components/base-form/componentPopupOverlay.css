@@ -1,0 +1,2 @@
+[data-component-overlay] {position:fixed;inset:auto;margin:0;z-index:2147483000;box-sizing:border-box;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain;opacity:1;background:#fff;background-image:none;backdrop-filter:none}
+[data-component-overlay]:focus {outline:0}

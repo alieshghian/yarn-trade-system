@@ -19,6 +19,7 @@ import './baseFormGridActions.css'
 export type GridColumn<Row> = ExcelGridColumn<Row>
 export type GridNavigationRequest = { sequence: number, command: 'first' | 'last' | 'previous' | 'next' | 'up' | 'down', pageStep?: number }
 type OperationalGridOptions = {
+  allowColumnReordering?: boolean
   clearColumnFilters?: boolean
   preserveSelectionOnRefresh?: boolean
   protectExportSnapshot?: boolean
@@ -27,7 +28,7 @@ type OperationalGridOptions = {
   initialColumnPreferences?: readonly { id: string; width: number; visible: boolean }[]
 }
 type GridTypography = { textAlign?:'start'|'center'|'end'|'left'|'right'; verticalTextAlign?:'top'|'center'|'bottom'; bold?: boolean; italic?: boolean; underline?: 'single' | 'double'; strikeThrough?: boolean; script?: 'superscript' | 'subscript'; textColor?: string; backgroundColor?: string; borderColor?: string; fontFamily?: string; fontSize?: number }
-export type BaseFormGridBoundaryProps<Row> = { renderCell?: (row: Row, columnId: string) => React.ReactNode, autoSelectFirstRow?:boolean, fillViewport?: boolean, rows: Row[], columns: GridColumn<Row>[], language: 'fa' | 'en' | 'zh', title?: string, gridId?: string, columnPreferencesStorageKey?: string, headerContent?:Partial<Record<GridToolbarPart,React.ReactNode>>, toolbarSettings?: GridToolbarSettings, designerToolbarSelection?: readonly GridToolbarPart[], onDesignerToolbarSelect?: (part:GridToolbarPart,toggle:boolean)=>void, onDesignerToolbarContextMenu?: (part:GridToolbarPart,x:number,y:number)=>void, onDesignerToolbarChange?: (part: GridToolbarPart, patch: GridToolbarPartStyle, related?:GridToolbarSettings) => void, appearanceStyle?: CSSProperties, filterPopupFontSize?: number, remoteQuery?: (query: GridQuery, signal?: AbortSignal) => Promise<GridPage<Row>>, remoteQueryScope?: number | string, resetRequest?: number, selectedRowId?: string | null, navigationRequest?: GridNavigationRequest, gridSearchPosition?: GridSearchPosition, designerMode?: boolean, readOnly?: boolean, designerHeaderHeight?: number, onDesignerHeaderHeightChange?: (height: number, phase: 'start' | 'change' | 'end') => void, onDesignerColumnWidthChange?: (columnId: string, width: number) => void, onDesignerColumnOrderChange?: (sourceColumnId: string, targetColumnId: string, position: 'before' | 'after') => void, designerColumnStyles?: Record<string, GridTypography>, designerHeaderStyles?: Record<string, GridTypography>, designerSelectedColumnIds?: string[], onDesignerColumnSelect?: (columnId: string, toggle: boolean) => void, onDesignerContextMenu?: (target: 'header' | 'row' | 'search', columnId: string | undefined, left: number, top: number, additive?: boolean) => void, onRowSelectionChange?: (row: Row | null) => void, onRowDoubleClick?: (row: Row) => void, onTotalChange?: (total: number) => void, onBulkDelete?:(rows:Row[])=>Promise<void>, bulkDeleteConfirm?:(count:number)=>string }
+export type BaseFormGridBoundaryProps<Row> = { fillLocalBlankRows?: boolean; groupEnds?: (rows: readonly Row[]) => ReadonlySet<number>; billGroupEnds?: (rows: readonly Row[]) => ReadonlySet<number>; onPrintDocument?: () => void; showClearFilters?: boolean; onCellPointerEnter?: (row: Row, columnId: string) => void; configuredRowHeight?: number; localGroupOrder?: (rows: readonly Row[]) => Row[]; localCellSpans?: (rows: readonly Row[]) => ReadonlyMap<string, readonly number[]>; rowActions?: (row: Row) => readonly { id: string; label: string; run: () => void }[]; renderCell?: (row: Row, columnId: string) => React.ReactNode, autoSelectFirstRow?:boolean, fillViewport?: boolean, rows: Row[], columns: GridColumn<Row>[], language: 'fa' | 'en' | 'zh', title?: string, gridId?: string, columnPreferencesStorageKey?: string, columnVisibilityStorageKey?: string, headerContent?:Partial<Record<GridToolbarPart,React.ReactNode>>, toolbarSettings?: GridToolbarSettings, designerToolbarSelection?: readonly GridToolbarPart[], onDesignerToolbarSelect?: (part:GridToolbarPart,toggle:boolean)=>void, onDesignerToolbarContextMenu?: (part:GridToolbarPart,x:number,y:number)=>void, onDesignerToolbarChange?: (part: GridToolbarPart, patch: GridToolbarPartStyle, related?:GridToolbarSettings) => void, appearanceStyle?: CSSProperties, filterPopupFontSize?: number, remoteQuery?: (query: GridQuery, signal?: AbortSignal) => Promise<GridPage<Row>>, remoteQueryScope?: number | string, resetRequest?: number, selectedRowId?: string | null, navigationRequest?: GridNavigationRequest, gridSearchPosition?: GridSearchPosition, designerMode?: boolean, readOnly?: boolean, designerHeaderHeight?: number, onDesignerHeaderHeightChange?: (height: number, phase: 'start' | 'change' | 'end') => void, onDesignerColumnWidthChange?: (columnId: string, width: number) => void, onDesignerColumnOrderChange?: (sourceColumnId: string, targetColumnId: string, position: 'before' | 'after') => void, designerColumnStyles?: Record<string, GridTypography>, designerHeaderStyles?: Record<string, GridTypography>, designerSelectedColumnIds?: string[], onDesignerColumnSelect?: (columnId: string, toggle: boolean) => void, onDesignerContextMenu?: (target: 'header' | 'row' | 'search', columnId: string | undefined, left: number, top: number, additive?: boolean) => void, onRowSelectionChange?: (row: Row | null) => void, onRowDoubleClick?: (row: Row) => void, onTotalChange?: (total: number) => void, onBulkDelete?:(rows:Row[])=>Promise<void>, bulkDeleteConfirm?:(count:number)=>string }
 type SelectedCell = { key: string, rowKey: string, rowIndex: number, columnId: string, columnLabel: string, value: GridValue }
 type CellContextMenu = { activeCell: SelectedCell, selectedCells: SelectedCell[], left: number, top: number }
 
@@ -35,20 +36,23 @@ const cellSelectionKey = (rowKey: string, columnId: string) => JSON.stringify([r
 const gridFontFamily = (font: string) => ({ inherit: 'inherit', vazirmatn: "'Vazirmatn',Tahoma,Arial,sans-serif", tahoma: 'Tahoma,Arial,sans-serif', segoe: "'Segoe UI',Tahoma,sans-serif", arial: 'Arial,sans-serif', naskh: "'Noto Naskh Arabic','B Nazanin',serif", aptos: 'Aptos,Arial,sans-serif', calibri: 'Calibri,Arial,sans-serif', cambria: 'Cambria,serif', consolas: 'Consolas,monospace', courier: "'Courier New',monospace", georgia: 'Georgia,serif', times: "'Times New Roman',serif", verdana: 'Verdana,sans-serif' }[font] ?? 'inherit')
 
 // Adapter boundary: shares the same typed Excel filtering and sorting used by the Persons grid.
-export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false, fillViewport = false, rows, columns: initialColumns, language, title, gridId, columnPreferencesStorageKey, headerContent, toolbarSettings = {}, onDesignerToolbarChange, designerToolbarSelection=[], onDesignerToolbarSelect, onDesignerToolbarContextMenu, appearanceStyle, filterPopupFontSize = 16, remoteQuery, remoteQueryScope, resetRequest = 0, selectedRowId, navigationRequest, gridSearchPosition = 'right', designerMode = false, readOnly = false, designerHeaderHeight = 42, onDesignerHeaderHeightChange, onDesignerColumnWidthChange, onDesignerColumnOrderChange, designerColumnStyles, designerHeaderStyles, designerSelectedColumnIds = [], onDesignerColumnSelect, onDesignerContextMenu, onRowSelectionChange, onRowDoubleClick, onTotalChange, onBulkDelete, bulkDeleteConfirm, operational }: BaseFormGridBoundaryProps<Row> & { operational?: OperationalGridOptions }) {
+export function BaseFormGridBoundary<Row>({ fillLocalBlankRows = false, groupEnds, billGroupEnds, onPrintDocument, showClearFilters, onCellPointerEnter, configuredRowHeight, localGroupOrder, localCellSpans, rowActions, renderCell, autoSelectFirstRow=false, fillViewport = false, rows, columns: initialColumns, language, title, gridId, columnPreferencesStorageKey, columnVisibilityStorageKey, headerContent, toolbarSettings = {}, onDesignerToolbarChange, designerToolbarSelection=[], onDesignerToolbarSelect, onDesignerToolbarContextMenu, appearanceStyle, filterPopupFontSize = 16, remoteQuery, remoteQueryScope, resetRequest = 0, selectedRowId, navigationRequest, gridSearchPosition = 'right', designerMode = false, readOnly = false, designerHeaderHeight = 42, onDesignerHeaderHeightChange, onDesignerColumnWidthChange, onDesignerColumnOrderChange, designerColumnStyles, designerHeaderStyles, designerSelectedColumnIds = [], onDesignerColumnSelect, onDesignerContextMenu, onRowSelectionChange, onRowDoubleClick, onTotalChange, onBulkDelete, bulkDeleteConfirm, operational }: BaseFormGridBoundaryProps<Row> & { operational?: OperationalGridOptions }) {
   const personalGrid = useContext(OperationalGridCustomizationContext)
   const personalGridId = gridId ?? title ?? 'main'
   const personalLayout = personalGrid?.layouts[personalGridId]
   const personalLayoutKey = JSON.stringify(personalLayout ?? {})
   const operationalResizeAllowed = Boolean(personalGrid?.canResize && (!readOnly || personalGrid.settingsOpen))
   const resizeHeader = designerMode || operationalResizeAllowed
+  const allowColumnReordering = !readOnly && operational?.allowColumnReordering === true
   const radioGroupId = useId().replaceAll(':', '')
   const [columnState, setColumns] = useState(() => {
     let saved: { id?: string; key?: string; width?: number; visible?: boolean }[] = []
     try { const value = JSON.parse(columnPreferencesStorageKey ? localStorage.getItem(columnPreferencesStorageKey) ?? '[]' : '[]'); if (Array.isArray(value)) saved = value } catch { /* Use the schema's initial grid columns. */ }
     const preferences = operational?.initialColumnPreferences ?? saved
-    const columnOrder = operational?.initialColumnPreferences
-      ? [...initialColumns].sort((left,right) => preferences.findIndex(item=>item.id===left.id)-preferences.findIndex(item=>item.id===right.id))
+    const preferredOrder = new Map(preferences.map((item, index) => [item.id, index]))
+    const orderDefault = allowColumnReordering ? Infinity : -1
+    const columnOrder = operational?.initialColumnPreferences || allowColumnReordering
+      ? [...initialColumns].sort((left,right) => (preferredOrder.get(left.id) ?? orderDefault) - (preferredOrder.get(right.id) ?? orderDefault))
       : initialColumns
     return columnOrder.map(column => {
       const preference = preferences.find(item => (item.id ?? ("key" in item ? item.key : undefined)) === column.id)
@@ -63,7 +67,34 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
   const previousColumnSchema = useRef(initialColumns)
   // Value adapters must match the current rows in the very first render when
   // switching datasets. Keep user widths/visibility without remounting the grid.
-  const columns=useMemo(()=>designerMode||(readOnly&&!operational?.initialColumnPreferences)?reconcileGridColumns(initialColumns,columnState,previousColumnSchema.current):columnState.map(column=>({...column,value:initialColumns.find(item=>item.id===column.id)?.value??column.value})),[initialColumns,columnState,designerMode,readOnly,operational?.initialColumnPreferences])
+  const savedVisibility = useMemo(() => {
+    if (!columnVisibilityStorageKey) return new Map<string, boolean>()
+    try {
+      const value: unknown = JSON.parse(localStorage.getItem(columnVisibilityStorageKey) ?? '{}')
+      if (value && typeof value === 'object' && !Array.isArray(value))
+        return new Map(Object.entries(value).filter((entry): entry is [string,boolean] => typeof entry[1] === 'boolean'))
+    } catch { /* The table remains usable when browser storage is unavailable. */ }
+    return new Map<string, boolean>()
+  }, [columnVisibilityStorageKey])
+  const [visibilityEdit, setVisibilityEdit] = useState<{ saved: typeof savedVisibility; values: typeof savedVisibility }>()
+  const visibility = visibilityEdit?.saved === savedVisibility ? visibilityEdit.values : savedVisibility
+  const columns = useMemo(() => {
+    const resolved = designerMode || (readOnly && !operational?.initialColumnPreferences)
+      ? reconcileGridColumns(initialColumns, columnState, previousColumnSchema.current)
+      : columnState.map(column => ({...column,value:initialColumns.find(item=>item.id===column.id)?.value??column.value}))
+    return columnVisibilityStorageKey ? resolved.map(column => ({...column,visible:visibility.get(column.id) ?? column.visible})) : resolved
+  }, [initialColumns,columnState,designerMode,readOnly,operational?.initialColumnPreferences,columnVisibilityStorageKey,visibility])
+  const toggleColumnVisibility = (id: string, wasVisible: boolean) => {
+    if (columnVisibilityStorageKey) {
+      const values = new Map(visibility).set(id, !wasVisible)
+      setVisibilityEdit({ saved:savedVisibility, values })
+      try { localStorage.setItem(columnVisibilityStorageKey, JSON.stringify(Object.fromEntries(values))) }
+      catch { /* Keep the in-memory visibility when storage is unavailable. */ }
+    } else {
+      setColumns(current => current.map(column => column.id === id ? {...column,visible:!column.visible} : column))
+    }
+    if (operational?.clearColumnFilters && wasVisible) setFilters(current => ({...current,[id]:undefined}))
+  }
   useLayoutEffect(() => {
     if (!designerMode && (!readOnly || operational?.initialColumnPreferences)) return
     const previous = previousColumnSchema.current
@@ -108,6 +139,8 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
   const boundary = useRef<HTMLDivElement>(null)
   const firstRow = useRef<HTMLTableRowElement>(null)
   const tableHeader = useRef<HTMLTableSectionElement>(null)
+  const localDataBody = useRef<HTMLTableSectionElement>(null)
+  const [blankRows,setBlankRows]=useState({count:0,height:30})
   const headerHeightDrag = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null)
   const columnOrderDrag = useRef<{ pointerId: number; sourceId: string; startX: number; startY: number; active: boolean; target?: { id: string; position: 'before' | 'after' } } | null>(null)
   const columnOrderCleanup = useRef<(() => void) | null>(null)
@@ -117,7 +150,15 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
   const fa = language === 'fa'
   const tableRtl = operationalBehavior.table.rtlLanguages.includes(language)
   const presentationStyles = designerMode || readOnly
-  const columnResizeScroll=useRef<{offset:number;negative:boolean}|null>(null)
+  const columnResizeScroll = useRef<{ offset: number; negative: boolean } | null>(null)
+  const designerScroll = useRef<{ offset: number; negative: boolean; order: string; tableRtl: boolean } | null>(null)
+  const readColumnScroll = (wrap: HTMLElement) => {
+    const max = Math.max(0, wrap.scrollWidth - wrap.clientWidth)
+    const negative = getComputedStyle(wrap).direction === 'rtl'
+    const offset = tableRtl ? (negative ? -wrap.scrollLeft : max - wrap.scrollLeft)
+      : (negative ? max + wrap.scrollLeft : wrap.scrollLeft)
+    return { negative, offset: Math.max(0, offset) }
+  }
   useLayoutEffect(() => {
     const wrap = tableWrap.current
     if (!wrap || operationalBehavior.table.initialScroll !== 'logical-start') return
@@ -147,13 +188,23 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
     return () => window.removeEventListener('keydown', focusGridSearch, true)
   }, [readOnly])
   const visible = columns.filter(column => column.visible)
-  const visibleWidths=visible.map(column=>column.id+':'+column.width).join('|')
-  useLayoutEffect(()=>{
-    const wrap=tableWrap.current,anchor=columnResizeScroll.current
-    if(!wrap||!anchor)return
-    const max=Math.max(0,wrap.scrollWidth-wrap.clientWidth),offset=Math.min(max,anchor.offset)
-    wrap.scrollLeft=tableRtl?(anchor.negative?-offset:max-offset):(anchor.negative?offset-max:offset)
-  },[visibleWidths,tableRtl])
+  const visibleOrder = visible.map(column => column.id).join('|')
+  const visibleWidths = visible.map(column => column.width).join('|')
+  useLayoutEffect(() => {
+    const wrap = tableWrap.current
+    if (!wrap) return
+    const previous = designerMode ? designerScroll.current : null
+    // Undo/Redo replaces schema widths without starting a resize gesture.
+    const anchor = columnResizeScroll.current
+      ?? (previous?.order === visibleOrder && previous.tableRtl === tableRtl ? previous : null)
+    if (anchor) {
+      const max = Math.max(0, wrap.scrollWidth - wrap.clientWidth)
+      const offset = Math.min(max, anchor.offset)
+      wrap.scrollLeft = tableRtl ? (anchor.negative ? -offset : max - offset)
+        : (anchor.negative ? offset - max : offset)
+    }
+    designerScroll.current = designerMode ? { ...readColumnScroll(wrap), order: visibleOrder, tableRtl } : null
+  }, [visibleWidths, visibleOrder, tableRtl, designerMode])
   const searchOrder = fa ? ({ right: 0, center: 1, left: 2 } as const)[gridSearchPosition] : ({ left: 0, center: 1, right: 2 } as const)[gridSearchPosition]
   const columnsOrder = fa ? 0 : 2
   useEffect(() => {
@@ -189,7 +240,32 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
     if (!searchQuery.text) return rows
     return rows.filter(row => gridRowMatchesSearch(row, columns, searchQuery.text, searchQuery.mode) !== searchQuery.reverse)
   }, [rows, columns, searchQuery])
-  const filtered = useMemo(() => remoteQuery ? activeCache?.loadedRows() ?? [] : applyGridFiltersAndSort(searchableRows, columns, filters, sort, language), [remoteQuery, activeCache, cacheRevision, searchableRows, columns, filters, sort, language])
+  const filtered = useMemo(() => {
+    if (remoteQuery) return activeCache?.loadedRows() ?? []
+    const matches = applyGridFiltersAndSort(searchableRows, columns, filters, sort, language)
+    return localGroupOrder?.(matches) ?? matches
+  }, [remoteQuery, activeCache, cacheRevision, searchableRows, columns, filters, sort, language, localGroupOrder])
+  const menuRow = cellMenu && filtered.find((row,index)=>String((row as {id?:unknown}).id ?? index)===cellMenu.activeCell.rowKey)
+  const showMenuFilters = !cellMenu || columns.find(column=>column.id===cellMenu.activeCell.columnId)?.filterable!==false
+  const endOfGroups = useMemo(() => groupEnds?.(filtered), [filtered, groupEnds])
+  const endOfBills = useMemo(() => billGroupEnds?.(filtered), [filtered, billGroupEnds])
+  const spans = useMemo(() => remoteQuery ? undefined : localCellSpans?.(filtered), [filtered, localCellSpans, remoteQuery])
+  useLayoutEffect(()=>{
+    if(!fillLocalBlankRows||remoteQuery)return
+    const wrap=tableWrap.current, head=tableHeader.current, body=localDataBody.current
+    if(!wrap||!head||!body)return
+    const measure=()=>{
+      const row=body.querySelector('tr[data-record-id]')
+      const height=Math.max(1,Math.ceil(row?.getBoundingClientRect().height||configuredRowHeight||30))
+      const available=wrap.clientHeight-head.getBoundingClientRect().height-body.getBoundingClientRect().height-2
+      const count=Math.max(0,Math.floor(available/height))
+      setBlankRows(current=>current.count===count&&current.height===height?current:{count,height})
+    }
+    const observer=new ResizeObserver(measure)
+    observer.observe(wrap);observer.observe(head);observer.observe(body)
+    measure()
+    return ()=>observer.disconnect()
+  },[fillLocalBlankRows,remoteQuery,configuredRowHeight,filtered.length,visible.length,expanded])
   const bulk=useDefinitionRowSelection<{id:string;record:Row}>({
     enabled:Boolean(onBulkDelete)&&!readOnly&&!designerMode,scope:queryKey,confirmText:bulkDeleteConfirm,
     onDelete:async selected=>{await onBulkDelete?.(selected.map(item=>item.record))},
@@ -337,28 +413,41 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
       setExportStatus(error instanceof Error ? error.message : (fa ? 'خروجی اکسل انجام نشد.' : 'Excel export failed.'))
     } finally { setExporting(false) }
   }
+  const columnResizeDirection = tableRtl ? 'rtl' : 'ltr'
+  const rememberColumnResizeScroll = () => {
+    const wrap = tableWrap.current
+    if (!wrap) return
+    columnResizeScroll.current = readColumnScroll(wrap)
+  }
+  const setColumnWidth = (id: string, width: number) =>
+    setColumns(current => current.map(column => column.id === id ? { ...column, width } : column))
+  const persistColumnWidth = (id: string, width: number) => {
+    if (designerMode) onDesignerColumnWidthChange?.(id, width)
+    else if (operationalResizeAllowed) personalGrid?.updateLayout(personalGridId, { columnWidths: { [id]: width } })
+  }
   const resize = (id: string, event: ReactPointerEvent<HTMLSpanElement>) => {
-    const start = event.clientX, width = columns.find(column => column.id === id)?.width
+    const start = event.clientX
+    const column = columns.find(column => column.id === id)
+    const width = column?.width
     if (width === undefined || event.button !== 0) return
     event.preventDefault(); event.stopPropagation()
-    const wrap=tableWrap.current
-    if(wrap){const max=Math.max(0,wrap.scrollWidth-wrap.clientWidth),negative=getComputedStyle(wrap).direction==='rtl';columnResizeScroll.current={negative,offset:Math.max(0,tableRtl?(negative?-wrap.scrollLeft:max-wrap.scrollLeft):(negative?max+wrap.scrollLeft:wrap.scrollLeft))}}
+    event.currentTarget.focus({ preventScroll: true })
+    rememberColumnResizeScroll()
     try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* Pointer capture is unavailable in some embedded browsers. */ }
     let nextWidth = width
     const move = (next: PointerEvent) => {
-      nextWidth = resizedGridColumnWidth(width, start, next.clientX, tableRtl ? 'rtl' : 'ltr')
-      setColumns(current => current.map(column => column.id === id ? { ...column, width: nextWidth } : column))
+      nextWidth = resizedGridColumnWidth(width, start, next.clientX, columnResizeDirection, column?.minWidth)
+      setColumnWidth(id, nextWidth)
     }
     const end = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end)
-      if (designerMode && nextWidth !== width) onDesignerColumnWidthChange?.(id, nextWidth)
-      else if (operationalResizeAllowed && nextWidth !== width) personalGrid?.updateLayout(personalGridId, { columnWidths: { [id]: nextWidth } })
+      if (nextWidth !== width) persistColumnWidth(id, nextWidth)
       requestAnimationFrame(()=>{columnResizeScroll.current=null})
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end)
   }
   const startColumnOrderDrag = useCallback((sourceId: string, event: PointerEvent) => {
-    if (!designerMode || !onDesignerColumnOrderChange || event.button !== 0) return
+    if (!(designerMode ? onDesignerColumnOrderChange : allowColumnReordering) || event.button !== 0) return
     const target = event.target instanceof HTMLElement ? event.target : null
     if (target?.closest('.base-grid-resizer,.header-height-handle,.excel-filter-trigger')) return
     const sourceHeader = target?.closest<HTMLTableCellElement>('th[data-column]')
@@ -423,7 +512,16 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
       const result = drag.target
       clear()
       columnOrderDrag.current = null
-      if (drag.active && result) onDesignerColumnOrderChange(sourceId, result.id, result.position)
+      if (!drag.active || !result) return
+      if (designerMode) onDesignerColumnOrderChange?.(sourceId, result.id, result.position)
+      else setColumns(columns => {
+        const source = columns.find(column => column.id === sourceId)
+        const remaining = columns.filter(column => column.id !== sourceId)
+        const targetIndex = remaining.findIndex(column => column.id === result.id)
+        if (!source || targetIndex < 0) return columns
+        remaining.splice(targetIndex + (result.position === 'after' ? 1 : 0), 0, source)
+        return remaining
+      })
     }
     const cancel = (next: PointerEvent) => {
       if (next.pointerId !== drag.pointerId) return
@@ -434,9 +532,9 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', cancel)
-  }, [designerMode, fa, language, onDesignerColumnOrderChange])
+  }, [allowColumnReordering, designerMode, fa, language, onDesignerColumnOrderChange])
   useEffect(() => {
-    if (!designerMode || !onDesignerColumnOrderChange || !tableHeader.current) return
+    if (!(designerMode ? onDesignerColumnOrderChange : allowColumnReordering) || !tableHeader.current) return
     const header = tableHeader.current
     const begin = (event: PointerEvent) => {
       const target = event.target instanceof HTMLElement ? event.target.closest<HTMLTableCellElement>('th[data-column]') : null
@@ -445,7 +543,7 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
     }
     header.addEventListener('pointerdown', begin, true)
     return () => header.removeEventListener('pointerdown', begin, true)
-  }, [designerMode, onDesignerColumnOrderChange, startColumnOrderDrag])
+  }, [allowColumnReordering, designerMode, onDesignerColumnOrderChange, startColumnOrderDrag])
   useEffect(() => () => { columnOrderCleanup.current?.() }, [])
   const startHeaderHeightResize = (event: ReactPointerEvent<HTMLElement>) => {
     // Cells are sticky, but their thead scrolls out of view. Measure the
@@ -454,6 +552,7 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
     const rect = (target?.closest('th') ?? event.currentTarget).getBoundingClientRect()
     if (!resizeHeader || event.button !== 0 || (!target?.closest('.header-height-handle') && (event.clientY < rect.bottom - 7 || event.clientY > rect.bottom + 3))) return
     event.preventDefault(); event.stopPropagation()
+    if (event.currentTarget instanceof HTMLTableSectionElement) event.currentTarget.focus({ preventScroll: true })
     headerHeightDrag.current = { pointerId: event.pointerId, startY: event.clientY, startHeight: operationalResizeAllowed && !designerMode ? personalLayout?.headerHeight ?? designerHeaderHeight : designerHeaderHeight }
     try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* Pointer capture is unavailable in embedded browsers. */ }
     if (designerMode) onDesignerHeaderHeightChange?.(designerHeaderHeight, 'start')
@@ -472,7 +571,8 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
     if (designerMode) onDesignerHeaderHeightChange?.(designerHeaderHeight, 'end')
   }
   const handleDesignerHeaderKeys = (event: React.KeyboardEvent<HTMLTableSectionElement>) => {
-    if (!resizeHeader) return
+    const target = event.target as HTMLElement
+    if (!resizeHeader || !event.currentTarget.contains(target) || target.closest('input, select, textarea, [contenteditable], .excel-filter-trigger')) return
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault(); event.stopPropagation()
       const height = Math.max(28, Math.min(120, (personalLayout?.headerHeight ?? designerHeaderHeight) + (event.key === 'ArrowUp' ? -2 : 2)))
@@ -481,12 +581,18 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
       return
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      const columnId = (event.target as HTMLElement).closest<HTMLElement>('[data-column]')?.dataset.column ?? designerSelectedColumnIds.at(-1)
-      if (!columnId) return
+      const columnId = target.closest<HTMLElement>('[data-column]')?.dataset.column ?? designerSelectedColumnIds.at(-1)
+      const column = columns.find(item => item.id === columnId)
+      if (!column) return
       event.preventDefault(); event.stopPropagation()
-      const width = Math.max(80, Math.min(1200, (columns.find(column => column.id === columnId)?.width ?? 80) + (event.key === 'ArrowRight' ? 8 : -8)))
-      setColumns(current => current.map(column => column.id === columnId ? { ...column, width } : column))
-      if (!designerMode && operationalResizeAllowed) personalGrid?.updateLayout(personalGridId, { columnWidths: { [columnId]: width } })
+      const step = operationalBehavior.table.keyboardColumnResize.stepPixels
+      const movement = event.key === 'ArrowLeft' ? -step : step
+      const width = Math.min(Math.max(1200, column.width), resizedGridColumnWidth(column.width, 0, movement, columnResizeDirection, column.minWidth))
+      if (width === column.width) return
+      rememberColumnResizeScroll()
+      setColumnWidth(column.id, width)
+      persistColumnWidth(column.id, width)
+      requestAnimationFrame(() => { columnResizeScroll.current = null })
     }
   }
   const applyFilter = (id: string, filter: GridFilterState[string]) => setFilters(current => { const next = { ...current }; if (filter) next[id] = filter; else delete next[id]; return next })
@@ -542,6 +648,7 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
     if (designerMode) { setCellMenu(null); onDesignerContextMenu?.('row', cell.columnId, event.clientX, event.clientY); return }
     setSelectedRow(cell.rowKey)
     selectedIndex.current = cell.rowIndex; pendingNavigation.current = null
+    if (rowActions && !event.ctrlKey && !event.metaKey && !event.shiftKey) onRowSelectionChange?.(filtered[cell.rowIndex] ?? null)
     const selection = event.ctrlKey || event.metaKey || event.shiftKey ? selectCell(cell, event) : selectedCells.some(item => item.key === cell.key) ? selectedCells : [cell]
     if (selection !== selectedCells) { setSelectedCells(selection); setSelectionAnchor(cell) }
     setCellMenu({ activeCell: cell, selectedCells: selection, left: event.clientX, top: event.clientY })
@@ -687,9 +794,10 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
           {toolHandle('searchOptions')}{(['startsWith', 'contains', 'exact'] as const).map(mode => { const active = searchMode === mode; return <label key={mode} className={active?'is-active-search-mode':undefined} data-search-active={active} data-toolbar-part={'searchOption:'+mode} {...toolProps(('searchOption:'+mode) as GridToolbarPart)} style={{...toolbarPartStyle(toolbarSettings[('searchOption:'+mode) as GridToolbarPart]),fontWeight:active?700:400}}>{toolHandle(('searchOption:'+mode) as GridToolbarPart)}<input type="radio" name={`laboratory-grid-search-mode-${radioGroupId}`} checked={active} aria-checked={active} disabled={readOnly} onChange={event => { if (event.currentTarget.checked) setSearchMode(mode) }} />{fa ? mode === 'startsWith' ? 'از ابتدای واژه یا عدد' : mode === 'contains' ? 'هر جای مقدار' : 'تطبیق کامل' : mode === 'startsWith' ? 'From word start' : mode === 'contains' ? 'Anywhere' : 'Exact match'}</label> })}
         </div>
       </div>}
+      {panel==='header'&&onPrintDocument&&<div className="grid-export-slot grid-toolbar-fixed-control" data-grid-tool="print"><button type="button" className="grid-export-toggle" aria-label={fa?'چاپ سند':'Print document'} title={fa?'چاپ سند':'Print document'} onClick={onPrintDocument}><GridToolbarIcon kind="print"/></button></div>}
       {panel==='header'&&operationalBehavior.gridExport.enabled&&<div className="grid-export-slot grid-toolbar-fixed-control" data-grid-tool="export"><button type="button" className="grid-export-toggle" aria-label={exportLabel} title={exportLabel} disabled={exporting} aria-busy={exporting} onClick={()=>void exportGrid()}><GridToolbarIcon kind="excel" /></button><span className="grid-export-status" role="status" aria-live="polite">{exportStatus}</span></div>}
-      {panel === 'header' && operational?.clearColumnFilters && <div className="grid-clear-filters-slot grid-toolbar-fixed-control" data-toolbar-part="reset"><button type="button" className="grid-export-toggle" aria-label={resetLabel} title={resetLabel} aria-keyshortcuts="F8" disabled={readOnly || !Object.values(filters).some(Boolean)} onClick={resetColumnFilters}><GridToolbarIcon kind="reset" /></button></div>}
-      {inPanel('columns',panel)&&<div className="grid-columns-slot" data-toolbar-part="columns" {...toolProps('columns')} style={{...toolbarPartStyle(toolbarSettings.columns),border:0,padding:0,background:undefined}}>{toolHandle('columns')}<details ref={columnDetails} style={expandedColumnsStyle} onToggle={event=>{if(event.currentTarget.open){const r=event.currentTarget.getBoundingClientRect();const desired=Math.min(window.innerHeight*.55,columns.length*34+16),below=window.innerHeight-r.bottom-8,above=r.top-8,useBelow=below>=desired||below>=above,maxHeight=Math.max(40,Math.min(desired,useBelow?below:above));setColumnPopup({left:Math.max(8,Math.min(window.innerWidth-260,r.right-250)),top:useBelow?r.bottom+4:Math.max(8,r.top-maxHeight-4),maxHeight})}else setColumnPopup(null)}}><summary aria-label={columnsLabel} title={columnsLabel} style={{...toolbarPartStyle(toolbarSettings.columns),transform:undefined,width:toolbarSettings.columns?.width?'100%':undefined}}><GridToolbarIcon kind="columns" /></summary>{columnPopup&&createPortal(<div ref={columnPopupRef} style={{left:columnPopup.left,top:columnPopup.top,maxHeight:columnPopup.maxHeight}} className="grid-column-visibility-list" role="group" aria-label={fa?'نمایش ستون‌ها':'Column visibility'}>{columns.map(column => <label key={column.id}><input type="checkbox" checked={column.visible} disabled={Boolean(operational?.initialColumnPreferences && column.visible && visible.length === 1)} onChange={() => {setColumns(current => current.map(item => item.id === column.id ? { ...item, visible: !item.visible } : item)); if (operational?.clearColumnFilters && column.visible) setFilters(current => ({...current, [column.id]:undefined}))}} /><span>{column.label}</span></label>)}{operational?.initialColumnPreferences&&<button type="button" onClick={()=>setColumns(initialColumns.map(column=>({...column,visible:true})))}>{fa?'حالت پیش‌فرض':'Reset columns'}</button>}</div>,document.body)}</details></div>}
+      {panel === 'header' && (showClearFilters || operational?.clearColumnFilters) && <div className="grid-clear-filters-slot grid-toolbar-fixed-control" data-toolbar-part="reset"><button type="button" className="grid-export-toggle" aria-label={resetLabel} title={resetLabel} aria-keyshortcuts={operational?.clearColumnFilters?"F8":undefined} disabled={readOnly || !Object.values(filters).some(Boolean)} onClick={resetColumnFilters}><GridToolbarIcon kind="reset" /></button></div>}
+      {inPanel('columns',panel)&&<div className="grid-columns-slot" data-toolbar-part="columns" {...toolProps('columns')} style={{...toolbarPartStyle(toolbarSettings.columns),border:0,padding:0,background:undefined}}>{toolHandle('columns')}<details ref={columnDetails} style={expandedColumnsStyle} onToggle={event=>{if(event.currentTarget.open){const r=event.currentTarget.getBoundingClientRect();const desired=Math.min(window.innerHeight*.55,columns.length*34+16),below=window.innerHeight-r.bottom-8,above=r.top-8,useBelow=below>=desired||below>=above,maxHeight=Math.max(40,Math.min(desired,useBelow?below:above));setColumnPopup({left:Math.max(8,Math.min(window.innerWidth-260,r.right-250)),top:useBelow?r.bottom+4:Math.max(8,r.top-maxHeight-4),maxHeight})}else setColumnPopup(null)}}><summary aria-label={columnsLabel} title={columnsLabel} style={{...toolbarPartStyle(toolbarSettings.columns),transform:undefined,width:toolbarSettings.columns?.width?'100%':undefined}}><GridToolbarIcon kind="columns" /></summary>{columnPopup&&createPortal(<div ref={columnPopupRef} style={{left:columnPopup.left,top:columnPopup.top,maxHeight:columnPopup.maxHeight}} className="grid-column-visibility-list" role="group" aria-label={fa?'نمایش ستون‌ها':'Column visibility'}>{columns.map(column => <label key={column.id}><input type="checkbox" checked={column.visible} disabled={Boolean(operational?.initialColumnPreferences && column.visible && visible.length === 1)} onChange={() => toggleColumnVisibility(column.id,column.visible)} /><span>{column.label}</span></label>)}{operational?.initialColumnPreferences&&<button type="button" onClick={()=>setColumns(initialColumns.map(column=>({...column,visible:true})))}>{fa?'حالت پیش‌فرض':'Reset columns'}</button>}</div>,document.body)}</details></div>}
       {designerMode&&designerToolbarSelection.length>1&&<div className="grid-toolbar-multiselection-frame" data-toolbar-selection-parts={JSON.stringify(designerToolbarSelection)} aria-hidden="true" hidden/>}
     </div></Fragment>)}</div>
     {onBulkDelete&&!designerMode&&!readOnly&&!showBulkStatus&&(bulk.selection.size>0||(!operational?.bulkSelectionOnly&&Boolean(selectedRow)))&&<button hidden type="button" data-definition-bulk-delete disabled={bulk.busy} onClick={()=>void deleteGridSelection()}/>}
@@ -704,7 +812,14 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
       pendingNavigation.current = { index, queryKey }
       revealNavigationRow(index)
       setLocalNavigation(current => current + 1)
-    }} aria-label={fa ? 'ردیف‌های جدول' : 'Table rows'} onScroll={remoteQuery ? event => { const top = event.currentTarget.scrollTop; setViewport(current => current.top === top ? current : { ...current, top }) } : undefined}>
+    }} aria-label={fa ? 'ردیف‌های جدول' : 'Table rows'} onScroll={remoteQuery || designerMode ? event => {
+      const wrap = event.currentTarget
+      if (designerMode) designerScroll.current = { ...readColumnScroll(wrap), order: visibleOrder, tableRtl }
+      if (remoteQuery) {
+        const top = wrap.scrollTop
+        setViewport(current => current.top === top ? current : { ...current, top })
+      }
+    } : undefined}>
       <ExcelGridFilterScope key={resetRequest} onReset={designerMode || readOnly ? undefined : () => {
         if (operational?.clearColumnFilters) { resetColumnFilters(); return }
         setFilters({}); setSearchDraft(''); setReverseSearch(false)
@@ -715,9 +830,9 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
           <thead ref={tableHeader} tabIndex={resizeHeader ? 0 : undefined} aria-label={resizeHeader ? (fa ? 'تغییر ارتفاع سرستون: با موس لبهٔ پایین را بکشید؛ بالا و پایین ارتفاع و چپ و راست عرض ستون را تغییر می‌دهند.' : 'Resize the header: drag its bottom edge; arrows change height or column width.') : undefined} style={resizeHeader ? { height: operationalResizeAllowed && !designerMode ? personalLayout?.headerHeight ?? designerHeaderHeight : designerHeaderHeight } : undefined} onPointerDown={startHeaderHeightResize} onPointerMove={moveHeaderHeightResize} onPointerUp={endHeaderHeightResize} onPointerCancel={endHeaderHeightResize} onKeyDown={handleDesignerHeaderKeys}><tr style={resizeHeader ? { height: operationalResizeAllowed && !designerMode ? personalLayout?.headerHeight ?? designerHeaderHeight : designerHeaderHeight } : undefined}>{visible.map(column => {
             const style = designerHeaderStyles?.[column.id]
             const decoration = [style?.underline ? 'underline' : '', style?.strikeThrough ? 'line-through' : ''].filter(Boolean).join(' ')
-            return <ExcelGridColumnHeader key={column.id} column={column} rows={filtered} locale={language} language={language} direction={fa ? 'rtl' : 'ltr'} filter={filters[column.id]} sort={sort} filterPopupFontSize={filterPopupFontSize} onSort={readOnly ? () => undefined : setSort} loadFilterValues={remoteQuery ? query => loadFilterValues(column.id, query) : undefined} onApplyFilter={readOnly ? () => undefined : filter => applyFilter(column.id, filter)} titleProps={{ style: { textAlign:style?.textAlign, width:'100%', fontWeight: style?.bold === undefined ? undefined : style.bold ? 700 : 400, fontStyle: style?.italic === undefined ? undefined : style.italic ? 'italic' : 'normal', textDecorationLine: decoration || undefined, textDecorationStyle: style?.underline === 'double' ? 'double' : undefined, verticalAlign: style?.script === 'superscript' ? 'super' : style?.script === 'subscript' ? 'sub' : undefined, color: style?.textColor, fontFamily: style?.fontFamily ? gridFontFamily(style.fontFamily) : undefined, fontSize: style?.fontSize ? `${style.script ? style.fontSize * 0.75 : style.fontSize}px` : undefined } }} thProps={{ 'data-column': column.id, className: [sort?.some(item => item.id === column.id) ? 'is-sorted' : '', designerMode && designerSelectedColumnIds.includes(column.id) ? 'is-designer-column-selected' : ''].filter(Boolean).join(' ') || undefined, title: designerMode ? (fa ? 'برای انتخاب چند ستون Ctrl یا Command را نگه دارید و سرستون را کلیک کنید.' : 'Ctrl/Command-click headers to select multiple columns.') : undefined, style: { '--lab-header-bg': style?.backgroundColor, '--lab-header-text': style?.textColor, borderColor: style?.borderColor, verticalAlign: style?.verticalTextAlign === 'center' ? 'middle' : style?.verticalTextAlign } as CSSProperties, onClickCapture: designerMode ? event => { const target=event.target as HTMLElement;if(target.closest('.header-height-handle'))return; event.preventDefault(); event.stopPropagation(); onDesignerColumnSelect?.(column.id, event.ctrlKey || event.metaKey) } : undefined, onContextMenu: designerMode ? event => { event.preventDefault(); event.stopPropagation(); onDesignerContextMenu?.('header', column.id, event.clientX, event.clientY, event.ctrlKey || event.metaKey) } : undefined }} resizer={readOnly && !designerMode && !operationalResizeAllowed ? undefined : <><span className="base-grid-resizer" onPointerDown={event => resize(column.id, event)} />{resizeHeader&&<span className="header-height-handle" role="separator" aria-label={fa ? 'تغییر ارتفاع سرستون با موس' : 'Resize table header'} onPointerDown={startHeaderHeightResize}/>}</>} />
+            return <ExcelGridColumnHeader key={column.id} column={column} rows={filtered} locale={language} language={language} direction={fa ? 'rtl' : 'ltr'} filter={filters[column.id]} sort={sort} filterPopupFontSize={filterPopupFontSize} onSort={readOnly ? () => undefined : setSort} loadFilterValues={remoteQuery ? query => loadFilterValues(column.id, query) : undefined} onApplyFilter={readOnly ? () => undefined : filter => applyFilter(column.id, filter)} titleProps={{ style: { textAlign:style?.textAlign, width:'100%', fontWeight: style?.bold === undefined ? undefined : style.bold ? 700 : 400, fontStyle: style?.italic === undefined ? undefined : style.italic ? 'italic' : 'normal', textDecorationLine: decoration || undefined, textDecorationStyle: style?.underline === 'double' ? 'double' : undefined, verticalAlign: style?.script === 'superscript' ? 'super' : style?.script === 'subscript' ? 'sub' : undefined, color: style?.textColor, fontFamily: style?.fontFamily ? gridFontFamily(style.fontFamily) : undefined, fontSize: style?.fontSize ? `${style.script ? style.fontSize * 0.75 : style.fontSize}px` : undefined } }} thProps={{ 'data-column': column.id, className: [sort?.some(item => item.id === column.id) ? 'is-sorted' : '', designerMode && designerSelectedColumnIds.includes(column.id) ? 'is-designer-column-selected' : ''].filter(Boolean).join(' ') || undefined, title: designerMode ? (fa ? 'برای انتخاب چند ستون Ctrl یا Command را نگه دارید و سرستون را کلیک کنید.' : 'Ctrl/Command-click headers to select multiple columns.') : undefined, style: { '--lab-header-bg': style?.backgroundColor, '--lab-header-text': style?.textColor, borderColor: style?.borderColor, verticalAlign: style?.verticalTextAlign === 'center' ? 'middle' : style?.verticalTextAlign } as CSSProperties, onClickCapture: designerMode ? event => { const target=event.target as HTMLElement;if(target.closest('.header-height-handle'))return; event.preventDefault(); event.stopPropagation(); const focusTarget=target.closest<HTMLElement>('.base-grid-resizer')??event.currentTarget.querySelector<HTMLButtonElement>('.column-title'); focusTarget?.focus({preventScroll:true}); onDesignerColumnSelect?.(column.id, event.ctrlKey || event.metaKey) } : undefined, onContextMenu: designerMode ? event => { event.preventDefault(); event.stopPropagation(); onDesignerContextMenu?.('header', column.id, event.clientX, event.clientY, event.ctrlKey || event.metaKey) } : undefined }} resizer={readOnly && !designerMode && !operationalResizeAllowed ? undefined : <><span className="base-grid-resizer" tabIndex={0} role="separator" aria-orientation="vertical" aria-label={fa ? `تغییر عرض ستون ${column.label}` : `Resize column ${column.label}`} aria-valuenow={column.width} aria-valuemin={column.minWidth ?? 80} onPointerDown={event => resize(column.id, event)} />{resizeHeader&&<span className="header-height-handle" role="separator" aria-label={fa ? 'تغییر ارتفاع سرستون با موس' : 'Resize table header'} onPointerDown={startHeaderHeightResize}/>}</>} />
           })}</tr></thead>
-          <tbody>
+          <tbody ref={localDataBody}>
             {remoteQuery && range.start > 0 && <tr className="base-grid-virtual-spacer" aria-hidden="true"><td colSpan={visible.length} style={{ height: range.start * rowHeight }} /></tr>}
             {(remoteQuery ? Array.from({ length: range.end - range.start }, (_, offset) => ({ row: activeCache?.row(range.start + offset), index: range.start + offset })) : filtered.map((row, index) => ({ row, index }))).map(({ row, index }, offset) => {
               const rowPage = Math.floor(index / VIRTUAL_PAGE_SIZE) + 1
@@ -730,24 +845,32 @@ export function BaseFormGridBoundary<Row>({ renderCell, autoSelectFirstRow=false
                   const isSelected = selectedCells.some(item => item.key === cell.key)
                   const style = designerColumnStyles?.[column.id]
                   const decoration = [style?.underline ? 'underline' : '', style?.strikeThrough ? 'line-through' : ''].filter(Boolean).join(' ')
-                  return <td key={column.id} data-column={column.id} style={presentationStyles ? { textAlign: style?.textAlign, verticalAlign: style?.verticalTextAlign === 'center' ? 'middle' : style?.verticalTextAlign, color: style?.textColor, backgroundColor: style?.backgroundColor, fontFamily: style?.fontFamily ? gridFontFamily(style.fontFamily) : undefined, fontSize: style?.fontSize ? `${style.fontSize}px` : undefined, fontWeight: style?.bold === undefined ? undefined : style.bold ? 700 : 400, fontStyle: style?.italic === undefined ? undefined : style.italic ? 'italic' : 'normal', textDecorationLine: decoration || undefined, textDecorationStyle: style?.underline === 'double' ? 'double' : undefined } : undefined} className={[column.multiline ? 'is-multiline' : '', isSelected ? 'is-cell-selected' : '', presentationStyles && style?.bold ? 'is-designer-bold' : ''].filter(Boolean).join(' ') || undefined} aria-selected={isSelected || undefined} title={readOnly ? undefined : fa ? 'کلیک برای انتخاب ردیف؛ راست‌کلیک برای انتخاب سلول و عملیات آن. Ctrl یا Shift همراه راست‌کلیک برای انتخاب چند سلول.' : 'Click to select a row; right-click for cell actions. Ctrl/Shift-right-click selects multiple cells.'} onClick={undefined} onContextMenu={readOnly && !designerMode ? undefined : event => openCellMenu(cell, event)}><span style={presentationStyles && style?.script ? { verticalAlign: style.script === 'superscript' ? 'super' : 'sub', fontSize: '0.75em' } : undefined}>{renderCell ? renderCell(row, column.id) : gridDisplayValue(cell.value)}</span></td>
+                  const rowSpan = spans?.get(column.id)?.[index]
+                  if (rowSpan === 0) return null
+                  return <td key={column.id} data-column={column.id} onPointerEnter={onCellPointerEnter ? () => onCellPointerEnter(row,column.id) : undefined} rowSpan={rowSpan && rowSpan > 1 ? rowSpan : undefined} data-group-end={endOfGroups?.has(index+(rowSpan??1)-1)||undefined} data-bill-group-end={endOfBills?.has(index+(rowSpan??1)-1)||undefined} style={{...(configuredRowHeight && (!rowSpan || rowSpan===1) ? {height:configuredRowHeight} : {}),...(presentationStyles ? { textAlign: style?.textAlign, verticalAlign: style?.verticalTextAlign === 'center' ? 'middle' : style?.verticalTextAlign, color: style?.textColor, backgroundColor: style?.backgroundColor, fontFamily: style?.fontFamily ? gridFontFamily(style.fontFamily) : undefined, fontSize: style?.fontSize ? `${style.fontSize}px` : undefined, fontWeight: style?.bold === undefined ? undefined : style.bold ? 700 : 400, fontStyle: style?.italic === undefined ? undefined : style.italic ? 'italic' : 'normal', textDecorationLine: decoration || undefined, textDecorationStyle: style?.underline === 'double' ? 'double' : undefined } : {})}} className={[column.multiline ? 'is-multiline' : '', isSelected ? 'is-cell-selected' : '', presentationStyles && style?.bold ? 'is-designer-bold' : ''].filter(Boolean).join(' ') || undefined} aria-selected={isSelected || undefined} title={readOnly ? undefined : fa ? 'کلیک برای انتخاب ردیف؛ راست‌کلیک برای انتخاب سلول و عملیات آن. Ctrl یا Shift همراه راست‌کلیک برای انتخاب چند سلول.' : 'Click to select a row; right-click for cell actions. Ctrl/Shift-right-click selects multiple cells.'} onClick={undefined} onContextMenu={readOnly && !designerMode ? undefined : event => openCellMenu(cell, event)}><span style={presentationStyles && style?.script ? { verticalAlign: style.script === 'superscript' ? 'super' : 'sub', fontSize: '0.75em' } : undefined}>{renderCell ? renderCell(row, column.id) : gridDisplayValue(cell.value)}</span></td>
                 })}
               </tr>
             })}
             {remoteQuery && range.end < (activeCache?.total ?? VIRTUAL_PAGE_SIZE) && <tr className="base-grid-virtual-spacer" aria-hidden="true"><td colSpan={visible.length} style={{ height: ((activeCache?.total ?? VIRTUAL_PAGE_SIZE) - range.end) * rowHeight }} /></tr>}
-            {(remoteQuery ? activeCache?.total === 0 : filtered.length === 0) && <tr><td colSpan={visible.length}>{fa ? 'رکوردی یافت نشد.' : 'No records found.'}</td></tr>}
+            {(remoteQuery ? activeCache?.total === 0 : !fillLocalBlankRows && filtered.length === 0) && <tr><td colSpan={visible.length}>{fa ? 'رکوردی یافت نشد.' : 'No records found.'}</td></tr>}
           </tbody>
+          {fillLocalBlankRows&&!remoteQuery&&blankRows.count>0&&<tbody aria-hidden="true" data-grid-blank-rows>
+            {Array.from({length:blankRows.count},(_,index)=><tr key={index} className={(filtered.length+index)%2?'is-alternate':undefined}>
+              {visible.map(column=><td key={column.id} data-column={column.id} style={{height:blankRows.height}}/>)}
+            </tr>)}
+          </tbody>}
         </table>
       </ExcelGridFilterScope>
     </div>
     {!readOnly && cellMenu && createPortal(<div ref={cellMenuRef} className="base-grid-cell-context-menu" role="menu" dir={fa ? 'rtl' : 'ltr'} style={{ ...appearanceStyle, left: cellMenu.left, top: cellMenu.top }} onPointerDown={event => event.stopPropagation()} onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}>
       <strong>{cellMenu.selectedCells.length > 1 ? (fa ? `${cellMenu.selectedCells.length} سلول انتخاب‌شده` : `${cellMenu.selectedCells.length} selected cells`) : `${cellMenu.activeCell.columnLabel}: ${gridValueLabel(cellMenu.activeCell.value)}`}</strong>
+      {rowActions && cellMenu.selectedCells.length === 1 && menuRow && rowActions(menuRow).map(action => <button key={action.id} type="button" role="menuitem" onClick={() => {setCellMenu(null);action.run()}}>{action.label}</button>)}
       <button type="button" role="menuitem" onClick={() => { void copyCellsToClipboard(cellMenu.selectedCells); setCellMenu(null) }}>{cellMenu.selectedCells.length > 1 ? (fa ? 'کپی سلول‌های انتخاب‌شده' : 'Copy selected cells') : (fa ? 'کپی سلول' : 'Copy cell')}</button>
-      <button type="button" role="menuitem" onClick={() => filterSelection(cellMenu, 'include')}>{cellMenu.selectedCells.length > 1 ? (fa ? 'فقط مقادیر انتخاب‌شده' : 'Filter to selected values') : (fa ? 'فقط همین مقدار' : 'Filter to this value')}</button>
+      {showMenuFilters && <><button type="button" role="menuitem" onClick={() => filterSelection(cellMenu, 'include')}>{cellMenu.selectedCells.length > 1 ? (fa ? 'فقط مقادیر انتخاب‌شده' : 'Filter to selected values') : (fa ? 'فقط همین مقدار' : 'Filter to this value')}</button>
       <button type="button" role="menuitem" onClick={() => filterSelection(cellMenu, 'exclude')}>{cellMenu.selectedCells.length > 1 ? (fa ? 'به‌جز مقادیر انتخاب‌شده' : 'Exclude selected values') : (fa ? 'به‌جز همین مقدار' : 'Exclude this value')}</button>
       {cellMenu.selectedCells.length === 1 && cellMenu.activeCell.value !== null && cellMenu.activeCell.value !== undefined && String(cellMenu.activeCell.value).length > 0 && <button type="button" role="menuitem" onClick={() => filterCellContains(cellMenu)}>{fa ? 'شامل این متن' : 'Contains this text'}</button>}
       <button type="button" role="menuitem" onClick={() => sortByCell(cellMenu, 'asc')}>{fa ? 'مرتب‌سازی صعودی' : 'Sort ascending'}</button>
-      <button type="button" role="menuitem" onClick={() => sortByCell(cellMenu, 'desc')}>{fa ? 'مرتب‌سازی نزولی' : 'Sort descending'}</button>
+      <button type="button" role="menuitem" onClick={() => sortByCell(cellMenu, 'desc')}>{fa ? 'مرتب‌سازی نزولی' : 'Sort descending'}</button></>}
     </div>, document.body)}
   </div>
 }

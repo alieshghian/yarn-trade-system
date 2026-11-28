@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
@@ -16,9 +17,40 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     Args = args,
     ContentRootPath = AppContext.BaseDirectory
 });
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-var autoMigrate = builder.Configuration.GetValue<bool>("Database:AutoMigrate");
-var seedEnabled = builder.Configuration.GetValue<bool>("Seed:Enabled");
+var isolated = args.Contains("--YarnPurchaseIsolated=true", StringComparer.Ordinal);
+var localPurchase = builder.Configuration.GetValue<bool>("YarnPurchase:Local");
+var restoredPurchase = builder.Configuration.GetValue<bool>("YarnPurchase:RestoredLocal");
+if ((localPurchase || restoredPurchase) && (!builder.Environment.IsDevelopment() || isolated || (localPurchase && restoredPurchase)))
+    throw new InvalidOperationException("Local yarn purchase requires a single Development database target.");
+var connectionString = isolated
+    ? Environment.GetEnvironmentVariable("YARN_PHASE1B_SQL_CONNECTION")
+    : builder.Configuration.GetConnectionString("DefaultConnection");
+YarnPurchaseIsolation? isolation = null;
+if (isolated)
+{
+    if (!builder.Environment.IsDevelopment())
+        throw new InvalidOperationException("Phase 1B isolation is available only in Development.");
+    isolation = await YarnPurchaseIsolation.VerifyAsync(connectionString);
+}
+var purchaseDatabase = localPurchase || restoredPurchase
+    ? await YarnPurchaseIsolation.VerifyLocalAsync(connectionString, restoredPurchase)
+    : isolation;
+JsonElement? purchaseEvidence = null;
+if (localPurchase)
+{
+    var dataRoot = builder.Configuration["YarnPurchase:ExistingContentRoot"];
+    if (string.IsNullOrWhiteSpace(dataRoot) || !Directory.Exists(Path.Combine(dataRoot, "App_Data")))
+        throw new InvalidOperationException("The existing Development App_Data location is required.");
+    builder.Environment.ContentRootPath = Path.GetFullPath(dataRoot);
+    var evidencePath = builder.Configuration["YarnPurchase:AcceptanceEvidence"];
+    if (string.IsNullOrWhiteSpace(evidencePath) || !File.Exists(evidencePath))
+        throw new InvalidOperationException("Release-bound yarn purchase acceptance evidence is required.");
+    using var evidence = JsonDocument.Parse(await File.ReadAllTextAsync(evidencePath));
+    purchaseEvidence = evidence.RootElement.Clone();
+}
+builder.Services.AddSingleton(new YarnPurchaseRuntime(purchaseDatabase is not null, restoredPurchase, purchaseEvidence));
+var autoMigrate = !isolated && !localPurchase && !restoredPurchase && builder.Configuration.GetValue<bool>("Database:AutoMigrate");
+var seedEnabled = !isolated && builder.Configuration.GetValue<bool>("Seed:Enabled");
 builder.AddInternetSecurity().AddEntityFrameworkStores<AppDbContext>();
 builder.Services.AddLocalization(options => options.ResourcesPath = "Resources");
 builder.Services.AddControllers(options => options.Filters.Add<ConcurrencyExceptionFilter>()).AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -63,6 +95,10 @@ app.UseAuthorization();
 var authentication = app.MapGroup("/api/auth").RequireRateLimiting(InternetSecurity.Authentication);
 authentication.MapAuthenticationSecurity();
 app.MapControllers();
+if (isolation is { } identity)
+    app.MapGet("/health/yarn-phase1b", () => Results.Ok(identity)).AllowAnonymous();
+if (restoredPurchase && purchaseDatabase is { } restoreIdentity)
+    app.MapGet("/health/yarn-purchase-restore", () => Results.Ok(restoreIdentity)).AllowAnonymous();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", utc = DateTime.UtcNow })).AllowAnonymous();
 
 PermissionAuthorization.ValidateEndpointDecisions(((Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)app).DataSources.SelectMany(x => x.Endpoints));

@@ -13,7 +13,8 @@ public sealed record PurchasePostingConfirmation(Guid UserId, bool DiscrepancyAc
 public sealed record SalePostingResult(Guid SaleId, byte[] RowVersion);
 public sealed record PurchasePostingResult(Guid InvoiceId, byte[] RowVersion);
 
-public sealed class PostingService(AppDbContext db, PersonAccountService personAccounts, PermissionService permissions)
+public sealed partial class PostingService(AppDbContext db, PersonAccountService personAccounts, PermissionService permissions,
+    YarnPurchaseRuntime? yarnPurchase = null)
 {
     private readonly BusinessContractService contracts = new(db);
     private static readonly Guid IranianPartnerId = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -51,42 +52,18 @@ public sealed class PostingService(AppDbContext db, PersonAccountService personA
             throw new InvalidOperationException("Item net weights do not reconcile with invoice total.");
         if (invoice.PurchaseOrderId.HasValue && confirmation is null)
             throw new InvalidOperationException("Commerce confirmation is required for an invoice created from a purchase order.");
+        if (YarnPurchaseEnabled
+            && await db.Database.SqlQuery<Guid>($"""
+                SELECT a.Id AS Value FROM dbo.YarnPurchaseCargoAllocations a WITH (HOLDLOCK)
+                JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
+                WHERE i.PurchaseInvoiceId = {invoice.Id} AND a.Status = 'Allocated'
+                """).AnyAsync(ct))
+            throw new InvalidOperationException("This purchase must be physically received by container.");
         var contractVersion = await contracts.ResolveForDateAsync(invoice.InvoiceDate, ct);
         invoice.BusinessContractVersionId = contractVersion.Id;
 
-        var freightPerKg = invoice.TotalNetWeight == 0 ? 0 : invoice.InternationalFreight / invoice.TotalNetWeight;
         foreach (var item in invoice.Items)
-        {
-            var applicableCosts = invoice.Costs.Where(x => x.IsReasonableImportCost && (x.PurchaseInvoiceItemId is null || x.PurchaseInvoiceItemId == item.Id)).ToArray();
-            var iranianCostUsd = applicableCosts.Where(x => x.ResponsiblePartner == PartnerKind.Iranian).Sum(x =>
-                x.PurchaseInvoiceItemId == item.Id ? x.AmountUSD : x.AmountUSD * item.NetWeight / invoice.TotalNetWeight);
-            var unitIranianCost = iranianCostUsd / item.NetWeight;
-            db.InventoryLayers.Add(new InventoryLayer
-            {
-                WarehouseId = warehouseId,
-                YarnItemId = item.YarnItemId!.Value,
-                PurchaseInvoiceItemId = item.Id,
-                ReceivedAtUtc = DateTime.UtcNow,
-                OriginalQuantity = item.NetWeight,
-                RemainingQuantity = item.NetWeight,
-                UnitPurchaseUSD = item.UnitPriceUSD,
-                UnitInternationalFreightUSD = freightPerKg,
-                UnitIranianImportCostUSD = unitIranianCost
-            });
-            db.InventoryMovements.Add(new InventoryMovement
-            {
-                MovementDateUtc = DateTime.UtcNow,
-                MovementType = MovementType.PurchaseReceipt,
-                WarehouseId = warehouseId,
-                YarnItemId = item.YarnItemId.Value,
-                Quantity = item.NetWeight,
-                SourceDocumentType = nameof(PurchaseInvoice),
-                SourceDocumentId = invoice.Id,
-                PurchaseInvoiceItemId = item.Id,
-                UnitCostUSD = item.UnitPriceUSD + freightPerKg + unitIranianCost,
-                PostedAtUtc = DateTime.UtcNow
-            });
-        }
+            AddPurchaseInventory(invoice, item, warehouseId, item.NetWeight, nameof(PurchaseInvoice), invoice.Id, DateTime.UtcNow);
 
         var chineseCostContribution = invoice.Costs.Where(x => x.ResponsiblePartner == PartnerKind.Chinese
             && BusinessContractRules.ShouldCountCostTowardCapital(contractVersion.CostResponsibilitiesJson, x.CostType)).Sum(x => x.AmountUSD);

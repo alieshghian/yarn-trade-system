@@ -5,7 +5,7 @@ namespace YarnTrade.Api.Controllers;
 
 // Shared bounded SQL query engine used by warehouse, zones and approved yarn reports.
 internal static class ServerReportQuery {
-    public static async Task<ActionResult<ServerGridPage<T>>> Run<T>(IQueryable<T> query,WarehouseGridRequest request, CancellationToken ct, string[] searchable, string? recencyColumn=null) where T : class {
+    public static async Task<ActionResult<ServerGridPage<T>>> Run<T>(IQueryable<T> query,WarehouseGridRequest request, CancellationToken ct, string[] searchable, string? recencyColumn=null, string? defaultSortColumn=null) where T : class {
         string? Resolve(string id)=>searchable.FirstOrDefault(x=>string.Equals(x,id,StringComparison.OrdinalIgnoreCase));
         var page = Math.Clamp(request.Page, 1, 1000000); var size = Math.Clamp(request.PageSize, 1, 500);
         var searchRow = Expression.Parameter(typeof(T), "row");
@@ -60,7 +60,7 @@ internal static class ServerReportQuery {
             sorted = sorted is null ? sort.Direction == "desc" ? query.OrderByDescending(selector) : query.OrderBy(selector)
                 : sort.Direction == "desc" ? sorted.ThenByDescending(selector) : sorted.ThenBy(selector);
         }
-        sorted = (sorted ?? (recencyColumn is null ? query.OrderBy(Selector<T>(searchable[0])) : query.OrderByDescending(SortSelector<T>(recencyColumn)))).ThenBy(IdSelector<T>());
+        sorted = (sorted ?? (recencyColumn is not null ? query.OrderByDescending(SortSelector<T>(recencyColumn)) : defaultSortColumn is not null ? query.OrderBy(SortSelector<T>(defaultSortColumn)) : query.OrderBy(Selector<T>(searchable[0])))).ThenBy(IdSelector<T>());
         return new OkObjectResult(new ServerGridPage<T>(await sorted.Skip((page-1)*size).Take(size).ToArrayAsync(ct), total, page, size));
     }
     internal static IQueryable<T> ApplySearch<T>(IQueryable<T> source, string? search, string? mode, bool reverse,

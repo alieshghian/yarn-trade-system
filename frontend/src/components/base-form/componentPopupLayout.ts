@@ -1,5 +1,12 @@
 export type ComponentPopupLanguage = 'fa' | 'en' | 'zh'
 
+export const componentPopupOverlayContract = {
+  version: 1,
+  placement: 'viewport-overlay-above-form-panels-and-tables',
+  surface: 'opaque',
+  overflow: 'fit-viewport-with-internal-scroll'
+} as const
+
 export function estimateComponentPopupWidth(options: {
   fieldWidth: number
   minListWidth?: number

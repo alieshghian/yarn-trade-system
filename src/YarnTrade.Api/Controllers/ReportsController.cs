@@ -3,34 +3,40 @@ using Microsoft.AspNetCore.RateLimiting;
 using YarnTrade.Api.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
+using System.Security.Claims;
+using System.Text;
 using YarnTrade.Api.Data;
 using YarnTrade.Api.Domain;
+using YarnTrade.Api.Services;
 
 namespace YarnTrade.Api.Controllers;
 
 [ApiController, Route("api/reports"), Authorize, EnableRateLimiting(InternetSecurity.Reports)]
-public sealed class ReportsController(AppDbContext db) : ControllerBase
+public sealed class ReportsController(AppDbContext db, YarnPurchaseRuntime? yarnPurchase = null) : ControllerBase
 {
     [RequirePermission("reports.view")]
     [HttpGet("yarn-transactions")]
     public async Task<object> YarnTransactions([FromQuery] Guid? warehouseId, [FromQuery] Guid? yarnItemId,
         [FromQuery] Guid? personId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct,
-        [FromQuery] string? reportLanguage = null)
+        [FromQuery] string? reportLanguage = null, [FromQuery] string? format = null)
     {
         if (reportLanguage is not null && reportLanguage is not ("fa" or "en" or "zh"))
             return BadRequest("Unsupported report language.");
-        var query = db.InventoryMovements.AsNoTracking().AsQueryable();
+        if (format is not null and not "csv") return BadRequest("Unsupported report format.");
+        var query = VisibleMovements();
         if (warehouseId.HasValue) query = query.Where(x => x.WarehouseId == warehouseId);
         if (yarnItemId.HasValue) query = query.Where(x => x.YarnItemId == yarnItemId);
         if (from.HasValue) query = query.Where(x => x.MovementDateUtc >= from.Value.ToDateTime(TimeOnly.MinValue));
         if (to.HasValue) query = query.Where(x => x.MovementDateUtc < to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue));
         var movements = await query.OrderBy(x => x.MovementDateUtc).ThenBy(x => x.Id).Take(10_000).ToListAsync(ct);
-        var purchaseIds = movements.Where(x => x.SourceDocumentType == nameof(PurchaseInvoice)).Select(x => x.SourceDocumentId).Distinct().ToArray();
+        var purchaseItemIds = movements.Where(x => x.PurchaseInvoiceItemId.HasValue).Select(x => x.PurchaseInvoiceItemId!.Value).Distinct().ToArray();
+        var purchaseItems = await db.PurchaseInvoiceItems.AsNoTracking().Where(x => purchaseItemIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var purchaseIds = movements.Where(x => x.SourceDocumentType == nameof(PurchaseInvoice)).Select(x => x.SourceDocumentId)
+            .Concat(purchaseItems.Values.Select(x => x.PurchaseInvoiceId)).Distinct().ToArray();
         var saleIds = movements.Where(x => x.SourceDocumentType == nameof(Sale)).Select(x => x.SourceDocumentId).Distinct().ToArray();
         var purchases = await db.PurchaseInvoices.AsNoTracking().Where(x => purchaseIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var sales = await db.Sales.AsNoTracking().Where(x => saleIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var purchaseItemIds = movements.Where(x => x.PurchaseInvoiceItemId.HasValue).Select(x => x.PurchaseInvoiceItemId!.Value).Distinct().ToArray();
-        var purchaseItems = await db.PurchaseInvoiceItems.AsNoTracking().Where(x => purchaseItemIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var saleItemIds = movements.Where(x => x.SaleItemId.HasValue).Select(x => x.SaleItemId!.Value).Distinct().ToArray();
         var saleItems = await db.SaleItems.AsNoTracking().Where(x => saleItemIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var containers = await db.PurchaseContainers.AsNoTracking().Where(x => purchaseIds.Contains(x.PurchaseInvoiceId)).ToListAsync(ct);
@@ -39,10 +45,12 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
 
         var rows = movements.Select(m =>
         {
-            purchases.TryGetValue(m.SourceDocumentId, out var purchase);
+            purchaseItems.TryGetValue(m.PurchaseInvoiceItemId ?? Guid.Empty, out var purchaseItem);
+            var purchaseId = m.SourceDocumentType is "YarnPurchaseCargoAllocation" or "YarnPurchaseReceiptCorrection"
+                ? purchaseItem?.PurchaseInvoiceId ?? Guid.Empty : m.SourceDocumentId;
+            purchases.TryGetValue(purchaseId, out var purchase);
             sales.TryGetValue(m.SourceDocumentId, out var sale);
             var counterpartyId = purchase?.SupplierId ?? sale?.CustomerId;
-            purchaseItems.TryGetValue(m.PurchaseInvoiceItemId ?? Guid.Empty, out var purchaseItem);
             saleItems.TryGetValue(m.SaleItemId ?? Guid.Empty, out var saleItem);
             yarns.TryGetValue(m.YarnItemId, out var yarn);
             warehouses.TryGetValue(m.WarehouseId, out var warehouse);
@@ -62,6 +70,18 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
                 SaleAmountIRR = saleItem?.CreditTotalIRR, m.UnitCostUSD, m.UnitCostIRR, m.PostedAtUtc, m.Notes
             };
         }).Where(x => !personId.HasValue || x.PersonId == personId).ToList();
+        if (format == "csv")
+        {
+            var csv = new StringBuilder("\uFEFFMovementDate,DocumentNumber,YarnCode,QuantityIn,QuantityOut,Unit,UnitCostUSD\r\n");
+            foreach (var row in rows)
+                csv.Append(row.MovementDateUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append(',')
+                    .Append(CsvText(row.DocumentNumber)).Append(',').Append(CsvText(row.YarnCode)).Append(',')
+                    .Append(row.QuantityIn.ToString(CultureInfo.InvariantCulture)).Append(',')
+                    .Append(row.QuantityOut.ToString(CultureInfo.InvariantCulture)).Append(',')
+                    .Append(CsvText(row.Unit)).Append(',')
+                    .Append(row.UnitCostUSD.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            return File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv; charset=utf-8", "yarn-transactions.csv");
+        }
         return new { rows, total = rows.Count, quantityIn = rows.Sum(x => x.QuantityIn), quantityOut = rows.Sum(x => x.QuantityOut),
             reportLanguage = await RecipientLanguage(personId, reportLanguage, ct) };
     }
@@ -70,7 +90,7 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
     [HttpGet("stock")]
     public async Task<object> Stock([FromQuery] Guid? warehouseId, [FromQuery] Guid? yarnItemId, CancellationToken ct)
     {
-        var q = db.InventoryMovements.AsNoTracking().AsQueryable();
+        var q = VisibleMovements();
         if (warehouseId.HasValue) q = q.Where(x => x.WarehouseId == warehouseId);
         if (yarnItemId.HasValue) q = q.Where(x => x.YarnItemId == yarnItemId);
         return await q.GroupBy(x => new { x.WarehouseId, x.YarnItemId }).Select(x => new
@@ -89,6 +109,16 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
         if (reportLanguage is not null && reportLanguage is not ("fa" or "en" or "zh"))
             return BadRequest("Unsupported report language.");
         var q = db.PartnerLedgerEntries.AsNoTracking().Where(x => x.PartnerId == partnerId && x.IsPosted);
+        if (IsScopedPartner)
+        {
+            var contracts = VisibleContracts();
+            q = q.Where(x => (x.SourceDocumentType == nameof(PurchaseInvoice) && db.PurchaseInvoices.Any(p => p.Id == x.SourceDocumentId
+                    && contracts.Contains(p.BusinessContractVersionId)))
+                || (x.SourceDocumentType == nameof(Sale) && db.Sales.Any(s => s.Id == x.SourceDocumentId
+                    && contracts.Contains(s.BusinessContractVersionId)))
+                || (x.SourceDocumentType == nameof(PartnerSettlement) && db.PartnerSettlements.Any(s => s.Id == x.SourceDocumentId
+                    && contracts.Contains(s.BusinessContractVersionId))));
+        }
         if (from.HasValue) q = q.Where(x => x.EntryDate >= from);
         if (to.HasValue) q = q.Where(x => x.EntryDate <= to);
         var rows = await q.OrderBy(x => x.EntryDate).ThenBy(x => x.CreatedAtUtc).ToListAsync(ct);
@@ -107,14 +137,23 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
 
     [RequirePermission("reports.view")]
     [HttpGet("checks-due")]
-    public Task<List<Check>> ChecksDue([FromQuery] DateOnly through, CancellationToken ct) =>
-        db.Checks.AsNoTracking().Where(x => x.DueDate <= through && x.CurrentStatus != CheckStatus.Collected && x.CurrentStatus != CheckStatus.Cancelled && x.CurrentStatus != CheckStatus.Returned).OrderBy(x => x.DueDate).ToListAsync(ct);
+    public async Task<IActionResult> ChecksDue([FromQuery] DateOnly through, CancellationToken ct)
+    {
+        if (IsScopedPartner) return Forbid();
+        return Ok(await db.Checks.AsNoTracking().Where(x => x.DueDate <= through && x.CurrentStatus != CheckStatus.Collected
+            && x.CurrentStatus != CheckStatus.Cancelled && x.CurrentStatus != CheckStatus.Returned).OrderBy(x => x.DueDate).ToListAsync(ct));
+    }
 
     [RequirePermission("reports.view")]
     [HttpGet("partnership")]
     public async Task<object> Partnership([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct)
     {
         var q = db.SaleItems.AsNoTracking().Join(db.Sales.AsNoTracking(), i => i.SaleId, s => s.Id, (i, s) => new { i, s }).Where(x => x.s.Status == DocumentStatus.Posted);
+        if (IsScopedPartner)
+        {
+            var contracts = VisibleContracts();
+            q = q.Where(x => contracts.Contains(x.s.BusinessContractVersionId));
+        }
         if (from.HasValue) q = q.Where(x => x.s.SaleDate >= from);
         if (to.HasValue) q = q.Where(x => x.s.SaleDate <= to);
         return await q.Select(x => new
@@ -124,5 +163,42 @@ public sealed class ReportsController(AppDbContext db) : ControllerBase
             CashEquivalentIRR = x.i.CashTotalIRR, CreditSaleIRR = x.i.CreditTotalIRR, x.i.CreditIncreaseIRR,
             CostUSD = x.i.CostUSD, x.i.ExchangeRateSnapshot, CostIRR = x.i.CostIRR, x.i.CashProfitOrLossIRR
         }).OrderBy(x => x.SaleDate).ThenBy(x => x.SaleNumber).ToListAsync(ct);
+    }
+
+    private bool IsScopedPartner => yarnPurchase?.Enabled == true
+        && User.IsInRole("Partner") && !User.IsInRole("Administrator");
+
+    private static string CsvText(string? value)
+    {
+        var text = value ?? "";
+        if (text.TrimStart() is [var first, ..] && first is '=' or '+' or '-' or '@')
+            text = "'" + text;
+        return "\"" + text.Replace("\"", "\"\"") + "\"";
+    }
+
+    private IQueryable<Guid?> VisibleContracts()
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return db.BusinessContractVersions.Where(_ => false).Select(x => (Guid?)x.Id);
+        return from contract in db.BusinessContractVersions
+               join user in db.Users on contract.PartnerPersonId equals user.PersonId
+               where user.Id == userId && user.IsActive && user.PersonId.HasValue
+               select (Guid?)contract.Id;
+    }
+
+    private IQueryable<InventoryMovement> VisibleMovements()
+    {
+        var query = db.InventoryMovements.AsNoTracking();
+        if (!IsScopedPartner) return query;
+        var contracts = VisibleContracts();
+        var purchaseItems = from item in db.PurchaseInvoiceItems
+                            join invoice in db.PurchaseInvoices on item.PurchaseInvoiceId equals invoice.Id
+                            where contracts.Contains(invoice.BusinessContractVersionId)
+                            select item.Id;
+        var saleItems = from item in db.SaleItems join sale in db.Sales on item.SaleId equals sale.Id
+                        where contracts.Contains(sale.BusinessContractVersionId)
+                        select item.Id;
+        return query.Where(x => x.SaleItemId.HasValue ? saleItems.Contains(x.SaleItemId.Value)
+            : x.PurchaseInvoiceItemId.HasValue && purchaseItems.Contains(x.PurchaseInvoiceItemId.Value));
     }
 }

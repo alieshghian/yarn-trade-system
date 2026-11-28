@@ -1,4 +1,8 @@
 .empty-container-preview{color:#102d2b;min-width:0}
+.form-document-dialog.container-loading-dialog{width:min(1080px,calc(100vw - 32px));min-width:0}
+.container-loading-dialog .cargo-orthographic{min-width:0;overflow-x:auto}
+.container-loading-dialog .cargo-orthographic svg{display:block;max-width:100%}
+.container-loading-dialog .cargo-orthographic table{max-width:none}
 .empty-container-models{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .empty-container-models>button{display:flex;flex-direction:column;gap:7px;min-width:0;padding:10px;border:1px solid #c9dddb;border-radius:10px;background:#fff;color:inherit;font:inherit;cursor:pointer}
 .empty-container-models>button[aria-pressed=true]{border-color:#006b47;outline:2px solid #006b47;outline-offset:-2px;background:#eff9f4}

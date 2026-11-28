@@ -17,6 +17,8 @@ const FormLaboratoryPage = retryablePage(() => import('./FormLaboratoryPage'))
 const YarnsPage = retryablePage(() => import('./forms/YarnsOperationalRoute'))
 const PurchaseOrdersPage = retryablePage(() => import('./PurchaseOrdersPage'))
 const CommercePage = retryablePage(() => import('./CommercePage'))
+const YarnPurchasePage = retryablePage(() => import('./forms/YarnPurchasePhaseOnePreview').then(module => ({ default: module.YarnPurchasePhaseOnePreview })))
+const YarnPartnerReportPage = retryablePage(() => import('./forms/YarnPartnerReport').then(module => ({ default: module.YarnPartnerReport })))
 const UsersPage = retryablePage(() => import('./UsersPage'))
 const UserSettingsPage = retryablePage(() => import('./UserSettingsPage'))
 const DataBackupPage = retryablePage(() => import('./DataBackupPage'))
@@ -86,6 +88,8 @@ export default function App() {
   const [expandedWorkItem, setExpandedWorkItem] = useState<string>()
   const [clockNow, setClockNow] = useState(() => Date.now())
   const [commerceTarget, setCommerceTarget] = useState<{ id: string, request: number }>()
+  const [purchaseReplacement, setPurchaseReplacement] = useState(false)
+  const [purchasePartnerReport, setPurchasePartnerReport] = useState(false)
   const [actioningWorkItem, setActioningWorkItem] = useState<string>()
   const [loading, setLoading] = useState(false)
   const [maintenanceNotice, setMaintenanceNotice] = useState<MaintenanceNotice | null>(null)
@@ -95,6 +99,31 @@ export default function App() {
   const dir = language === 'fa' ? 'rtl' : 'ltr'
   const allMenus = useMemo(() => ['dashboard', 'persons', 'brands', 'warehouses', 'productGroups', 'formLaboratory', 'yarns', 'purchaseOrders', 'commerce', 'purchases', 'inventory', 'sales', 'finance', 'checks', 'partners', 'reports', 'users', 'dataBackup', 'businessContract', 'settings'] as const, [])
   const menu = useMemo(() => allMenus.filter(key => (key !== 'formLaboratory' || demoMode || access?.roles.includes('Administrator')) && (demoMode || key === 'settings' || (!access ? key === 'dashboard' : access.permissions.includes(key === 'businessContract' ? 'settings.view' : `${key}.view`)))), [allMenus, access, demoMode])
+  useEffect(() => {
+    setPurchaseReplacement(false)
+    setPurchasePartnerReport(false)
+    if (!import.meta.env.DEV || !access || demoMode) return
+    const params = new URLSearchParams(location.search)
+    if (params.get('form') === 'commerce' && access.permissions.includes('commerce.view')) {
+      setOpenTabs(current => current.includes('commerce') ? current : [...current, 'commerce'])
+      setActive('commerce')
+    }
+    const abort = new AbortController()
+    if (access.roles.includes('Partner')) {
+      void apiRequest<{ enabled: boolean }>('/api/yarn-purchase-phase1/partner/readiness', { signal: abort.signal }).then(value => {
+        if (!abort.signal.aborted) setPurchasePartnerReport(value.enabled)
+      }).catch(() => {})
+      return () => abort.abort()
+    }
+    if (!access.roles.includes('Administrator')) return
+    if (params.get('legacyPurchase') === '1') return
+    void import('./forms/yarnPurchaseRelease').then(release => release.yarnPurchaseAvailable(abort.signal))
+      .then(enabled => {
+        if (abort.signal.aborted) return
+        setPurchaseReplacement(enabled)
+      }).catch(() => {})
+    return () => abort.abort()
+  }, [access, demoMode])
   // هر فرم فقط کارتابل فعالیت مرتبط با خودش را نمایش می‌دهد؛ نقش مقصد در API کنترل می‌شود.
   const currentWorkItems = useMemo(() => workItems.filter(item => item.target === active), [workItems, active])
   const pendingWorkItems = currentWorkItems.filter(item => !item.actionStartedAtUtc)
@@ -422,7 +451,7 @@ export default function App() {
       <section className={`content tabbed-content ${active === 'persons' || active === 'brands' || active === 'warehouses' || active === 'productGroups' || active === 'formLaboratory' || active === 'yarns' || active === 'purchaseOrders' || active === 'commerce' || active === 'users' || active === 'dataBackup' || active === 'businessContract' || active === 'settings' ? 'persons-content' : ''}`}>
         {openTabs.filter(key => menu.includes(key)).map(tab => <div key={tab} className={`form-tab-pane ${active === tab ? 'active' : ''}`} aria-hidden={active !== tab}>
           {(tab === active || visitedTabs.includes(tab)) && <WorkspacePageBoundary language={language} onRetry={() => retryPages[tab]?.()} onClose={() => { if (openTabs.length === 1) openForm('dashboard'); void closeForm(tab) }} onHome={() => openForm('dashboard')}><Suspense fallback={<div className="panel" role="status" aria-live="polite">{t.loading}</div>}>
-          {tab === 'persons' ? <PersonsPage language={language} demoMode={demoMode} authenticatedUserId={access?.id} active={active === tab} /> : tab === 'productGroups' ? <ProductGroupOperationalPage language={language} can={operation => access?.permissions.includes('productGroups.'+operation) ?? false} isAdministrator={access?.roles.includes('Administrator') ?? false} onClose={()=>void closeForm('productGroups')} /> : tab === 'warehouses' ? <WarehousesPage language={language} onClose={()=>void closeForm('warehouses')} /> : tab === 'brands' ? <BrandsPage language={language} demoMode={demoMode} /> : tab === 'formLaboratory' ? <FormLaboratoryPage language={language} authenticatedUserId={access?.id} requestedDesign={requestedDesign} registerCloseGuard={registerLaboratoryCloseGuard} /> : tab === 'yarns' ? <YarnsPage language={language} demoMode={demoMode} onClose={()=>void closeForm('yarns')} /> : tab === 'purchaseOrders' ? <PurchaseOrdersPage language={language} demoMode={demoMode} /> : tab === 'commerce' ? <CommercePage language={language} initialOrderId={commerceTarget?.id} actionRequest={commerceTarget?.request} onChanged={refreshWorkItems} /> : tab === 'users' ? <UsersPage language={language} administrator={access?.roles.includes('Administrator') ?? false} /> : tab === 'dataBackup' ? <DataBackupPage language={language} onRestored={notice => { logout(); setAccess(undefined); setAuthenticated(false); setAuthNotice(notice) }} /> : tab === 'businessContract' ? <BusinessContractPage language={language} canEdit={demoMode || (access?.permissions.includes('settings.edit') ?? false)} /> : tab === 'settings' ? <UserSettingsPage language={language} onLanguageChanged={changeLanguage} onPreferencesChanged={savePreferences} onPasswordChanged={() => { setReauthRequired(true); setAuthNotice(language === 'fa' ? 'رمز عبور تغییر کرد. لطفاً با رمز جدید وارد شوید.' : language === 'zh' ? '密码已更改，请使用新密码登录。' : 'Password changed. Please sign in with your new password.') }} /> : tab === 'dashboard' ? <>
+          {tab === 'persons' ? <PersonsPage language={language} demoMode={demoMode} authenticatedUserId={access?.id} active={active === tab} /> : tab === 'productGroups' ? <ProductGroupOperationalPage language={language} can={operation => access?.permissions.includes('productGroups.'+operation) ?? false} isAdministrator={access?.roles.includes('Administrator') ?? false} onClose={()=>void closeForm('productGroups')} /> : tab === 'warehouses' ? <WarehousesPage language={language} onClose={()=>void closeForm('warehouses')} /> : tab === 'brands' ? <BrandsPage language={language} demoMode={demoMode} /> : tab === 'formLaboratory' ? <FormLaboratoryPage language={language} authenticatedUserId={access?.id} requestedDesign={requestedDesign} registerCloseGuard={registerLaboratoryCloseGuard} /> : tab === 'yarns' ? <YarnsPage language={language} demoMode={demoMode} onClose={()=>void closeForm('yarns')} /> : tab === 'purchaseOrders' ? <PurchaseOrdersPage language={language} demoMode={demoMode} /> : tab === 'commerce' ? (purchaseReplacement ? <YarnPurchasePage initialOrderId={commerceTarget?.id} onClose={() => void closeForm('commerce')} onChanged={refreshWorkItems} /> : <CommercePage language={language} initialOrderId={commerceTarget?.id} actionRequest={commerceTarget?.request} onChanged={refreshWorkItems} />) : tab === 'partners' && purchasePartnerReport ? <YarnPartnerReportPage operational /> : tab === 'users' ? <UsersPage language={language} administrator={access?.roles.includes('Administrator') ?? false} /> : tab === 'dataBackup' ? <DataBackupPage language={language} onRestored={notice => { logout(); setAccess(undefined); setAuthenticated(false); setAuthNotice(notice) }} /> : tab === 'businessContract' ? <BusinessContractPage language={language} canEdit={demoMode || (access?.permissions.includes('settings.edit') ?? false)} /> : tab === 'settings' ? <UserSettingsPage language={language} onLanguageChanged={changeLanguage} onPreferencesChanged={savePreferences} onPasswordChanged={() => { setReauthRequired(true); setAuthNotice(language === 'fa' ? 'رمز عبور تغییر کرد. لطفاً با رمز جدید وارد شوید.' : language === 'zh' ? '密码已更改，请使用新密码登录。' : 'Password changed. Please sign in with your new password.') }} /> : tab === 'dashboard' ? <>
           <div className="metrics">
           <Metric label={t.openReceivables} value={language === 'fa' ? '۲٬۱۸۰٬۰۰۰٬۰۰۰' : '2,180,000,000'} unit={t.irr} trend={language === 'fa' ? '+۸٫۲٪' : '+8.2%'} tone="gold" />
           <Metric label={t.inventoryValue} value={language === 'fa' ? '۴۳٬۶۴۳٫۷' : '43,643.7'} unit={t.kg} trend={t.twoWarehouses} tone="teal" />

@@ -4,7 +4,16 @@ import { orderedFocusItems, type FocusItem } from './components/base-form/fieldF
 import { installFieldTypingLanguage } from './components/base-form/fieldTypingLanguage'
 import {allowsFieldArrow} from './components/base-form/fieldArrowNavigation'
 
-type EntryControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+type EntryControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement
+
+function entryFieldId(control: HTMLElement) {
+  return control.closest<HTMLElement>('[data-field-id]')?.dataset.fieldId || control.dataset.field
+}
+
+export function entryNavigationScope(control: HTMLElement): HTMLElement | null {
+  const grid = control.closest<HTMLElement>('.person-form-grid,[data-entry-grid]')
+  return grid?.closest<HTMLElement>('.laboratory-form-frame') ?? grid
+}
 
 /** Only the visible active form, or the form in the top modal, owns shortcuts. */
 export function ownsFormShortcut(frame: HTMLElement | null, event: KeyboardEvent) {
@@ -16,19 +25,38 @@ export function ownsFormShortcut(frame: HTMLElement | null, event: KeyboardEvent
 
 /** Resolve focus from rendered input rectangles; never move or rewrite the layout. */
 export function orderedEntryControls(root: HTMLElement, includeSkipped = false): FocusItem<EntryControl>[] {
-  const controls = Array.from(root.querySelectorAll<EntryControl>('input,select,textarea')).filter(control =>
-    !control.disabled && (includeSkipped || !control.closest('[data-enter-enabled="false"]')) && (!('readOnly' in control && control.readOnly) || Boolean(control.closest('.person-number-control'))) && control.type !== 'hidden' &&
-    control.getClientRects().length > 0 && !control.closest('.system-calendar,.person-number-list,details:not([open]),[aria-hidden="true"]'))
+  const laboratory = root.classList.contains('laboratory-form-frame')
+  const controls = Array.from(root.querySelectorAll<EntryControl>('input,select,textarea,button[data-enter-control]')).filter(control =>
+    (!laboratory || Boolean(control.closest('.person-form-grid,[data-entry-grid]') && entryFieldId(control))) &&
+    !control.matches(':disabled') && !control.closest('[data-enter-unavailable="true"]') &&
+    (includeSkipped || !control.closest('[data-enter-enabled="false"]')) &&
+    (!('readOnly' in control && control.readOnly) || Boolean(control.closest('.person-number-control'))) &&
+    (control.hasAttribute('data-enter-control') || !['hidden','button','submit','file'].includes(control.type)) &&
+    !control.matches('.system-date-segment:not(.day)') &&
+    control.getClientRects().length > 0 && getComputedStyle(control).visibility === 'visible' &&
+    !control.closest('.system-calendar,.person-number-list,details:not([open]),[aria-hidden="true"]'))
   const seen = new Set<string>()
   const items = controls.flatMap(control => {
-    const field = control.closest<HTMLElement>('[data-field-id]')
-    const id = field?.dataset.fieldId || control.dataset.field
+    const id = entryFieldId(control)
     if (id && seen.has(id)) return []
     if (id) seen.add(id)
     const bounds = control.getBoundingClientRect(), rawOrder = control.closest<HTMLElement>('[data-focus-order]')?.dataset.focusOrder
     return [{ value: control, rect: { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom }, order: rawOrder === undefined ? undefined : Number(rawOrder) }]
   })
   return orderedFocusItems(items, getComputedStyle(root).direction === 'rtl')
+}
+
+export function nextOrderedEntryControl(root: HTMLElement, current: HTMLElement, backward = false, useExplicitTarget = true) {
+  const items = orderedEntryControls(root, true)
+  const id = entryFieldId(current)
+  const index = items.findIndex(({value}) => value === current || Boolean(id && entryFieldId(value) === id))
+  if (index < 0) return
+  const enabled = ({value}: FocusItem<EntryControl>) => !value.closest('[data-enter-enabled="false"]')
+  const target = useExplicitTarget ? current.closest<HTMLElement>('[data-enter-target]')?.dataset.enterTarget : undefined
+  if (target === 'native') return
+  const explicit = target && items.find(item => item !== items[index] && enabled(item) && entryFieldId(item.value) === target)
+  if (explicit) return explicit.value
+  return (backward ? items.slice(0,index).reverse() : items.slice(index+1)).find(enabled)?.value
 }
 
 // The visible save button owns validity/permissions; the keyboard invokes the same action.
@@ -119,14 +147,17 @@ export function installFormInteraction(root: Document = document) {
       const numberDisplay = Boolean(target.closest('.person-number-control')) && 'readOnly' in target && target.readOnly
       if(event.key==='Enter'&&target instanceof HTMLSelectElement&&!target.disabled){
         const choices=[...target.options].filter(option=>!option.disabled&&option.value!=='')
-        if(choices.length>1){
+        const confirmRankedValue = entryActive && behavior.enterNavigation && Boolean(target.value)
+          && Boolean(target.closest('[data-focus-order],[data-enter-target]'))
+          && target.closest<HTMLElement>('[data-enter-target]')?.dataset.enterTarget !== 'native'
+        if(choices.length>1 && !confirmRankedValue){
           if(typeof target.showPicker==='function'){try{target.showPicker();event.preventDefault();event.stopImmediatePropagation()}catch{/* Native Enter remains available when the picker cannot be opened programmatically. */}}
           return
         }
         if(choices.length===1&&!target.value){target.value=choices[0].value;target.dispatchEvent(new Event('change',{bubbles:true}))}
       }
       if (entryActive && formGrid && !target.closest('.system-date-input,.system-calendar') &&
-        (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) &&
+        (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement || target instanceof HTMLButtonElement && target.hasAttribute('data-enter-control')) &&
         !target.disabled && (!('readOnly' in target && target.readOnly) || numberDisplay)) {
         const enterTarget = target.closest<HTMLElement>('[data-enter-target]')?.dataset.enterTarget
         const enter = behavior.enterNavigation && enterTarget !== 'native' && event.key === 'Enter' &&
@@ -135,20 +166,12 @@ export function installFormInteraction(root: Document = document) {
         const arrow = horizontal && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
           !(target instanceof HTMLInputElement && ['radio', 'file'].includes(target.type)) && allowsFieldArrow(target,event.key)
         if (enter || arrow) {
-          const items = orderedEntryControls(formGrid, true)
-          const fieldId = target.closest<HTMLElement>('[data-field-id]')?.dataset.fieldId || target.dataset.field
-          const index = items.findIndex(item => item.value === target || Boolean(fieldId && (item.value.closest<HTMLElement>('[data-field-id]')?.dataset.fieldId || item.value.dataset.field) === fieldId))
-          const nextEnter = items.slice(index+1).find(item=>!item.value.closest('[data-enter-enabled="false"]'))
-          const backward = getComputedStyle(formGrid).direction==='rtl' ? event.key==='ArrowRight' : event.key==='ArrowLeft'
-          const nextArrow = backward ? items.slice(0,index).reverse().find(item=>!item.value.closest('[data-enter-enabled="false"]')) : nextEnter
-          const next = enter && enterTarget ? items.find(item => !item.value.closest('[data-enter-enabled="false"]') && (item.value.dataset.field === enterTarget || item.value.closest<HTMLElement>('[data-field-id]')?.dataset.fieldId === enterTarget)) ?? nextEnter
-            : enter ? nextEnter : nextArrow
-          if (enter || arrow) {
-            event.preventDefault(); event.stopImmediatePropagation()
-            if ((enter || Boolean(next && items.indexOf(next) > index)) && !target.checkValidity()) { target.reportValidity(); return }
-            next?.value.focus()
-            return
-          }
+          const backward = arrow && (getComputedStyle(formGrid).direction==='rtl' ? event.key==='ArrowRight' : event.key==='ArrowLeft')
+          const next = nextOrderedEntryControl(entryNavigationScope(target) ?? formGrid, target, backward, Boolean(enter))
+          event.preventDefault(); event.stopImmediatePropagation()
+          if ((enter || !backward && next) && !target.checkValidity()) { target.reportValidity(); return }
+          next?.focus()
+          return
         }
         return
       }

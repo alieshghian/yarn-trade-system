@@ -5,7 +5,7 @@ export const designerDraftFormat = 'yarn-trade.form-designer-draft' as const
 export const designerDraftVersion = 1 as const
 export const designerHistoryLimit = 50
 
-export const designerElementAppearanceProperties = ['appearancePreset', 'borderWidth', 'borderStyle', 'borderRadius', 'shadowOpacity', 'shadowOffsetX', 'shadowOffsetY', 'shadowBlur', 'shadowSpread', 'shadowInset', 'gradientEnabled', 'gradientStartColor', 'gradientEndColor', 'gradientAngle', 'paddingX', 'paddingY'] as const
+export const designerElementAppearanceProperties = ['appearancePreset', 'borderWidth', 'borderStyle', 'borderRadius', 'borderRadiusTopLeft', 'borderRadiusTopRight', 'borderRadiusBottomRight', 'borderRadiusBottomLeft', 'shadowOpacity', 'shadowOffsetX', 'shadowOffsetY', 'shadowBlur', 'shadowSpread', 'shadowInset', 'gradientEnabled', 'gradientStartColor', 'gradientEndColor', 'gradientAngle', 'paddingX', 'paddingY'] as const
 
 export const designerProperties = [
   'fontFamily', 'fontSize', 'fontWeight', 'bold', 'italic', 'underline', 'strikeThrough', 'script', 'textAlign', 'verticalTextAlign', 'lineHeight',
@@ -22,6 +22,7 @@ export function isDesignerShortcutKey(event: Pick<KeyboardEvent, 'key' | 'code' 
 }
 export type DesignerFieldOverride = Partial<Record<DesignerProperty, DesignerValue>>
 export type DesignerActionTextPart = 'code' | 'fa' | 'en' | 'zh'
+export type DesignerActionStylePart = DesignerActionTextPart | 'value'
 export type DesignerActionTextStyle = {
   fontFamily?: string
   fontSize?: number
@@ -37,11 +38,13 @@ export type DesignerActionTextStyle = {
 }
 export type DesignerActionOverride = DesignerFieldOverride & {
   visible?: boolean
+  alignSelf?: 'start' | 'center' | 'end'
+  order?: number
   code?: string
   labels?: Partial<Record<'fa' | 'en' | 'zh', string>>
   manualLabels?: Partial<Record<'fa' | 'en' | 'zh', boolean>>
   autoLabels?: Partial<Record<'fa' | 'en' | 'zh', string>>
-  textStyles?: Partial<Record<DesignerActionTextPart, DesignerActionTextStyle>>
+  textStyles?: Partial<Record<DesignerActionStylePart, DesignerActionTextStyle>>
 }
 export const designerAppearancePresets = {
   flat: { borderWidth: 1, borderStyle: 'solid', borderRadius: 6, shadowOpacity: 0 },
@@ -83,6 +86,7 @@ export type DesignerDraft = {
   buttonPressEffect?: boolean
   actionBarHeight?: number
   actionBarOffsetY?: number
+  invoiceSummaryInset?: number
   neighborResize?: Partial<DesignerNeighborResize>
   appearance?: DesignerAppearance
   defaults?: { input?: DesignerFieldOverride; label?: DesignerFieldOverride }
@@ -106,7 +110,7 @@ export type DesignerHistoryAction =
   | { type: 'replace', draft: DesignerDraft }
 
 const colorProperties = new Set<DesignerProperty>(['componentPopupBackground', 'componentAddBackground', 'componentAddTextColor', 'backgroundColor', 'textColor', 'labelColor', 'borderColor', 'focusColor', 'focusBackgroundColor', 'focusTextColor', 'focusBorderColor', 'focusLabelColor', 'hoverColor', 'hoverTextColor', 'hoverBorderColor', 'selectedColor', 'disabledColor', 'disabledTextColor', 'disabledBorderColor', 'errorColor', 'gradientStartColor', 'gradientEndColor'])
-export const designerActionProperties: DesignerProperty[] = ['backgroundColor', 'textColor', 'borderColor', 'hoverColor', 'hoverTextColor', 'hoverBorderColor', 'disabledColor', 'disabledTextColor', 'disabledBorderColor', 'width', 'height', 'fontSize', 'fontWeight', 'fontFamily', 'bold', 'italic', 'underline', 'strikeThrough', 'script', 'textAlign', 'lineHeight', ...designerElementAppearanceProperties]
+export const designerActionProperties: DesignerProperty[] = ['backgroundColor', 'textColor', 'borderColor', 'hoverColor', 'hoverTextColor', 'hoverBorderColor', 'disabledColor', 'disabledTextColor', 'disabledBorderColor', 'width', 'height', 'offsetX', 'offsetY', 'fontSize', 'fontWeight', 'fontFamily', 'bold', 'italic', 'underline', 'strikeThrough', 'script', 'textAlign', 'lineHeight', ...designerElementAppearanceProperties]
 const effectRanges: Partial<Record<DesignerProperty, readonly [number, number]>> = { componentPopupFontSize: [8, 40], componentPopupWidth: [80, 1200], componentPopupButtonWidth: [24, 240], componentPopupButtonHeight: [20, 80], componentAddWidth: [20, 120], componentAddHeight: [20, 120], borderWidth: [0, 12], shadowOpacity: [0, 100], shadowOffsetX: [-40, 40], shadowOffsetY: [-40, 40], shadowBlur: [0, 80], shadowSpread: [-20, 40], gradientAngle: [0, 360], paddingX: [0, 40], paddingY: [0, 40] }
 const fontFamilies = new Set(['inherit', 'vazirmatn', 'tahoma', 'segoe', 'arial', 'naskh', 'aptos', 'calibri', 'cambria', 'consolas', 'courier', 'georgia', 'times', 'verdana'])
 const fontWeights = new Set([300, 400, 500, 600, 700])
@@ -140,7 +144,7 @@ function validValue(property: DesignerProperty, value: unknown): value is Design
   if (property === 'fontSize') return typeof value === 'number' && Number.isInteger(value) && value >= 8 && value <= 40
   if (property === 'fontWeight') return typeof value === 'number' && fontWeights.has(value)
   if (property === 'lineHeight') return typeof value === 'number' && Number.isFinite(value) && value >= 0.8 && value <= 3
-  if (property === 'borderRadius') return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
+  if (property.startsWith('borderRadius')) return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
   if (dimensions.has(property)) return typeof value === 'number' && Number.isFinite(value) && value >= (property === 'width' || property === 'height' ? 16 : -10000) && value <= (property === 'width' || property === 'height' ? 20000 : 10000)
   if (property === 'textAlign') return typeof value === 'string' && alignments.has(value)
   if (property === 'verticalTextAlign') return typeof value === 'string' && ['top', 'center', 'bottom'].includes(value)
@@ -188,6 +192,8 @@ export function validateDesignerDraft(value: unknown, formId: string, validField
     if (!/^[a-zA-Z0-9_.-]{1,80}$/.test(id) || !values || typeof values !== 'object' || Array.isArray(values)) continue
     const clean: DesignerActionOverride = {}
     if (typeof values.visible === 'boolean') clean.visible = values.visible
+    if (typeof values.order === 'number' && Number.isInteger(values.order) && values.order >= 0) clean.order = values.order
+    if (values.alignSelf === 'start' || values.alignSelf === 'center' || values.alignSelf === 'end') clean.alignSelf = values.alignSelf
     if (typeof values.code === 'string' && values.code.length <= 32) clean.code = values.code
     for (const locale of ['fa', 'en', 'zh'] as const) {
       if (typeof values.manualLabels?.[locale] === 'boolean') (clean.manualLabels ??= {})[locale] = values.manualLabels[locale]
@@ -200,8 +206,8 @@ export function validateDesignerDraft(value: unknown, formId: string, validField
     }
     if (values.textStyles && typeof values.textStyles === 'object' && !Array.isArray(values.textStyles)) {
       const textStyles: NonNullable<DesignerActionOverride['textStyles']> = {}
-      const styleProperties = ['fontFamily', 'fontSize', 'fontWeight', 'bold', 'italic', 'textAlign', 'lineHeight'] as const
-      for (const part of ['code', 'fa', 'en', 'zh'] as const) {
+      const styleProperties = actionTextStyleProperties
+      for (const part of ['code', 'fa', 'en', 'zh', 'value'] as const) {
         const source = values.textStyles[part]
         if (!source || typeof source !== 'object' || Array.isArray(source)) continue
         const style: DesignerActionTextStyle = {}
@@ -287,6 +293,7 @@ export function validateDesignerDraft(value: unknown, formId: string, validField
   const buttonPressEffect = typeof candidate.buttonPressEffect === 'boolean' ? candidate.buttonPressEffect : undefined
   const actionBarHeight = typeof candidate.actionBarHeight === 'number' && Number.isFinite(candidate.actionBarHeight) && candidate.actionBarHeight >= 48 && candidate.actionBarHeight <= 220 ? Math.round(candidate.actionBarHeight) : undefined
   const actionBarOffsetY = typeof candidate.actionBarOffsetY === 'number' && Number.isFinite(candidate.actionBarOffsetY) && candidate.actionBarOffsetY >= -600 && candidate.actionBarOffsetY <= 600 ? Math.round(candidate.actionBarOffsetY) : undefined
+  const invoiceSummaryInset = typeof candidate.invoiceSummaryInset === 'number' && Number.isFinite(candidate.invoiceSummaryInset) && candidate.invoiceSummaryInset > 0 && candidate.invoiceSummaryInset <= 160 ? Math.round(candidate.invoiceSummaryInset) : undefined
   const flowSlots: NonNullable<DesignerDraft['flowSlots']> = {}
   if (candidate.flowSlots && typeof candidate.flowSlots === 'object' && !Array.isArray(candidate.flowSlots)) {
     for (const id of validFieldIds) {
@@ -294,7 +301,7 @@ export function validateDesignerDraft(value: unknown, formId: string, validField
       if (slot && Number.isFinite(slot.width) && Number.isFinite(slot.height) && slot.width > 0 && slot.width <= 20000 && slot.height > 0 && slot.height <= 20000) flowSlots[id] = { width: slot.width, height: slot.height }
     }
   }
-  return { format: designerDraftFormat, schemaVersion: designerDraftVersion, formId, overrides, ...(Object.keys(flowSlots).length ? { flowSlots } : {}), ...(Object.keys(neighborResize).length?{neighborResize}:{}), ...(filterPopupFontSize !== undefined ? { filterPopupFontSize } : {}), ...(gridSearchPosition ? { gridSearchPosition } : {}), ...(tableHeaderHeight !== undefined ? { tableHeaderHeight } : {}), ...(Object.keys(tableFont).length ? { tableFont } : {}), ...(Object.keys(tableColumns).length ? { tableColumns } : {}), ...(Object.keys(tableHeaders).length ? { tableHeaders } : {}), ...(buttonPressEffect !== undefined ? { buttonPressEffect } : {}), ...(actionBarHeight !== undefined ? { actionBarHeight } : {}), ...(actionBarOffsetY !== undefined ? { actionBarOffsetY } : {}), ...(Object.keys(defaults).length ? { defaults } : {}), ...(Object.keys(actions).length ? { actions } : {}), ...(Object.keys(appearance).length ? { appearance } : {}), ...(canvas && { canvas }), ...(['schema', 'canvas'].includes(candidate.layoutMode ?? '') ? { layoutMode: candidate.layoutMode } : {}), ...(Object.keys(sectionCanvases).length ? { sectionCanvases } : {}), ...(Object.keys(tables).length ? { tables } : {}) }
+  return { format: designerDraftFormat, schemaVersion: designerDraftVersion, formId, overrides, ...(Object.keys(flowSlots).length ? { flowSlots } : {}), ...(Object.keys(neighborResize).length?{neighborResize}:{}), ...(filterPopupFontSize !== undefined ? { filterPopupFontSize } : {}), ...(gridSearchPosition ? { gridSearchPosition } : {}), ...(tableHeaderHeight !== undefined ? { tableHeaderHeight } : {}), ...(Object.keys(tableFont).length ? { tableFont } : {}), ...(Object.keys(tableColumns).length ? { tableColumns } : {}), ...(Object.keys(tableHeaders).length ? { tableHeaders } : {}), ...(buttonPressEffect !== undefined ? { buttonPressEffect } : {}), ...(actionBarHeight !== undefined ? { actionBarHeight } : {}), ...(actionBarOffsetY !== undefined ? { actionBarOffsetY } : {}), ...(invoiceSummaryInset ? { invoiceSummaryInset } : {}), ...(Object.keys(defaults).length ? { defaults } : {}), ...(Object.keys(actions).length ? { actions } : {}), ...(Object.keys(appearance).length ? { appearance } : {}), ...(canvas && { canvas }), ...(['schema', 'canvas'].includes(candidate.layoutMode ?? '') ? { layoutMode: candidate.layoutMode } : {}), ...(Object.keys(sectionCanvases).length ? { sectionCanvases } : {}), ...(Object.keys(tables).length ? { tables } : {}) }
 }
 
 export function setDesignerActionBarHeight(draft: DesignerDraft, value: number | undefined): DesignerDraft {
@@ -508,7 +515,7 @@ export function applyDesignerActionTranslations(draft: DesignerDraft, id: string
 }
 
 const actionTextStyleProperties = ['fontFamily', 'fontSize', 'fontWeight', 'bold', 'italic', 'underline', 'strikeThrough', 'script', 'textColor', 'textAlign', 'lineHeight'] as const
-export function setDesignerActionTextProperty(draft: DesignerDraft, actionIds: readonly string[], part: DesignerActionTextPart, property: DesignerProperty, value: unknown): DesignerDraft {
+export function setDesignerActionTextProperty(draft: DesignerDraft, actionIds: readonly string[], part: DesignerActionStylePart, property: DesignerProperty, value: unknown): DesignerDraft {
   if (!actionTextStyleProperties.includes(property as typeof actionTextStyleProperties[number]) || !validValue(property, value)) return draft
   const actions = { ...draft.actions }
   for (const id of actionIds) {
@@ -534,7 +541,7 @@ export function designerActionLabel(draft: DesignerDraft, action: Pick<BaseFormA
   return draft.actions?.[action.id]?.labels?.[language] ?? action.label[language]
 }
 
-export function designerActionTextStyle(draft: DesignerDraft, actionId: string, part: DesignerActionTextPart): Record<string, string | number> {
+export function designerActionTextStyle(draft: DesignerDraft, actionId: string, part: DesignerActionStylePart): Record<string, string | number> {
   const values = draft.actions?.[actionId]?.textStyles?.[part] ?? {}
   const style: Record<string, string | number> = {}
   if (values.fontFamily && values.fontFamily !== 'inherit') style.fontFamily = safeFonts[String(values.fontFamily)]
@@ -558,6 +565,34 @@ export function designerActionVisible(draft: DesignerDraft, action: Pick<BaseFor
 export function setDesignerActionVisibility(draft: DesignerDraft, action: Pick<BaseFormAction, 'id' | 'required'>, visible: boolean): DesignerDraft {
   if (typeof visible !== 'boolean' || action.required || !/^[a-zA-Z0-9_.-]{1,80}$/.test(action.id) || designerActionVisible(draft, action) === visible) return draft
   return { ...draft, actions: { ...draft.actions, [action.id]: { ...draft.actions?.[action.id], visible } } }
+}
+
+export function orderedDesignerActions<T extends Pick<BaseFormAction, 'id'>>(draft: DesignerDraft | undefined, actions: readonly T[]): T[] {
+  return actions.map((action, index) => ({ action, index, order: draft?.actions?.[action.id]?.order ?? index }))
+    .sort((a, b) => a.order - b.order || a.index - b.index).map(({ action }) => action)
+}
+
+export function reorderDesignerActions(order: readonly string[], selected: readonly string[], anchor: string, after: boolean): readonly string[] {
+  const selectedIds = new Set(selected)
+  const remaining = order.filter(id => !selectedIds.has(id))
+  const index = remaining.indexOf(anchor)
+  if (index < 0) return order
+  remaining.splice(index + Number(after), 0, ...order.filter(id => selectedIds.has(id)))
+  return remaining.every((id, i) => id === order[i]) ? order : remaining
+}
+
+export function setDesignerActionOrder(draft: DesignerDraft, order: readonly string[]): DesignerDraft {
+  const actions = { ...draft.actions }
+  order.forEach((id, index) => {
+    if (/^[a-zA-Z0-9_.-]{1,80}$/.test(id)) actions[id] = { ...actions[id], order: index }
+  })
+  return { ...draft, actions }
+}
+
+export function alignDesignerActions(draft: DesignerDraft, ids: readonly string[], alignSelf: NonNullable<DesignerActionOverride['alignSelf']>): DesignerDraft {
+  const actions = { ...draft.actions }
+  for (const id of ids) if (/^[a-zA-Z0-9_.-]{1,80}$/.test(id)) actions[id] = { ...actions[id], alignSelf }
+  return { ...draft, actions }
 }
 
 export function designerShortcutAction(draft: DesignerDraft, actions: readonly BaseFormAction[], key: string): BaseFormAction | undefined {
@@ -933,6 +968,8 @@ export function designerStyleForField(draft: DesignerDraft, fieldId: string): Re
     for (const [property, variable] of [['borderWidth', '--lab-border-width'], ['borderRadius', '--lab-radius'], ['paddingX', '--lab-padding-x'], ['paddingY', '--lab-padding-y']] as const) {
       if (effects[property] !== undefined) style[variable] = `${effects[property]}px`
     }
+    const corners=[effects.borderRadiusTopLeft,effects.borderRadiusTopRight,effects.borderRadiusBottomRight,effects.borderRadiusBottomLeft]
+    if(corners.some(radius=>radius!==undefined))style['--lab-radius']=corners.map(radius=>(radius??effects.borderRadius??7)+'px').join(' ')
     if (effects.borderStyle !== undefined) style['--lab-border-style'] = String(effects.borderStyle)
     const shadow = Number(effects.shadowOpacity ?? 0) > 0 ? `${effects.shadowInset ? 'inset ' : ''}${effects.shadowOffsetX ?? 0}px ${effects.shadowOffsetY ?? 2}px ${effects.shadowBlur ?? 6}px ${effects.shadowSpread ?? 0}px rgb(0 0 0 / ${effects.shadowOpacity}%)` : 'none'
     style['--lab-shadow'] = values.appearancePreset === 'raised' ? `inset 1px 1px 0 #ffffff80, inset -1px -1px 0 #00000030${shadow === 'none' ? '' : `, ${shadow}`}` : shadow
@@ -953,6 +990,8 @@ export function designerStyleForPart(draft: DesignerDraft, fieldId: string, part
 export function designerActionStyle(draft: DesignerDraft, actionId: string): Record<string, string | number> {
   const style = designerStyleForField({ ...draft, overrides: { [actionId]: draft.actions?.[actionId] ?? {} } }, actionId)
   const actionVariables: Record<string, string> = { '--lab-bg': '--lab-action-bg', '--lab-text': '--lab-action-text', '--lab-border': '--lab-action-border', '--lab-hover': '--lab-action-hover-bg', '--lab-hover-text': '--lab-action-hover-text', '--lab-hover-border': '--lab-action-hover-border', '--lab-disabled': '--lab-action-disabled-bg', '--lab-disabled-text': '--lab-action-disabled-text', '--lab-disabled-border': '--lab-action-disabled-border' }
+  const alignment = draft.actions?.[actionId]?.alignSelf
+  if (alignment) style['--lab-action-align'] = alignment
   return Object.fromEntries(Object.entries(style).map(([key, value]) => [actionVariables[key] ?? key, value]))
 }
 
@@ -1692,33 +1731,101 @@ export function resizeCanvasInputs(canvas: DesignerCanvas, ids: readonly string[
 export const designerResizeHandles = ['left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
 export type DesignerResizeHandle = typeof designerResizeHandles[number]
 export type DesignerNeighborResize = { horizontal:boolean; vertical:boolean }
-export const laboratoryResizeContract = { axes:['horizontal','vertical'], minimumWidth:48, minimumHeight:24, preserveGap:true, preserveOuterSpan:true, persistentRowCentering:true, preserveOppositeEdge:true, atomicUndo:true, automaticLayoutLocksManualGeometry:false, manualHorizontalBounds:'visible-editor-half-centimeter-inset', preserveUnselectedGeometry:true, selectedRowSizing:"arithmetic-mean", selectedRowSpacing:"mean-input-edge-gaps", partialSelectionSmartLayout:true, neighborCompensationDefault:false, neighborCompensationRequiresExplicitChoice:true, missingNeighborResize:"independent-within-editor-bounds" } as const
+export const laboratoryResizeContract = { axes:['horizontal','vertical'], minimumWidth:48, minimumHeight:24, preserveGap:true, preserveOuterSpan:true, persistentRowCentering:true, preserveOppositeEdge:true, atomicUndo:true, automaticLayoutLocksManualGeometry:false, manualHorizontalBounds:'visible-editor-half-centimeter-inset', preserveUnselectedGeometry:true, selectedRowSizing:"arithmetic-mean", selectedRowSpacing:"mean-input-edge-gaps", partialSelectionSmartLayout:true, neighborCompensationDefault:false, neighborCompensationRequiresExplicitChoice:true, missingNeighborResize:"independent-within-editor-bounds", dropAlignment:{ sizeTolerance:0.25, maximumAlignmentDistance:16, axes:['row','column'], scope:'nearest-stationary-peer', preservesManualPlacement:true, atomicUndo:true } } as const
+
+/** Set the input-edge gaps along each existing row or column. */
+function spaceDesignerInputLanes(canvas: DesignerCanvas, targets: readonly string[], horizontal: boolean, gap: number, referenceId?: string): DesignerCanvas {
+  const position = horizontal ? 'left' : 'top'
+  const size = horizontal ? 'width' : 'height'
+  const cross = horizontal ? 'top' : 'left'
+  const crossSize = horizontal ? 'height' : 'width'
+  const members = referenceId && canvas.fields[referenceId] && !targets.includes(referenceId)
+    ? [...targets, referenceId] : [...targets]
+  const input = (id: string) => canvas.fields[id].input
+  const lanes: { ids: string[]; end: number }[] = []
+  for (const id of members.sort((a, b) => input(a)[cross] - input(b)[cross])) {
+    const rect = input(id)
+    const end = rect[cross] + rect[crossSize]
+    const lane = lanes.at(-1)
+    if (lane && rect[cross] < lane.end - 0.5) {
+      lane.ids.push(id)
+      lane.end = Math.min(lane.end, end)
+    } else {
+      lanes.push({ ids: [id], end })
+    }
+  }
+  const fields = { ...canvas.fields }
+  for (const { ids } of lanes) {
+    ids.sort((a, b) => input(a)[position] - input(b)[position])
+    const anchor = Math.max(0, referenceId ? ids.indexOf(referenceId) : 0)
+    const fixed = input(ids[anchor])
+    let cursor = fixed[position] + fixed[size] + gap
+    for (const id of ids.slice(anchor + 1)) {
+      const delta = cursor - input(id)[position]
+      fields[id] = translateCanvasField(fields[id], horizontal ? delta : 0, horizontal ? 0 : delta)
+      cursor += input(id)[size] + gap
+    }
+    cursor = fixed[position] - gap
+    for (const id of ids.slice(0, anchor).reverse()) {
+      cursor -= input(id)[size]
+      const delta = cursor - input(id)[position]
+      fields[id] = translateCanvasField(fields[id], horizontal ? delta : 0, horizontal ? 0 : delta)
+      cursor -= gap
+    }
+  }
+  return { ...canvas, fields }
+}
 
 /** Shared layout calculation for canvas fields and measured component surfaces.
  * Persistence (Canvas rectangles versus flow offsets) is an adapter concern. */
 export function layoutDesignerCanvasSelection(canvas: DesignerCanvas, ids: readonly string[], options: {
   operation: DesignerLayoutOperation; orientation: DesignerLayoutOrientation; gap: number; rtl: boolean;
-  referenceId?: string; width?: number; height?: number; verticalGap?: number; wrapWidth?: number
+  referenceId?: string; pinnedReferenceId?: string; width?: number; height?: number; verticalGap?: number; wrapWidth?: number; alignWidthLeft?: boolean
 }, deferValidation = false): { canvas: DesignerCanvas; blockedBy?: string } {
   const targets = [...new Set(ids)].filter(id => Boolean(canvas.fields[id]))
-  if (targets.length < 2) return { canvas }
-  const measured = targets.map(id => {
+  if (!Number.isFinite(options.gap) || targets.length < (options.pinnedReferenceId ? 1 : 2)) return { canvas }
+  if (options.operation === 'equalSpacing') {
+    const gap = Math.max(0, Math.min(300, options.gap))
+    const desired = spaceDesignerInputLanes(canvas, targets, options.orientation === 'horizontal', gap, options.pinnedReferenceId)
+    const blockedBy = deferValidation ? undefined : validateCanvasArrangement(canvas, desired, targets, [], 0, true, true)
+    return blockedBy ? { canvas, blockedBy } : { canvas: desired }
+  }
+  const sizingIds = targets.length === 1 && options.pinnedReferenceId && canvas.fields[options.pinnedReferenceId] && !targets.includes(options.pinnedReferenceId)
+    ? [...targets, options.pinnedReferenceId] : targets
+  const measured = sizingIds.map(id => {
     const field = canvas.fields[id], rect = fieldGroupRect(field)
     return { id, ...rect, right: rightOf(rect), bottom: bottomOf(rect), inputWidth: field.input.width, inputHeight: field.input.height, labelWidth: field.label.width, labelHeight: field.label.height }
   })
   const draft = { overrides: {} } as DesignerDraft
-  const changed = layoutDesignerFields(draft, measured, options, targets)
+  const reference=options.referenceId ? canvas.fields[options.referenceId]?.input : undefined
+  const changed = layoutDesignerFields(draft, measured, {
+    ...options, width:options.width??reference?.width, height:options.height??reference?.height
+  }, sizingIds)
   const fields = { ...canvas.fields }
   for (const id of targets) {
+    if (id === options.pinnedReferenceId && (options.operation === 'equalSize' || options.operation === 'equalWidth' || options.operation === 'equalHeight')) continue
     const values = changed.overrides[id + '::input'] ?? {}
     const original = fields[id]
     const input = { ...original.input, width: Number(values.width ?? original.input.width), height: Number(values.height ?? original.input.height) }
-    if (options.rtl && ['equalWidth', 'equalSize'].includes(options.operation)) input.left += original.input.width - input.width
+    if (options.alignWidthLeft && reference) input.left = reference.left
+    else if (input.width !== original.input.width) {
+      const pinned = options.pinnedReferenceId ? canvas.fields[options.pinnedReferenceId]?.input : undefined
+      const keepRight = pinned
+        ? Math.abs(rightOf(original.input) - rightOf(pinned)) < Math.abs(original.input.left - pinned.left) - epsilon
+        : options.rtl
+      const rightAnchoredLeft = rightOf(original.input) - input.width
+      // Resize toward the open side of the panel when the reading edge cannot
+      // stay fixed. A vertical group flush on the left keeps its shared edge.
+      if (keepRight ? rightAnchoredLeft >= Math.min(0, original.input.left) - epsilon
+        : rightOf(input) > Math.max(canvas.width, rightOf(original.input)) + epsilon && rightAnchoredLeft >= -epsilon) {
+        input.left = rightAnchoredLeft
+      }
+    }
     fields[id] = translateCanvasField(followInputResize(original, input), Number(values.offsetX ?? 0), Number(values.offsetY ?? 0))
   }
   const height = options.operation === 'arrange' ? Math.max(canvas.height, ...Object.values(fields).map(field => bottomOf(fieldGroupRect(field)) + 12)) : canvas.height
   const proposed = { ...canvas, fields, height }
-  const blockedBy = deferValidation ? undefined : height > 20000 ? 'container' : validateCanvasArrangement(canvas, proposed, targets, [], Math.min(8, options.gap, options.verticalGap ?? options.gap), true)
+  const blockedBy = deferValidation ? undefined : height > 20000 ? 'container' : validateCanvasArrangement(canvas, proposed, targets, [], options.operation === 'arrange' ? Math.min(8, options.gap, options.verticalGap ?? options.gap) : 0, true, options.operation !== 'arrange')
   return blockedBy ? { canvas, blockedBy } : { canvas: proposed }
 }
 
@@ -1727,20 +1834,31 @@ export function layoutDesignerCanvasSelection(canvas: DesignerCanvas, ids: reado
 export function levelDesignerInputRow(canvas: DesignerCanvas, ids: readonly string[], rtl: boolean, centerWidth?: number): { canvas: DesignerCanvas; blockedBy?: string } {
   const targets = [...new Set(ids)].filter(id => Boolean(canvas.fields[id]))
   if (targets.length < 2) return { canvas }
-  const boxes = targets.map(id => canvas.fields[id].input).sort((a, b) => a.left - b.left)
-  const gap = Math.max(0, mean(boxes.slice(1).map((rect, i) => rect.left - rightOf(boxes[i]))))
+  const inputs = targets.map(id => canvas.fields[id].input)
+  const byTop = [...inputs].sort((a, b) => a.top - b.top)
+  const sharedWidth = Math.min(...inputs.map(rightOf)) - Math.max(...inputs.map(rect => rect.left))
+  // Stacked fields with a shared column stay stacked, even in an RTL panel.
+  const vertical = sharedWidth >= Math.min(...inputs.map(rect => rect.width)) / 2
+    && byTop.slice(1).every((rect, i) => rect.top >= bottomOf(byTop[i]) - epsilon)
+  const axis = vertical ? 'top' : 'left'
+  const crossAxis = vertical ? 'left' : 'top'
+  const end = vertical ? bottomOf : rightOf
+  const ordered = [...targets].sort((a, b) => canvas.fields[a].input[axis] - canvas.fields[b].input[axis])
+  const boxes = ordered.map(id => canvas.fields[id].input)
+  const gap = Math.max(0, mean(boxes.slice(1).map((rect, i) => rect[axis] - end(boxes[i]))))
   const width = mean(boxes.map(rect => rect.width)), height = mean(boxes.map(rect => rect.height))
-  const ordered = [...targets].sort((a,b)=>canvas.fields[a].input.left-canvas.fields[b].input.left)
-  const span = width * ordered.length + gap * (ordered.length - 1)
-  const left = centerWidth === undefined ? (boxes[0].left + rightOf(boxes[boxes.length-1]) - span) / 2 : (centerWidth-span)/2
-  const top = mean(boxes.map(rect => rect.top))
+  const size = vertical ? height : width
+  const span = size * ordered.length + gap * (ordered.length - 1)
+  const start = vertical || centerWidth === undefined
+    ? (boxes[0][axis] + end(boxes[boxes.length - 1]) - span) / 2 : (centerWidth - span) / 2
+  const cross = mean(boxes.map(rect => rect[crossAxis]))
   const fields = {...canvas.fields}
-  for (const [index,id] of ordered.entries()) {
+  for (const [index, id] of ordered.entries()) {
     const original = canvas.fields[id]
-    fields[id] = followInputResize(original,{...original.input,left:left+index*(width+gap),top,width,height})
+    fields[id] = followInputResize(original, { ...original.input, [axis]: start + index * (size + gap), [crossAxis]: cross, width, height })
   }
   const proposed = {...canvas,fields}
-  const blockedBy = validateCanvasArrangement(canvas, proposed, targets, [], Math.min(8, gap), true)
+  const blockedBy = validateCanvasArrangement(canvas, proposed, targets, [], vertical ? 0 : Math.min(8, gap), true, vertical)
   return blockedBy ? { canvas, blockedBy } : { canvas: proposed }
 }
 
@@ -1828,6 +1946,85 @@ export function resizeCanvasHandle(canvas: DesignerCanvas, ids: readonly string[
   }) ? canvas : next
 }
 
+export function attachCanvasLabelAboveInput(field:DesignerCanvasField, gap = 4):DesignerCanvasField {
+  const {input,label}=field
+  return {...field,label:{...label,left:input.left,top:input.top-label.height-gap,width:input.width}}
+}
+
+export function resizeCanvasProportionalInput(canvas:DesignerCanvas,id:string,handle:DesignerResizeHandle,dx:number,dy:number,aspect:number,bounds:DesignerRect):DesignerCanvas {
+  const field=canvas.fields[id]
+  if (!field) return canvas
+  const before=field.input
+  const fromLeft=handle.includes('left'),fromTop=handle.includes('top')
+  const horizontal=(fromLeft?-dx:handle.includes('right')?dx:0)
+  const vertical=(fromTop?-dy:handle.includes('bottom')?dy:0)*aspect
+  const delta=Math.abs(horizontal)>=Math.abs(vertical)?horizontal:vertical
+  if (!delta) return canvas
+  const width=Math.max(Math.min(before.width,48),before.width+delta)
+  const peers=canvasObstacles(canvas).filter(rect=>rect.id.split('::')[0]!==id&&!rect.id.endsWith('::select'))
+  const fit=(size:number)=>{
+    const height=size/aspect
+    const input={left:fromLeft?rightOf(before)-size:before.left,top:fromTop?bottomOf(before)-height:before.top,width:size,height}
+    const {label}=attachCanvasLabelAboveInput({...field,input})
+    return input.left>=bounds.left && label.top>=Math.min(bounds.top,field.label.top) && rightOf(input)<=rightOf(bounds) && bottomOf(input)<=bottomOf(bounds)
+      && !peers.some(peer=>rectanglesCollide(input,peer,designerSafetyGap))?input:null
+  }
+  let input=fit(width)
+  if (!input && width>before.width) {
+    let low=before.width, high=width
+    for (let step=0;step<14;step++) {
+      const middle=(low+high)/2
+      if (fit(middle)) low=middle
+      else high=middle
+    }
+    if (low-before.width>.05) input=fit(low)
+  }
+  return input?{...canvas,preserveHorizontalBounds:true,fields:{...canvas.fields,[id]:attachCanvasLabelAboveInput(followInputResize(field,input))}}:canvas
+}
+
+/** On a local drop, match one stationary peer without rearranging the panel. */
+export function snapDroppedCanvasInput(canvas: DesignerCanvas, id: string, initial: DesignerRect, excluded: readonly string[] = []): DesignerCanvas {
+  const skipped = new Set([...(canvas.alignmentExceptionFieldIds ?? []), ...excluded])
+  const field = canvas.fields[id]
+  if (!field || skipped.has(id)) return canvas
+  const input = field.input
+  if (Math.abs(input.left - initial.left) <= epsilon && Math.abs(input.top - initial.top) <= epsilon) return canvas
+  const { sizeTolerance, maximumAlignmentDistance } = laboratoryResizeContract.dropAlignment
+  const separation = (a: number, aEnd: number, b: number, bEnd: number) => Math.max(a - bEnd, b - aEnd)
+  const candidates: { input: DesignerRect; distance: number }[] = []
+  for (const [peerId, { input: peer }] of Object.entries(canvas.fields)) {
+    if (peerId === id || skipped.has(peerId)
+      || Math.abs(input.width - peer.width) > peer.width * sizeTolerance
+      || Math.abs(input.height - peer.height) > peer.height * sizeTolerance) continue
+    const size = { width: peer.width, height: peer.height }
+    const rowGap = separation(input.left, rightOf(input), peer.left, rightOf(peer))
+    const rowOffset = Math.abs(input.top - peer.top)
+    if (rowGap >= 0 && rowGap <= 96 && rowOffset <= maximumAlignmentDistance
+      && (rowOffset <= epsilon || Math.abs(initial.top - peer.top) > epsilon)) {
+      candidates.push({ input: { ...input, ...size, top: peer.top }, distance: rowGap + rowOffset })
+    }
+    const columnGap = separation(input.top, bottomOf(input), peer.top, bottomOf(peer))
+    const columnOffset = Math.min(Math.abs(input.left - peer.left), Math.abs(rightOf(input) - rightOf(peer)))
+    const initialColumnOffset = Math.min(Math.abs(initial.left - peer.left), Math.abs(rightOf(initial) - rightOf(peer)))
+    if (columnGap >= 0 && columnGap <= 64 && columnOffset <= maximumAlignmentDistance
+      && (columnOffset <= epsilon || initialColumnOffset > epsilon)) {
+      candidates.push({ input: { ...input, ...size, left: peer.left }, distance: columnGap + columnOffset })
+    }
+  }
+  const dominantAxis = Math.abs(input.left - initial.left) >= Math.abs(input.top - initial.top) ? 'left' : 'top'
+  const returnsToStart = (candidate: DesignerRect) =>
+    Math.abs(input[dominantAxis] - initial[dominantAxis]) > epsilon
+    && Math.abs(candidate[dominantAxis] - initial[dominantAxis]) <= epsilon
+  for (const candidate of candidates.sort((a, b) => a.distance - b.distance)) {
+    if (returnsToStart(candidate.input)) continue
+    const snapped = followInputResize(field, candidate.input)
+    if (snapped === field) return canvas
+    const proposed = { ...canvas, fields: { ...canvas.fields, [id]: snapped }, preserveHorizontalBounds: true }
+    if (!validateCanvasArrangement(canvas, proposed, [id], [], 0, true, true)) return proposed
+  }
+  return canvas
+}
+
 /** Snap only the edges the user resized to nearby stationary field edges. */
 export function snapResizedCanvasInputsToPeers(canvas: DesignerCanvas, ids: readonly string[], handle: DesignerResizeHandle, preserve?: Partial<DesignerNeighborResize>,bounds?:DesignerRect): DesignerCanvas {
   const targets = new Set(ids.filter(id => Boolean(canvas.fields[id])))
@@ -1893,28 +2090,66 @@ export function moveCanvasFields(canvas: DesignerCanvas, ids: readonly string[],
   minX = Math.min(0, minX)
   maxX = Math.max(0, maxX)
   const boundedX = dx === 0 || maxX < minX ? 0 : Math.max(minX, Math.min(maxX, dx))
-  const boundedY = Math.max(Math.min(0, -Math.min(...parts.map(p => p.top))), Math.min(Math.max(0, canvas.height - Math.max(...parts.map(bottomOf))), dy))
+  const bottom = Math.max(...parts.map(bottomOf))
+  const boundedY = Math.max(Math.min(0, -Math.min(...parts.map(p => p.top))), Math.min(Math.max(0, available.height - bottom), dy))
   const fields = { ...canvas.fields }
   for (const id of ids) if (fields[id]) fields[id] = translateCanvasField(fields[id], boundedX, boundedY)
-  return { ...canvas, fields, preserveHorizontalBounds: true }
+  return { ...canvas, height: boundedY > 0 ? Math.max(canvas.height, bottom + boundedY) : canvas.height, fields, preserveHorizontalBounds: true }
 }
 
-export function validateCanvasArrangement(initial: DesignerCanvas, proposed: DesignerCanvas, movedIds: readonly string[], extra: readonly DesignerObstacle[] = [], gap = designerSafetyGap, ignoreSelectionControls = false): string | undefined {
+export function validateCanvasArrangement(initial: DesignerCanvas, proposed: DesignerCanvas, movedIds: readonly string[], extra: readonly DesignerObstacle[] = [], gap = designerSafetyGap, ignoreSelectionControls = false, preserveExistingConflicts = false): string | undefined {
   const moved = new Set(movedIds)
   const before = new Map(canvasObstacles(initial).map(rect => [rect.id, rect]))
   const all = [...canvasObstacles(proposed), ...extra].filter(rect => !ignoreSelectionControls || !rect.id.endsWith('::select'))
+  const overlap = (a: DesignerRect, b: DesignerRect) => Math.max(0, Math.min(rightOf(a), rightOf(b)) - Math.max(a.left, b.left)) * Math.max(0, Math.min(bottomOf(a), bottomOf(b)) - Math.max(a.top, b.top))
   for (const rect of all) {
     const id = rect.id.split('::')[0]
     if (!moved.has(id)) continue
     const old = before.get(rect.id)
     if (old && JSON.stringify(rect) === JSON.stringify(old)) continue
-    if (rect.left < -epsilon || rect.top < -epsilon || rightOf(rect) > proposed.width + epsilon || bottomOf(rect) > proposed.height + epsilon) return 'container'
+    const prior = preserveExistingConflicts ? old : undefined
+    if (rect.left < Math.min(0, prior?.left ?? 0) - epsilon || rect.top < Math.min(0, prior?.top ?? 0) - epsilon || rightOf(rect) > Math.max(proposed.width, prior ? rightOf(prior) : 0) + epsilon || bottomOf(rect) > Math.max(proposed.height, prior ? bottomOf(prior) : 0) + epsilon) return 'container'
     for (const other of all) {
-      if (other.id.split('::')[0] === id) continue
-      if (rectanglesCollide(rect, other, gap)) return other.id.split('::')[0]
+      if (other.id.split('::')[0] === id || !rectanglesCollide(rect, other, gap)) continue
+      const previousPeer = before.get(other.id)
+      if (prior && previousPeer && rectanglesCollide(prior, previousPeer, 0) && overlap(rect, other) <= overlap(prior, previousPeer) + epsilon) continue
+      return other.id.split('::')[0]
     }
   }
   return undefined
+}
+
+/** Align a physical edge or center while preserving field size and the other axis. */
+export function alignCanvasFieldEdges(canvas: DesignerCanvas, selected: readonly string[], referenceId: string, edge: DesignerAlignment, guide?: number, fixedReference = false): { canvas: DesignerCanvas; blockedBy?: string } {
+  const ids = [...new Set(selected)].filter(id => canvas.fields[id])
+  const fixed = fixedReference ? canvas.fields[referenceId]?.input : undefined
+  if (ids.length < (guide === undefined && !fixed ? 2 : 1)) return { canvas }
+  const movesVertically = edge === 'top' || edge === 'verticalCenter' || edge === 'bottom'
+  const position = movesVertically ? 'top' : 'left'
+  const size = movesVertically ? 'height' : 'width'
+  const fraction = edge === 'bottom' || edge === 'right' ? 1 : edge === 'verticalCenter' || edge === 'horizontalCenter' ? .5 : 0
+  const reference = fixed ?? canvas.fields[ids.includes(referenceId) ? referenceId : ids[0]].input
+  const earliest = Math.max(...ids.map(id => {
+    const { input, label } = canvas.fields[id]
+    return input[position] + input[size] * fraction - Math.min(input[position], label[position])
+  }))
+  const anchor = reference[position] + reference[size] * fraction
+  const locked = guide ?? (fixed ? anchor : undefined)
+  if (locked !== undefined && (!Number.isFinite(locked) || locked < earliest - epsilon)) return { canvas, blockedBy: 'container' }
+  const line = locked ?? Math.max(earliest, anchor)
+  const fields = { ...canvas.fields }
+  let extent = canvas[size]
+  for (const id of ids) {
+    const field = fields[id]
+    const delta = line - field.input[position] - field.input[size] * fraction
+    if (Math.abs(delta) < 0.0001) continue
+    const moved = translateCanvasField(field, movesVertically ? 0 : delta, movesVertically ? delta : 0)
+    fields[id] = moved
+    extent = Math.max(extent, moved.input[position] + moved.input[size], moved.label[position] + moved.label[size])
+  }
+  return ids.some(id => fields[id] !== canvas.fields[id])
+    ? { canvas: { ...canvas, fields, [size]: extent, ...(!movesVertically ? {preserveHorizontalBounds:true} : {}) } }
+    : { canvas }
 }
 
 export function alignCanvasFields(canvas: DesignerCanvas, selected: readonly string[], referenceId: string, direction: DesignerAlignment, extra: readonly DesignerObstacle[] = [], gap = designerSafetyGap): { canvas: DesignerCanvas; blockedBy?: string } {

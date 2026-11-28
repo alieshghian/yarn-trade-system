@@ -1,9 +1,27 @@
-.form-document-composition:has(.invoice-details-tabs){position:relative}
+.form-document-grid:has(>.invoice-details-overlay){position:relative}
 .invoice-details-tabs{flex:0 0 auto;min-width:0}
-.invoice-details-tabbar{display:flex;flex-wrap:nowrap;gap:6px;padding:5px;background:var(--surface,#fbfefd);border:1px solid #c9dddb;border-radius:10px}
-.invoice-details-tabbar [role=tab]{flex:1;min-width:0;white-space:nowrap;padding:7px 10px;border:1px solid transparent;border-radius:7px;background:transparent;color:#102d2b;font:inherit;cursor:pointer}
-.invoice-details-tabbar [aria-selected=true]{background:#e4f3ed;border-color:#b9ced5;color:#006b47;font-weight:700}
-.invoice-details-overlay{position:absolute;inset:8px 8px calc(var(--lab-action-bar-height,58px) + 80px);z-index:40;display:flex;flex-direction:column;min-height:0;max-height:calc(100% - 68px);border:1px solid #b9ced5;border-radius:12px;background:#fff;box-shadow:0 8px 28px #102d2b2b;overflow:hidden}
+.invoice-details-tabbar{display:flex;flex-wrap:nowrap;gap:6px;padding:5px;background:var(--surface,#fbfefd);border:1px solid #c9dddb;border-radius:10px;overflow-x:auto}
+.invoice-detail-tab{position:relative;display:flex;flex:1 0 max-content;min-inline-size:0}
+.invoice-detail-tab[style*="--lab-width:"]{flex:0 0 auto}
+.invoice-details-tabbar [role=tab],.invoice-attachment-button{
+  position:relative;box-sizing:border-box;inline-size:var(--lab-width,100%);block-size:var(--lab-height,auto);min-inline-size:0;
+  padding:var(--lab-padding-y,7px) var(--lab-padding-x,10px);border:var(--lab-border-width,1px) var(--lab-border-style,solid) var(--lab-action-border,#bdd3ce);
+  border-radius:var(--lab-radius,7px);color:var(--lab-action-text,#102d2b);background-color:var(--lab-effect-bg,var(--lab-action-bg,#f7fbf9));
+  --lab-effect-base-bg:var(--lab-action-bg,#f7fbf9);
+  background-image:var(--lab-gradient,none);box-shadow:var(--lab-shadow,none);
+  font-family:var(--lab-font,inherit);font-size:var(--lab-font-size,inherit);font-weight:var(--lab-bold,var(--lab-font-weight,inherit));font-style:var(--lab-font-style,normal);
+  line-height:var(--lab-line-height,normal);text-align:var(--lab-text-align,center);text-decoration-line:var(--lab-text-decoration,none);text-decoration-style:var(--lab-text-decoration-style,solid);
+  white-space:normal;overflow-wrap:anywhere;cursor:pointer;
+}
+.invoice-details-tabbar [role=tab][aria-selected=true]{
+  background-color:var(--lab-effect-bg,var(--lab-action-bg,#dcefe7));border-color:var(--lab-action-border,#569889);
+  color:var(--lab-action-text,#145a4d);font-weight:var(--lab-bold,var(--lab-font-weight,700));
+}
+.invoice-details-tabbar [role=tab][aria-selected=true]::after{
+  content:"";position:absolute;inset-inline:9px;inset-block-end:2px;block-size:3px;
+  border-radius:2px;background:var(--lab-action-border,#347e70);pointer-events:none;
+}
+.invoice-details-overlay{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;min-height:0;border:1px solid #b9ced5;border-radius:12px;background:#fff;box-shadow:0 8px 28px #102d2b2b;overflow:hidden}
 .invoice-details-overlay>header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;padding:9px 12px;border-bottom:1px solid #c9dddb;background:#eff9f4;color:#102d2b}
 .invoice-details-overlay>header button{padding:5px 12px;border:1px solid #b9ced5;border-radius:6px;background:#fff;color:#005a3a;cursor:pointer;font:inherit}
 .invoice-details-content{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px}
@@ -11,3 +29,30 @@
 .invoice-container-details{display:grid;gap:10px;color:#102d2b}
 .invoice-container-details fieldset{margin:0;padding:6px;min-width:0}
 .invoice-container-details select,.invoice-container-details input{max-width:100%;border:1px solid #b9ced5;border-radius:6px;padding:5px;background:#fff}
+
+.invoice-details-tabbar [role=tab]:hover,.invoice-attachment-button:hover{border-color:var(--lab-action-hover-border,var(--lab-action-border,#569889));color:var(--lab-action-hover-text,var(--lab-action-text,#145a4d));background-color:var(--lab-action-hover-bg,var(--lab-effect-bg,var(--lab-action-bg,#edf8f3)))}
+.invoice-details-tabbar [role=tab]:focus-visible{outline:2px solid #347e70;outline-offset:-3px}
+
+.invoice-attachment-actions{display:flex;flex-direction:column;inline-size:100%}
+.laboratory-form-grid.has-fixed-geometry .invoice-attachment-actions{block-size:100%}
+.invoice-attachment-actions>.attachment-open-button{cursor:pointer;pointer-events:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.laboratory-form-grid.has-fixed-geometry .invoice-attachment-actions>.attachment-open-button{block-size:100%;min-block-size:0}
+.invoice-attachment-list{padding-inline-start:20px;max-block-size:40vh;overflow:auto}
+.invoice-attachment-list li{margin-block:4px}
+.invoice-attachment-list button{max-inline-size:100%;border:0;background:none;color:var(--accent,#187267);padding:1px 3px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:underline}
+.invoice-attachment-list button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.attachment-viewer{display:flex;flex-direction:column;gap:12px}
+.attachment-viewer .attachment-download{align-self:flex-start}
+.attachment-manager .attachment-add-button{inline-size:auto;align-self:flex-start}
+.attachment-manager .invoice-attachment-list{margin:0;max-block-size:10rem}
+.attachment-manager .invoice-attachment-list button[aria-pressed="true"]{font-weight:600;background:#e6f4ee;border-radius:4px}
+.attachment-viewer h3{margin:0;overflow-wrap:anywhere}
+.attachment-preview-image{display:block;max-inline-size:100%;max-block-size:66vh;object-fit:contain;align-self:center}
+.attachment-preview-pdf{inline-size:100%;block-size:66vh}
+.attachment-preview-text{margin:0;max-block-size:66vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.invoice-attachment-button:disabled{background-color:var(--lab-action-disabled-bg,var(--lab-action-bg,#f7fbf9));border-color:var(--lab-action-disabled-border,var(--lab-action-border,#bdd3ce));color:var(--lab-action-disabled-text,var(--lab-action-text,#60746e));cursor:default}
+
+.invoice-attachment-actions .invoice-attachment-button{pointer-events:auto}
+
+.form-laboratory-page:not([data-operational-preview]) [data-attachment-design] .attachment-open-button{pointer-events:none}

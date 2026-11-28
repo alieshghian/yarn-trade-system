@@ -1,5 +1,8 @@
 import {numericFieldInputProps,numericFieldError} from './numericField'
-import { InvoiceDetailsTabs, InvoiceContainerDetails } from './InvoiceDetailsTabs'
+import type { PrintedField } from './printTabularDocument'
+import { invoiceAttachmentsComponentId } from './documentAttachmentContract'
+import { invoiceNumericColumns } from './invoiceItemGroups'
+import { InvoiceDetailsTabs, InvoiceContainerDetails, type InvoiceTabDesign } from './InvoiceDetailsTabs'
 import { LaboratoryEntryGrid, type DemoGridSettings } from './LaboratoryEntryGrid'
 import {toolbarPanels} from './gridToolbarLayout'
 import type { GridToolbarSettings, GridToolbarPart, GridToolbarPartStyle } from './gridToolbarLayout'
@@ -44,6 +47,7 @@ function RelationGrid<Row>({ detailField, masterValue, onMasterSelection, ...pro
 
 export type FormSchemaPresentationProps<Row> = {
   layoutPreview?: boolean
+  laboratoryColumnVisibilityUser?: string
   presentationMode?: 'design' | 'operational'
   validationMode?: 'off' | 'local' | 'database'
   schema: PresentationSchema
@@ -64,6 +68,12 @@ export type FormSchemaPresentationProps<Row> = {
   onGridActivate?: (tableId: string) => void
   onSectionExpandedChange?: (sectionId: string, expanded: boolean) => void
   onTableDemoChange?: (tableId: string, demo: DemoGridSettings) => void
+  editableDemoTables?: boolean
+  shipmentContext?: Parameters<typeof LaboratoryEntryGrid>[0]['shipmentContext']
+  invoiceLoading?: {onOpen:(number:string)=>void;openNumber:string; invoiceId?:string; cargoSelection?: {rowId:string}}
+  invoiceTabDesign?: InvoiceTabDesign
+  invoicePrintDocument?: {title:string;fields:PrintedField[]}
+  onInvoiceContainerHover?: (tableId:string,row:Record<string,string|number>)=>void
   initialHeaderRef?: RefObject<HTMLElement | null>
   initialEditorHeight?: number
   readOnly?: boolean
@@ -73,7 +83,7 @@ export type FormSchemaPresentationProps<Row> = {
  * Shared frame only: schema owns structure, DesignerDraft owns visuals, and
  * callers supply behavior adapters for editor fields and footer actions.
  */
-export function FormSchemaPresentation<Row>({ schema, designerDraft, language, editor, footer, grid, grids, layoutPreview = false, renderEditor, renderFooter, onGridActivate, onSectionExpandedChange, onTableDemoChange, columnReview, onTableStructure, onToolbarChange, toolbarSelection, onToolbarSelect, onToolbarContextMenu, initialHeaderRef, initialEditorHeight, readOnly = false, presentationMode = 'operational', validationMode }: FormSchemaPresentationProps<Row>) {
+export function FormSchemaPresentation<Row>({ schema, designerDraft, language, editor, footer, grid, grids, layoutPreview = false, laboratoryColumnVisibilityUser, renderEditor, renderFooter, onGridActivate, onSectionExpandedChange, onTableDemoChange, editableDemoTables = false, shipmentContext, invoiceLoading, invoicePrintDocument, invoiceTabDesign, onInvoiceContainerHover, columnReview, onTableStructure, onToolbarChange, toolbarSelection, onToolbarSelect, onToolbarContextMenu, initialHeaderRef, initialEditorHeight, readOnly = false, presentationMode = 'operational', validationMode }: FormSchemaPresentationProps<Row>) {
   const gridReadOnly = readOnly && presentationMode === 'design'
   const validationRoot = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -123,13 +133,26 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
   const appearanceStyle = designerAppearanceStyle(designerDraft) as CSSProperties
   const gridSectionId = schema.sections.find(section => section.kind === 'grid')?.id
   const tableGrid = (tableId?: string, sectionId = gridSectionId) => {
+    const visibilityKey = laboratoryColumnVisibilityUser === undefined ? undefined : 'laboratory.grid.visibility:' + JSON.stringify([laboratoryColumnVisibilityUser,schema.id,tableId ?? sectionId ?? 'main'])
     const tableDraft = designerDraftForTable(designerDraft, tableId)
     const tableAppearanceStyle = designerAppearanceStyle(tableDraft) as CSSProperties
     const table = schema.tables?.find(item => item.id === tableId)
     const demo = table?.settings?.demoEntries as DemoGridSettings | undefined
     if (table && demo) {
       const adapter = (tableId && grids?.[tableId]) || grid
-      return <LaboratoryEntryGrid key={table.id} {...adapter as unknown as BaseFormGridBoundaryProps<Record<string,string|number>>} table={table} demo={demo} language={language} columns={table.columns.map(column=>({id:column.id,label:column.label[language],width:column.width??120,type:column.valueType==='number'?'number':'text',value:row=>row[column.id]}))} onChange={value=>onTableDemoChange?.(table.id,value)}/>
+      return <LaboratoryEntryGrid key={table.id} {...adapter as unknown as BaseFormGridBoundaryProps<Record<string,string|number>>} table={table}
+        demo={demo} shipmentContext={table.id==='demo.items'?shipmentContext:undefined} editable={editableDemoTables} language={language} gridId={table.id} columnVisibilityStorageKey={visibilityKey}
+        invoiceLoading={table.id==='demo.items'?invoiceLoading:undefined}
+        summaryDraft={designerDraft} summaryDesign={presentationMode==='design'&&adapter.designerMode&&!layoutPreview?invoiceTabDesign:undefined}
+        printDocument={table.id==='demo.items'?invoicePrintDocument:undefined}
+        onContainerHover={row=>onInvoiceContainerHover?.(table.id,row)}
+        designerMode={presentationMode === 'design' && adapter.designerMode}
+        designerToolbarSelection={toolbarSelection?.tableId===table.id ? toolbarSelection.parts : []}
+        onDesignerToolbarSelect={(part,toggle)=>{onGridActivate?.(table.id);onToolbarSelect?.(table.id,part,toggle)}}
+        onDesignerToolbarContextMenu={(part,left,top)=>onToolbarContextMenu?.(table.id,part,left,top)}
+        onDesignerToolbarChange={(part,patch,related)=>onToolbarChange?.(table.id,part,patch,related)}
+        columns={table.columns.map(column=>({id:column.id,filterable:column.id!=='lineNumber'&&column.filterable!==false,minWidth:column.id==='lineNumber'?36:undefined,label:column.label[language],width:column.width??120,type:column.valueType==='number'||(demo.invoiceSummary&&invoiceNumericColumns.has(column.id))?'number':'text',value:row=>row[column.id]}))}
+        onChange={value=>onTableDemoChange?.(table.id,value)}/>
     }
     const panelIds=toolbarPanels((table?.settings?.toolbar??{}) as GridToolbarSettings)
     const headerRows=schema.sections.filter(section=>Boolean(tableId) && section.tableHeaderFor === tableId&&section.enabled!==false)
@@ -143,7 +166,7 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
     const relation = !gridReadOnly ? table?.masterDetail : undefined
     const masterValue = relation ? relatedValue(relation.masterTableId, relation.masterField, masterRows[relation.masterTableId]) : undefined
     const detailColumn = relation && table?.columns.find(item => item.id === relation.detailField || item.binding.kind === 'dataField' && item.binding.dataFieldId === relation.detailField || item.binding.kind === 'formField' && item.binding.fieldId === relation.detailField)
-    return <div key={tableId ?? sectionId} className="person-grid-panel panel laboratory-grid" data-section-id={sectionId} data-table-id={tableId} data-table-review={review.length || undefined} data-layout-preview={layoutPreview || undefined} style={layoutPreview ? {'--lab-layout-preview-header-height': `${tableDraft.tableHeaderHeight ?? 42}px`} as CSSProperties : undefined} onFocusCapture={() => tableId && onGridActivate?.(tableId)} onClickCapture={() => tableId && onGridActivate?.(tableId)} onPointerDownCapture={() => tableId && onGridActivate?.(tableId)} onContextMenuCapture={() => tableId && onGridActivate?.(tableId)} onContextMenu={presentationMode === 'design' && gridProps.designerMode ? event => { if((event.target as Element).closest('.laboratory-form-grid'))return; event.preventDefault(); event.stopPropagation(); gridProps.onDesignerContextMenu?.('header', undefined, event.clientX, event.clientY) } : undefined}>{presentationMode === 'design' && readOnly && gridProps.designerMode && tableId && <button type="button" className="form-table-structure-trigger" onClick={() => onTableStructure?.(tableId)}>{language === 'fa' ? 'افزودن ستون و مدیریت ارتباط‌ها…' : 'Add columns and manage links…'}</button>}{review.length > 0 && <div className="form-table-review-warning" role="status">{language === 'fa' ? 'ارتباط فیلدهای حذف‌شده با این ستون‌ها نیازمند تصمیم است: ' : 'Removed source fields need review for: '}{review.map(id => table?.columns.find(column => column.id === id)?.label[language] ?? id).join('، ')}<button type="button" onClick={() => tableId && onTableStructure?.(tableId)}>{language === 'fa' ? 'بررسی ساختار جدول' : 'Review table structure'}</button></div>}{standaloneHeaderRows.map(renderHeaderRow)}<RelationGrid detailField={relation ? detailColumn?.id ?? relation.detailField : undefined} masterValue={masterValue} onMasterSelection={!gridReadOnly && tableId && schema.tables?.some(item => item.masterDetail?.masterTableId === tableId) ? row => selectMaster(tableId, row) : undefined} key={relation ? tableId + ":" + gridValueKey(masterValue) : tableId} {...gridProps} fillViewport={table?.settings?.fillViewport === true} designerMode={presentationMode === 'design' && gridProps.designerMode} gridId={tableId ?? 'main'} headerContent={headerContent} toolbarSettings={table?.settings?.toolbar as GridToolbarSettings | undefined} designerToolbarSelection={toolbarSelection&&toolbarSelection.tableId===tableId?toolbarSelection.parts:[]} onDesignerToolbarSelect={presentationMode === 'design' && tableId?(part,toggle)=>onToolbarSelect?.(tableId,part,toggle):undefined} onDesignerToolbarContextMenu={presentationMode === 'design' && tableId?(part,x,y)=>onToolbarContextMenu?.(tableId,part,x,y):undefined} onDesignerToolbarChange={presentationMode === 'design' && tableId && onToolbarChange ? (part,patch,related)=>onToolbarChange(tableId,part,patch,related) : undefined} title={table?.title?.[language]} rows={rows} columns={columns} language={language} appearanceStyle={tableAppearanceStyle} filterPopupFontSize={tableDraft.filterPopupFontSize ?? 16} gridSearchPosition={tableDraft.gridSearchPosition ?? 'right'} designerHeaderHeight={tableDraft.tableHeaderHeight ?? 42} designerColumnStyles={{ ...tableDraft.tableColumns, ...Object.fromEntries(review.map(id => [id, { ...tableDraft.tableColumns?.[id], backgroundColor: '#fff0ed' }])) }} designerHeaderStyles={{ ...tableDraft.tableHeaders, ...Object.fromEntries([...review,...labelMismatches].map(id => [id, { ...tableDraft.tableHeaders?.[id], backgroundColor: '#ffdcd6', textColor: '#8f211c' }])) }} autoSelectFirstRow={gridProps.autoSelectFirstRow??(presentationMode==='operational'&&schema.mode!=='reporting'&&!readOnly)} readOnly={gridReadOnly} remoteQuery={gridReadOnly ? undefined : remoteQuery} navigationRequest={gridProps.navigationRequest} onRowSelectionChange={gridReadOnly ? undefined : onRowSelectionChange} onTotalChange={gridReadOnly ? undefined : onTotalChange} /></div>
+    return <div key={tableId ?? sectionId} className="person-grid-panel panel laboratory-grid" data-section-id={sectionId} data-table-id={tableId} data-table-review={review.length || undefined} data-layout-preview={layoutPreview || undefined} style={layoutPreview ? {'--lab-layout-preview-header-height': `${tableDraft.tableHeaderHeight ?? 42}px`} as CSSProperties : undefined} onFocusCapture={() => tableId && onGridActivate?.(tableId)} onClickCapture={() => tableId && onGridActivate?.(tableId)} onPointerDownCapture={() => tableId && onGridActivate?.(tableId)} onContextMenuCapture={() => tableId && onGridActivate?.(tableId)} onContextMenu={presentationMode === 'design' && gridProps.designerMode ? event => { if((event.target as Element).closest('.laboratory-form-grid'))return; event.preventDefault(); event.stopPropagation(); gridProps.onDesignerContextMenu?.('header', undefined, event.clientX, event.clientY) } : undefined}>{presentationMode === 'design' && readOnly && gridProps.designerMode && tableId && <button type="button" className="form-table-structure-trigger" onClick={() => onTableStructure?.(tableId)}>{language === 'fa' ? 'افزودن ستون و مدیریت ارتباط‌ها…' : 'Add columns and manage links…'}</button>}{review.length > 0 && <div className="form-table-review-warning" role="status">{language === 'fa' ? 'ارتباط فیلدهای حذف‌شده با این ستون‌ها نیازمند تصمیم است: ' : 'Removed source fields need review for: '}{review.map(id => table?.columns.find(column => column.id === id)?.label[language] ?? id).join('، ')}<button type="button" onClick={() => tableId && onTableStructure?.(tableId)}>{language === 'fa' ? 'بررسی ساختار جدول' : 'Review table structure'}</button></div>}{standaloneHeaderRows.map(renderHeaderRow)}<RelationGrid configuredRowHeight={typeof table?.settings?.rowHeight==='number'?table.settings.rowHeight:undefined} detailField={relation ? detailColumn?.id ?? relation.detailField : undefined} masterValue={masterValue} onMasterSelection={!gridReadOnly && tableId && schema.tables?.some(item => item.masterDetail?.masterTableId === tableId) ? row => selectMaster(tableId, row) : undefined} key={relation ? tableId + ":" + gridValueKey(masterValue) : tableId} {...gridProps} columnVisibilityStorageKey={visibilityKey ?? gridProps.columnVisibilityStorageKey} fillViewport={table?.settings?.fillViewport === true} designerMode={presentationMode === 'design' && gridProps.designerMode} gridId={tableId ?? 'main'} headerContent={headerContent} toolbarSettings={table?.settings?.toolbar as GridToolbarSettings | undefined} designerToolbarSelection={toolbarSelection&&toolbarSelection.tableId===tableId?toolbarSelection.parts:[]} onDesignerToolbarSelect={presentationMode === 'design' && tableId?(part,toggle)=>onToolbarSelect?.(tableId,part,toggle):undefined} onDesignerToolbarContextMenu={presentationMode === 'design' && tableId?(part,x,y)=>onToolbarContextMenu?.(tableId,part,x,y):undefined} onDesignerToolbarChange={presentationMode === 'design' && tableId && onToolbarChange ? (part,patch,related)=>onToolbarChange(tableId,part,patch,related) : undefined} title={table?.title?.[language]} rows={rows} columns={columns} language={language} appearanceStyle={tableAppearanceStyle} filterPopupFontSize={tableDraft.filterPopupFontSize ?? 16} gridSearchPosition={tableDraft.gridSearchPosition ?? 'right'} designerHeaderHeight={tableDraft.tableHeaderHeight ?? 42} designerColumnStyles={{ ...tableDraft.tableColumns, ...Object.fromEntries(review.map(id => [id, { ...tableDraft.tableColumns?.[id], backgroundColor: '#fff0ed' }])) }} designerHeaderStyles={{ ...tableDraft.tableHeaders, ...Object.fromEntries([...review,...labelMismatches].map(id => [id, { ...tableDraft.tableHeaders?.[id], backgroundColor: '#ffdcd6', textColor: '#8f211c' }])) }} autoSelectFirstRow={gridProps.autoSelectFirstRow??(presentationMode==='operational'&&schema.mode!=='reporting'&&!readOnly)} readOnly={gridReadOnly} remoteQuery={gridReadOnly ? undefined : remoteQuery} navigationRequest={gridProps.navigationRequest} onRowSelectionChange={gridReadOnly ? undefined : onRowSelectionChange} onTotalChange={gridReadOnly ? undefined : onTotalChange} /></div>
   }
   const renderSection = (section: FormSchemaSection, ancestors: string[] = []): ReactNode => {
     if (ancestors.includes(section.id)) return null
@@ -157,7 +180,7 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
     const body = section.kind === 'group' ? <div className="form-document-section-children" style={{ flexDirection: section.layout?.direction === 'horizontal' ? 'row' : 'column', gap: section.layout?.gap ?? 12 }}>{content}</div> : content
     const collapsible = section.settings?.collapsible === true
     const expanded = section.settings?.expanded === true
-    return <section key={section.id} className={`form-document-section form-document-${section.kind}`} data-document-section-id={section.id} aria-label={section.title?.[language] ?? section.id} style={{ flex: parentDirection === 'horizontal' ? section.initialSize?.width ? `0 0 ${section.initialSize.width}px` : '1 1 0' : '0 0 auto', width: section.initialSize?.width ?? (parentDirection === 'horizontal' ? undefined : '100%'), minHeight: collapsible ? undefined : section.initialSize?.height ?? undefined, height: collapsible ? undefined : section.initialSize?.height ?? undefined, gap: section.layout?.gap ?? 12 } as CSSProperties}>
+    return <section key={section.id} className={`form-document-section form-document-${section.kind}`} data-document-section-id={section.id} data-section-fixed-height={Boolean(section.initialSize?.height)||undefined} aria-label={section.title?.[language] ?? section.id} style={{ flex: parentDirection === 'horizontal' ? section.initialSize?.width ? `0 0 ${section.initialSize.width}px` : '1 1 0' : '0 0 auto', width: section.initialSize?.width ?? (parentDirection === 'horizontal' ? undefined : '100%'), minHeight: collapsible ? undefined : section.initialSize?.height ?? undefined, height: collapsible ? undefined : section.initialSize?.height ?? undefined, gap: section.layout?.gap ?? 12 } as CSSProperties}>
       {collapsible ? <details open={expanded} onToggle={event => { if (presentationMode === 'design' && event.currentTarget.open !== expanded) onSectionExpandedChange?.(section.id, event.currentTarget.open) }}><summary>{section.title?.[language] ?? section.id}</summary>{body}</details> : <>{section.title && section.kind !== 'grid' && <h3>{section.title[language]}</h3>}{body}</>}
     </section>
   }
@@ -166,21 +189,23 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
   const renderRoot=(section:FormSchemaSection)=>{
     if(!detailTabs.includes(section))return renderSection(section)
     if(section.id!==detailTabs[0].id)return null
-    return <InvoiceDetailsTabs key="invoice-lower-details" tabs={detailTabs.map(tab=>({id:tab.id,title:tab.title?.[language]??tab.id}))} renderContent={id=>{
+    return <InvoiceDetailsTabs key="invoice-lower-details" gridSectionId={gridSectionId} language={language} draft={designerDraft} design={!layoutPreview&&presentationMode==='design'?invoiceTabDesign:undefined} tabs={detailTabs} renderContent={id=>{
       const selected=detailTabs.find(tab=>tab.id===id)!
       const table=schema.tables?.find(item=>item.settings?.demoEntries)
       const demo=table?.settings?.demoEntries as DemoGridSettings|undefined
-      return <>{id==='demo.containers'&&demo&&table&&<InvoiceContainerDetails demo={demo} language={language} readOnly={table.settings?.demoReadOnly===true} onChange={value=>onTableDemoChange?.(table.id,value)}/>} {renderSection({...selected,title:undefined,settings:{...selected.settings,collapsible:false}})}</>
+      return <>{id==='demo.containers'&&demo&&table&&<InvoiceContainerDetails demo={demo} language={language} readOnly={!editableDemoTables} onChange={value=>onTableDemoChange?.(table.id,value)}/>} {renderSection({...selected,title:undefined,settings:{...selected.settings,collapsible:false}})}</>
     }}/>
   }
+  const dockedFooter = [...roots].reverse().find(section => section.kind === 'footer' && !section.settings?.collapsible)
+  const composedRoots = roots.filter(section => section !== dockedFooter)
   const renderComposedSections = () => {
-    if (schema.layout?.direction === 'horizontal') return roots.map(renderRoot)
+    if (schema.layout?.direction === 'horizontal') return composedRoots.map(renderRoot)
     const hasDivider = (upper?: FormSchemaSection, lower?: FormSchemaSection) =>
       upper?.kind === 'editor' && lower?.kind === 'grid' && !upper.settings?.collapsible && !lower.settings?.collapsible &&
       !detailTabs.includes(upper) && !detailTabs.includes(lower)
-    return roots.flatMap((section, index) => {
-      if (hasDivider(roots[index - 1], section)) return []
-      const next = roots[index + 1]
+    return composedRoots.flatMap((section, index) => {
+      if (hasDivider(composedRoots[index - 1], section)) return []
+      const next = composedRoots[index + 1]
       if (!hasDivider(section, next)) return [renderRoot(section)]
       return [<FormCompositionSplitter key={section.id + ':' + next.id} editor={renderSection(section)} grid={renderSection(next)} language={language} />]
     })
@@ -189,10 +214,10 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
   const treeFooter = roots.find(section => section.kind === 'footer')
   const treeSplit = schema.fields?.some(field => field.componentId === 'base-form.cascading-tree-panels') && roots.length === 3 && Boolean(treeEditor && treeFooter && roots.some(section => section.kind === 'grid')) && schema.tables?.length === 1
   const composition = usesFormComposition(schema) && !treeSplit
-  return <BaseFormShell layoutPreview={layoutPreview} stableEditorHeight={readOnly} autoEditorHeight={!treeSplit && editorViewport(schema.sections.find(section=>section.kind==='editor')).heightMode==='content'} formId={schema.id} initialHeaderRef={initialHeaderRef} initialEditorHeight={initialEditorHeight} style={{ ...appearanceStyle, '--lab-action-bar-offset-y': `${designerDraft.actionBarOffsetY ?? 0}px` } as CSSProperties}
+  return <BaseFormShell layoutPreview={layoutPreview} stableEditorHeight={readOnly} autoEditorHeight={!treeSplit && editorViewport(schema.sections.find(section=>section.kind==='editor')).heightMode==='content'} formId={schema.id} initialHeaderRef={initialHeaderRef} initialEditorHeight={initialEditorHeight} style={appearanceStyle} dockComposedFooter={composition && Boolean(dockedFooter)}
     editor={treeSplit && treeEditor ? renderEditor?.(treeEditor) ?? editor : editor}
     grid={tableGrid(schema.tables?.[0]?.id)}
-    footer={treeSplit && treeFooter ? renderFooter?.(treeFooter) ?? footer : footer}
-    sections={composition ? <div className="form-document-composition" style={{ flexDirection: schema.layout?.direction === 'horizontal' ? 'row' : 'column', gap: schema.layout?.gap ?? 12 }}>{renderComposedSections()}</div> : undefined}
+    footer={composition && dockedFooter ? renderSection(dockedFooter) : treeSplit && treeFooter ? renderFooter?.(treeFooter) ?? footer : footer}
+    sections={composition ? <div className="form-document-composition" data-vertical-composition={schema.layout?.direction !== 'horizontal' || undefined} data-invoice-upper-attachments={schema.settings?.demoPrototype===true&&schema.fields?.some(field=>field.componentId===invoiceAttachmentsComponentId)||undefined} style={{ flexDirection: schema.layout?.direction === 'horizontal' ? 'row' : 'column', gap: schema.layout?.gap ?? 12 }}>{renderComposedSections()}</div> : undefined}
   />
 }

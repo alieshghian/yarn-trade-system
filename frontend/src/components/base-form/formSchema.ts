@@ -149,6 +149,8 @@ export type FormSchemaPermissions = {
 export type FormSchemaPropertySetting = { inherited: boolean; value?: DesignerValue }
 export type FormSchemaSettings = {
   demoPrototype?: boolean
+  invoiceContainerIndicatorInstalled?: boolean
+  invoiceAttachmentsInstalled?: boolean
   invoiceVisual?: boolean
   fieldValidation?: {
     entity: 'warehouses' | 'zones' | 'brands' | 'persons' | 'yarns' | 'users' | 'investors'
