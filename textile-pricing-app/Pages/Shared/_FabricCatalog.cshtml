@@ -32,8 +32,17 @@
                 <select id="Catalog_ProductType" name="Catalog.ProductType" class="form-select">
                     @foreach (var type in Model.ProductTypes)
                     {
-                        <option value="@type.Value" selected="@(type.Value == ProductType.WeavingAndFinishing)">@type.Label</option>
+                        <option value="@type.Value" selected="@(type.Value == ProductType.WeavingAndFinishing)" disabled="@(type.Value == ProductType.Laminated)">@type.Label</option>
                     }
+                </select>
+            </div>
+            <div>
+                <label for="Catalog_StatusSelection">وضعیت پارچه</label>
+                <select id="Catalog_StatusSelection" name="Catalog.StatusSelection" class="form-select" required>
+                    <option value="">انتخاب وضعیت</option>
+                    <option value="ReadyForSale">آماده</option>
+                    <option value="SemiFinished">نیمه‌آماده</option>
+                    <option value="Laminated" disabled>لمینتی (از مسیر فروش)</option>
                 </select>
             </div>
             <div>

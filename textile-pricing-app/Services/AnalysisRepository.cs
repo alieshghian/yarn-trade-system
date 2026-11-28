@@ -305,6 +305,20 @@ public sealed partial class AnalysisRepository
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.Parameters.AddWithValue("$id", id);
+        if (replacement is not null && replacement.ProductStatus != old.ProductStatus && replacement.Code == old.Code && replacement.Name == old.Name &&
+            (replacement.ProductGroupName ?? "") == old.ProductGroupName && replacement.ProductType == old.ProductType &&
+            replacement.MeasurementUnit == old.MeasurementUnit)
+        {
+            command.CommandText = "UPDATE ProductRecipes SET ProductStatus=$status, LayerType=$layerType WHERE Id=$id";
+            command.Parameters.AddWithValue("$layerType", old.LayerType);
+            command.Parameters.AddWithValue("$status", StoreProductStatus(replacement.ProductStatus));
+            command.ExecuteNonQuery();
+            AuditLogRepository.AddInTransaction(connection, transaction,
+                [AuditLogRepository.Create("آنالیز محصولات", "محصول", id.ToString(), old.Code, "وضعیت کالا",
+                    StoreProductStatus(old.ProductStatus), StoreProductStatus(replacement.ProductStatus), "ویرایش", "Text", "Analyses")]);
+            transaction.Commit();
+            return id;
+        }
         command.Parameters.AddWithValue("$oldCode", old.Code);
         var references = new (string Table, string Condition)[]
         {
@@ -333,7 +347,7 @@ public sealed partial class AnalysisRepository
             }
         }
 
-        if (old.ProductStatus == ProductStatus.SemiFinished || old.ProductPurchasePrice > 0 ||
+        if ((replacement is null && old.ProductStatus == ProductStatus.SemiFinished) || old.ProductPurchasePrice > 0 ||
             old.GramPerMeter > 0 || old.FaceGramPerMeter > 0 || old.LiningGramPerMeter > 0 ||
             old.WarpDensity > 0 || old.WeftDensity > 0 || old.WeftCount > 0 || old.ContainerMeters > 0)
         {
@@ -350,9 +364,10 @@ public sealed partial class AnalysisRepository
             command.Parameters.AddWithValue("$name", replacement.Name);
             command.Parameters.AddWithValue("$group", replacement.ProductGroupName ?? "");
             command.Parameters.AddWithValue("$type", ProductTypeCatalog.ToStorage(replacement.ProductType));
+            command.Parameters.AddWithValue("$status", StoreProductStatus(replacement.ProductStatus));
             command.Parameters.AddWithValue("$unit", replacement.MeasurementUnit);
             command.CommandText = """
-                UPDATE ProductRecipes SET Code=$code, Name=$name, ProductGroupName=$group, ProductType=$type, MeasurementUnit=$unit
+                UPDATE ProductRecipes SET Code=$code, Name=$name, ProductGroupName=$group, ProductType=$type, ProductStatus=$status, MeasurementUnit=$unit
                 WHERE Id=$id AND NOT EXISTS (
                     SELECT 1 FROM ProductRecipes WHERE Id<>$id AND Code=$code COLLATE NOCASE
                 )
@@ -376,6 +391,7 @@ public sealed partial class AnalysisRepository
                     "گروه محصول" => replacement.ProductGroupName ?? "",
                     "نوع محصول" => ProductTypeCatalog.Label(replacement.ProductType),
                     "واحد محصول" => replacement.MeasurementUnit,
+                    "وضعیت کالا" => StoreProductStatus(replacement.ProductStatus),
                     _ => item.NewValue
                 }
             });

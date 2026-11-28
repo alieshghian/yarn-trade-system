@@ -24,7 +24,8 @@ export function makeFabricOption(row, idPrefix = "production-catalog-option-") {
     option.setAttribute("aria-selected", "false");
     Object.assign(option.dataset, {
         productId: row.id, productCode: row.code,
-        name: row.name, group: row.group, type: row.type, typeLabel: row.typeLabel, unit: row.unit
+        name: row.name, group: row.group, type: row.type, typeLabel: row.typeLabel, unit: row.unit,
+            status: row.status, statusLabel: row.statusLabel
     });
     const label = document.createElement("span");
     const identity = document.createElement("span");
@@ -58,13 +59,14 @@ export function attachFabricCatalog(surface, results, caller) {
     const submit = productForm.querySelector("button[type=submit]");
     const code = productForm.elements.namedItem("Catalog.Code");
     const catalogId = productForm.elements.namedItem("Catalog.Id");
-    const values = ["Code", "Name", "ProductGroupName", "ProductType", "MeasurementUnit"]
+    const values = ["Code", "Name", "ProductGroupName", "ProductType", "StatusSelection", "MeasurementUnit"]
         .map(field => productForm.elements.namedItem("Catalog." + field));
     const columns = [
         { id: "code", label: "کد", width: 125, type: "text", value: row => row.option.dataset.productCode },
         { id: "name", label: "نام کالا", width: 260, type: "text", value: row => row.option.dataset.name },
         { id: "group", label: "گروه", width: 160, type: "text", value: row => row.option.dataset.group },
-        { id: "type", label: "نوع محصول", width: 125, type: "text", value: row => row.option.dataset.typeLabel }
+        { id: "type", label: "نوع محصول", width: 125, type: "text", value: row => row.option.dataset.typeLabel },
+        { id: "status", label: "وضعیت پارچه", width: 122, type: "text", value: row => row.option.dataset.statusLabel }
     ];
     let catalogGrid;
     let catalogEditor;
@@ -93,7 +95,8 @@ export function attachFabricCatalog(surface, results, caller) {
     function optionFromRow(row) {
         return { dataset: {
             productId: String(row.id), productCode: row.code, name: row.name, group: row.group,
-            type: row.type, typeLabel: row.typeLabel, unit: row.unit
+            type: row.type, typeLabel: row.typeLabel, unit: row.unit,
+            status: row.status, statusLabel: row.statusLabel
         } };
     }
 
@@ -146,10 +149,14 @@ export function attachFabricCatalog(surface, results, caller) {
         productForm.reset();
         code.setCustomValidity("");
         catalogId.value = edit ? option.dataset.productId : "0";
+        const laminated = productForm.elements.namedItem("Catalog.StatusSelection").querySelector('[value="Laminated"]');
+        laminated.disabled = !(option?.dataset.type === "Laminated" && (edit || !entry));
+        const laminatedType = productForm.elements.namedItem("Catalog.ProductType").querySelector('[value="Laminated"]');
+        if (laminatedType) laminatedType.disabled = laminated.disabled;
         if (option) {
             for (const [field, value] of Object.entries({
                 Name: option.dataset.name, ProductGroupName: option.dataset.group,
-                ProductType: option.dataset.type, MeasurementUnit: option.dataset.unit
+                ProductType: option.dataset.type, StatusSelection: option.dataset.status, MeasurementUnit: option.dataset.unit
             })) {
                 const input = productForm.elements.namedItem("Catalog." + field);
                 if (!(input instanceof HTMLSelectElement) || [...input.options].some(item => item.value === value)) {
@@ -158,6 +165,7 @@ export function attachFabricCatalog(surface, results, caller) {
             }
             if (edit || !entry) code.value = option.dataset.productCode;
         }
+        if (laminated.disabled && laminated.selected) laminated.parentElement.value = "";
         for (const input of values) input.disabled = !entry;
         catalogEditor?.render(entry);
     }
@@ -214,7 +222,7 @@ export function attachFabricCatalog(surface, results, caller) {
             if (!catalogEditor) {
                 const focused = document.activeElement;
                 catalogEditor = mountRecordEditor(surface.querySelector(".record-workbench-editor"),
-                    productForm.dataset.preferencesKey, [3, 2], entry, "fabric-catalog");
+                    productForm.dataset.preferencesKey, [3, 3], entry, "fabric-catalog");
                 if (focused instanceof HTMLElement && surface.contains(focused)) focused.focus({ preventScroll: true });
             }
             if (!catalogGrid) {

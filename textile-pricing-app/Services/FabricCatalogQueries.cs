@@ -14,16 +14,17 @@ public sealed record FabricGridSort(string Id, string Direction);
 public sealed record FabricGridFilter(string[]? SelectedValues, string? SelectionMode, FabricGridCustom? Custom);
 public sealed record FabricGridCustom(string Logic, FabricGridCondition? First, FabricGridCondition? Second);
 public sealed record FabricGridCondition(string Operator, string? Value);
-public sealed record FabricGridRow(int Id, string Code, string Name, string Group, string Type, string TypeLabel, string Unit);
+public sealed record FabricGridRow(int Id, string Code, string Name, string Group, string Type, string TypeLabel, string Unit, string Status, string StatusLabel);
 public sealed record FabricGridPage(IReadOnlyList<FabricGridRow> Items, int Total, int Page, int PageSize,
     IReadOnlyList<string>? FilterValues = null);
 
 public sealed partial class AnalysisRepository
 {
-    private const string FabricLabel = "CASE WHEN trim(ProductType) IN ('بافت و تکمیل','آستری','لمینتی') THEN trim(ProductType) ELSE 'نوع قدیمی تعیین‌نشده' END";
+    private const string FabricLabel = "CASE WHEN trim(ProductType) IN ('بافت و تکمیل','آستری','لمینتی','رنگرزی') THEN trim(ProductType) ELSE 'نوع قدیمی تعیین‌نشده' END";
+    private const string FabricStatus = "CASE WHEN trim(ProductType)='لمینتی' THEN 'لمینتی' WHEN ProductStatus='SemiFinished' OR LayerType='نیمه آماده' THEN 'نیمه‌آماده' ELSE 'آماده' END";
     private static readonly Dictionary<string, string> FabricGridColumns = new(StringComparer.Ordinal)
     {
-        ["code"] = "Code", ["name"] = "Name", ["group"] = "ProductGroupName", ["type"] = FabricLabel
+        ["code"] = "Code", ["name"] = "Name", ["group"] = "ProductGroupName", ["type"] = FabricLabel, ["status"] = FabricStatus
     };
     private static readonly Regex FabricWords = new(@"[^\p{L}\p{N}]+", RegexOptions.Compiled);
     private static readonly Regex FabricSpaces = new(@"\s+", RegexOptions.Compiled);
@@ -112,7 +113,7 @@ public sealed partial class AnalysisRepository
             sort.Add($"(Id={Parameter(request.FocusId.Value)}) DESC");
         sort.Add("Id DESC");
         command.CommandText = $"""
-            SELECT Id,Code,Name,ProductGroupName,ProductType,MeasurementUnit FROM ProductRecipes
+            SELECT Id,Code,Name,ProductGroupName,ProductType,MeasurementUnit,ProductStatus,LayerType FROM ProductRecipes
             WHERE {where} ORDER BY {string.Join(", ", sort)}
             LIMIT {Parameter(size)} OFFSET {Parameter(((long)page - 1) * size)}
             """;
@@ -121,8 +122,9 @@ public sealed partial class AnalysisRepository
         while (reader.Read())
         {
             var type = ProductTypeCatalog.FromStorage(reader.GetString(4));
+            var status = reader.GetString(7) == "نیمه آماده" ? ProductStatus.SemiFinished : ReadProductStatus(reader.GetString(6));
             rows.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                type.ToString(), ProductTypeCatalog.Label(type), reader.GetString(5)));
+                type.ToString(), ProductTypeCatalog.Label(type), reader.GetString(5), type == ProductType.Laminated ? "Laminated" : status.ToString(), FabricCatalogView.StatusLabel(type, status)));
         }
         return new FabricGridPage(rows, total, page, size);
     }

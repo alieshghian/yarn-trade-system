@@ -12,7 +12,8 @@ public enum ProductType
     WeavingAndFinishing,
     Lining,
     Laminated,
-    LegacyProduction
+    LegacyProduction,
+    Dyeing
 }
 
 public sealed record ProductTypeOption(ProductType Value, string Label);
@@ -24,7 +25,8 @@ public static class ProductTypeCatalog
         new(ProductType.Commercial, "بازرگانی"),
         new(ProductType.WeavingAndFinishing, "بافت و تکمیل"),
         new(ProductType.Lining, "آستری"),
-        new(ProductType.Laminated, "لمینتی")
+        new(ProductType.Laminated, "لمینتی"),
+        new(ProductType.Dyeing, "رنگرزی")
     ];
 
     public static string Label(ProductType value) => value switch
@@ -33,6 +35,7 @@ public static class ProductTypeCatalog
         ProductType.WeavingAndFinishing => "بافت و تکمیل",
         ProductType.Lining => "آستری",
         ProductType.Laminated => "لمینتی",
+        ProductType.Dyeing => "رنگرزی",
         ProductType.LegacyProduction => "نوع قدیمی تعیین‌نشده",
         _ => "نوع نامعتبر"
     };
@@ -43,6 +46,7 @@ public static class ProductTypeCatalog
         "بافت و تکمیل" => ProductType.WeavingAndFinishing,
         "آستری" => ProductType.Lining,
         "لمینتی" => ProductType.Laminated,
+        "رنگرزی" => ProductType.Dyeing,
         "تولیدی" => ProductType.LegacyProduction,
         _ => ProductType.LegacyProduction
     };
@@ -53,6 +57,7 @@ public static class ProductTypeCatalog
         ProductType.WeavingAndFinishing => "بافت و تکمیل",
         ProductType.Lining => "آستری",
         ProductType.Laminated => "لمینتی",
+        ProductType.Dyeing => "رنگرزی",
         _ => throw new InvalidOperationException("نوع قدیمی یا نامعتبر محصول قابل ذخیره نیست.")
     };
 
@@ -60,7 +65,7 @@ public static class ProductTypeCatalog
         ProductType.Commercial or
         ProductType.WeavingAndFinishing or
         ProductType.Lining or
-        ProductType.Laminated;
+        ProductType.Laminated or ProductType.Dyeing;
 }
 
 public sealed record ProductStatusOption(ProductStatus Value, string Label);

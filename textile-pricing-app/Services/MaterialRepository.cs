@@ -181,7 +181,7 @@ public sealed class MaterialRepository
         command.ExecuteNonQuery();
         if (input.Yarn is { } yarn && input.Kind == "نخ")
             WriteYarnDefinition(connection, transaction, input.Id, yarn);
-        SyncProductComponentMaterialName(connection, input.Id, input.Name, transaction);
+        SyncProductComponentMaterialName(connection, input.Id, input.Name, transaction, old?.Name);
         transaction.Commit();
         _auditLogs.AddMany(BuildMaterialLogs(old, GetById(input.Id), "ویرایش", "Materials"));
     }
@@ -514,6 +514,7 @@ public sealed class MaterialRepository
                 SeedMaterials(connection);
             }
 
+            ReconcileYarnNames(connection);
             _initialized = true;
         }
     }
@@ -669,7 +670,40 @@ public sealed class MaterialRepository
         command.ExecuteNonQuery();
     }
 
-    private static void SyncProductComponentMaterialName(SqliteConnection connection, int materialId, string materialName, SqliteTransaction? transaction = null)
+    private static void ReconcileYarnNames(SqliteConnection connection)
+    {
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT m.Id,m.Name,d.DefinitionJson FROM Materials m JOIN CatalogYarnDefinitions d ON d.MaterialId=m.Id
+            WHERE trim(m.Kind)='نخ'
+            """;
+        var rows = new List<(int Id, string OldName, string NewName)>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var name = JsonSerializer.Deserialize<CatalogYarnDefinition>(reader.GetString(2))!.FullName;
+                if (name.Length > 0 && name != reader.GetString(1))
+                    rows.Add((reader.GetInt32(0), reader.GetString(1), name));
+            }
+        }
+        command.CommandText = "UPDATE Materials SET Name=$name WHERE Id=$id";
+        var newName = command.Parameters.Add("$name", SqliteType.Text);
+        var id = command.Parameters.Add("$id", SqliteType.Integer);
+        foreach (var row in rows)
+        {
+            id.Value = row.Id;
+            newName.Value = row.NewName;
+            command.ExecuteNonQuery();
+            SyncProductComponentMaterialName(connection, row.Id, row.NewName, transaction, row.OldName);
+        }
+        transaction.Commit();
+    }
+
+    private static void SyncProductComponentMaterialName(SqliteConnection connection, int materialId, string materialName, SqliteTransaction? transaction = null,
+        string? previousName = null)
     {
         using (var tableCheck = connection.CreateCommand())
         {
@@ -685,11 +719,13 @@ public sealed class MaterialRepository
         command.Transaction = transaction;
         command.CommandText = """
             UPDATE ProductComponents
-            SET MaterialName = $materialName
-            WHERE MaterialId = $materialId
+            SET MaterialName = $materialName, MaterialId = $materialId
+            WHERE MaterialId = $materialId OR (MaterialName=$oldName COLLATE NOCASE AND
+                (MaterialId IS NULL OR NOT EXISTS (SELECT 1 FROM Materials WHERE Id=ProductComponents.MaterialId)))
             """;
         command.Parameters.AddWithValue("$materialId", materialId);
         command.Parameters.AddWithValue("$materialName", materialName.Trim());
+        command.Parameters.AddWithValue("$oldName", (object?)previousName ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 

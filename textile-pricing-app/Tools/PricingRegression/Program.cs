@@ -479,7 +479,7 @@ Run("fabric catalog pages, searches and filters across the full SQLite catalog",
 {
     var older = db.Analysis.Save(new()
     {
-        Code = "GRID-2041", Name = "پارچه آبی", ProductGroupName = "GRID-GROUP", ProductType = ProductType.Lining
+        Code = "GRID-2041", Name = "پارچه آبی", ProductGroupName = "GRID-GROUP", ProductType = ProductType.Lining, ProductStatus = ProductStatus.SemiFinished
     });
     var newer = db.Analysis.Save(new()
     {
@@ -512,6 +512,12 @@ Run("fabric catalog pages, searches and filters across the full SQLite catalog",
     Equal(0, db.Analysis.QueryFabricCatalog(new(Filters: filters)).Total);
     var choices = db.Analysis.QueryFabricCatalog(new(Filters: filters, OptionsColumn: "type", OptionsSearch: "استر"));
     Equal("آستری", choices.FilterValues!.Single());
+    Equal(older, db.Analysis.QueryFabricCatalog(new(Filters: new() {
+        ["status"] = new(["string:نیمه‌آماده"], "include", null)
+    })).Items.Single().Id);
+    Equal("لمینتی", db.Analysis.QueryFabricCatalog(new(FocusId: newer, PageSize: 1)).Items.Single().StatusLabel);
+    var dyed = db.Analysis.Save(new() { Code = "GRID-DYED", Name = "پارچه رنگرزی", ProductType = ProductType.Dyeing });
+    Equal(ProductType.Dyeing, db.Analysis.GetById(dyed)!.ProductType);
 });
 
 Run("production catalog edit and delete preserve priced or linked products", db =>
@@ -530,6 +536,9 @@ Run("production catalog edit and delete preserve priced or linked products", db 
     db.FactoryPrices.UpsertMany([new(entry.Code, 5000, 30)]);
     MustReject(priced, null);
     MustReject(priced, entry);
+    entry.ProductStatus = ProductStatus.SemiFinished;
+    Equal(priced, db.Analysis.ChangeProductionCatalog(priced, entry));
+    Equal(ProductStatus.SemiFinished, db.Analysis.GetById(priced)!.ProductStatus);
     Equal(entry.Code, db.Analysis.GetById(priced)!.Code);
 
     entry.Code = "CAT-LINKED";

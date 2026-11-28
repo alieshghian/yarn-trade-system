@@ -14,7 +14,10 @@ function TablePresentation({ storage, children }: { storage: string; children: R
   return <OperationalGridCustomizationContext.Provider value={{
     settingsOpen: false, canResize: true, canResizeSplit: false, layouts, updateEditorRatio: () => {},
     updateLayout: (id, patch) => setLayouts(current => {
-      const next = { ...current, [id]: { ...current[id], ...patch } }
+      const previous = current[id]
+      const next = { ...current, [id]: { ...previous, ...patch,
+        columnWidths: patch.columnWidths ? { ...previous?.columnWidths, ...patch.columnWidths } : previous?.columnWidths
+      } }
       try { localStorage.setItem(storage, JSON.stringify(next)) } catch { /* Keep current layout in memory. */ }
       return next
     })

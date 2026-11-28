@@ -374,7 +374,7 @@ public sealed class ProductAnalysisRuleEngine
         return context.ProductType switch
         {
             ProductType.Commercial => ProductRuleGroup.Commercial,
-            ProductType.WeavingAndFinishing => ProductRuleGroup.WeavingAndFinishing,
+            ProductType.WeavingAndFinishing or ProductType.Dyeing => ProductRuleGroup.WeavingAndFinishing,
             ProductType.Lining => ProductRuleGroup.Lining,
             ProductType.Laminated => ProductRuleGroup.Laminated,
             _ => ProductRuleGroup.Unknown

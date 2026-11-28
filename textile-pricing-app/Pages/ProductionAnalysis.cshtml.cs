@@ -85,6 +85,22 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
             return BadRequest(new { error = ProductionAnalysisRepository.CommercialProductMessage });
         }
 
+        var existing = input.Id > 0 ? products.GetById(input.Id) : null;
+        var statusSelection = Request.Form["Catalog.StatusSelection"].ToString();
+        if (input.ProductType == ProductType.Laminated || statusSelection == "Laminated")
+        {
+            if (statusSelection != "Laminated" || existing?.ProductType != ProductType.Laminated ||
+                input.ProductType != ProductType.Laminated)
+                return BadRequest(new { error = "ثبت ترکیب لمینتی از مسیر فروش انجام می‌شود." });
+            input.ProductStatus = existing.ProductStatus;
+        }
+        else
+        {
+            if (statusSelection is not ("ReadyForSale" or "SemiFinished"))
+                return BadRequest(new { error = "وضعیت پارچه را انتخاب کنید." });
+            input.ProductStatus = Enum.Parse<ProductStatus>(statusSelection);
+        }
+
         var code = input.Code?.Trim() ?? "";
         var name = input.Name?.Trim() ?? "";
         var group = groups.GetAll().FirstOrDefault(row =>
@@ -102,7 +118,7 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         var catalog = new ProductRecipeInput
         {
             Id = input.Id, Code = code, Name = name, ProductGroupName = group.Name, ProductType = input.ProductType,
-            MeasurementUnit = input.MeasurementUnit
+            MeasurementUnit = input.MeasurementUnit, ProductStatus = input.ProductStatus
         };
         int id;
         try
@@ -122,7 +138,8 @@ public sealed class ProductionAnalysisModel(IConfiguration config, ProductionAna
         }
 
         return new JsonResult(new { id, code, name, group = group.Name, type = input.ProductType.ToString(),
-            typeLabel = ProductTypeCatalog.Label(input.ProductType), unit = input.MeasurementUnit });
+            typeLabel = ProductTypeCatalog.Label(input.ProductType), unit = input.MeasurementUnit,
+            status = input.ProductType == ProductType.Laminated ? "Laminated" : input.ProductStatus.ToString(), statusLabel = FabricCatalogView.StatusLabel(input.ProductType, input.ProductStatus) });
     }
 
     public IActionResult OnPostDeleteCatalogProduct(int id)

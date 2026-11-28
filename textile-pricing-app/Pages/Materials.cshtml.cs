@@ -460,7 +460,7 @@ public class MaterialsModel : PageModel
         var yarn = YarnForm;
         yarn.Code = (yarn.Code ?? "").Trim();
         yarn.ShortName = (yarn.ShortName ?? "").Trim();
-        Input.Name = old?.Name ?? yarn.FullName;
+        Input.Name = yarn.FullName;
         if (yarn.ShortName.Length is 0 or > 160)
             ModelState.AddModelError("Input.Yarn.ShortName", "نام کوتاه نخ را وارد کنید.");
         if (yarn.Code.Length > 40 || !string.IsNullOrEmpty(yarn.Code) && _materials.YarnCodeExists(yarn.Code, Input.Id))

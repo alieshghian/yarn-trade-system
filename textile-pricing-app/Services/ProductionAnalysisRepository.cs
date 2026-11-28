@@ -60,10 +60,13 @@ public sealed class ProductionAnalysisRepository(
 
     public IReadOnlyDictionary<int, ProductionYarn> Yarns()
     {
+        materials.EnsureInitialized();
         using var db = Open();
         using var command = Command(db, null, """
-            SELECT y.Id, y.MaterialId, y.Name, y.YarnType, y.CountSystem, y.CountValue, y.Plies, y.SinglePlyCount, y.SpecificationJson
+            SELECT y.Id, y.MaterialId, CASE WHEN d.MaterialId IS NULL THEN y.Name ELSE m.Name END,
+                y.YarnType, y.CountSystem, y.CountValue, y.Plies, y.SinglePlyCount, y.SpecificationJson, d.Code
             FROM ProductionYarns y JOIN Materials m ON m.Id=y.MaterialId
+            LEFT JOIN CatalogYarnDefinitions d ON d.MaterialId=m.Id
             WHERE trim(m.Kind) = 'نخ' ORDER BY y.Name, y.Id
             """);
         using var reader = command.ExecuteReader();
@@ -73,7 +76,8 @@ public sealed class ProductionAnalysisRepository(
             var id = reader.GetInt32(0);
             yarns.Add(id, new(id, reader.GetInt32(1), reader.GetString(2), reader.GetString(3),
                 Enum.Parse<YarnCountSystem>(reader.GetString(4)), decimal.Parse(reader.GetString(5), CultureInfo.InvariantCulture),
-                reader.GetInt32(6), reader.GetBoolean(7), reader.IsDBNull(8) ? null : JsonSerializer.Deserialize<ProductionYarnDetails>(reader.GetString(8))));
+                reader.GetInt32(6), reader.GetBoolean(7), reader.IsDBNull(8) ? null : JsonSerializer.Deserialize<ProductionYarnDetails>(reader.GetString(8)),
+                reader.IsDBNull(9) ? null : reader.GetString(9)));
         }
 
         foreach (var (id, definition) in materials.YarnDefinitions())
