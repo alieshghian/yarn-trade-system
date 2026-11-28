@@ -16,7 +16,8 @@ document.addEventListener("input", event => {
     const denier = equivalent[units.value] * (perPly ? Number(plies) : 1);
     definition.querySelector("[data-yarn-denier]").value =
         numeric > 0 && (!perPly || Number(plies) > 0) && Number.isFinite(denier) ? String(Math.round(denier * 100) / 100) : "";
-    definition.querySelector("[data-wire-dimensions]").hidden = definition.querySelector("[data-yarn-kind]").value !== "Metallic";
+    for (const field of definition.querySelectorAll("[data-wire-dimensions]"))
+        field.hidden = definition.querySelector("[data-yarn-kind]").value !== "Metallic";
     definition.querySelector("[data-yarn-full-name]").value =
         [name, count ? String(Math.round(numeric * 1000000) / 1000000) : "", count && units.value ? units.selectedOptions[0].textContent : "", plies && plies + " لا"]
             .filter(Boolean).join(" ");

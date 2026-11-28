@@ -1,18 +1,8 @@
 import { attachRecordWorkbench } from "./record-workbench.js";
+import { queryRecordGrid } from "./record-grid-query.js";
 
 export async function queryFabricGrid(form, query, signal) {
-    const response = await fetch(form.dataset.fabricGridUrl, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            RequestVerificationToken: form.elements.namedItem("__RequestVerificationToken").value
-        },
-        body: JSON.stringify(query),
-        signal
-    });
-    if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
-        throw new Error("دریافت فهرست پارچه‌ها انجام نشد.");
-    return response.json();
+    return queryRecordGrid(form, form.dataset.fabricGridUrl, query, signal);
 }
 
 export function makeFabricOption(row, idPrefix = "production-catalog-option-") {

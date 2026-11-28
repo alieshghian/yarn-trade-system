@@ -5,7 +5,7 @@ using TextilePricingApp.Models;
 
 namespace TextilePricingApp.Services;
 
-public sealed class MaterialRepository
+public sealed partial class MaterialRepository
 {
     private readonly string _databasePath;
     private readonly string _seedPath;
@@ -131,7 +131,7 @@ public sealed class MaterialRepository
         return reader.Read() ? ReadMaterial(reader) : null;
     }
 
-    public void Add(MaterialInput input)
+    public int Add(MaterialInput input)
     {
         EnsureInitialized();
 
@@ -154,6 +154,7 @@ public sealed class MaterialRepository
             WriteYarnDefinition(connection, transaction, id, yarn);
         transaction.Commit();
         _auditLogs.AddMany(BuildMaterialLogs(null, GetById(id), "ثبت", "Materials"));
+        return id;
     }
 
     public void Update(MaterialInput input)
@@ -398,17 +399,42 @@ public sealed class MaterialRepository
         return updated;
     }
 
-    public void Delete(int id)
+    public int Delete(int id)
     {
         EnsureInitialized();
         var old = GetById(id);
 
         using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM Materials WHERE Id = $id";
+        command.Transaction = transaction;
         command.Parameters.AddWithValue("$id", id);
+        if (old?.Kind == "نخ")
+        {
+            command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='ProductionAnalysisVersions')";
+            if (Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0)
+            {
+                command.CommandText = """
+                    WITH yarn_ids(Id) AS (SELECT -$id UNION ALL SELECT Id FROM ProductionYarns WHERE MaterialId=$id)
+                    SELECT count(DISTINCT ProductId) FROM ProductionAnalysisVersions v
+                    WHERE EXISTS (
+                        SELECT 1 FROM json_each(v.InputJson,'$.Weft') step
+                        WHERE json_extract(step.value,'$.YarnId') IN (SELECT Id FROM yarn_ids)
+                    ) OR EXISTS (
+                        SELECT 1 FROM json_each(v.InputJson,'$.Beams') beam, json_each(beam.value,'$.Steps') step
+                        WHERE json_extract(step.value,'$.YarnId') IN (SELECT Id FROM yarn_ids)
+                    )
+                    """;
+                var usageCount = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+                if (usageCount > 0) return usageCount;
+            }
+        }
+
+        command.CommandText = "DELETE FROM Materials WHERE Id = $id";
         command.ExecuteNonQuery();
+        transaction.Commit();
         _auditLogs.AddMany(BuildMaterialLogs(old, null, "حذف", "Materials"));
+        return 0;
     }
 
     public int RecalculateDollarPrices(decimal dollarRate)

@@ -2,11 +2,19 @@
 @model MaterialsModel
 @using TextilePricingApp.Models
 @{
-    ViewData["Title"] = "کالاها و خدمات";
+    ViewData["Title"] = Model.IsYarnCatalog ? "تعریف نخ" : "کالاها و خدمات";
     var printDate = PersianDate(DateTime.Now);
 }
 
-<section class="crud-layout materials-layout @(Model.ActiveKind == "نخ" ? "materials-yarn-layout" : "")">
+@if (Model.IsYarnCatalog)
+{
+    <partial name="_YarnCatalog" model="Model" />
+}
+else
+{
+<section class="crud-layout materials-layout @(Model.ActiveKind == "نخ" ? "materials-price-list" : "")">
+    @if (Model.ActiveKind != "نخ")
+    {
     <aside class="side-panel base-info-side-panel no-print">
         <h2 class="panel-title">@Model.FormTitle</h2>
         <form method="post" asp-page-handler="Save" class="stack material-form" data-dollar-rate="@Model.DollarRate" data-price-change-threshold="@Model.PriceChangeConfirmationThresholdPercent" data-original-rial-price="@Model.Input.RialPrice">
@@ -15,81 +23,11 @@
             <input type="hidden" asp-for="Input.Kind" class="js-material-kind" />
             <input type="hidden" name="Query" value="@Model.Query" />
             <input type="hidden" name="KindFilter" value="@Model.ActiveKind" />
+            <input type="hidden" name="PriceList" value="true" />
 
-            @if (Model.ActiveKind == "نخ")
-            {
-                var yarn = Model.YarnForm;
-                <fieldset class="yarn-definition-fields" data-yarn-definition>
-                    <legend class="h6">مشخصات نخ</legend>
-                    <div asp-validation-summary="All" class="text-danger"></div>
-                    <div>
-                        <label asp-for="Input.Yarn!.Code">کد نخ</label>
-                    <input asp-for="Input.Yarn!.Code" class="form-control" maxlength="40" placeholder="در صورت خالی بودن، کد سیستمی ساخته می‌شود" />
-                    </div>
-                    <div>
-                        <label asp-for="Input.Yarn!.ShortName">نام کوتاه</label>
-                    <input asp-for="Input.Yarn!.ShortName" class="form-control" data-yarn-name maxlength="160" required />
-                    </div>
-                    <div>
-                        <label asp-for="Input.Yarn!.Kind">ساختار نخ</label>
-                    <select asp-for="Input.Yarn!.Kind" data-yarn-kind class="form-select">
-                        <option value="Ordinary">نخ</option>
-                        <option value="Metallic">سیم</option>
-                        <option value="Lame">لمه</option>
-                    </select>
-                    </div>
-                    <div>
-                        <label asp-for="Input.Yarn!.Count">نمره یا دنیر</label>
-                    <input name="Input.Yarn.Count" value="@(yarn.Count > 0 ? yarn.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")" id="Input_Yarn_Count" data-yarn-count class="form-control" type="number" min="0" step="any" />
-                    </div>
-                    <div>
-                        <label asp-for="Input.Yarn!.CountSystem">واحد نمره</label>
-                    <select asp-for="Input.Yarn!.CountSystem" data-yarn-unit class="form-select">
-                        <option value="">انتخاب واحد</option>
-                        @foreach (var unit in Enum.GetValues<YarnCountSystem>())
-                        {
-                            <option value="@unit">@CatalogYarnDefinition.UnitLabel(unit)</option>
-                        }
-                    </select>
-                    </div>
-                    <div>
-                        <label asp-for="Input.Yarn!.Plies">تعداد لا</label>
-                    <input asp-for="Input.Yarn!.Plies" data-yarn-plies class="form-control" min="1" max="100" />
-                    </div>
-                    <label><input asp-for="Input.Yarn!.SinglePlyCount" data-yarn-per-ply /> نمره برای هر لا است</label>
-                    <label><input asp-for="Input.Yarn!.Estimated" /> نمره تخمینی است</label>
-                    <div data-wire-dimensions hidden="@(yarn.Kind != ProductionYarnKind.Metallic)">
-                        <label asp-for="Input.Yarn!.ThicknessMicrons">ضخامت سیم (میکرون)</label>
-                        <input asp-for="Input.Yarn!.ThicknessMicrons" class="form-control" min="1" max="10000" />
-                        <label asp-for="Input.Yarn!.CutsPerInch">تعداد برش در اینچ</label>
-                        <input asp-for="Input.Yarn!.CutsPerInch" class="form-control" min="1" max="10000" />
-                    </div>
-                    <div>
-                        <label for="yarn-equivalent-denier">دنیر معادل نخ نهایی</label>
-                    <input id="yarn-equivalent-denier" data-yarn-denier class="form-control" value="@yarn.EquivalentDenier?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" readonly />
-                    </div>
-                    <div>
-                        <label for="yarn-full-name">نام کامل</label>
-                    <input id="yarn-full-name" data-yarn-full-name class="form-control" value="@yarn.FullName" readonly />
-                    </div>
-                    <small>برای لمه می‌توانید نمره را بعد از اندازه‌گیری وزن و طول نخ وارد کنید.</small>
-                    @if (yarn.Kind == ProductionYarnKind.Lame && Model.LameEvidence.Count > 0)
-                    {
-                        <ul class="small ps-3">
-                            @foreach (var evidence in Model.LameEvidence)
-                            {
-                                <li>@evidence</li>
-                            }
-                        </ul>
-                    }
-                </fieldset>
-            }
-            else
-            {
-                <label asp-for="Input.Name">نام کالا/خدمت</label>
-                <input asp-for="Input.Name" class="form-control" />
-                <span asp-validation-for="Input.Name" class="text-danger"></span>
-            }
+            <label asp-for="Input.Name">نام کالا/خدمت</label>
+            <input asp-for="Input.Name" class="form-control" />
+            <span asp-validation-for="Input.Name" class="text-danger"></span>
 
             <label>نوع</label>
             <div class="readonly-chip">@Model.ActiveKind</div>
@@ -123,6 +61,7 @@
             }
         </form>
     </aside>
+    }
 
     <main class="report-panel">
         <div class="materials-print-header print-only">
@@ -164,10 +103,11 @@
 
         <form method="get" class="toolbar-form no-print" data-live-search-form>
             <input type="hidden" name="KindFilter" value="@Model.ActiveKind" />
+            <input type="hidden" name="PriceList" value="true" />
             <input name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجو در نام، نوع، واحد پولی یا واحد..." autocomplete="off" data-live-search-input />
         </form>
         <nav class="material-tabs no-print" aria-label="نوع کالا و خدمت">
-            <a class="material-tab @(Model.ActiveKind == "نخ" ? "active" : "")" asp-page="/Materials" asp-route-Query="@Model.Query" asp-route-KindFilter="نخ">
+            <a class="material-tab @(Model.ActiveKind == "نخ" ? "active" : "")" asp-page="/Materials" asp-route-Query="@Model.Query" asp-route-KindFilter="نخ" asp-route-PriceList="true">
                 <span>نخ</span>
                 <strong>@Model.YarnCount</strong>
             </a>
@@ -183,6 +123,7 @@
         <form id="bulk-price-form" method="post" asp-page-handler="SavePrices" data-price-change-threshold="@Model.PriceChangeConfirmationThresholdPercent">
             <input type="hidden" name="Query" value="@Model.Query" />
             <input type="hidden" name="KindFilter" value="@Model.ActiveKind" />
+            <input type="hidden" name="PriceList" value="true" />
             <input type="hidden" name="PriceChangeConfirmed" value="false" class="js-price-change-confirmed" />
         </form>
 
@@ -272,7 +213,7 @@
                                     <a class="btn btn-sm btn-outline-dark icon-btn" asp-page="/Materials" asp-route-Query="@Model.Query" asp-route-KindFilter="@Model.ActiveKind" asp-route-EditId="@item.Id" title="ویرایش" aria-label="ویرایش @item.Name">
                                         <span aria-hidden="true">✎</span>
                                     </a>
-                                    <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id" asp-route-Query="@Model.Query" asp-route-KindFilter="@Model.ActiveKind" onsubmit="return confirm('این مورد حذف شود؟')">
+                                    <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id" asp-route-Query="@Model.Query" asp-route-KindFilter="@Model.ActiveKind" asp-route-PriceList="true" onsubmit="return confirm('این مورد حذف شود؟')">
                                         <button class="btn btn-sm btn-outline-danger icon-btn" type="submit" title="حذف" aria-label="حذف @item.Name">
                                             <span aria-hidden="true">×</span>
                                         </button>
@@ -317,6 +258,7 @@
         </div>
     </main>
 </section>
+}
 
 @functions {
     private static string Money(decimal value) => string.Format("{0:N0}", value);
@@ -332,6 +274,16 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    @if (Model.IsYarnCatalog)
+    {
+        <script>
+            (() => {
+                const surface = document.querySelector("#yarn-catalog-page");
+                if (surface) void import(surface.querySelector("#yarn-catalog-module").src)
+                    .then(module => module.attachYarnCatalog(surface));
+            })();
+        </script>
+    }
     <script>
         (() => {
             const form = document.querySelector(".material-form");

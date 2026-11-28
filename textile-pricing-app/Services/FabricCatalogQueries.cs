@@ -15,7 +15,7 @@ public sealed record FabricGridFilter(string[]? SelectedValues, string? Selectio
 public sealed record FabricGridCustom(string Logic, FabricGridCondition? First, FabricGridCondition? Second);
 public sealed record FabricGridCondition(string Operator, string? Value);
 public sealed record FabricGridRow(int Id, string Code, string Name, string Group, string Type, string TypeLabel, string Unit, string Status, string StatusLabel);
-public sealed record FabricGridPage(IReadOnlyList<FabricGridRow> Items, int Total, int Page, int PageSize,
+public sealed record CatalogGridPage<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize,
     IReadOnlyList<string>? FilterValues = null);
 
 public sealed partial class AnalysisRepository
@@ -26,14 +26,31 @@ public sealed partial class AnalysisRepository
     {
         ["code"] = "Code", ["name"] = "Name", ["group"] = "ProductGroupName", ["type"] = FabricLabel, ["status"] = FabricStatus
     };
-    private static readonly Regex FabricWords = new(@"[^\p{L}\p{N}]+", RegexOptions.Compiled);
-    private static readonly Regex FabricSpaces = new(@"\s+", RegexOptions.Compiled);
-
-    // A request runs against a single read snapshot so the count, page and options use the same catalog.
-    public FabricGridPage QueryFabricCatalog(FabricGridRequest request)
+    public CatalogGridPage<FabricGridRow> QueryFabricCatalog(FabricGridRequest request)
     {
         EnsureInitialized();
         using var connection = OpenConnection();
+        return CatalogGrid.Query(connection, request, FabricGridColumns, "ProductRecipes",
+            "trim(ProductType)<>'بازرگانی'", "Id,Code,Name,ProductGroupName,ProductType,MeasurementUnit,ProductStatus,LayerType", reader =>
+        {
+            var type = ProductTypeCatalog.FromStorage(reader.GetString(4));
+            var status = reader.GetString(7) == "نیمه آماده" ? ProductStatus.SemiFinished : ReadProductStatus(reader.GetString(6));
+            return new FabricGridRow(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                type.ToString(), ProductTypeCatalog.Label(type), reader.GetString(5), type == ProductType.Laminated ? "Laminated" : status.ToString(), FabricCatalogView.StatusLabel(type, status));
+        });
+    }
+}
+
+internal static class CatalogGrid
+{
+    private static readonly Regex FabricWords = new(@"[^\p{L}\p{N}]+", RegexOptions.Compiled);
+    private static readonly Regex FabricSpaces = new(@"\s+", RegexOptions.Compiled);
+
+    // The count, page and filter choices share one database snapshot.
+    public static CatalogGridPage<T> Query<T>(SqliteConnection connection, FabricGridRequest request,
+        IReadOnlyDictionary<string, string> columns, string source, string restriction, string projection,
+        Func<SqliteDataReader, T> readRow, IReadOnlySet<string>? numericColumns = null)
+    {
         connection.CreateFunction<string, string, string, bool>("fabric_match", FabricMatch, isDeterministic: true);
         connection.CreateCollation("fabric_order", (a, b) => CultureInfo.GetCultureInfo("fa-IR").CompareInfo.Compare(a, b,
             CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace));
@@ -48,7 +65,7 @@ public sealed partial class AnalysisRepository
             return name;
         }
 
-        var clauses = new List<string> { "trim(ProductType)<>'بازرگانی'" };
+        var clauses = new List<string> { restriction };
         var input = (request.Search ?? "").Trim();
         var search = NormalizeFabricText(input[..Math.Min(input.Length, 300)]);
         if (search.Length > 0)
@@ -59,7 +76,7 @@ public sealed partial class AnalysisRepository
             foreach (var term in terms)
             {
                 var value = Parameter(term);
-                matches.Add("(" + string.Join(" OR ", FabricGridColumns.Values.Select(column => $"fabric_match({column},{value},{mode})")) + ")");
+                matches.Add("(" + string.Join(" OR ", columns.Values.Select(column => $"fabric_match({column},{value},{mode})")) + ")");
             }
             clauses.Add((request.ReverseSearch ? "NOT " : "") + "(" + string.Join(" AND ", matches) + ")");
         }
@@ -69,7 +86,7 @@ public sealed partial class AnalysisRepository
 
         foreach (var (key, filter) in request.Filters ?? [])
         {
-            if (key == request.OptionsColumn || filter is null || !FabricGridColumns.TryGetValue(key, out var column)) continue;
+            if (key == request.OptionsColumn || filter is null || !columns.TryGetValue(key, out var column)) continue;
             if (filter.SelectedValues is { } values)
             {
                 var checklist = Parameter(JsonSerializer.Serialize(values.Select(value => value == "\0blank" ? "" : value)));
@@ -87,46 +104,40 @@ public sealed partial class AnalysisRepository
 
         var page = Math.Max(1, request.Page);
         var size = Math.Clamp(request.PageSize, 1, 100);
-        if (request.OptionsColumn is { } optionKey && FabricGridColumns.TryGetValue(optionKey, out var optionColumn))
+        if (request.OptionsColumn is { } optionKey && columns.TryGetValue(optionKey, out var optionColumn))
         {
             if (!string.IsNullOrWhiteSpace(request.OptionsSearch))
             {
                 clauses.Add($"fabric_match({optionColumn},{Parameter(NormalizeFabricText(request.OptionsSearch))},'contains')");
             }
-            command.CommandText = $"SELECT DISTINCT {optionColumn} FROM ProductRecipes WHERE {string.Join(" AND ", clauses)} ORDER BY 1 COLLATE fabric_order LIMIT 100";
+            command.CommandText = $"SELECT DISTINCT {optionColumn} FROM {source} WHERE {string.Join(" AND ", clauses)} ORDER BY 1 COLLATE fabric_order LIMIT 100";
             using var options = command.ExecuteReader();
             var values = new List<string>();
             while (options.Read()) values.Add(options.IsDBNull(0) ? "" : options.GetString(0));
-            return new FabricGridPage([], values.Count, page, size, values);
+            return new CatalogGridPage<T>([], values.Count, page, size, values);
         }
 
         var where = string.Join(" AND ", clauses);
-        command.CommandText = $"SELECT count(*) FROM ProductRecipes WHERE {where}";
+        command.CommandText = $"SELECT count(*) FROM {source} WHERE {where}";
         var total = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         var sort = new List<string>();
         foreach (var criterion in request.Sort ?? [])
         {
-            if (criterion?.Id is { } key && FabricGridColumns.TryGetValue(key, out var column))
-                sort.Add($"{column} COLLATE fabric_order {(criterion.Direction == "desc" ? "DESC" : "ASC")}");
+            if (criterion?.Id is { } key && columns.TryGetValue(key, out var column))
+                sort.Add($"{(numericColumns?.Contains(key) == true ? $"CAST({column} AS REAL)" : $"{column} COLLATE fabric_order")} {(criterion.Direction == "desc" ? "DESC" : "ASC")}");
         }
         if (sort.Count == 0 && request.FocusId is > 0)
             sort.Add($"(Id={Parameter(request.FocusId.Value)}) DESC");
         sort.Add("Id DESC");
         command.CommandText = $"""
-            SELECT Id,Code,Name,ProductGroupName,ProductType,MeasurementUnit,ProductStatus,LayerType FROM ProductRecipes
+            SELECT {projection} FROM {source}
             WHERE {where} ORDER BY {string.Join(", ", sort)}
             LIMIT {Parameter(size)} OFFSET {Parameter(((long)page - 1) * size)}
             """;
         using var reader = command.ExecuteReader();
-        var rows = new List<FabricGridRow>(size);
-        while (reader.Read())
-        {
-            var type = ProductTypeCatalog.FromStorage(reader.GetString(4));
-            var status = reader.GetString(7) == "نیمه آماده" ? ProductStatus.SemiFinished : ReadProductStatus(reader.GetString(6));
-            rows.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                type.ToString(), ProductTypeCatalog.Label(type), reader.GetString(5), type == ProductType.Laminated ? "Laminated" : status.ToString(), FabricCatalogView.StatusLabel(type, status)));
-        }
-        return new FabricGridPage(rows, total, page, size);
+        var rows = new List<T>(size);
+        while (reader.Read()) rows.Add(readRow(reader));
+        return new CatalogGridPage<T>(rows, total, page, size);
     }
 
     private static string NormalizeFabricText(string value)

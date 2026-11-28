@@ -20,13 +20,14 @@ public class MaterialsModel : PageModel
     private readonly SemiFinishedMaterialService _semiFinishedMaterials;
     private readonly MaterialsPdfService _pdf;
     private readonly IWebHostEnvironment _environment;
+    private readonly PageAccessService _access;
 
     public MaterialsModel(
         MaterialRepository materials,
         AnalysisRepository analysis,
         SettingsRepository settings,
         SemiFinishedMaterialService semiFinishedMaterials,
-        MaterialsPdfService pdf, IWebHostEnvironment environment)
+        MaterialsPdfService pdf, IWebHostEnvironment environment, PageAccessService access)
     {
         _materials = materials;
         _analysis = analysis;
@@ -34,6 +35,7 @@ public class MaterialsModel : PageModel
         _semiFinishedMaterials = semiFinishedMaterials;
         _pdf = pdf;
         _environment = environment;
+        _access = access;
     }
 
     [BindProperty(SupportsGet = true)]
@@ -44,6 +46,17 @@ public class MaterialsModel : PageModel
 
     [BindProperty(SupportsGet = true)]
     public string? KindFilter { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public bool PriceList { get; set; }
+
+    public bool IsYarnCatalog => ActiveKind == YarnKind && !PriceList;
+    public bool CanEdit => _access.CanEdit("Materials");
+    public int UserId => _access.UserId;
+    public decimal OriginalRialPrice => Input.Id > 0 ? _materials.GetById(Input.Id)?.RialPrice ?? 0 : 0;
+
+    public IActionResult OnPostYarnGrid([FromBody] FabricGridRequest? query) =>
+        query is null || !ModelState.IsValid ? BadRequest() : new JsonResult(_materials.QueryYarnCatalog(query));
 
     [BindProperty]
     public MaterialInput Input { get; set; } = new();
@@ -61,7 +74,16 @@ public class MaterialsModel : PageModel
     public IReadOnlyDictionary<int, CatalogYarnDefinition> YarnDefinitions { get; private set; } = new Dictionary<int, CatalogYarnDefinition>();
     public CatalogYarnDefinition YarnForm => Input.Yarn ??= new();
     public string DisplayName(MaterialItem item) => YarnDefinitions.GetValueOrDefault(item.Id)?.FullName ?? item.Name;
-    public IReadOnlyList<string> LameEvidence { get; private set; } = [];
+    public IActionResult OnGetLameEvidence(int id)
+    {
+        if (id <= 0 || _materials.GetById(id) is not { Kind: YarnKind }) return NotFound();
+        var evidence = _analysis.GetAll().Where(recipe => recipe.MeasurementUnit == MeterUnit)
+            .SelectMany(recipe => recipe.Components
+                .Where(component => component.MaterialId == id && component.Quantity > 0 && component.MeasurementUnit == KilogramUnit)
+                .Select(component => $"آنالیز {recipe.Code} · {component.Quantity * 1000:0.##} گرم در متر پارچه. برای نمره، طول مصرف نخ هم لازم است."))
+            .ToArray();
+        return new JsonResult(evidence);
+    }
     public IReadOnlyList<CatalogYarnReviewRow> YarnReview { get; private set; } = [];
     private string YarnReviewPath => Path.Combine(_environment.ContentRootPath, "App_Data", "yarn-catalog-review-pending.json");
 
@@ -165,17 +187,18 @@ public class MaterialsModel : PageModel
         }
 
         var savedAction = Input.Id > 0 ? "updated" : "created";
+        var savedId = Input.Id;
         if (Input.Id > 0)
         {
             _materials.Update(Input);
         }
         else
         {
-            _materials.Add(Input);
+            savedId = _materials.Add(Input);
         }
         _semiFinishedMaterials.SynchronizeAll();
 
-        return RedirectToPage(new { Query, KindFilter = Input.Kind, saved = savedAction });
+        return RedirectToPage(new { Query, KindFilter = Input.Kind, saved = savedAction, FocusId = Input.Kind == YarnKind ? savedId : (int?)null });
     }
 
     public IActionResult OnPostSavePrices()
@@ -200,7 +223,7 @@ public class MaterialsModel : PageModel
         }
         _materials.UpdatePrices(PriceInputs.Where(input => !lockedIds.Contains(input.Id)), DollarRate);
         _semiFinishedMaterials.SynchronizeAll();
-        return RedirectToPage(new { Query, KindFilter = ActiveKind, saved = "prices" });
+        return RedirectToPage(new { Query, KindFilter = ActiveKind, PriceList, saved = "prices" });
     }
 
     public IActionResult OnPostDelete(int id)
@@ -212,26 +235,26 @@ public class MaterialsModel : PageModel
             return RedirectToPage(new
             {
                 Query,
-                KindFilter = ActiveKind,
+                KindFilter = ActiveKind, PriceList,
                 systemLocked = true
             });
         }
 
         var usageCount = _analysis.GetMaterialUsages(id).Count;
+        if (usageCount == 0) usageCount = _materials.Delete(id);
         if (usageCount > 0)
         {
             return RedirectToPage(new
             {
                 Query,
-                KindFilter = ActiveKind,
+                KindFilter = ActiveKind, PriceList,
                 deleteBlocked = true,
                 blockedName = material?.Name ?? "این کالا/خدمت",
                 usageCount
             });
         }
 
-        _materials.Delete(id);
-        return RedirectToPage(new { Query, KindFilter = ActiveKind, saved = "deleted" });
+        return RedirectToPage(new { Query, KindFilter = ActiveKind, PriceList, saved = "deleted" });
     }
 
     private void LoadPage()
@@ -244,7 +267,7 @@ public class MaterialsModel : PageModel
             ? _semiFinishedMaterials.GetSystemMaterialIds()
             : new HashSet<int>();
 
-        YarnDefinitions = _materials.YarnDefinitions();
+        if (ActiveKind == YarnKind || EditId is > 0) YarnDefinitions = _materials.YarnDefinitions();
         if (ActiveKind == YarnKind && User.HasClaim("IsAdmin", "true"))
         {
             var review = ReadYarnReview();
@@ -290,27 +313,21 @@ public class MaterialsModel : PageModel
             FormTitle = Input.Id > 0 ? $"ویرایش {ActiveKind}" : $"افزودن {ActiveKind}";
         }
 
-        if (Input.Yarn?.Kind == ProductionYarnKind.Lame || Input.Id > 0 && Input.Name.Trim() is ("لمه" or "لامه"))
-        {
-            var id = Input.Id;
-            LameEvidence = _analysis.GetAll().Where(recipe => recipe.MeasurementUnit == MeterUnit)
-                .SelectMany(recipe => recipe.Components
-                    .Where(component => component.MaterialId == id && component.Quantity > 0 && component.MeasurementUnit == KilogramUnit)
-                    .Select(component => $"آنالیز {recipe.Code} · {component.Quantity * 1000:0.##} گرم در متر پارچه. برای نمره، طول مصرف نخ هم لازم است."))
-                .ToArray();
-        }
-
         var countsByKind = _materials.CountByKind(Query);
         YarnCount = GetKindCount(countsByKind, YarnKind);
         FabricCount = GetKindCount(countsByKind, FabricKind);
         ServiceCount = GetKindCount(countsByKind, ServiceKind);
-        Items = _materials.GetByKind(ActiveKind, Query, 200);
+        Items = IsYarnCatalog && !string.Equals(Request.Query["handler"], "Print", StringComparison.OrdinalIgnoreCase)
+            ? [] : _materials.GetByKind(ActiveKind, Query, 200);
         SystemProductIdsByMaterialId = ActiveKind == FabricKind
             ? BuildSystemProductIdsByMaterialId(Items)
             : new Dictionary<int, int>();
         var saved = Request.Query["saved"].ToString();
         SuccessMessage = saved switch
         {
+            "created" when IsYarnCatalog => "نخ جدید ثبت شد.",
+            "updated" when IsYarnCatalog => "مشخصات نخ ذخیره شد.",
+            "deleted" when IsYarnCatalog => "نخ حذف شد.",
             "created" => "کالا/خدمت جدید با موفقیت ثبت شد.",
             "updated" => "اطلاعات کالا/خدمت با موفقیت ویرایش شد.",
             "deleted" => "کالا/خدمت با موفقیت حذف شد.",

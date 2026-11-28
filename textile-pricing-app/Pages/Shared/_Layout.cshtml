@@ -89,7 +89,7 @@
                                     اطلاعات پایه
                                 </a>
                                 <ul class="dropdown-menu">
-                                    @if (Access.CanView("Materials")) { <li><a class="dropdown-item @(pagePath == "/Materials" ? "active" : "")" asp-area="" asp-page="/Materials">کالاها و خدمات</a></li> }
+                                    @if (Access.CanView("Materials")) { <li><a class="dropdown-item @(pagePath == "/Materials" ? "active" : "")" asp-area="" asp-page="/Materials" asp-route-PriceList="true">کالاها و خدمات</a></li><li><a class="dropdown-item" asp-page="/Materials" asp-route-KindFilter="نخ">تعریف نخ</a></li> }
                                     @if (productionEnabled && Access.CanView("ProductionAnalysis")) { <li><a class="dropdown-item @(pagePath == "/FabricCatalog" ? "active" : "")" asp-page="/FabricCatalog">تعریف پارچه</a></li> }
                                     @if (Access.CanView("ProductGroups")) { <li><a class="dropdown-item @(pagePath == "/ProductGroups" ? "active" : "")" asp-area="" asp-page="/ProductGroups">گروه‌های محصول</a></li> }
                                     @if (Access.CanView("Customers")) { <li><a class="dropdown-item @(pagePath == "/Customers" ? "active" : "")" asp-area="" asp-page="/Customers">مشتریان</a></li> }

@@ -229,7 +229,7 @@
         </section>
         <div id="production-yarn-popup" class="production-lookup-popup" popover="auto"
              data-options-url="@Url.Page("/ProductionAnalysis", "YarnOptions")"
-             data-create-url="@(Model.CanDefineYarn ? Url.Page("/Materials", new { KindFilter = "نخ" }) : null)">
+             data-create-url="@(Model.CanDefineYarn ? Url.Page("/Materials", new { KindFilter = "نخ", NewYarn = true }) : null)">
             <div id="production-yarn-options" class="production-lookup-results" role="listbox" aria-label="نخ‌ها">
                 <p data-catalog-empty role="status" hidden></p>
             </div>

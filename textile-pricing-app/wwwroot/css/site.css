@@ -4766,27 +4766,16 @@ body.page-customerproductassignments.app-embedded [data-app-main-panel] {
 .assignment-relation-remove { flex: 0 0 auto; }
 .assignment-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 .assignment-actions[hidden] { display: none; }
-.materials-yarn-layout.crud-layout {
-    display: flex; flex-direction: column; align-items: stretch; height: auto; overflow: visible;
+.materials-layout.materials-price-list { grid-template-columns: minmax(0, 1fr); }
+.yarn-catalog-page .record-workbench-editor {
+    max-height: min(46dvh, 42rem);
+    max-height: var(--record-pane-height, min(46dvh, 42rem));
 }
-body.page-materials .materials-yarn-layout.crud-layout { height: auto; }
-.materials-yarn-layout .base-info-side-panel { width: 100%; max-width: none; overflow: visible; }
-.materials-yarn-layout .report-panel { width: 100%; }
-body.app-embedded .materials-yarn-layout .material-table-wrap,
-.materials-yarn-layout .material-table-wrap { max-height: 58vh; overflow: auto; }
-.materials-yarn-layout .materials-table--yarn { min-width: 900px; }
-.yarn-definition-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px 12px; min-width: 0; }
-.yarn-definition-fields > legend, .yarn-definition-fields > .text-danger,
-.yarn-definition-fields > small, .yarn-definition-fields > ul { grid-column: 1 / -1; }
-.yarn-definition-fields > div > label { display: block; margin-block-end: 4px; }
-.yarn-definition-fields > div > input { width: 100%; }
-.yarn-definition-fields [data-wire-dimensions] { grid-column: 1 / -1; }
-.yarn-definition-fields [data-wire-dimensions]:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-@media (max-width: 730px) { .yarn-definition-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
-.production-catalog-grid .base-grid-resizer {
+.yarn-catalog-page .record-editor-surface [hidden] { display: none; }
+.standard-record-workbench .base-grid-resizer {
     z-index: 5; width: 12px; inset-inline-end: 0;
 }
-.production-catalog-grid .base-grid-resizer:hover { background: #b7d7d2; }
+.standard-record-workbench .base-grid-resizer:hover { background: #b7d7d2; }
 .production-code-control { position: relative; }
 .production-code-control > input { padding-inline-end: 34px; }
 .production-code-arrow {
@@ -4909,7 +4898,7 @@ dialog.standard-record-workbench {
     max-height: calc(100dvh - 24px);
     overflow: auto;
 }
-.record-workbench-layout { display: grid; gap: 10px; min-width: 0; }
+.record-workbench-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .production-analysis-workbench .record-editor-surface .layout-field-content > div > :is(.col-md-2,.col-md-3,.col-md-6,.col-12) {
     width: 100%;
 }

@@ -397,6 +397,16 @@ Run("catalog yarn review is atomic and structured yarns are used in production",
     Equal(2, db.Materials.ApplyYarnReview(batch));
     Equal(0, db.Materials.ApplyYarnReview(batch));
     Equal(first.Name, db.Materials.GetById(first.Id)!.Name);
+    var row = db.Materials.QueryYarnCatalog(new(Search: "YARN-X", SearchMode: "exact")).Items.Single();
+    Equal(first.Id, row.Id);
+    Equal("Structured yarn 30 Ne 2 لا", row.Name);
+    Equal("Ne", row.CountUnit);
+    Equal("2", row.Plies);
+    Equal(first.Id, db.Materials.QueryYarnCatalog(new(FocusId: first.Id, PageSize: 1)).Items.Single().Id);
+    Equal(first.Id, db.Materials.QueryYarnCatalog(new(Search: "YARN", Page: 2, PageSize: 1)).Items.Single().Id);
+    var filtered = db.Materials.QueryYarnCatalog(new(Filters: new() { ["countUnit"] = new(["string:Ne"], "include", null) }));
+    Equal(first.Id, filtered.Items.Single().Id);
+    Equal("Ne", db.Materials.QueryYarnCatalog(new(OptionsColumn: "countUnit", OptionsSearch: "Ne")).FilterValues!.Single());
     Equal("Structured yarn 30 Ne 2 لا", db.Production.FindYarnChoices("YARN-X", 0).Items.Single().Name);
     var yarns = db.Production.Yarns();
     Equal(false, yarns.ContainsKey(-lame.Id));
@@ -404,6 +414,8 @@ Run("catalog yarn review is atomic and structured yarns are used in production",
     var draft = SampleProduction(-first.Id, -first.Id);
     var id = db.Production.Save(draft, 1);
     Equal(-first.Id, db.Production.Load(id)!.Weft[0].YarnId!.Value);
+    Equal(1, db.Materials.Delete(first.Id));
+    Equal(first.Id, db.Materials.GetById(first.Id)!.Id);
 });
 
 Run("commercial fabric is excluded from production even when its posted type is changed", db =>

@@ -57,8 +57,8 @@
         </div>
         <p class="text-danger mb-0" id="production-catalog-error" role="alert"></p>
     </section>
-    <button type="button" class="record-pane-grip" data-record-resize=".record-workbench-editor" aria-label="تغییر ارتفاع پنل فیلدها"></button>
+    <partial name="_RecordPaneGrip" model='new[] { ".record-workbench-editor", "تغییر ارتفاع پنل فیلدها" }' />
     <div id="production-catalog-grid" class="production-catalog-grid" data-form-scope data-no-f3></div>
-    <button type="button" class="record-pane-grip" data-record-resize=".base-grid-table-wrap" aria-label="تغییر ارتفاع جدول کالاها"></button>
+    <partial name="_RecordPaneGrip" model='new[] { ".base-grid-table-wrap", "تغییر ارتفاع جدول کالاها" }' />
     <partial name="_RecordActions" model="catalogActions" />
 </form>

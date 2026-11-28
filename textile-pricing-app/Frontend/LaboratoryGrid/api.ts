@@ -7,7 +7,7 @@ export function message(error: unknown) {
 
 // The shared Exora designer calls this host adapter. Only its layout routes are mapped.
 export async function request<T>(path: string, method = 'GET', layout?: unknown, _command?: string): Promise<T> {
-  const route = /^\/form-layouts\/(production-analysis|fabric-catalog)(\/organization)?$/.exec(path)
+  const route = /^\/form-layouts\/(production-analysis|fabric-catalog|yarn-catalog)(\/organization)?$/.exec(path)
   if (!route || (route[2] ? method !== 'PUT' && method !== 'DELETE' : method !== 'GET'))
     throw new ApiError('مسیر تنظیمات در دسترس نیست.', 404)
   const url = new URL('FormLayout', document.baseURI)

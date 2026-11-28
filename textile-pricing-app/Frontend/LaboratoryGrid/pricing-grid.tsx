@@ -29,7 +29,8 @@ export function mountLaboratoryGrid<Row>(
   columns: GridColumn<Row>[],
   onChoose: (() => void) | undefined,
   onSelect: (row: Row | null) => void,
-  remoteQuery: (query: GridQuery, signal?: AbortSignal) => Promise<GridPage<Row>>
+  remoteQuery: (query: GridQuery, signal?: AbortSignal) => Promise<GridPage<Row>>,
+  grid = { title: "فهرست پارچه‌ها", id: "production-product-catalog" }
 ) {
   const root = createRoot(host)
   const emptyRows: Row[] = []
@@ -42,8 +43,8 @@ export function mountLaboratoryGrid<Row>(
         autoSelectFirstRow
         recordWorkbench
         columns={columns}
-        title="فهرست پارچه‌ها"
-        gridId="production-product-catalog"
+        title={grid.title}
+        gridId={grid.id}
         language="fa"
         columnPreferencesStorageKey={storage + '.columns'}
         selectedRowId={selectedRowId}
