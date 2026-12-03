@@ -63,6 +63,16 @@ try {
     await evaluate(`(${expression}).click()`)
   }
 
+  await send('Page.navigate', {url:base+'/tests/person-brand-lookup.html?toolbar=1&embedded=1'})
+  await until("!!document.querySelector('.active [data-field=personCode]:not(:disabled)')&&!!document.querySelector('.active .persons-shared-grid tbody tr[data-record-id]')",'embedded Persons opens existing list in create mode')
+  assert.ok(await evaluate("['clearFilters','pdf','print','export'].every(id=>document.querySelector('.active .persons-shared-grid [data-grid-tool='+id+'] button'))"),'embedded Persons uses the common table tools')
+  assert.equal(await evaluate("document.querySelector('.active .persons-shared-grid [data-grid-tool=export] button').disabled"),true,'editing locks embedded exports')
+  await evaluate("[...document.querySelectorAll('.active .shortcut-bar button')].find(b=>b.textContent.includes('انصراف')).click()")
+  await until("document.documentElement.dataset.personReturned==='cancel'",'embedded cancellation returns to caller')
+  assert.deepEqual(errors, [])
+  console.log('PASS embedded Persons uses the shared toolbar, respects entry locks and returns on cancel')
+
+  if (!process.argv.includes('--embedded')) {
   for (const company of [false,true]) {
     const token = await evaluate('performance.timeOrigin')
     await send('Page.navigate', {url:base+'/tests/person-brand-lookup.html?toolbar=1'+(company?'&company=1':'')})
@@ -202,6 +212,7 @@ try {
     await checkPersonsYarnGridParity({ base, send, evaluate, until })
     await checkOperationalHeaderSizing({ base, send, evaluate, until })
     assert.deepEqual(errors, [])
+  }
   }
 } catch(error){console.error(error);process.exitCode=1}
 finally{

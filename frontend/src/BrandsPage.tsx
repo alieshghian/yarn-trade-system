@@ -10,7 +10,7 @@ import {suggestComponentCode,validateComponentCode} from './components/base-form
 import {useFieldValidation} from './components/base-form/useFieldValidation'
 import type { Language } from './i18n'
 import { ExcelGridColumnHeader, ExcelGridFilterScope } from './components/base-form/ExcelGridColumnHeader'
-import { applyGridFiltersAndSort, type ExcelGridColumn, type GridFilterState, type GridSortState } from './components/base-form/excelGrid'
+import { applyGridFiltersAndSort, gridRowMatchesSearch, type ExcelGridColumn, type GridFilterState, type GridSortState } from './components/base-form/excelGrid'
 
 export type Brand = { id: string, brandCode: string, brandName: string, address?: string, description?: string, rowVersion?: string }
 export type BrandPage = { items: Brand[], total: number }
@@ -93,9 +93,9 @@ export default function BrandsPage({ language, demoMode = false, creation }: { l
     id: column.key, label: columnLabel(column.key), width: column.width, type: 'text', value: brand => columnValue(brand, column.key)
   })), [columns, fa, columnValue])
   const filtered = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase(locale)
+    const searchable = gridColumns.filter(column => visibleColumns.some(c => c.key === column.id))
     const matched = applyGridFiltersAndSort(items, gridColumns, filters, sort, locale)
-    return term ? matched.filter(brand => visibleColumns.some(column => columnValue(brand, column.key).toLocaleLowerCase(locale).includes(term))) : matched
+    return query.trim() ? matched.filter(brand => gridRowMatchesSearch(brand, searchable, query, 'contains')) : matched
   }, [items, gridColumns, filters, query, locale, sort, columnValue, visibleColumns])
   const pageCount = Math.max(1, Math.ceil(filtered.length / 50)), pageItems = filtered.slice((page - 1) * 50, page * 50)
   useEffect(() => { setPage(1) }, [query, filters, sort])

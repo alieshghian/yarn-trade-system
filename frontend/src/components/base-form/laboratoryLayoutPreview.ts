@@ -42,8 +42,9 @@ export function captureLaboratoryPreview(frame: HTMLElement | null) {
   const blockedEvents=['pointerdown','click','dblclick','contextmenu','keydown'] as const
   const blockEditing=(event:Event)=>{
     // The loading preview is a read-only action, even while the canvas is frozen.
-    if (event instanceof KeyboardEvent && event.key==='Tab' && frame.querySelector('[data-compact-container-field] .invoice-compact-40hq')) return
-    if (['pointerdown','click','keydown'].includes(event.type) && (event.target as Element).closest('[data-compact-container-field] .invoice-compact-40hq')) return
+    const loadingPreview='[data-compact-container-field] .invoice-compact-40hq, [data-invoice-truck-preview-trigger]'
+    if (event instanceof KeyboardEvent && event.key==='Tab' && frame.querySelector(loadingPreview)) return
+    if (['pointerdown','click','keydown'].includes(event.type) && (event.target as Element).closest(loadingPreview)) return
     // This grip only redistributes a fixed pair of viewports; it cannot edit the design.
     const grip = (event.target as Element).closest('.form-composition-split > .base-form-splitter')
     if (grip && (event.type === 'pointerdown' || event.type === 'keydown' && event instanceof KeyboardEvent && ['ArrowUp', 'ArrowDown'].includes(event.key) && !event.ctrlKey && !event.metaKey)) return

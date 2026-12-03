@@ -39,7 +39,10 @@ test('Golden editor track proportions, rows, and responsive breakpoints remain a
 })
 
 test('Golden grid retains sorting, Excel filtering, column search, resize, ordering and visibility', () => {
-  for (const behavior of ['ExcelGridColumnHeader', 'applyGridFiltersAndSort', 'applyFilter', 'columnDragOver', 'dropColumn', 'resizeColumn', 'toggleColumn']) assert.ok(persons.includes(behavior), `${behavior} remains integrated in PersonsPage`)
+  assert.match(persons, /<BaseFormGridBoundary\s+gridId="persons"/)
+  assert.match(persons, /operational=\{\{\.\.\.personsGridOptions, initialColumnPreferences:/)
+  assert.match(persons, /allowColumnReordering: true/)
+  for (const behavior of ['ExcelGridColumnHeader', 'applyGridFiltersAndSort', 'applyFilter', 'startColumnOrderDrag', 'persistColumnWidth', 'toggleColumnVisibility']) assert.ok(laboratoryGrid.includes(behavior), `${behavior} remains in the shared grid used by PersonsPage`)
   for (const behavior of ['Sort Ascending', 'Sort Descending', 'Filter by Color', 'Select All', 'Cancel', 'gridDistinctValues', 'Top 10…', 'Above Average']) assert.ok(excelHeader.includes(behavior) || excelHeader.includes(behavior.replaceAll(' ', '')) || excelGrid.includes(behavior), `${behavior} remains in the shared grid`)
   assert.match(excelHeader, /ExcelGridFilterScope/)
   assert.match(excelHeader, /document\.addEventListener\('pointerdown', outside, true\)/)
@@ -50,7 +53,7 @@ test('Golden grid retains sorting, Excel filtering, column search, resize, order
 })
 
 test('Search, filters, counts and paging run against the full server-side Persons query', () => {
-  assert.match(persons, /applyGridFiltersAndSort/)
+  assert.match(persons, /remoteQuery=\{demoMode \? undefined : queryPersons\}/)
   assert.match(persons, /\/api\/master-data\/persons\/grid/)
   assert.match(personsGridApi, /ApplyFilters\(query, filters, language\)/)
   assert.match(personsGridApi, /CountAsync\(ct\)/)

@@ -293,6 +293,8 @@ test('field instances and header report rows have independent stable IDs, no bin
   assert.equal(schema.fields.find(field => field.id === 'report.field').sectionId, 'report.row')
   assert.equal(schema.fields.find(field => field.id === 'report.field').dataBinding, undefined)
   assert.equal(addDocumentField(schema, 'editor', 'custom.field', 'Duplicate', blueprint), schema)
+  assert.equal(addDocumentField(schema, 'editor', 'other.id', '  كد   ديگر  ', blueprint), schema)
+  assert.equal(addDocumentField(schema, 'report.row', 'other.section', 'کد دیگر', blueprint).fields.length, schema.fields.length + 1)
   const history = commitManagedFormStructure(createManagedFormStructureHistory(original), schema)
   assert.deepEqual(undoManagedFormStructure(history).present, original)
   assert.deepEqual(redoManagedFormStructure(undoManagedFormStructure(history)).present, schema)
@@ -375,13 +377,15 @@ test('adding and removing fields projects Canvas without changing saved rectangl
   const projected = designerDraftForEditor(source, changed, 'editor')
   assert.deepEqual(projected.canvas.fields.firstName, source.canvas.fields.firstName)
   assert.ok(projected.canvas.fields.new.input.top > 70)
+  assert.equal(projected.canvas.fields.new.input.height,source.canvas.fields.firstName.input.height)
+  assert.equal(projected.canvas.fields.new.input.top-projected.canvas.fields.new.label.top-projected.canvas.fields.new.label.height,10)
   assert.equal(source.canvas.fields.new, undefined)
   assert.equal(resolveFormLayout(changed, projected, 'desktop').kind, 'designer-canvas')
 })
 
 
 test('layout observer uses each committed renderer contract, including empty panels and Canvas, instead of a stale page Schema', () => {
-  const node = (sectionId, children, display = 'grid') => ({ dataset: { sectionId }, children, isConnected: true, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 0, top: 0 }), display })
+  const node = (sectionId, children, display = 'grid') => ({ dataset: { sectionId }, children, querySelectorAll: () => [], isConnected: true, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 0, top: 0 }), display })
   const field = { dataset: { fieldId: 'firstName' }, getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 40, width: 100, height: 40 }), querySelector: () => null }
   const real = node('editor', [field])
   const emptyA = node('empty-a', [])
@@ -408,7 +412,7 @@ test('layout observer uses each committed renderer contract, including empty pan
 
 test('registered layout checks still report genuine missing fields and ignore detached or other-frame roots', () => {
   const contract = resolveFormLayout(template(), emptyDesignerDraft('current'), 'desktop')
-  const grid = { children: [], dataset: { sectionId: 'editor', layoutWarning: 'old' }, isConnected: true, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 0, top: 0 }) }
+  const grid = { children: [], querySelectorAll: () => [], dataset: { sectionId: 'editor', layoutWarning: 'old' }, isConnected: true, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 0, top: 0 }) }
   const detached = { ...grid, isConnected: false }
   const otherFrame = { ...grid }
   const style = () => ({ display: 'grid', gridTemplateColumns: Array(20).fill('20px').join(' '), position: 'static' })

@@ -8,9 +8,9 @@ import { defaultNavigation, defaultPreferences, icons, moveNavigation, orderedCh
 
 type Layout = { nodes: NavigationNode[], preferences: NavigationPreferences, rowVersion: string }
 type GlobalLayout = { nodes: NavigationNode[], defaults: NavigationNode[], routes: { id: MenuKey, icon: MenuKey }[], rowVersion: string, recoveryRequired?: boolean }
-type Props = { language: Language, userId?: string, administrator: boolean, demoMode: boolean, allowedRoutes: readonly MenuKey[], active: MenuKey, onOpen: (route: MenuKey) => void, onOpenDesign?: (id:string)=>void, commerceCount: number }
+type Props = { language: Language, userId?: string, administrator: boolean, demoMode: boolean, allowedRoutes: readonly MenuKey[], active: MenuKey, returnRoute?: MenuKey, onOpen: (route: MenuKey) => void, onOpenDesign?: (id:string)=>void, commerceCount: number }
 
-export default function NavigationSidebar({ language, userId, administrator, demoMode, allowedRoutes, active, onOpen, onOpenDesign, commerceCount }: Props) {
+export default function NavigationSidebar({ language, userId, administrator, demoMode, allowedRoutes, active, returnRoute, onOpen, onOpenDesign, commerceCount }: Props) {
   const fa = language === 'fa', t = text[language]
   const [nodes, setNodes] = useState<NavigationNode[]>([])
   const [preferences, setPreferences] = useState(defaultPreferences)
@@ -81,6 +81,17 @@ export default function NavigationSidebar({ language, userId, administrator, dem
   function pin(route: MenuKey) { persist({ ...preferences, pinned: preferences.pinned.includes(route) ? preferences.pinned.filter(x => x !== route) : [...preferences.pinned, route] }) }
   const permitted = nodes.filter(x => !x.routeId || allowedRoutes.includes(x.routeId))
   const pinned = preferences.pinned.filter(route => allowedRoutes.includes(route) && permitted.some(n => n.routeId === route))
+  const returnTarget = returnRoute ? permitted.find(node => node.routeId === returnRoute) : undefined
+  const returnPath = new Set<string>()
+  for (let node = returnTarget; node && !returnPath.has(node.id); node = permitted.find(parent => parent.id === node?.parentId)) {
+    returnPath.add(node.id)
+  }
+  const returnButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!returnTarget?.id) return
+    returnButton.current?.scrollIntoView({block:'nearest',inline:'nearest'})
+    returnButton.current?.focus({preventScroll:true})
+  }, [returnTarget?.id])
 
   function start(e: React.DragEvent, kind: 'node' | 'pin', id: string) { drag.current = { kind, id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id) }
   function drop(e: React.DragEvent, targetId: string, admin = false, explicitPlacement?: DropPlacement) {
@@ -105,15 +116,21 @@ export default function NavigationSidebar({ language, userId, administrator, dem
   }
 
   function tree(parentId: string | null, depth = 0): React.ReactNode {
-    return orderedChildren(permitted, parentId, preferences.order).filter(n => !preferences.hidden.includes(n.id)).map(node => <div className="navigation-node" key={node.id} data-nav-id={node.id}>
-      <button type="button" draggable onDragStart={e => start(e, 'node', node.id)} onDragEnd={() => { drag.current = null }} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, node.id)}
-        title={title(node)} className={node.routeId === active ? 'active' : ''} aria-expanded={node.routeId ? undefined : !preferences.collapsed.includes(node.id)}
-        style={{ paddingInlineStart: `${13 + depth * 12}px` }} onClick={() => node.routeId ? onOpen(node.routeId) : toggle('collapsed', node.id)}>
-        <span>{icons[node.icon]}</span><b>{title(node)}</b>{!node.routeId && <i className="navigation-chevron">{preferences.collapsed.includes(node.id) ? '‹' : '⌄'}</i>}
-        {node.routeId === 'commerce' && commerceCount > 0 && <i className="menu-badge">{commerceCount}</i>}
-      </button>{!node.routeId && !preferences.collapsed.includes(node.id) && <>{tree(node.id, depth + 1)}</>}
-      {node.routeId==='formLaboratory'&&onOpenDesign&&<PendingFormDesignMenu userId={userId} onOpen={onOpenDesign} onOpenOperational={onOpen} nodes={permitted} language={language}/>}
-    </div>)
+    return orderedChildren(permitted, parentId, preferences.order).filter(n => returnPath.has(n.id) || !preferences.hidden.includes(n.id)).map(node => {
+      const expanded = !node.routeId && (returnPath.has(node.id) || !preferences.collapsed.includes(node.id))
+      const isReturnTarget = node.id === returnTarget?.id
+      return <div className="navigation-node" key={node.id} data-nav-id={node.id}>
+        <button type="button" draggable onDragStart={e => start(e, 'node', node.id)} onDragEnd={() => { drag.current = null }} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, node.id)}
+          ref={isReturnTarget ? returnButton : undefined} data-nav-route={node.routeId} data-nav-return-target={isReturnTarget || undefined}
+          title={title(node)} className={node.routeId === active ? 'active' : ''} aria-expanded={node.routeId ? undefined : expanded}
+          style={{ paddingInlineStart: `${13 + depth * 12}px` }} onClick={() => node.routeId ? onOpen(node.routeId) : toggle('collapsed', node.id)}>
+          <span>{icons[node.icon]}</span><b>{title(node)}</b>{!node.routeId && <i className="navigation-chevron">{expanded ? '⌄' : '‹'}</i>}
+          {node.routeId === 'commerce' && commerceCount > 0 && <i className="menu-badge">{commerceCount}</i>}
+        </button>
+        {expanded && tree(node.id, depth + 1)}
+        {node.routeId==='formLaboratory'&&onOpenDesign&&<PendingFormDesignMenu userId={userId} onOpen={onOpenDesign} onOpenOperational={onOpen} nodes={permitted} language={language}/>}
+      </div>
+    })
   }
   async function openGlobal() {
     setError('')

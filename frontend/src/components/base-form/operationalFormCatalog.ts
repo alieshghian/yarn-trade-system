@@ -41,8 +41,8 @@ function catalogActions(contract: OperationalFormContract, sharedActions?: reado
   const defaults: CatalogAction[] = [
     { id: 'operational.new', code: 'Space', keys: [' '], label: text('جدید'), primary: true, required: true, sectionId: 'catalog.footer', operationId: contract.route + '.new' },
     { id: 'operational.edit', code: 'Insert', keys: ['Insert'], label: text('ویرایش'), required: true, sectionId: 'catalog.footer', operationId: contract.route + '.edit' },
-    { id: 'operational.copyLast', code: 'F2', keys: ['F2'], label: {fa:'کپی آخرین',en:'Copy last',zh:'复制上一条'}, required: true, sectionId: 'catalog.footer', operationId: contract.route + '.copyLast' },
-    { id: 'operational.copySelected', code: 'F4', keys: ['F4'], label: {fa:'کپی انتخابی',en:'Copy selected',zh:'复制所选'}, required: true, sectionId: 'catalog.footer', operationId: contract.route + '.copySelected' },
+    { id: 'operational.copyLast', code: 'F2', keys: ['F2'], label: {fa:'کپی آخرین',en:'Copy last',zh:'复制上一条'}, sectionId: 'catalog.footer', operationId: contract.route + '.copyLast' },
+    { id: 'operational.copySelected', code: 'F4', keys: ['F4'], label: {fa:'کپی انتخابی',en:'Copy selected',zh:'复制所选'}, sectionId: 'catalog.footer', operationId: contract.route + '.copySelected' },
     { id: 'operational.save', code: 'F3', keys: ['F3'], label: text('ذخیره'), primary: true, required: true, sectionId: 'catalog.footer', operationId: contract.route + '.save' },
     { id: 'operational.delete', code: 'Delete', keys: ['Delete'], label: text('حذف'), required: true, sectionId: 'catalog.footer', operationId: contract.route + '.delete' },
     { id: 'operational.close', code: 'Esc', keys: ['Escape'], label: text('بستن'), required: true, sectionId: 'catalog.footer', operationId: contract.route + '.close' }

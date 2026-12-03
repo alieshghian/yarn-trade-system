@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
-import {loadDesignReleases,removeDesignRelease,invalidatedDesignReleases,savedDesignApproval,verifyHandoffDocument,type DesignRelease} from './formDesignReleases'
-import type {createFormDesignExport} from './formDesignExport'
+import {loadDesignReleases,removeDesignRelease,invalidatedDesignReleases,type DesignRelease} from './formDesignReleases'
+import { loadServerDesigns, verifyCurrentServerDesign, writeServerDesignRegistration } from './formDesignServerReleases'
 import {integratedDesignRoute} from './formIntegrationRegistry.ts'
 import type {MenuKey} from '../../navigation'
 import {api,apiRequest} from '../../api'
@@ -12,6 +12,8 @@ import {formIntegrationTarget} from './formIntegrationTarget'
 import {designDigest} from './formDesignReleases'
 import {operationalSource} from './operationalFormCatalog'
 import {isDesignAvailable} from './formDesignLifecycle'
+import {readFormRecovery} from './formDocumentRecovery'
+import {managedFormWithDesigner, normalizeManagedLaboratoryForm} from './laboratoryFormDraftState'
 export function FormMenuPlacement({value,onChange}:{value:string;onChange:(id:string)=>void}){
  const [nodes,setNodes]=useState<NavigationNode[]>(defaultNavigation),[error,setError]=useState('')
  useEffect(()=>{let active=true;api<{nodes:NavigationNode[]}>('/api/navigation').then(result=>{if(active)setNodes(result.nodes)}).catch(()=>{if(active)setError('منوی سرور در دسترس نیست؛ گروه‌های پیش‌فرض نمایش داده می‌شوند.')});return()=>{active=false}},[])
@@ -20,13 +22,28 @@ export function FormMenuPlacement({value,onChange}:{value:string;onChange:(id:st
  return <label>منو یا گروه مقصد<select value={value} onChange={event=>onChange(event.target.value)}><option value="">سطح اصلی منو</option>{groups.map(group=><option key={group.id} value={group.id}>{label(group)}</option>)}{value&&!groups.some(group=>group.id===value)&&<option value={value}>{value} — گروه فعلاً در دسترس نیست</option>}</select>{error&&<small role="status">{error}</small>}</label>
 }
 export function PendingFormDesignMenu({userId,onOpen,onOpenOperational,language='fa'}:{userId?:string;onOpen:(id:string)=>void;onOpenOperational?:(route:MenuKey)=>void;nodes?:NavigationNode[];language?:Language}){
- const [releases,setReleases]=useState<DesignRelease[]>([])
+ const [browserReleases,setBrowserReleases]=useState<DesignRelease[]>([])
+ const [serverRegistry,setServerRegistry]=useState<{releases:DesignRelease[];formIds:string[]}>({releases:[],formIds:[]})
+ const releases = [...browserReleases.filter(release=>!serverRegistry.formIds.includes(release.formId)), ...serverRegistry.releases]
  const [contextMenu,setContextMenu]=useState<{releaseId:string;title:string;left:number;top:number}|null>(null)
  const [error,setError]=useState('')
  const [invalidated,setInvalidated]=useState<Record<string,true>>({})
  const [requesting,setRequesting]=useState(false)
  const contextAction=useRef<HTMLButtonElement>(null)
- useEffect(()=>{const read=()=>{try{setReleases(loadDesignReleases(window.localStorage,userId)??[]);setInvalidated(invalidatedDesignReleases(window.localStorage,userId))}catch{setReleases([])}};const unsafe=(event:Event)=>{const id=(event as CustomEvent<{formId:string}>).detail.formId;setInvalidated(current=>({...current,...Object.fromEntries((loadDesignReleases(localStorage,userId)??[]).filter(r=>r.formId===id).map(r=>[r.id,true as const]))}))};read();window.addEventListener('form-design-releases-updated',read);window.addEventListener('storage',read);window.addEventListener('form-design-release-unsafe',unsafe);return()=>{window.removeEventListener('form-design-releases-updated',read);window.removeEventListener('storage',read);window.removeEventListener('form-design-release-unsafe',unsafe)}},[userId])
+ useEffect(()=>{const read=()=>{try{setBrowserReleases(loadDesignReleases(window.localStorage,userId)??[]);setInvalidated(invalidatedDesignReleases(window.localStorage,userId))}catch{setBrowserReleases([])}};const unsafe=(event:Event)=>{const id=(event as CustomEvent<{formId:string}>).detail.formId;setInvalidated(current=>({...current,...Object.fromEntries((loadDesignReleases(localStorage,userId)??[]).filter(r=>r.formId===id).map(r=>[r.id,true as const]))}))};read();window.addEventListener('form-design-releases-updated',read);window.addEventListener('storage',read);window.addEventListener('form-design-release-unsafe',unsafe);return()=>{window.removeEventListener('form-design-releases-updated',read);window.removeEventListener('storage',read);window.removeEventListener('form-design-release-unsafe',unsafe)}},[userId])
+ useEffect(()=>{
+  let pending: AbortController | undefined
+  const refresh=()=>{
+   pending?.abort()
+   const request=new AbortController()
+   pending=request
+   void loadServerDesigns(request.signal).then(registry=>{if(!request.signal.aborted)setServerRegistry(registry)}).catch(()=>{})
+  }
+  setServerRegistry({releases:[],formIds:[]})
+  refresh()
+  window.addEventListener('form-design-releases-updated',refresh)
+  return()=>{pending?.abort();window.removeEventListener('form-design-releases-updated',refresh)}
+ },[userId])
  useEffect(()=>{if(!contextMenu)return;contextAction.current?.focus();const close=(event?:Event)=>{if(event?.type==='pointerdown'&&event.target instanceof Element&&event.target.closest('.pending-form-design-context-menu'))return;setContextMenu(null)};const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();setContextMenu(null)}};window.addEventListener('pointerdown',close);window.addEventListener('keydown',key,true);window.addEventListener('resize',close);window.addEventListener('scroll',close,true);return()=>{window.removeEventListener('pointerdown',close);window.removeEventListener('keydown',key,true);window.removeEventListener('resize',close);window.removeEventListener('scroll',close,true)}},[contextMenu])
  // Legacy queue records are history, not evidence of an approved saved handoff.
  // Operational releases belong to their registered navigation destination, even
@@ -39,14 +56,21 @@ export function PendingFormDesignMenu({userId,onOpen,onOpenOperational,language=
   setError('')
   setContextMenu({releaseId:release.id,title:release.snapshot.schema.title[language]||release.snapshot.schema.title.fa,left:Math.max(8,Math.min(left,width-228)),top:Math.max(8,Math.min(top,height-92))})
  }
- const removeFromQueue=()=>{
+ const removeFromQueue=async()=>{
   if(!contextMenu)return
   const selected=contextMenu
   setContextMenu(null)
   const confirmation=word(`نسخهٔ «${selected.title}» فقط از فهرست انتظار اتصال برداشته می‌شود؛ فرم طراحی‌شده در فهرست فرم‌ها باقی می‌ماند. ادامه می‌دهید؟`,`Remove “${selected.title}” from the integration queue? Its designed form will remain in the form list.`,`将“${selected.title}”从集成队列中移除？设计表单仍会保留在表单列表中。`)
   if(!window.confirm(confirmation))return
-  try{if(!removeDesignRelease(window.localStorage,userId,selected.releaseId)){setError(word('حذف از فهرست انجام نشد؛ فرم و نسخهٔ طراحی‌شده محفوظ هستند.','Could not remove the queue entry; the designed form is still preserved.','无法从队列移除；设计表单仍然保留。'));return}}catch{setError(word('ذخیره‌سازی مرورگر در دسترس نیست؛ هیچ نسخه‌ای حذف نشد.','Browser storage is unavailable; no design release was removed.','浏览器存储不可用；未移除任何设计版本。'));return}
-  setReleases(current=>current.filter(release=>release.id!==selected.releaseId))
+  const selectedRelease=releases.find(item=>item.id===selected.releaseId)
+  let withdrewServer=false
+  if(selectedRelease?.handoff){
+   try{withdrewServer=await writeServerDesignRegistration(selectedRelease.formId,selectedRelease.id,selectedRelease.handoff,'withdrawn')}
+   catch{setError(word('برداشتن نسخه از صف سرور تأیید نشد.','Server withdrawal could not be verified.','无法验证服务器撤回。'));return}
+  }
+  try{if(!removeDesignRelease(window.localStorage,userId,selected.releaseId)&&!withdrewServer){setError(word('حذف از فهرست انجام نشد؛ فرم و نسخهٔ طراحی‌شده محفوظ هستند.','Could not remove the queue entry; the designed form is still preserved.','无法从队列移除；设计表单仍然保留。'));return}}catch{setError(word('ذخیره‌سازی مرورگر در دسترس نیست؛ هیچ نسخه‌ای حذف نشد.','Browser storage is unavailable; no design release was removed.','浏览器存储不可用；未移除任何设计版本。'));return}
+  setBrowserReleases(current=>current.filter(release=>release.id!==selected.releaseId))
+  if(withdrewServer)setServerRegistry(current=>({...current,releases:current.releases.filter(release=>release.id!==selected.releaseId)}))
   window.dispatchEvent(new Event('form-design-releases-updated'))
  }
  const contextRelease=releases.find(item=>item.id===contextMenu?.releaseId)
@@ -56,17 +80,21 @@ export function PendingFormDesignMenu({userId,onOpen,onOpenOperational,language=
   if(!release||requesting)return
   const target=formIntegrationTarget(release.snapshot.schema)
   if(target.kind!==kind){setError('هویت فرم اصلی یا نوع درخواست معتبر نیست؛ ابتدا مشخصات بازطراحی را بررسی کنید.');return}
-  const current=()=>isDesignAvailable(localStorage,userId,release.formId)&&!invalidated[release.id]&&!invalidatedDesignReleases(localStorage,userId)[release.id]&&(loadDesignReleases(localStorage,userId)??[]).filter(item=>item.formId===release.formId).at(-1)?.id===release.id
+  const current=()=>isDesignAvailable(localStorage,userId,release.formId)&&!invalidated[release.id]&&!invalidatedDesignReleases(localStorage,userId)[release.id]
+  const matchesBrowserDraft=async()=>{
+   const draft=readFormRecovery(localStorage,userId)?.documents[release.formId]?.current
+   return !draft || await designDigest(normalizeManagedLaboratoryForm(managedFormWithDesigner(draft.form,draft.designerHistory.present)))===await designDigest(normalizeManagedLaboratoryForm(release.snapshot))
+  }
   if(!current()){setError('فرم تغییر کرده است؛ ابتدا آخرین نسخه را دوباره تأیید و ذخیره و ثبت نهایی کنید.');return}
   if(!window.confirm(kind==='replacement'?`درخواست جایگزینی فرم اصلی «${target.kind==='replacement'?target.originalRoute:''}» با همین نسخه ثبت شود؟ مسیر و داده‌های قبلی تا موفقیت اتصال، آزمون و آماده‌بودن بازگشت حفظ می‌شوند.`:'درخواست اتصال همین نسخهٔ تأییدشده به API و دیتابیس ثبت شود؟ عملیاتی‌شدن پس از اجرای اتصال و موفقیت کنترل‌ها انجام می‌شود.'))return
   setRequesting(true)
   try{
-   if(!await savedDesignApproval(localStorage,userId,release.snapshot)||!current())throw Error()
-   const document=await api<ReturnType<typeof createFormDesignExport>>(release.handoff!.jsonAddress)
-   if(!await verifyHandoffDocument(document,release)||JSON.stringify(document.integrationTarget)!==JSON.stringify(target)||!current())throw Error()
+   if(!current()||!await matchesBrowserDraft())throw Error()
+   const document=await verifyCurrentServerDesign(release.formId,release.id,release.handoff!)
+   if(JSON.stringify(document.integrationTarget)!==JSON.stringify(target)||!current())throw Error()
    const source=operationalSource(release.snapshot.schema)
    const sourceBaselineDigest=kind==='replacement'&&source?await designDigest(source.baseline):undefined
-   if(!current()||!await savedDesignApproval(localStorage,userId,release.snapshot)||!current())throw Error()
+   if(!current()||!await matchesBrowserDraft()||!current())throw Error()
    const response=await apiRequest<{id:string}>('/api/form-design-backups',{method:'POST',body:JSON.stringify({formId:release.formId,reason:'integration-request',releaseId:release.id,digest:release.handoff!.digest,snapshot:{artifact:'yarn-trade.integration-request',operation:kind==='replacement'?'replace-existing':'create-new',integrationTarget:target,sourceBaselineDigest,releaseId:release.id,formId:release.formId,digest:release.handoff!.digest,jsonAddress:release.handoff!.jsonAddress,menuPlacement:release.snapshot.schema.menuPlacement,status:'awaiting-developer-integration',requiresCurrentApproval:true,requestedAt:new Date().toISOString()}})})
    if(!response.id||!current())throw Error()
    setContextMenu(null);setError('درخواست همان نسخه ثبت شد؛ اجرای خودکار اتصال هنوز در این پروژه پیاده نشده و فرم عملیاتی نشده است.')

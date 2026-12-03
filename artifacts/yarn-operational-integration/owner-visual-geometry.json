@@ -1,0 +1,578 @@
+[
+  {
+    "id": "code",
+    "part": "input",
+    "actual": {
+      "left": 1187,
+      "top": 152.5,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 975.5,
+      "top": 89.5,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "code",
+    "part": "label",
+    "actual": {
+      "left": 1187,
+      "top": 127.09375,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 975.5,
+      "top": 64.1,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "name",
+    "part": "input",
+    "actual": {
+      "left": 813.59375,
+      "top": 152.5,
+      "width": 347.59375,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 602.1,
+      "top": 89.5,
+      "width": 347.6,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "name",
+    "part": "label",
+    "actual": {
+      "left": 813.59375,
+      "top": 127.09375,
+      "width": 347.59375,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 602.1,
+      "top": 64.1,
+      "width": 347.6,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "yarnGroup",
+    "part": "input",
+    "actual": {
+      "left": 1000.296875,
+      "top": 229.6875,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 788.8,
+      "top": 166.7,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "yarnGroup",
+    "part": "label",
+    "actual": {
+      "left": 1000.296875,
+      "top": 204.296875,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 788.8,
+      "top": 141.3,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "luster",
+    "part": "input",
+    "actual": {
+      "left": 253.5,
+      "top": 152.5,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 42,
+      "top": 89.5,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "luster",
+    "part": "label",
+    "actual": {
+      "left": 253.5,
+      "top": 127.09375,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 42,
+      "top": 64.1,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "unitOfMeasure",
+    "part": "input",
+    "actual": {
+      "left": 813.59375,
+      "top": 229.6875,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 602.1,
+      "top": 166.7,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "unitOfMeasure",
+    "part": "label",
+    "actual": {
+      "left": 813.59375,
+      "top": 204.296875,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 602.1,
+      "top": 141.3,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "material",
+    "part": "input",
+    "actual": {
+      "left": 440.1875,
+      "top": 152.5,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 228.7,
+      "top": 89.5,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "material",
+    "part": "label",
+    "actual": {
+      "left": 440.1875,
+      "top": 127.09375,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 228.7,
+      "top": 64.1,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "filamentNumber",
+    "part": "input",
+    "actual": {
+      "left": 253.5,
+      "top": 229.6875,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 42,
+      "top": 166.7,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "filamentNumber",
+    "part": "label",
+    "actual": {
+      "left": 253.5,
+      "top": 204.296875,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 42,
+      "top": 141.3,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "countValue",
+    "part": "input",
+    "actual": {
+      "left": 626.890625,
+      "top": 229.6875,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 415.4,
+      "top": 166.7,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "countValue",
+    "part": "label",
+    "actual": {
+      "left": 626.890625,
+      "top": 204.296875,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 415.4,
+      "top": 141.3,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "continuityType",
+    "part": "input",
+    "actual": {
+      "left": 1187,
+      "top": 306.890625,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 975.5,
+      "top": 243.89999999999998,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "continuityType",
+    "part": "label",
+    "actual": {
+      "left": 1187,
+      "top": 281.5,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 975.5,
+      "top": 218.5,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "countType",
+    "part": "input",
+    "actual": {
+      "left": 440.1875,
+      "top": 229.6875,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 228.7,
+      "top": 166.7,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "countType",
+    "part": "label",
+    "actual": {
+      "left": 440.1875,
+      "top": 204.296875,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 228.7,
+      "top": 141.3,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "twistAmount",
+    "part": "input",
+    "actual": {
+      "left": 813.59375,
+      "top": 306.890625,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 602.1,
+      "top": 243.89999999999998,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "twistAmount",
+    "part": "label",
+    "actual": {
+      "left": 813.59375,
+      "top": 281.5,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 602.1,
+      "top": 218.5,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "twistType",
+    "part": "input",
+    "actual": {
+      "left": 1187,
+      "top": 229.6875,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 975.5,
+      "top": 166.7,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "twistType",
+    "part": "label",
+    "actual": {
+      "left": 1187,
+      "top": 204.296875,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 975.5,
+      "top": 141.3,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "plyCount",
+    "part": "input",
+    "actual": {
+      "left": 1000.296875,
+      "top": 306.890625,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 788.8,
+      "top": 243.89999999999998,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "plyCount",
+    "part": "label",
+    "actual": {
+      "left": 1000.296875,
+      "top": 281.5,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 788.8,
+      "top": 218.5,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "notes",
+    "part": "input",
+    "actual": {
+      "left": 302.6875,
+      "top": 306.890625,
+      "width": 298.390625,
+      "height": 34
+    },
+    "expected": {
+      "left": 91.2,
+      "top": 243.89999999999998,
+      "width": 298.4,
+      "height": 34
+    }
+  },
+  {
+    "id": "notes",
+    "part": "label",
+    "actual": {
+      "left": 302.6875,
+      "top": 281.5,
+      "width": 298.390625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 91.2,
+      "top": 218.5,
+      "width": 298.4,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "isActive",
+    "part": "input",
+    "actual": {
+      "left": 251.09375,
+      "top": 315.390625,
+      "width": 14,
+      "height": 14
+    },
+    "expected": {
+      "left": 39.6,
+      "top": 252.39999999999998,
+      "width": 14,
+      "height": 14
+    }
+  },
+  {
+    "id": "isActive",
+    "part": "label",
+    "actual": {
+      "left": 268.796875,
+      "top": 311.5,
+      "width": 27.09375,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 57.3,
+      "top": 248.5,
+      "width": 27.1,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "field.ad0617df-aa97-41b8-b54b-0d8dac8e92e4",
+    "part": "input",
+    "actual": {
+      "left": 253.5,
+      "top": 75.296875,
+      "width": 1094.390625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 42,
+      "top": 12.299999999999997,
+      "width": 1094.4,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "field.ad0617df-aa97-41b8-b54b-0d8dac8e92e4",
+    "part": "label",
+    "actual": {
+      "left": 253.5,
+      "top": 49.90625,
+      "width": 1094.390625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 42,
+      "top": -13.100000000000001,
+      "width": 1094.4,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "field.4d30f7f6-d535-4a4b-b799-70178626c641",
+    "part": "input",
+    "actual": {
+      "left": 626.890625,
+      "top": 306.890625,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 415.4,
+      "top": 243.89999999999998,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "field.4d30f7f6-d535-4a4b-b799-70178626c641",
+    "part": "label",
+    "actual": {
+      "left": 626.890625,
+      "top": 281.5,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 415.4,
+      "top": 218.5,
+      "width": 160.9,
+      "height": 21.9
+    }
+  },
+  {
+    "id": "field.74b142df-2a91-4036-afa8-8a52a8a6e4f4",
+    "part": "input",
+    "actual": {
+      "left": 626.890625,
+      "top": 152.5,
+      "width": 160.890625,
+      "height": 34.1875
+    },
+    "expected": {
+      "left": 415.4,
+      "top": 89.5,
+      "width": 160.9,
+      "height": 34.2
+    }
+  },
+  {
+    "id": "field.74b142df-2a91-4036-afa8-8a52a8a6e4f4",
+    "part": "label",
+    "actual": {
+      "left": 626.890625,
+      "top": 127.09375,
+      "width": 160.890625,
+      "height": 21.890625
+    },
+    "expected": {
+      "left": 415.4,
+      "top": 64.1,
+      "width": 160.9,
+      "height": 21.9
+    }
+  }
+]

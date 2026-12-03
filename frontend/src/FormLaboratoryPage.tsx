@@ -1,12 +1,16 @@
 import { DualCalendarInput } from './components/base-form/DualCalendarInput'
-import type { DemoGridSettings } from './components/base-form/LaboratoryEntryGrid'
+import type { DemoGridSettings, InvoiceRowProblem } from './components/base-form/LaboratoryEntryGrid'
 import { InvoiceContainerIndicator } from './components/base-form/InvoiceContainerIndicator'
 import { ContainerLoadPreview } from './components/base-form/ContainerLoadPreview'
 import { useInvoiceBlockPlan, type LoadingHistory } from './components/base-form/container-loading/InvoiceBlockPreview'
-import { defaultDemoContainer } from './components/base-form/container-loading/demoContainers'
-import { invoiceShipmentIssue, invoiceShipmentTable, type ShipmentInvoice } from './components/base-form/invoiceShipments'
-import { invoiceContainerNumber } from './components/base-form/invoiceItemGroups'
-import { invoiceContainerBinding, invoiceContainerIndicatorId, invoiceContainerLoad } from './components/base-form/invoiceContainerBinding'
+import { defaultDemoContainer, type DemoContainer } from './components/base-form/container-loading/demoContainers'
+import { hasInvoiceCargo, invoiceShipmentIssue, invoiceShipmentTable, type ShipmentInvoice } from './components/base-form/invoiceShipments'
+import { containerKey, invoiceBillNumber, invoiceContainerNumber } from './components/base-form/invoiceItemGroups'
+import { invoiceTruckLoading, isTruckAllocation, planTruckCargo, readTruckCargo, truckIssueMessage } from './components/base-form/container-loading/invoiceTruckLoading'
+import { truckLimits } from './components/base-form/container-loading/truckLaboratory'
+import { projectPurchaseTransportHeader } from './components/base-form/container-loading/purchaseTransportHeader'
+import { invoiceContainerBinding, invoiceContainerIndicatorId, invoiceContainerLoad, type InvoiceContainerLoad } from './components/base-form/invoiceContainerBinding'
+import { invoicePackagingVolume, type InvoicePackagingProfile } from './components/base-form/invoicePackaging'
 import type { InvoiceItem } from './components/base-form/invoiceItemGroups'
 import type { FormSchemaField } from './components/base-form/formSchema'
 import { dualCalendarContract } from './components/base-form/dualCalendarContract'
@@ -362,7 +366,7 @@ function LaboratoryPreviewFooter({subscribe, getSnapshot, children}: {
   return children(useSyncExternalStore(subscribe, getSnapshot))
 }
 
-export default function FormLaboratoryPage({ language, authenticatedUserId, requestedDesign, registerCloseGuard, operationalAdapter }: { language: Language, authenticatedUserId?: string, requestedDesign?: { id: string; sequence: number }; registerCloseGuard?: (guard:(()=>Promise<boolean>)|null)=>void; operationalAdapter?: LaboratoryOperationalAdapter }) {
+export default function FormLaboratoryPage({ language, authenticatedUserId, requestedDesign, registerCloseGuard, operationalAdapter, isolatedTruckPreview=false, purchaseOrderRequired, purchasePackageLimits, onCreateModeChange }: { language: Language, authenticatedUserId?: string, requestedDesign?: { id: string; sequence: number }; registerCloseGuard?: (guard:(()=>Promise<boolean>)|null)=>void; operationalAdapter?: LaboratoryOperationalAdapter; isolatedTruckPreview?: boolean; purchaseOrderRequired?: boolean; purchasePackageLimits?: import("./components/base-form/purchasePackageWeights").PurchasePackageWeights; onCreateModeChange?: (creating:boolean)=>void }) {
   const lookupSamples=useRef(new Map<string,SystemLookupSource>())
   const fa = language === 'fa'
   const gridWord = (faText: string, enText: string, zhText: string) => fa ? faText : language === 'zh' ? zhText : enText
@@ -504,8 +508,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const activeFieldLabels = Object.fromEntries(activeFieldIds.map(id => [id, (activeManagedForm?.schema ?? motherSchema)?.fields.find(field => field.id === id)?.label[language] ?? treeDesignTargets.find(part => part.id === id)?.label ?? labels[id]?.[language] ?? id]))
   const { history, dispatchHistory, historyRef, setPreviewDraft: setColorPreviewDraft, visibleDraft, editingBaseline, save: saveSessionDraft, undo: undoHistory, redo: redoHistory, restoreHistory: restoreDesignerHistory } = useDesignerSession({
     formId: activeManagedForm?.id ?? laboratoryDefinition.id, fieldIds: activeFieldIds, userId: authenticatedUserId,
-    documentSchema: activeManagedForm ? normalizeFormLinks(activeManagedForm.schema, activeManagedForm.template.schema) : undefined,
-    legacyStructureHistory: managedStructureHistory ? normalizeYarnPurchaseTimeline(managedStructureHistory) : undefined,
+    documentSchema: useMemo(() => activeManagedForm ? normalizeFormLinks(activeManagedForm.schema, activeManagedForm.template.schema) : undefined, [activeManagedForm]),
+    legacyStructureHistory: useMemo(() => managedStructureHistory ? normalizeYarnPurchaseTimeline(managedStructureHistory) : undefined, [managedStructureHistory]),
     normalizeHistory: operationalAdapter ? undefined : normalizeLaboratoryActionHistory,
     initialHistoryLoader: identity => operationalAdapter?.approved.designerHistory ?? normalizeYarnPurchaseHistory(readFormRecovery(browserFormStorage(), identity.userId)?.documents[identity.formId]?.current.designerHistory),
     initialDraftLoader: identity => activeManagedForm ? resolveManagedLaboratoryDesigner(activeManagedForm) : loadLaboratoryColorBaseline(identity.userId)
@@ -855,22 +859,64 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   }
   const previewPolicy=(id:string)=>formRuntimeTesting&&runtimeBehaviorPreview?JSON.stringify(resolveFormBehavior(runtimeBehaviorPreview.library,id)):undefined
   const [runtime,dispatchRuntime]=useReducer(formTestReducer,undefined,initialFormTest)
+  const creating = runtime.mode === 'create'
+  useLayoutEffect(() => {
+    if (!onCreateModeChange) return
+    onCreateModeChange(creating)
+    return () => { if (creating) onCreateModeChange(false) }
+  }, [creating, onCreateModeChange])
   const [operationalBusy, setOperationalBusy] = useState(Boolean(operationalAdapter))
   const [operationalError, setOperationalError] = useState('')
+  const [draftStorageError, setDraftStorageError] = useState(false)
+  const [draftClose, setDraftClose] = useState<'choose'|'discard'|null>(null)
   const operationalOperation = useRef<AbortController | null>(null)
+  const invoiceSaveReview = useRef<(()=>InvoiceRowProblem[])|null>(null)
   const operationalPreviousRecord = useRef<string | null>(null)
+  const draftStorage = operationalAdapter?.draftStorage
   useEffect(() => {
     if (!operationalAdapter) return
     const request = new AbortController()
     setOperationalBusy(true)
     setOperationalError('')
-    void operationalAdapter.read(request.signal).then(records => {
-      if (!request.signal.aborted) dispatchRuntime({type:'loaded', records})
+    const pending = draftStorage?.read().catch(() => {
+      if (!request.signal.aborted) setDraftStorageError(true)
+      return undefined
+    })
+    void Promise.all([operationalAdapter.read(request.signal), pending]).then(async ([page, draft]) => {
+      if (request.signal.aborted) return
+      let records = page
+      const saved = draft?.mode === 'create' && draft.values.internalNumber
+        ? page.find(record => record.values.internalNumber === draft.values.internalNumber) : undefined
+      const restored = page.find(row => row.id === (saved?.id ?? draft?.recordId) && row.values.__deferred)
+      if (restored && operationalAdapter.readDetail) {
+        const detail = await operationalAdapter.readDetail(restored.id,request.signal)
+        if (request.signal.aborted) return
+        records = page.map(row => row.id === detail.id ? detail : row)
+      }
+      if (saved) {
+        await draftStorage?.clear().catch(() => { if (!request.signal.aborted) setDraftStorageError(true) })
+        if (!request.signal.aborted) dispatchRuntime({type:'loaded', records, selectedId:saved.id})
+        return
+      }
+      dispatchRuntime({type:'loaded', records, selectedId:draft?.recordId})
+      if (draft?.mode === 'create') dispatchRuntime({type:'create', defaults:draft.values})
+      if (draft?.mode === 'edit' && draft.recordId) {
+        dispatchRuntime({type:'select', id:draft.recordId})
+        dispatchRuntime({type:'edit', values:draft.values})
+      }
     }).catch(error => {
       if (!request.signal.aborted) setOperationalError(String(error instanceof Error ? error.message : error))
     }).finally(() => { if (!request.signal.aborted) setOperationalBusy(false) })
     return () => { request.abort(); operationalOperation.current?.abort(); operationalOperation.current = null }
-  }, [operationalAdapter])
+  }, [operationalAdapter, draftStorage])
+  useLayoutEffect(() => {
+    if (!draftStorage || runtime.mode === 'view' || operationalBusy) return
+    let active = true
+    void draftStorage.write({mode:runtime.mode, recordId:runtime.selectedId, values:runtime.draft})
+      .then(() => { if (active) setDraftStorageError(false) })
+      .catch(() => { if (active) setDraftStorageError(true) })
+    return () => { active = false }
+  }, [draftStorage, runtime.mode, runtime.selectedId, runtime.draft, operationalBusy])
   const [invoiceCargoSelection,setInvoiceCargoSelection]=useState<{formId:string;invoiceId:string;rowId:string}|null>(null)
   const [invoiceContainerFocus,setInvoiceContainerFocus]=useState<{formId:string;tableId:string;rowId:string|number}|null>(null)
   const [openLoadingContainer,setOpenLoadingContainer]=useState<{number:string;invoiceId:string}|null>(null)
@@ -902,6 +948,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     return true
   }
   const operationalPreviewRef = useRef(false)
+  const [laboratoryTransportPreview,setLaboratoryTransportPreview]=useState(false)
   const previewFooterListeners = useRef(new Set<() => void>())
   const subscribePreviewFooter = useCallback((notify: () => void) => {
     const listeners = previewFooterListeners.current
@@ -1006,6 +1053,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   }, [gridAlignmentPopup])
   useLayoutEffect(() => {
     const focusGridSearch = (event: globalThis.KeyboardEvent) => {
+      if (functionKeyFromEvent(event) !== 'F1') return
       if (event.target instanceof HTMLElement && event.target.closest('[data-form-builder-sandbox]')) return
       const roots = [...document.querySelectorAll<HTMLElement>('[data-form-laboratory]')]
       const root = roots.find(item => item.getClientRects().length > 0 && getComputedStyle(item).visibility !== 'hidden')
@@ -1025,7 +1073,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       const roots = [...document.querySelectorAll<HTMLElement>('[data-form-laboratory]')]
       const root = roots.find(item => item.getClientRects().length > 0 && getComputedStyle(item).visibility !== 'hidden')
       const runtimeCreate = root?.querySelector<HTMLButtonElement>('button[data-runtime-action="create"]:not(:disabled)')
-      if (!root || root.dataset.operationalPreview || (designerOpenRef.current && !runtimeCreate)) return
+      if (!root || (root.dataset.operationalPreview && (!root.dataset.operationalEntry || !runtimeCreate))
+        || (designerOpenRef.current && !runtimeCreate)) return
       const target = event.target
       if (target !== document.body && target !== document.documentElement && (!(target instanceof Node) || !root.contains(target))) return
       if (target instanceof HTMLElement && target.closest('input, textarea, select, button, a, [contenteditable="true"], [role="button"]')) return
@@ -1585,7 +1634,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     setDesignerOpen(value => !value)
   }
   const openFormSettings = () => {
-    if (operationalAdapter) return
+    if (operationalAdapter) { operationalAdapter.openFormSettings?.(); return }
     if(activeManagedForm){setManagedSidebarCollapsed(false);setManagedSettingsTab('settings');if(!designerOpen)openDesigner();return}
     openDesigner()
   }
@@ -2694,9 +2743,9 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       event.currentTarget.focus({preventScroll:true})
       if(fieldGeometryEditable&&!event.ctrlKey&&!event.metaKey)beginFieldMove(event,id+'::'+selectedPart,selectedPart,wasSelected&&!attachment?clearDesignerSelection:undefined)
     }
-    return <div key={id} className={'laboratory-designer-field ' + layoutClass + ((fieldDesignerOpen && selection.some(key => key.startsWith(`${id}::`))) || structureSelected ? ' is-selected' : '')} data-field-id={id} data-designer-reference={referenceField||undefined} data-compact-container-field={isCompactContainerField(documentSchema.id,fieldDefinition)||undefined} data-designer-storage={options.geometry?.storage} data-designer-move={options.geometry?.move} data-designer-resize={options.geometry?.resize} data-designer-preserve-slot={options.geometry?.preserveSlot} data-focus-order={fieldDefinition?.focusOrder} data-enter-unavailable={fieldDefinition&&!canReceiveEntryFocus(fieldDefinition)||undefined} data-enter-enabled={fieldDefinition?.enterEnabled===false?false:undefined} data-structure-selected={structureSelected || undefined} data-field-review={fieldReviewIds.has(id) || undefined} data-form-behavior-id={String(fieldDefinition?.settings?.behaviorId??effectiveBehaviorId)} data-form-policy={previewPolicy(String(fieldDefinition?.settings?.behaviorId??effectiveBehaviorId))} data-enter-target={typeof fieldDefinition?.settings?.enterTarget==='string'?fieldDefinition.settings.enterTarget:undefined} data-auto-alignment-exception={alignmentException && fieldDesignerOpen || undefined} style={{ ...options.gridStyle, ...(options.geometry?.preserveSlot && renderDraft.flowSlots?.[id] ? { width: renderDraft.flowSlots[id].width, height: renderDraft.flowSlots[id].height, flex: '0 0 auto', alignSelf: 'center' } : {}), ...(structureSelected ? { outline: '2px solid var(--accent, #208579)', outlineOffset: 2 } : {}), ...(renderCanvas?.fields[id]?.error ? { '--canvas-error-left': renderCanvas.centeredFieldIds?.includes(id)?`calc(${renderCanvas.fields[id].error!.left}px + var(--lab-center-shift, 0px))`:renderCanvas.fields[id].error!.left + 'px', '--canvas-error-top': renderCanvas.fields[id].error!.top + 'px', '--canvas-error-width': renderCanvas.fields[id].error!.width + 'px', '--canvas-error-height': renderCanvas.fields[id].error!.height + 'px' } : {}) } as CSSProperties} role="group" aria-label={alignmentException && fieldDesignerOpen ? fieldLabel + (fa ? '؛ مستثنا از چینش خودکار' : '; excluded from automatic alignment') : fieldLabel} onPointerMoveCapture={event => { if ((event.target as Element).closest('[data-field-id]')?.getAttribute('data-field-id') !== id) return; const handle=(event.target as Element).closest<HTMLElement>('[data-field-resize-edge]'); const edge=(handle?.dataset.fieldResizeEdge as DesignerResizeHandle|undefined)??compositeResizeEdgeAt(event.clientX,event.clientY); const element=event.currentTarget.querySelector<HTMLElement>(':scope > div > .designer-input-part'); if(element){element.style.cursor=edge?previewCursorForEdge(edge):''; if(edge&&inputSelected&&fieldGeometryEditable)hoveredInputResize.current={fieldId:id,edge,element}} }} onPointerDownCapture={event => { const target=event.target as Element; if (!(id.includes('.tree.') || fieldDefinition?.componentId === 'base-form.cascading-tree-panels') || !fieldDesignerOpen || event.button !== 0 || target.closest('[data-field-id]')?.getAttribute('data-field-id') !== id || target.closest('.designer-edge-handle,.designer-move-handle,.designer-type-tools,.laboratory-field-select,.cascading-tree-panel-selector,.form-settings-button')) return; if (/\.tree\.[0-4]\.column$/.test(id) && !inputSelected) return; event.stopPropagation(); const edge=compositeResizeEdgeAt(event.clientX,event.clientY); if(edge){beginInputResize(event,id,edge);return} const wasSelected=selection.includes(id+'::input')||selection.includes(id+'::field'); if(!wasSelected||event.ctrlKey||event.metaKey)selectField(id,event,'input'); if(fieldGeometryEditable&&!event.ctrlKey&&!event.metaKey)beginFieldMove(event,id+'::input','input') }} onClickCapture={event => { if (id.includes('.tree.') && fieldDesignerOpen && (event.target as Element).closest('[data-field-id]')?.getAttribute('data-field-id') === id && !(event.target as Element).closest('.designer-edge-handle,.designer-move-handle,.designer-type-tools,.laboratory-field-select,.cascading-tree-panel-selector,.form-settings-button')) { event.preventDefault(); event.stopPropagation() } }}>
+    return <div key={id} className={'laboratory-designer-field ' + layoutClass + ((fieldDesignerOpen && selection.some(key => key.startsWith(`${id}::`))) || structureSelected ? ' is-selected' : '')} data-field-id={id} data-designer-reference={referenceField||undefined} data-compact-container-field={isCompactContainerField(documentSchema.id,fieldDefinition)||undefined} data-invoice-loading-peer={truckPreviewEnabled ? (id==="paymentTerms" || id==="payer" ? id : fieldDefinition?.componentId===invoiceAttachmentsComponentId ? "attachments" : undefined) : undefined} data-designer-storage={options.geometry?.storage} data-designer-move={options.geometry?.move} data-designer-resize={options.geometry?.resize} data-designer-preserve-slot={options.geometry?.preserveSlot} data-focus-order={fieldDefinition?.focusOrder} data-enter-unavailable={fieldDefinition&&!canReceiveEntryFocus(fieldDefinition)||undefined} data-enter-enabled={fieldDefinition?.enterEnabled===false?false:undefined} data-structure-selected={structureSelected || undefined} data-field-review={fieldReviewIds.has(id) || undefined} data-form-behavior-id={String(fieldDefinition?.settings?.behaviorId??effectiveBehaviorId)} data-form-policy={previewPolicy(String(fieldDefinition?.settings?.behaviorId??effectiveBehaviorId))} data-enter-target={typeof fieldDefinition?.settings?.enterTarget==='string'?fieldDefinition.settings.enterTarget:undefined} data-auto-alignment-exception={alignmentException && fieldDesignerOpen || undefined} style={{ ...options.gridStyle, ...(options.geometry?.preserveSlot && renderDraft.flowSlots?.[id] ? { width: renderDraft.flowSlots[id].width, height: renderDraft.flowSlots[id].height, flex: '0 0 auto', alignSelf: 'center' } : {}), ...(structureSelected ? { outline: '2px solid var(--accent, #208579)', outlineOffset: 2 } : {}), ...(renderCanvas?.fields[id]?.error ? { '--canvas-error-left': renderCanvas.centeredFieldIds?.includes(id)?`calc(${renderCanvas.fields[id].error!.left}px + var(--lab-center-shift, 0px))`:renderCanvas.fields[id].error!.left + 'px', '--canvas-error-top': renderCanvas.fields[id].error!.top + 'px', '--canvas-error-width': renderCanvas.fields[id].error!.width + 'px', '--canvas-error-height': renderCanvas.fields[id].error!.height + 'px' } : {}) } as CSSProperties} role="group" aria-label={alignmentException && fieldDesignerOpen ? fieldLabel + (fa ? '؛ مستثنا از چینش خودکار' : '; excluded from automatic alignment') : fieldLabel} onPointerMoveCapture={event => { if ((event.target as Element).closest('[data-field-id]')?.getAttribute('data-field-id') !== id) return; const handle=(event.target as Element).closest<HTMLElement>('[data-field-resize-edge]'); const edge=(handle?.dataset.fieldResizeEdge as DesignerResizeHandle|undefined)??compositeResizeEdgeAt(event.clientX,event.clientY); const element=event.currentTarget.querySelector<HTMLElement>(':scope > div > .designer-input-part'); if(element){element.style.cursor=edge?previewCursorForEdge(edge):''; if(edge&&inputSelected&&fieldGeometryEditable)hoveredInputResize.current={fieldId:id,edge,element}} }} onPointerDownCapture={event => { const target=event.target as Element; if (!(id.includes('.tree.') || fieldDefinition?.componentId === 'base-form.cascading-tree-panels') || !fieldDesignerOpen || event.button !== 0 || target.closest('[data-field-id]')?.getAttribute('data-field-id') !== id || target.closest('.designer-edge-handle,.designer-move-handle,.designer-type-tools,.laboratory-field-select,.cascading-tree-panel-selector,.form-settings-button')) return; if (/\.tree\.[0-4]\.column$/.test(id) && !inputSelected) return; event.stopPropagation(); const edge=compositeResizeEdgeAt(event.clientX,event.clientY); if(edge){beginInputResize(event,id,edge);return} const wasSelected=selection.includes(id+'::input')||selection.includes(id+'::field'); if(!wasSelected||event.ctrlKey||event.metaKey)selectField(id,event,'input'); if(fieldGeometryEditable&&!event.ctrlKey&&!event.metaKey)beginFieldMove(event,id+'::input','input') }} onClickCapture={event => { if (id.includes('.tree.') && fieldDesignerOpen && (event.target as Element).closest('[data-field-id]')?.getAttribute('data-field-id') === id && !(event.target as Element).closest('.designer-edge-handle,.designer-move-handle,.designer-type-tools,.laboratory-field-select,.cascading-tree-panel-selector,.form-settings-button')) { event.preventDefault(); event.stopPropagation() } }}>
       {(!componentTestMode&&(!readOnly || options.designerSelectable || options.structureSelection)) && <button type="button" className="laboratory-field-select" onPointerDown={focusSelectionButton} style={selectionMarkerStyle} aria-label={(fa ? 'انتخاب فیلد ' : language === 'zh' ? '选择字段 ' : 'Select field ') + fieldLabel} aria-pressed={inputSelected || labelSelected || structureSelected} title={fa ? "انتخاب کل فیلد" : language === 'zh' ? "选择整个字段" : "Select the whole field"} onClick={event => { event.stopPropagation(); if (options.structureSelection) options.structureSelection.onSelect(event); else selectField(id, event) }}>{inputSelected || labelSelected || structureSelected ? '✓' : '+'}</button>}
-       <Field container={id.includes('.tree.') || fieldDefinition?.kind === 'custom' ? 'div' : undefined} className={fieldDefinition?.kind === 'checkbox' ? 'active-check' : undefined} label={fieldLabel} labelId={`laboratory-label-${id}`} labelContent={<span className={'designer-label-part' + (labelSelected ? ' designer-part-selected' : '')} style={{ ...designerStyleForPart(renderDraft, id, 'label'), ...positionedRect(renderCanvas?.fields[id]?.label) }} tabIndex={fieldDesignerOpen?0:undefined} onPointerDown={event=>partPointer(event,'label')} onClick={event => { if (fieldDesignerOpen) { event.stopPropagation(); if ((event.target as HTMLElement).closest('button,input')) { return } } }}>{fieldLabel}{showRuleMarkers&&fieldDefinition&&fieldRuleMarkers(documentSchema,fieldDefinition).map(marker=><span key={marker.symbol} className="field-rule-marker" title={marker.description} aria-label={marker.description}>{marker.symbol}</span>)}{labelSelected && <>{fieldGeometryEditable && <button type="button" className="designer-move-handle" aria-label="Move label" onClick={stopDesignerHandleClick} onPointerDown={event => beginFieldMove(event, `${id}::label`, 'label')}>↕</button>}<span className="designer-type-tools"><button type="button" aria-label="Decrease label font size" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'fontSize', Math.max(8, Number((history.present.overrides[`${id}::label`]?.fontSize ?? 14)) - 1)) }}>A−</button><button type="button" aria-label="Increase label font size" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'fontSize', Math.min(40, Number((history.present.overrides[`${id}::label`]?.fontSize ?? 14)) + 1)) }}>A+</button><button type="button" aria-label="Toggle label bold" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'bold', !(history.present.overrides[`${id}::label`]?.bold ?? false)) }}>B</button><ExcelColorPicker language={language} label="Label color" value={String(designerEffectiveValues(renderDraft, id, 'label').textColor ?? getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() ?? '#71817e')} onPreview={value => previewColorProperty('labelColor', value, [`${id}::label`])} onCommit={value => commitColorProperty('labelColor', value, [`${id}::label`])} /></span></>}</span>} controlContent={<span className={'designer-input-part' + (inputSelected ? ' designer-part-selected' : '')} style={{ ...designerStyleForPart(renderDraft, id, 'input'), ...positionedRect(renderCanvas?.fields[id]?.input), ...registeredSizeStyle }} tabIndex={fieldDesignerOpen?0:undefined} onPointerDown={event=>partPointer(event,'input')} onClick={event => { const target=event.target as HTMLElement; if(fieldDesignerOpen&&(fieldDefinition?.componentId==='base-form.cascading-tree-panels'||/\.tree\.[0-4]\.column$/.test(id))&&target.closest('.cascading-tree-panels'))return; if (fieldDesignerOpen) { event.stopPropagation(); if (target.closest('button')) { return } event.preventDefault(); /* Pointer selection is owned by partPointer, including Ctrl toggles. */ } }}>{React.isValidElement(control) ? React.cloneElement(control as React.ReactElement<any>, { style: { ...inputDesignerStyle as CSSProperties, ...treeInputStyle, ...((control as React.ReactElement<{ style?: CSSProperties }>).props.style ?? {}) }, ...(calendarCaptionStyle ? { captionStyle: calendarCaptionStyle } : {}), ...(typeof control.type === 'string' ? { 'data-field': id, ...(required ? { required: !designerOpen, 'aria-required': !designerOpen, onInput: (event: React.FormEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => event.currentTarget.setCustomValidity(''), onBlur: (event: React.FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => { if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.laboratory-designer-toggle, .laboratory-designer-pane'))) validateRequiredField(id, event.currentTarget) } } : {}) } : { required, designerMode: fieldDesignerOpen }) }) : control}{referenceField&&<span className="designer-reference-badge">{fa?'مرجع':'Reference'}</span>}{showFormattingSample && <span className="designer-input-sample" aria-hidden="true">{fa ? 'نمونه متن' : language === 'zh' ? '示例文本' : 'Sample text'}</span>}{inputSelected && fieldGeometryEditable && <><button type="button" className="designer-move-handle" aria-label="Move input" onClick={stopDesignerHandleClick} onPointerDown={event=>beginFieldMove(event, `${id}::input`, 'input')}>↕</button>{designerResizeHandles.filter(edge=>options.geometry?.resize!=='vertical'||edge==='top'||edge==='bottom').map(edge=><button key={edge} type="button" className={`designer-edge-handle designer-edge-${edge}`} aria-label={`Resize input ${edge}`} title={fa?`تغییر اندازه ${edge}؛ کلیدهای جهت‌دار، Shift برای ۱۰ پیکسل`:`Resize ${edge}: arrows; Shift for 10 pixels`} data-field-resize-edge={edge} onKeyDown={event=>handleInputResizeKey(event,id,edge)} onClick={stopDesignerHandleClick} onPointerDown={event=>beginInputResize(event,id,edge)}/>)}</>}</span>} error={error} style={designerStyleForPart(renderDraft, id, 'field') as CSSProperties}>{control}</Field>
+       <Field container={id.includes('.tree.') || fieldDefinition?.kind === 'custom' ? 'div' : undefined} className={fieldDefinition?.kind === 'checkbox' ? 'active-check' : undefined} label={fieldLabel} labelId={`laboratory-label-${id}`} labelContent={<span className={'designer-label-part' + (labelSelected ? ' designer-part-selected' : '')} style={{ ...designerStyleForPart(renderDraft, id, 'label'), ...positionedRect(renderCanvas?.fields[id]?.label) }} tabIndex={fieldDesignerOpen?0:undefined} onPointerDown={event=>partPointer(event,'label')} onClick={event => { if (fieldDesignerOpen) { event.stopPropagation(); if ((event.target as HTMLElement).closest('button,input')) { return } } }}>{isCompactContainerField(documentSchema.id,fieldDefinition) ? <span className="invoice-container-caption">{truckLoading ? (fa ? "حجم بارگیری تراک" : language==="zh" ? "卡车装载体积" : "Truck load volume") : fieldLabel}</span> : fieldLabel}{showRuleMarkers&&fieldDefinition&&fieldRuleMarkers(documentSchema,fieldDefinition).map(marker=><span key={marker.symbol} className="field-rule-marker" title={marker.description} aria-label={marker.description}>{marker.symbol}</span>)}{labelSelected && <>{fieldGeometryEditable && <button type="button" className="designer-move-handle" aria-label="Move label" onClick={stopDesignerHandleClick} onPointerDown={event => beginFieldMove(event, `${id}::label`, 'label')}>↕</button>}<span className="designer-type-tools"><button type="button" aria-label="Decrease label font size" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'fontSize', Math.max(8, Number((history.present.overrides[`${id}::label`]?.fontSize ?? 14)) - 1)) }}>A−</button><button type="button" aria-label="Increase label font size" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'fontSize', Math.min(40, Number((history.present.overrides[`${id}::label`]?.fontSize ?? 14)) + 1)) }}>A+</button><button type="button" aria-label="Toggle label bold" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'bold', !(history.present.overrides[`${id}::label`]?.bold ?? false)) }}>B</button><ExcelColorPicker language={language} label="Label color" value={String(designerEffectiveValues(renderDraft, id, 'label').textColor ?? getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() ?? '#71817e')} onPreview={value => previewColorProperty('labelColor', value, [`${id}::label`])} onCommit={value => commitColorProperty('labelColor', value, [`${id}::label`])} /></span></>}</span>} controlContent={<span className={'designer-input-part' + (inputSelected ? ' designer-part-selected' : '')} style={{ ...designerStyleForPart(renderDraft, id, 'input'), ...positionedRect(renderCanvas?.fields[id]?.input), ...registeredSizeStyle }} tabIndex={fieldDesignerOpen?0:undefined} onPointerDown={event=>partPointer(event,'input')} onClick={event => { const target=event.target as HTMLElement; if(fieldDesignerOpen&&(fieldDefinition?.componentId==='base-form.cascading-tree-panels'||/\.tree\.[0-4]\.column$/.test(id))&&target.closest('.cascading-tree-panels'))return; if (fieldDesignerOpen) { event.stopPropagation(); if (target.closest('button')) { return } event.preventDefault(); /* Pointer selection is owned by partPointer, including Ctrl toggles. */ } }}>{React.isValidElement(control) ? React.cloneElement(control as React.ReactElement<any>, { style: { ...inputDesignerStyle as CSSProperties, ...treeInputStyle, ...((control as React.ReactElement<{ style?: CSSProperties }>).props.style ?? {}) }, ...(calendarCaptionStyle ? { captionStyle: calendarCaptionStyle } : {}), ...(typeof control.type === 'string' ? { 'data-field': id, ...(required ? { required: !designerOpen, 'aria-required': !designerOpen, onInput: (event: React.FormEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => event.currentTarget.setCustomValidity(''), onBlur: (event: React.FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => { if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.laboratory-designer-toggle, .laboratory-designer-pane'))) validateRequiredField(id, event.currentTarget) } } : {}) } : { required: control.type === SystemLookup ? (control.props as { required?: boolean }).required ?? required : required, designerMode: fieldDesignerOpen }) }) : control}{referenceField&&<span className="designer-reference-badge">{fa?'مرجع':'Reference'}</span>}{showFormattingSample && <span className="designer-input-sample" aria-hidden="true">{fa ? 'نمونه متن' : language === 'zh' ? '示例文本' : 'Sample text'}</span>}{inputSelected && fieldGeometryEditable && <><button type="button" className="designer-move-handle" aria-label="Move input" onClick={stopDesignerHandleClick} onPointerDown={event=>beginFieldMove(event, `${id}::input`, 'input')}>↕</button>{designerResizeHandles.filter(edge=>options.geometry?.resize!=='vertical'||edge==='top'||edge==='bottom').map(edge=><button key={edge} type="button" className={`designer-edge-handle designer-edge-${edge}`} aria-label={`Resize input ${edge}`} title={fa?`تغییر اندازه ${edge}؛ کلیدهای جهت‌دار، Shift برای ۱۰ پیکسل`:`Resize ${edge}: arrows; Shift for 10 pixels`} data-field-resize-edge={edge} onKeyDown={event=>handleInputResizeKey(event,id,edge)} onClick={stopDesignerHandleClick} onPointerDown={event=>beginInputResize(event,id,edge)}/>)}</>}</span>} error={error} style={designerStyleForPart(renderDraft, id, 'field') as CSSProperties}>{control}</Field>
     </div>
   }
   const title = fa ? 'آزمایشگاه فرم‌ها' : language === 'zh' ? '表单实验室' : 'Form Laboratory'
@@ -2800,22 +2849,56 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const footerActions = activeActions.filter(action => !('hidden' in action && action.hidden) && designerActionVisible(visibleDraft, action))
   const renderInvoiceContainerField = (field:FormSchemaField) => {
     const binding=invoiceContainerBinding(field.settings?.containerIndicator,documentSchema.tables?.[0]?.id)
-    if (invoiceLoading && invoiceDemo && loadingContainer?.type==='40HC' && binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber' && loadingPresentation.result?.plan.status==='advisory') {
-      const load=invoiceContainerLoad(invoiceDemo.rows,loadingContainer.number,binding,loadingContainer.capacity??68)
-      return <InvoiceContainerIndicator load={load} language={language} plan={loadingPresentation.result.plan} invoiceId={invoiceLoading.invoiceId} onOpen={()=>openInvoiceLoading(loadingContainer.number)}
-        onCargoSelect={rowId=>setInvoiceCargoSelection({formId:documentSchema.id,invoiceId:invoiceLoading.invoiceId,rowId})}
+    if (truckPreviewEnabled && !truckLoading && !invoiceRows?.some(hasInvoiceCargo) &&
+      binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber') {
+      return <span data-invoice-loading-empty><InvoiceContainerIndicator load={null} language={language}/></span>
+    }
+    if (truckLoading && binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber') {
+      return <InvoiceContainerIndicator language={language} truckLoading={truckLoading}
+        load={{number:truckNumber,capacity:truckLimits.capacityCBM,volume:truckLoading.commercialCBM,groups:[],vehicle:'truck'}}
+        onOpen={truckNumber ? ()=>openInvoiceLoading(truckNumber) : undefined}
         designMode={designerOpen&&!componentTestMode&&!formRuntimeTesting}/>
     }
-    return <InvoiceContainerIndicator load={loadForInvoiceField(field)} language={language}/>
+    if (unassignedContainerPreview && binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber' && loadingPresentation.result?.plan.status==='advisory') {
+      return <InvoiceContainerIndicator load={loadForInvoiceField(field)} language={language} plan={loadingPresentation.result.plan}
+        scale40HQ={purchaseTransportHeader}/>
+    }
+    if (invoiceLoading && invoiceDemo && focusedInvoiceRow?.transportMode!=='ROAD' &&
+      (!focusedInvoiceRow || invoiceContainerNumber(focusedInvoiceRow)===loadingContainer?.number) &&
+      loadingContainer?.type==='40HC' && binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber' && loadingPresentation.result?.plan.status==='advisory') {
+      const load=invoiceContainerLoad(invoiceDemo.rows,loadingContainer.number,binding,loadingContainer.capacity??68)
+      return <InvoiceContainerIndicator load={load} language={language} plan={loadingPresentation.result.plan} invoiceId={invoiceLoading.invoiceId} onOpen={()=>openInvoiceLoading(loadingContainer.number)}
+        scale40HQ={purchaseTransportHeader}
+        onCargoSelect={selectInvoiceCargo}
+        designMode={designerOpen&&!componentTestMode&&!formRuntimeTesting}/>
+    }
+    const load = loadForInvoiceField(field)
+    if (load && invoiceLoading && invoiceDemo?.operational) return <InvoiceContainerIndicator load={load} language={language}
+      onOpen={load.number ? ()=>openInvoiceLoading(load.number) : undefined}
+      onCargoSelect={selectInvoiceCargo}/>
+    return <InvoiceContainerIndicator load={load} language={language}/>
   }
-  const loadForInvoiceField = (field:FormSchemaField) => {
+  const loadForInvoiceField = (field:FormSchemaField):InvoiceContainerLoad|null => {
     const binding=invoiceContainerBinding(field.settings?.containerIndicator,documentSchema.tables?.[0]?.id)
     if (invoiceContainerFocus?.formId!==documentSchema.id || invoiceContainerFocus.tableId!==binding.tableId) return null
     const table=activePresentationSchema.tables?.find(item=>item.id===binding.tableId)
     const demo=table?.settings?.demoEntries as DemoGridSettings | undefined
     const selected=demo?.rows.find(row=>row.id===invoiceContainerFocus.rowId)
     const number=String(selected?.[binding.containerColumnId]??'').trim()
-    if (demo) return invoiceContainerLoad(demo.rows,number,binding,demo.containers?.find(item=>item.number===number)?.capacity??68,documentSchema.id!==yarnPurchasePrototypeId||table?.id!=='demo.items')
+    if (demo) {
+      const road = selected?.transportMode === 'ROAD'
+      const vehicle = road ? 'truck' : 'container'
+      const container = demo.containers?.find(item=>item.number===number)
+      const equipmentType = String(selected?.equipmentType || container?.type || (road ? 'TRUCK' : '40HC'))
+      const capacity = road ? 80 : container?.capacity ?? (equipmentType === '20GP' ? 30 : equipmentType === '40GP' ? 60 : 68)
+      const standard40Hq = !road && ['40HC','40HQ'].includes(equipmentType)
+      const rows = demo.transportModes
+        ? !number && selected ? [selected] : demo.rows.filter(row=>(row.transportMode==='ROAD')===road)
+        : demo.rows
+      const load = invoiceContainerLoad(rows,number,binding,capacity,!demo.operational&&(documentSchema.id!==yarnPurchasePrototypeId||table?.id!=='demo.items'),Boolean(demo.transportModes && selected?.transportMode))
+      if (load) return {...load,vehicle,equipmentType,standard40Hq:demo.transportModes&&standard40Hq}
+      return null
+    }
     const grid=presentationGrids[binding.tableId]
     if (!grid) return null
     const boundColumns=new Set([binding.containerColumnId,binding.packagingColumnId,binding.volumeColumnId])
@@ -2846,7 +2929,9 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     })) } : storedDesignerDraft
     const viewKey=canvasProjectionKey(layoutSchema,sectionId)
     if(!canvasViewOrigins.current.has(viewKey))canvasViewOrigins.current.set(viewKey,designerDraft.canvas?designerCanvasViewOrigin(designerDraft.canvas):0)
-    const layout = resolveFormLayout(layoutSchema, designerDraft, activePreviewFrame.device, activePreviewFrame.width, {cropEmptyCanvas:Boolean(activeManagedForm),originX:canvasViewOrigins.current.get(viewKey)})
+    const resolvedLayout = resolveFormLayout(layoutSchema, designerDraft, activePreviewFrame.device, activePreviewFrame.width, {cropEmptyCanvas:Boolean(activeManagedForm),originX:canvasViewOrigins.current.get(viewKey)})
+    const layout = resolvedLayout.canvas && purchaseTransportHeader && sectionId==='demo.header'
+      ? {...resolvedLayout,canvas:projectPurchaseTransportHeader(resolvedLayout.canvas)} : resolvedLayout
     const editorCanvas = layout.canvas
     const viewport = editorViewport(layoutSchema.sections.find(section => section.id === (sectionId ?? layoutSchema.sections.find(item => item.kind === 'editor')?.id)))
     const previousProjection = canvasViewProjection.current.get(viewKey)
@@ -2905,6 +2990,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
             if(grid&&!operationalPreviewRef.current)selectPanelGuide(guide,grid)
           }}/>
       </div>)}
+      {!formRuntimeTesting && !operationalSource(layoutSchema) && <>
       {renderEditorField('personCode', 'lab-person-code', <input aria-label={fieldLabelFor('personCode')} value={values.personCode} disabled={disabled} onChange={readOnly ? undefined : event => update('personCode', event.target.value)} />)}
       {renderEditorField('titleId', 'lab-title laboratory-shared-contact', <FormValueList onSelectValue={value => { if (!readOnly) { if(!value){update('titleId','');return}const option = labTitles.find(item => titleName(item) === value); if (option) update('titleId', option.id) } }} field="titleId" label={fieldLabelFor('titleId')} primary={labTitles.find(option => option.id === values.titleId) ? titleName(labTitles.find(option => option.id === values.titleId)!) : ''} numbers={labTitles.map(titleName)} listPrimary={labTitles.find(option => option.id === defaultTitleId) ? titleName(labTitles.find(option => option.id === defaultTitleId)!) : ''} disabled={disabled} fa={fa} multiline minListWidth={240} addLabel={fa ? 'افزودن عنوان' : 'Add title'} listLabel={fa ? 'نمایش عنوان‌ها' : 'Show titles'} getItemKey={original => labTitles.find(option => titleName(option) === original)?.id ?? original} className="laboratory-title-text-control" canEdit={original => !titleInUse(labTitles.find(option => titleName(option) === original)?.id ?? '')} canRemove={original => !titleInUse(labTitles.find(option => titleName(option) === original)?.id ?? '')} onChange={readOnly ? () => false : commitLaboratoryTitles} />)}
       {renderEditorField('firstName', 'lab-first', <input aria-label={fieldLabelFor('firstName')} value={values.firstName} disabled={disabled} onChange={readOnly ? undefined : event => update('firstName', event.target.value)} />)}
@@ -2917,6 +3003,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       {renderEditorField('address', 'lab-address laboratory-shared-contact', <FormValueList listPrimary={values.addressDefault} onSelectValue={value => { if (!readOnly) update('address', value) }} field="address" label={fieldLabelFor('address')} primary={values.address} numbers={values.addresses} disabled={disabled} fa={fa} onChange={readOnly ? () => undefined : (address, addresses) => updateDraft(current => ({ ...current, address, addressDefault: address, addresses }))} multiline />)}
       {renderEditorField('notes', 'lab-notes', <input type="text" data-field="notes" aria-label={fieldLabelFor('notes')} placeholder={fa ? 'نمونهٔ حالت عادی' : 'Normal state example'} value={values.notes} disabled={disabled} onChange={readOnly ? undefined : event => update('notes', event.target.value)} />)}
       {renderEditorField('errorExample', 'lab-error', <input aria-label={fieldLabelFor('errorExample')} aria-invalid="true" disabled={readOnly} defaultValue="نمونه" />, fa ? 'دادهٔ آزمایشی نامعتبر است.' : 'Synthetic validation example.')}
+      </>}
       {layoutSchema.fields.filter(field => formRuntimeTesting || Boolean(operationalSource(layoutSchema)) || !fieldIds.includes(field.id)).map(field => {
         const testKey=documentSchema.id+':'+field.id, storedSample=componentTestValues[testKey]??{value:String(field.settings?.demoValue??''),options:(field.settings?.demoOptions??[]) as string[]},runtimeRecord=formRuntimeTesting&&runtime.mode==='view'?runtime.records.find(row=>row.id===runtime.selectedId):undefined,sample=formRuntimeTesting?{...storedSample,...(runtime.mode==='view'&&['base-form.batch-values','base-form.packaging-volume'].includes(field.componentId)?{batchItems:runtimeRecord?.details?.[field.id]??[]}:{}),value:runtime.draft[field.id]??runtimeRecord?.values[field.id]??''}:storedSample
         const recordValues=formRuntimeTesting?runtime.draft:Object.fromEntries(layoutSchema.fields.map(item=>[item.id,componentTestValues[documentSchema.id+':'+item.id]?.value??'']))
@@ -2924,10 +3011,12 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         const setSample=(value:string,options?:string[],defaultValue?:string,batchItems?:BatchValueItem[])=>{setComponentTestValues(current=>({...current,[testKey]:{value,options:options??current[testKey]?.options??[],defaultValue:defaultValue??current[testKey]?.defaultValue,batchItems:batchItems??current[testKey]?.batchItems}}));if(formRuntimeTesting){dispatchRuntime({type:'change',field:field.id,value});setRuntimeErrors(current=>{const next={...current};for(const item of documentSchema.fields)if(item.id===field.id||effectiveFieldRules(item).unique||item.ruleSettings?.dependencies?.length||documentSchema.uniqueConstraints?.some(rule=>rule.fieldIds.includes(item.id)))delete next[item.id];return {...next,...validateRecordRules(documentSchema,{...runtime.draft,[field.id]:value},runtime.records,runtime.mode==='edit'?runtime.selectedId:null)}})}}
         const systemGenerated=field.componentId==='base-form.incremental-code',testing=(componentTestMode||documentSchema.settings?.demoPrototype===true)&&(Boolean(activeManagedForm)||formRuntimeTesting)&&(!formRuntimeTesting||runtime.mode!=='view')&&!field.readOnly&&!systemGenerated&&!operationalBusy
         const common = { 'aria-label': field.label[language], disabled: !testing, readOnly: !testing, value: sample.value,onChange:(event:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>setSample(event.target.value) }
+        const operationalOptions = operationalAdapter?.fieldOptions?.[field.id]
+        const OperationalControl = operationalAdapter?.fieldControls?.[field.id]
         const listProps = { componentDefinitionId:typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId,field: field.id, label: field.label[language], primary: sample.value, numbers: sample.options, disabled: !testing, fa, onChange: (value:string,options:string[]) => setSample(value,options,value) }
         const codeSettings=fieldCodeSettings(field)
-        const existingCodes=runtime.records.filter(row=>row.id!==runtime.selectedId).map(row=>row.values[field.id]??'')
-        const codeError=validateRecordRules(documentSchema,{...runtime.draft,[field.id]:sample.value},formRuntimeTesting?runtime.records:[],runtime.mode==='edit'?runtime.selectedId:null)[field.id]
+
+        const codeError=(testing || effectiveFieldRules(field).code) ? validateRecordRules(documentSchema,{...runtime.draft,[field.id]:sample.value},formRuntimeTesting?runtime.records:[],runtime.mode==='edit'?runtime.selectedId:null)[field.id] : undefined
         const changeCode=(value:string)=>{suggestedCodeFields.current.delete(field.id);setSample(formatComponentCode(value))}
         const lookupKey=documentSchema.id+':'+String((field.settings?.lookupSettings as {sourceId?:string}|undefined)?.sourceId??'')
         if(field.componentId==='base-form.system-lookup'&&!lookupSamples.current.has(lookupKey))lookupSamples.current.set(lookupKey,createSampleLookupSource(lookupKey))
@@ -2942,7 +3031,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           : ''
         const control = field.componentId===invoiceAttachmentsComponentId ? <InvoiceAttachments key={formRuntimeTesting?(runtime.selectedId??runtime.mode):documentSchema.id}
           fieldId={attachmentActionOwner(field.id)} title={field.label[language]} value={sample.value||legacyAttachments||''} onChange={setSample}
-          editable={formRuntimeTesting?runtime.mode!=='view'&&!field.readOnly&&!operationalBusy:testing} language={language} draft={sourceDesignerDraft}/> : field.componentId===invoiceContainerIndicatorId ? renderInvoiceContainerField(field) : field.kind==='custom'&&field.componentId==='base-form.custom-field' ? <div className="laboratory-composite-sample" aria-label={field.label[language]}><span>پیش‌نمایش بخش ترکیبی</span></div> : field.componentId==='base-form.packaging-volume' ? <PackagingVolumeControl componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} language={language} items={(sample.batchItems??[]) as PackagingVolumeItem[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} settings={field.settings?.packagingVolumeSettings} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)}/> : field.componentId==='base-form.batch-values' ? <BatchValueList componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} items={sample.batchItems??[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} fa={fa} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)} /> : field.componentId==='base-form.system-lookup' ? <SystemLookup field={field.id} label={field.label[language]} value={sample.value} onChange={value=>setSample(value)} language={language} disabled={!testing} settings={field.settings?.lookupSettings} sourceOverride={lookupSamples.current.get(lookupKey)} componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId}/> : field.componentId==='base-form.derived-display' ? <output aria-label={field.label[language]} aria-readonly="true" data-derived-field="true" dir={fa?'rtl':'ltr'} style={{userSelect:'none',WebkitUserSelect:'none'}}><span data-derived-text style={{display:'block',width:'100%',minWidth:0,whiteSpace:'pre-wrap',textAlign:'inherit'}}>{derivedParts.parts.map((part,index)=><React.Fragment key={index}>{index>0&&<bdi dir="auto">{derivedParts.separator}</bdi>}<bdi dir="auto">{part}</bdi></React.Fragment>)}</span></output> : field.componentId==='base-form.date-input' && field.settings?.dualCalendar===true ? <DualCalendarInput key={authenticatedUserId} userId={authenticatedUserId} language={language} value={sample.value} onChange={setSample} disabled={!testing} entryActive={formRuntimeTesting ? runtime.mode!=='view' : componentTestMode || (dataEntryActive&&!designerOpen)}/> : (field.componentId==='base-form.date-input'||field.kind==='date') ? <SystemDateInput value={sample.value} onChange={setSample} disabled={!testing} required={field.required} language={language} ariaLabel={field.label[language]} suggestToday={field.settings?.suggestToday===true}/> : field.componentId==='base-form.code-input'||field.componentId==='base-form.incremental-code' ? <div className="laboratory-code-control"><input {...common} {...codeInputProps(sample.value,codeSettings,changeCode)} onFocus={event=>{if(formRuntimeTesting&&suggestedCodeFields.current.has(field.id))event.currentTarget.select()}} required={effectiveFieldRules(field).required} aria-invalid={Boolean(codeError)||undefined}/></div> : (field.componentId === 'persons.title-control'||field.componentId === 'form-laboratory.titleId') ? <PersonTitleControl label={field.label[language]} field={field.id} componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} defaultValue={sample.defaultValue??sample.value} onCommit={async(primary,names)=>{setSample(primary,names,primary);return {options:names.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const})),defaultId:primary}}} value={sample.value} options={sample.options.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const}))} disabled={!testing} canCreate={testing} fa={fa} language={language} onChange={value=>setSample(value)} onCreate={async name=>{setSample(name,[...sample.options,name]);return {id:name,nameFa:name,nameEn:name,personType:'Individual'}}} /> : field.componentId === 'base-form.number-control' ? <NumberControl {...listProps} /> : field.kind === 'valueList' || isListComponentField(field)&&Boolean(field.settings?.listSettings) ? <FormValueList {...listProps} listPrimary={sample.defaultValue??sample.value} onSelectValue={value=>setSample(value)} multiline={field.settings?.multiline === true} /> : ['select','lookup','multiSelect'].includes(field.kind) ? <select aria-label={field.label[language]} disabled={!testing} value={sample.value} onChange={event=>setSample(event.target.value)}><option value="">{field.placeholder?.[language] ?? ''}</option>{(operationalAdapter?.fieldOptions?.[field.id] ?? (operationalAdapter ? sample.options : ['نمونهٔ یک','نمونهٔ دو',...sample.options])).map(value=><option key={value}>{value}</option>)}</select> : field.kind === 'textarea' ? <textarea {...common} /> : field.kind==='number'||field.valueType==='number' ? <NumericFieldInput {...common} {...numericFieldInputProps(field)} options={[...sample.options,...runtime.records.map(row=>row.values[field.id]??'')]} /> : <input {...common} {...numericFieldInputProps(field)} type={field.kind === 'checkbox' ? 'checkbox' : field.kind === 'file' ? 'file' : 'text'} />
+          editable={formRuntimeTesting?runtime.mode!=='view'&&!field.readOnly&&!operationalBusy:testing} language={language} draft={sourceDesignerDraft}/> : field.componentId===invoiceContainerIndicatorId ? renderInvoiceContainerField(field) : field.kind==='custom'&&field.componentId==='base-form.custom-field' ? <div className="laboratory-composite-sample" aria-label={field.label[language]}><span>پیش‌نمایش بخش ترکیبی</span></div> : field.componentId==='base-form.packaging-volume' ? <PackagingVolumeControl componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} language={language} items={(sample.batchItems??[]) as PackagingVolumeItem[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} settings={field.settings?.packagingVolumeSettings} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)}/> : field.componentId==='base-form.batch-values' ? <BatchValueList componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} items={sample.batchItems??[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} fa={fa} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)} /> : (operationalAdapter?.fieldLookups?.[field.id] || field.componentId==='base-form.system-lookup') ? <SystemLookup field={field.id} label={field.label[language]} value={sample.value} onChange={value=>setSample(value)} language={language} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} settings={operationalAdapter?.fieldLookups?.[field.id] ?? field.settings?.lookupSettings} listSettings={normalizeListSettings(field.settings?.listSettings)} sourceOverride={operationalAdapter ? undefined : lookupSamples.current.get(lookupKey)} componentDefinitionId={operationalAdapter?.fieldLookups?.[field.id] ? 'base-form.system-lookup' : typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId}/> : field.componentId==='base-form.derived-display' ? <output aria-label={field.label[language]} aria-readonly="true" data-derived-field="true" dir={fa?'rtl':'ltr'} style={{userSelect:'none',WebkitUserSelect:'none'}}><span data-derived-text style={{display:'block',width:'100%',minWidth:0,whiteSpace:'pre-wrap',textAlign:'inherit'}}>{derivedParts.parts.map((part,index)=><React.Fragment key={index}>{index>0&&<bdi dir="auto">{derivedParts.separator}</bdi>}<bdi dir="auto">{part}</bdi></React.Fragment>)}</span></output> : field.componentId==='base-form.date-input' && field.settings?.dualCalendar===true ? <DualCalendarInput key={authenticatedUserId} userId={authenticatedUserId} language={language} value={sample.value} onChange={setSample} disabled={!testing} entryActive={formRuntimeTesting ? runtime.mode!=='view' : componentTestMode || (dataEntryActive&&!designerOpen)}/> : (field.componentId==='base-form.date-input'||field.kind==='date') ? <SystemDateInput value={sample.value} onChange={setSample} disabled={!testing} required={field.required} language={language} ariaLabel={field.label[language]} suggestToday={field.settings?.suggestToday===true}/> : field.componentId==='base-form.code-input'||field.componentId==='base-form.incremental-code' ? <div className="laboratory-code-control"><input {...common} {...codeInputProps(sample.value,codeSettings,changeCode)} onFocus={event=>{if(formRuntimeTesting&&suggestedCodeFields.current.has(field.id))event.currentTarget.select()}} required={effectiveFieldRules(field).required} aria-invalid={Boolean(codeError)||undefined}/></div> : (field.componentId === 'persons.title-control'||field.componentId === 'form-laboratory.titleId') ? <PersonTitleControl label={field.label[language]} field={field.id} componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} defaultValue={sample.defaultValue??sample.value} onCommit={async(primary,names)=>{setSample(primary,names,primary);return {options:names.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const})),defaultId:primary}}} value={sample.value} options={sample.options.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const}))} disabled={!testing} canCreate={testing} fa={fa} language={language} onChange={value=>setSample(value)} onCreate={async name=>{setSample(name,[...sample.options,name]);return {id:name,nameFa:name,nameEn:name,personType:'Individual'}}} /> : field.componentId === 'base-form.number-control' ? <NumberControl {...listProps} /> : field.kind === 'valueList' || isListComponentField(field)&&Boolean(field.settings?.listSettings) ? <FormValueList {...listProps} listPrimary={sample.defaultValue??sample.value} onSelectValue={value=>setSample(value)} multiline={field.settings?.multiline === true} /> : OperationalControl ? <OperationalControl field={field.id} label={field.label[language]} language={language} value={sample.value} disabled={!testing} onChange={setSample} /> : ['select','lookup','multiSelect'].includes(field.kind) ? <select aria-label={field.label[language]} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} value={sample.value} onChange={event=>setSample(event.target.value)}><option value="">{field.placeholder?.[language] ?? ''}</option>{!testing && sample.value && operationalOptions && !operationalOptions.includes(sample.value) && <option>{sample.value}</option>}{(operationalOptions ?? (operationalAdapter ? sample.options : ['نمونهٔ یک','نمونهٔ دو',...sample.options])).map(value=><option key={value}>{value}</option>)}</select> : field.kind === 'textarea' ? <textarea {...common} /> : field.kind==='number'||field.valueType==='number' ? <NumericFieldInput {...common} {...numericFieldInputProps(field)} onValueChange={setSample} options={[...sample.options,...runtime.records.map(row=>row.values[field.id]??'')]} /> : <input {...common} {...numericFieldInputProps(field)} type={field.kind === 'checkbox' ? 'checkbox' : field.kind === 'file' ? 'file' : 'text'} />
 
         return renderEditorField(field.id, 'lab-custom-field', control,runtimeErrors[field.id]||(testing?codeError:undefined))
       })}
@@ -2966,7 +3055,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       {actionBarSelected ? '✓' : '+'}
     </button>}{visibleActions.map(action => {
     const runtimeAction=formRuntimeTesting?formTestActionFor(action):undefined
-    const disabled = formRuntimeTesting ? !runtimeAction || operationalBusy || Boolean(operationalAdapter && runtimeAction === 'delete' && !operationalAdapter.remove) || (['copySelected','edit','delete','first','last','previous','next'].includes(runtimeAction)&&!runtime.selectedId) || runtimeAction==='copyLast'&&!runtime.records.length : (readOnly && !designerSelectable) || (!designerOpen && actionDisabled(action))
+    const disabled = formRuntimeTesting ? !runtimeAction || operationalBusy || Boolean(operationalAdapter?.previewOnly && runtimeAction === 'save') || Boolean(operationalAdapter && runtimeAction === 'delete' && !operationalAdapter.remove) || (['copySelected','edit','delete','first','last','previous','next'].includes(runtimeAction)&&!runtime.selectedId) || runtimeAction==='copyLast'&&!runtime.records.length : (readOnly && !designerSelectable) || (!designerOpen && actionDisabled(action))
     const entryActive = !formRuntimeTesting && !readOnly && dataEntryActive
     return <span key={action.id} data-action-id={action.id} data-action-operation={formTestActionFor(action)} data-enter-enabled="false" className={'laboratory-action-button' + (action.iconOnly ? ' is-icon-action' : '') + (!formRuntimeTesting && (!readOnly || designerSelectable) && designerOpen && actionSelection.includes(action.id) ? ' designer-part-selected' : '')} style={designerActionStyle(designerDraft, action.id) as CSSProperties} title={disabled ? action.id === 'edit-person' ? (fa ? 'برای ویرایش باید جدول رکورد داشته باشد.' : 'The table must contain records to edit.') : fa ? 'این کلید در حالت فعلی فرم قابل استفاده نیست.' : 'This action is unavailable in the current form mode.' : undefined} onClickCapture={event => {
       if (formRuntimeTesting || (readOnly && !designerSelectable) || !designerOpen || (event.target as HTMLElement).closest('.designer-edge-handle,.designer-action-move-handle')) return
@@ -3017,16 +3106,16 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     return false
   }
 
-  const refreshServerBackups = async () => {
+  const refreshServerBackups = async (archived = false) => {
     const formId=activeManagedForm?.id??laboratoryDefinition.id
     setServerBackupBusy(true)
-    try { setServerBackupVersions(await apiRequest<Array<{id:string;formId:string;createdAt:string;reason:string}>>('/api/form-design-backups?formId='+encodeURIComponent(formId))) }
+    try { setServerBackupVersions(await apiRequest<Array<{id:string;formId:string;createdAt:string;reason:string}>>('/api/form-design-backups?'+new URLSearchParams({formId, recoveryOnly:'true', archived:String(archived)}))) }
     catch { setRecoveryStatus(fa?'خواندن نسخه‌های سرور ممکن نشد.':'Could not load server backups.') }
     finally { setServerBackupBusy(false) }
   }
-  const refreshAllServerBackups = async () => {
+  const refreshAllServerBackups = async (archived = false) => {
     setServerBackupBusy(true)
-    try { setAllServerBackupVersions(await apiRequest<Array<{id:string;formId:string;createdAt:string;reason:string}>>('/api/form-design-backups')) }
+    try { setAllServerBackupVersions(await apiRequest<Array<{id:string;formId:string;createdAt:string;reason:string}>>('/api/form-design-backups?recoveryOnly=true&archived='+archived)) }
     catch { setRecoveryStatus(fa?'خواندن نسخه‌های سرور ممکن نشد.':'Could not load server backups.') }
     finally { setServerBackupBusy(false) }
   }
@@ -3660,6 +3749,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   </fieldset>
   const sharedDesignerPanel = designerOpen && <FormLaboratoryDesignerPanel selectionLabel={toolbarSelection?'انتخاب نوار جدول: '+toolbarSelection.parts.map(part=>toolbarPartLabel(part)).join('، '):selectedTableColumnIds.length?'سرستون انتخاب‌شده: '+selectedTableColumnIds.map(id=>activeDesignerColumns.find(column=>column.id===id)?.label??id).join('، '):selection.length?'فیلد انتخاب‌شده: '+selection.map(id=>activeFieldLabels[id.split('::')[0]]??id).join('، '):undefined} toolbarControls={<><button type="button" onClick={()=>setBehaviorEditorOpen(true)}>مدیریت رفتار و قرارداد فرم‌ها</button><button type="button" title="اجرای فرم کامل با دادهٔ آزمایشی، اعتبارسنجی و کلیدهای فرم" onClick={startFullFormTest}>آزمایش فرم کامل</button><button type="button" title="آزمایش فهرست و رفتار یک کامپوننت در کتابخانه" onClick={()=>setComponentLibraryOpen(true)}>کتابخانه و آزمایش کامپوننت‌ها</button><label className="designer-guide-control"><input type="checkbox" aria-label="نمایش خطوط راهنمای چیدمان" checked={layoutGuideStep>0} onChange={event=>setLayoutGuideStep(event.target.checked?20:0)}/>نمایش خطوط راهنمای چیدمان</label>{layoutGuideStep>0&&<label>گام خطوط راهنما (px)<input type="number" aria-label="گام خطوط راهنما" min="4" max="100" value={layoutGuideStep} onChange={event=>setLayoutGuideStep(Math.max(4,Math.min(100,Number(event.target.value)||20)))}/></label>}{designerGuideControls}{toolbarSelection&&documentSchema.tables?.filter(table=>table.id===toolbarSelection.tableId).map(table=><GridToolbarControls key={table.id} schema={documentSchema} table={table} onPreview={(part,patch)=>setToolbarColorPreview(patch?{tableId:table.id,part,patch,parts:toolbarSelection.parts}:null)} onChange={commitManagedStructure} selectedParts={toolbarSelection.parts} selectionRequest={toolbarSelectionRequest} propertyRequest={toolbarPropertyRequest?.tableId===table.id?toolbarPropertyRequest:undefined} onSelect={part=>selectToolbar(table.id,part)} onFont={part=>openToolbarFont(table.id,part)} onAlign={applyAlignment}/>)}</>} externalFormManagement neighborResize={neighborResizeFor(visibleDraft)} onNeighborResizeChange={changeNeighborResize} layoutMetrics={layoutMetrics} documentLibrary={activeManagedForm ? { blueprints: fieldBlueprints, onCreate: sourceId => setStructureDialog({ kind: 'addField', sectionId: editorSectionId, sourceId }), onManageForms: () => setManagedFormsListOpen(true) } : undefined} geometryEditable={geometryEditable} propertyRequest={propertyRequest} onElementAppearanceCommit={commitElementAppearance} onElementAppearancePreview={previewElementAppearance} onFinishPropertyChange={finishPropertyChange} language={language} draft={tableDesignerDraft} onTableFontChange={updateTableFont} selectedTableColumn={selectedTableColumn ? { id: selectedTableColumn.id, label: selectedTableColumn.label, style: tableDesignerDraft.tableColumns?.[selectedTableColumn.id] } : undefined} selectedTableHeader={selectedTableHeader ? { id: selectedTableHeader.id, label: selectedTableHeader.label, style: tableDesignerDraft.tableHeaders?.[selectedTableHeader.id] } : undefined} tableHeaderScope={headerStyleScope} onTableHeaderScopeChange={setHeaderStyleScope} tableHeaderHeight={tableDesignerDraft.tableHeaderHeight ?? 42} onTableHeaderHeightChange={setTableHeaderHeight} onTableColumnStyleChange={updateTableColumnStyle} onTableHeaderStyleChange={updateTableHeaderStyle} onTableColumnColorCommit={(id, color) => commitTableStyleColor('column', id, color)} onTableColumnColorPreview={(id, color) => previewTableStyleColor('column', id, color)} onTableColumnBackgroundColorCommit={commitTableColumnBackgroundColor} onTableColumnBackgroundColorPreview={previewTableColumnBackgroundColor} onTableHeaderColorCommit={(id, property, color) => commitTableStyleColor('header', id, color, property)} onTableHeaderColorPreview={(id, property, color) => previewTableStyleColor('header', id, color, property)} filterPopupFontSize={tableDesignerDraft.filterPopupFontSize ?? 16} onFilterPopupFontSizeChange={updateFilterPopupFontSize} gridSearchPosition={tableDesignerDraft.gridSearchPosition ?? 'right'} onGridSearchPositionChange={updateGridSearchPosition} buttonPressEffectEnabled={history.present.buttonPressEffect !== false} onButtonPressEffectChange={updateButtonPressEffect} onBeginFilterPopupFontSizeChange={() => dispatchHistory({ type: 'beginTransaction' })} onCommitFilterPopupFontSizeChange={() => dispatchHistory({ type: 'commitTransaction' })} selectedFieldIds={selection} selectedActionIds={actionSelection} actions={designerActions} actionBarHeight={dockedActionBarHeight(visibleDraft)} onActionBarHeightChange={updateActionBarHeight} onActionVisibilityChange={changeActionVisibility} onSelectAction={(id, extend = false) => { setSelection([]); setActionSelection(current => extend ? current.includes(id) ? current.filter(item => item !== id) : [...current, id] : [id]); setApplyToAll(false) }} onRemoveSelectedActions={removeSelectedActions} onActionTextChange={updateActionText} actionTranslationStatus={actionTranslationStatus} onActionAutoTranslate={(id, locale) => { const action = designerActions.find(item => item.id === id); if (action) updateActionText(id, language, designerActionLabel(historyRef.current.present, action, language), locale) }} onActionTextPropertyChange={updateActionTextProperty} onActionColorCommit={commitActionColor} onActionColorPreview={previewActionColor} onClearSelection={() => { setSelection([]); setActionSelection([]);setToolbarSelection(null);setSelectedTableColumnIds([]);setActionBarSelected(false) }} fieldIds={activeFieldIds} listComponentFieldIds={componentPopupFieldIds} fieldLabels={activeFieldLabels} applyToAll={applyToAll} canSave={Boolean(authenticatedUserId || activeManagedForm)} saveStatus={saveStatus} onApplyToAllChange={setApplyToAll} onChange={updateProperty} onOpenFontFormatDialog={part => openSelectedTextFormatDialog(part)} onColorCommit={commitColorProperty} onColorPreview={previewColorProperty} onAppearanceColorCommit={commitAppearanceColor} onAppearanceColorPreview={previewAppearanceColor} onBeginColorChange={() => dispatchHistory({ type: 'beginTransaction' })} onCommitColorChange={() => dispatchHistory({ type: 'commitTransaction' })} onUndo={undo} onRedo={redo} canUndo={history.past.length > 0} canRedo={history.future.length > 0} onResetSelected={resetSelected} onResetAll={resetAll} onSave={saveDraft} onCancel={cancelDesigner} onSelectAll={selectAllGeometryFields} onSmartLayout={applySmartGeometryLayout} onLayout={applyLayout} onCancelLayoutPreview={cancelBatchLayoutPreview} onAlign={direction=>!toolbarSelection&&(!measuredLayoutGeometry||pinnedReferenceId)?applyFieldAlignment(direction):applyAlignment(direction)} referenceFieldId={referenceId} onReferenceChange={setLayoutReference} pinnedReferenceId={pinnedReferenceId}  managedStructure={activeManagedForm ? { enabled: managedStructureEditing, onEnabledChange: enabled => setManagedStructureEditing(enabled), selectedFieldId: managedSelectedFieldId, selectedFieldCount: selectedDesignerInputs(selection, documentSchema.fields.map(field => field.id)).length, onRemoveSelectedFields: removeSelectedManagedFields, selectedFieldLabel: selectedManagedField?.label[language], onRename: label => selectedManagedField && renameManagedField(selectedManagedField.id, label), onRemove: removeSelectedManagedField, canUndo: Boolean(history.past.length), canRedo: Boolean(history.future.length), onUndo: undoManagedStructure, onRedo: redoManagedStructure } : undefined} layoutStatus={layoutStatus} />
   const shipmentEnabled = documentSchema.id === yarnPurchasePrototypeId && documentSchema.settings?.demoPrototype === true
+  const truckPreviewEnabled = import.meta.env.DEV && shipmentEnabled &&
+    (!operationalAdapter || operationalAdapter.previewOnly || isolatedTruckPreview)
+  const purchaseTransportHeader = truckPreviewEnabled && location.port==='5175' &&
+    (isolatedTruckPreview || (!operationalAdapter && (!designerOpen || formRuntimeTesting || componentTestMode || laboratoryTransportPreview)))
   const shipmentInvoices = useMemo(() => {
     if (!shipmentEnabled || !formRuntimeTesting) return []
     return runtime.records.flatMap((record): ShipmentInvoice[] => {
@@ -3667,14 +3760,20 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       if (!snapshot) return []
       try {
         const demo = JSON.parse(snapshot) as DemoGridSettings
-        return [{id:record.id, number:record.values.internalNumber || record.values.externalInvoiceNumber || demo.invoiceId || record.id, supplier:record.values.supplierId || demo.supplier || '', rows:demo.rows, shipment:demo.shipment}]
+        return [{id:record.id, number:record.values.internalNumber || record.values.externalInvoiceNumber || demo.invoiceId || record.id, supplier:record.values.supplierId || demo.supplier || '', rows:demo.rows.filter(row=>invoiceContainerNumber(row) || invoiceBillNumber(row)), shipment:demo.shipment}]
       } catch { return [] }
     })
   },[shipmentEnabled,formRuntimeTesting,runtime.records])
   const otherShipmentInvoices = runtime.mode === 'create' ? shipmentInvoices : shipmentInvoices.filter(record => record.id !== runtime.selectedId)
-  const runRuntimeAction=(action:'create'|'copyLast'|'copySelected'|'save'|'close'|'edit'|'delete'|'first'|'last'|'previous'|'next')=>{
+  const runRuntimeAction=async(action:'create'|'copyLast'|'copySelected'|'save'|'close'|'edit'|'delete'|'first'|'last'|'previous'|'next')=>{
     if (operationalAdapter && (operationalBusy || operationalOperation.current)) return
+    if (operationalAdapter?.previewOnly && (action === 'save' || action === 'delete')) return
     if (operationalAdapter && action === 'close' && runtime.mode === 'view') { operationalAdapter.onClose?.(); return }
+    if (draftStorage && action === 'close' && runtime.mode !== 'view') {
+      setOperationalError('')
+      setDraftClose('choose')
+      return
+    }
     const persistOperation = (perform: (signal: AbortSignal) => Promise<void>) => {
       const request = new AbortController()
       operationalOperation.current = request
@@ -3706,7 +3805,15 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     }
     if(['first','last','previous','next'].includes(action)){
       const current=runtime.records.findIndex(row=>row.id===runtime.selectedId),index=action==='first'?0:action==='last'?runtime.records.length-1:Math.max(0,Math.min(runtime.records.length-1,current+(action==='previous'?-1:1)))
-      const row=runtime.records[index];if(row)dispatchRuntime({type:'select',id:String((row as unknown as {__parentId?:string}).__parentId??row.id),values:(row as unknown as {__runtimeValues?:Record<string,string>}).__runtimeValues});return
+      const row=runtime.records[index]
+      if (row?.values.__deferred && operationalAdapter?.readDetail) {
+        const read = operationalAdapter.readDetail
+        persistOperation(async signal => {
+          const detail = await read(row.id,signal)
+          if (!signal.aborted) dispatchRuntime({type:'loaded',records:runtime.records.map(item=>item.id===row.id?detail:item),selectedId:row.id})
+        })
+      } else if(row)dispatchRuntime({type:'select',id:String((row as unknown as {__parentId?:string}).__parentId??row.id),values:(row as unknown as {__runtimeValues?:Record<string,string>}).__runtimeValues})
+      return
     }
     if(action==='close'&&runtime.mode==='view'){setFormRuntimeTesting(false);setComponentTestMode(false);setRuntimeBehaviorPreview(null);return}
     const focusRuntimeEntry = () => requestAnimationFrame(() => {
@@ -3726,7 +3833,24 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         ?Object.fromEntries(documentSchema.fields.filter(field=>field.kind!=='hidden'&&!field.readOnly&&!['base-form.batch-values','base-form.packaging-volume'].includes(field.componentId)).map(field=>[field.id,componentTestValues[documentSchema.id+':'+field.id]?.defaultValue??'']))
         :Object.fromEntries(documentSchema.fields.filter(field=>field.kind!=='hidden'&&!field.readOnly&&!['id','rowversion','createdatutc','updatedatutc'].includes(field.id.toLowerCase())).map(field=>[field.id,field.componentId===invoiceAttachmentsComponentId||effectiveFieldRules(field).unique||effectiveFieldRules(field).code?'':source!.values[field.id]??'']))
       if (action === 'create') {
-        Object.assign(defaults, operationalAdapter?.createDefaults?.())
+        if (operationalAdapter?.createDefaults) {
+          const request = new AbortController()
+          operationalOperation.current = request
+          setOperationalBusy(true)
+          setOperationalError('')
+          try {
+            Object.assign(defaults, await operationalAdapter.createDefaults(request.signal))
+            if (request.signal.aborted) return
+          } catch (error) {
+            if (!request.signal.aborted) setOperationalError(error instanceof Error ? error.message : String(error))
+            return
+          } finally {
+            if (operationalOperation.current === request) {
+              operationalOperation.current = null
+              setOperationalBusy(false)
+            }
+          }
+        }
         const date = documentSchema.fields.filter(field => !field.readOnly && field.kind !== 'hidden'
           && (field.kind === 'date' || field.componentId === 'base-form.date-input'))
           .sort((a, b) => (a.focusOrder ?? Infinity) - (b.focusOrder ?? Infinity))[0]
@@ -3740,6 +3864,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           const demo = table.settings?.demoEntries as DemoGridSettings | undefined
           if (!demo) continue
           const key = invoiceItemsKey(table.id)
+          if (operationalAdapter && defaults[key] !== undefined) continue
           const snapshot = source?.values[key]
           if (shipmentEnabled && table.id === invoiceShipmentTable) {
             let rows: InvoiceItem[] = []
@@ -3761,24 +3886,62 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       const draft=evaluateDerivedFields(documentSchema.fields,{...runtime.draft},language);for(const field of documentSchema.fields)if(effectiveFieldRules(field).code)draft[field.id]=formatComponentCode(draft[field.id]??'')
       const details:BatchValueDetails=Object.fromEntries(documentSchema.fields.filter(field=>['base-form.batch-values','base-form.packaging-volume'].includes(field.componentId)).map(field=>[field.id,componentTestValues[documentSchema.id+':'+field.id]?.batchItems??[]]));
       const errors=validateTestRecord(documentSchema,draft,runtime.records,runtime.mode==='edit'?runtime.selectedId:null,details)
-      if (shipmentEnabled && draft[invoiceItemsKey(invoiceShipmentTable)]) {
-        const grid = JSON.parse(draft[invoiceItemsKey(invoiceShipmentTable)]) as DemoGridSettings
-        const issue = invoiceShipmentIssue(grid.rows, otherShipmentInvoices, fa)
-        if (issue) {
-          errors[fa?'اقلام فاکتور':'Invoice items'] = issue.message
-          const row = formFrameRef.current?.querySelector<HTMLElement>(`tr[data-record-id="${CSS.escape(String(issue.row.id))}"]`)
+      for (const id of operationalAdapter?.requiredFields ?? []) {
+        const options = operationalAdapter?.fieldOptions?.[id]
+        if (!draft[id]?.trim() || (options && !options.includes(draft[id]))) {
+          errors[id] = fa ? 'انتخاب این فیلد الزامی است.' : language === 'zh' ? '此项为必填。' : 'Select a value for this required field.'
+        }
+      }
+      let excludedInvoiceRows:InvoiceRowProblem[] = []
+      const shipmentKey = invoiceItemsKey(invoiceShipmentTable)
+      if (shipmentEnabled && draft[shipmentKey]) {
+        let grid = JSON.parse(draft[shipmentKey]) as DemoGridSettings
+        const strictShipment = Boolean(operationalAdapter?.validateShipmentRoster)
+        const invalid = strictShipment ? invoiceSaveReview.current?.() ?? [] : []
+        if (runtime.mode==='create' && invalid.length && grid.rows.filter(hasInvoiceCargo).length>invalid.length) {
+          const exclude = new Set(invalid.map(problem=>problem.id))
+          excludedInvoiceRows = invalid
+          grid = {...grid,rows:grid.rows.filter(row=>hasInvoiceCargo(row) && !exclude.has(row.id))}
+        }
+        const truckGroups=new Map<string,boolean>()
+        if (truckPreviewEnabled && !strictShipment) for (const row of grid.rows) {
+          const number=containerKey(invoiceContainerNumber(row))
+          const registered=grid.containers?.some(item=>containerKey(item.number)===number&&item.type==='TRUCK')??false
+          if (number&&isTruckAllocation(row,registered)) truckGroups.set(number,registered)
+        }
+        const truckIssue=[...truckGroups].map(([number,registered])=>invoiceTruckLoading(grid.rows,number,'',registered))
+          .find(truck=>truck.issue&&truck.firstRow)
+        const message=truckIssueMessage(truckIssue?.issue,language)
+        const issue = truckIssue?.firstRow&&message ? {row:truckIssue.firstRow,message}
+          : invoiceShipmentIssue(grid.rows, otherShipmentInvoices, fa)
+        const firstProblem = !excludedInvoiceRows.length ? invalid[0] : undefined
+        if (firstProblem || issue) {
+          const invalidRowId = firstProblem?.id ?? issue?.row.id
+          errors[fa?'اقلام فاکتور':'Invoice items'] = firstProblem?.message ?? issue?.message ?? ''
+          const row = formFrameRef.current?.querySelector<HTMLElement>(`tr[data-record-id="${CSS.escape(String(invalidRowId))}"]`)
           row?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))
           row?.scrollIntoView({block:'nearest',inline:'nearest'})
         }
+        if (excludedInvoiceRows.length) draft[shipmentKey] = JSON.stringify(grid)
       }
       setRuntimeErrors(errors)
       if(Object.keys(errors).length){const field=formFrameRef.current?.querySelector<HTMLElement>('[data-field-id="'+Object.keys(errors)[0]+'"]');field?.scrollIntoView({block:'nearest',inline:'nearest'});field?.querySelector<HTMLElement>('input,textarea,select')?.focus({preventScroll:true});return}
+      if (excludedInvoiceRows.length) {
+        const numbers = excludedInvoiceRows.map(problem=>problem.line.toLocaleString(fa?'fa-IR':'en-US')).join(fa?'، ':', ')
+        const message = fa
+          ? `ردیف‌های ${numbers} کامل نیستند. با تأیید ذخیره، این ردیف‌ها حذف می‌شوند و فقط ردیف‌های کامل ثبت می‌شوند. ادامه می‌دهید؟`
+          : `Rows ${numbers} are incomplete. Confirming will discard these rows and save the complete rows. Continue?`
+        if (!window.confirm(message)) return
+      }
       if (operationalAdapter) {
         const mode = runtime.mode
         persistOperation(async signal => {
           const record = await operationalAdapter.save({mode, recordId:runtime.selectedId, values:draft}, signal)
-          const records = mode === 'edit' ? runtime.records.map(item => item.id === record.id ? record : item) : [record, ...runtime.records]
-          if (!signal.aborted) dispatchRuntime({type:'loaded', records, selectedId:record.id})
+          if (signal.aborted) return
+          const records = runtime.records.some(item => item.id === record.id)
+            ? runtime.records.map(item => item.id === record.id ? record : item) : [record, ...runtime.records]
+          dispatchRuntime({type:'loaded', records, selectedId:record.id})
+          await draftStorage?.clear().catch(() => { if (!signal.aborted) setDraftStorageError(true) })
         })
         return
       }
@@ -3798,8 +3961,43 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     setRuntimeErrors({})
     if (action==='edit' && runtime.selectedId) focusRuntimeEntry()
   }
+  const finishDraftClose = async (discard: boolean) => {
+    if (!draftStorage || !operationalAdapter || runtime.mode === 'view' || operationalOperation.current) return
+    const request = new AbortController()
+    operationalOperation.current = request
+    setOperationalBusy(true)
+    setOperationalError('')
+    try {
+      if (discard) await draftStorage.clear()
+      else await draftStorage.write({mode:runtime.mode, recordId:runtime.selectedId, values:runtime.draft})
+      if (request.signal.aborted) return
+      setDraftClose(null)
+      dispatchRuntime({type:'loaded', records:runtime.records, selectedId:operationalPreviousRecord.current})
+      setRuntimeErrors({})
+      operationalAdapter.onClose?.()
+    } catch (error) {
+      if (!request.signal.aborted) setDraftStorageError(true)
+    } finally {
+      if (operationalOperation.current === request) {
+        operationalOperation.current = null
+        setOperationalBusy(false)
+      }
+    }
+  }
   const batchFieldForTable=(table:NonNullable<FormSchemaDraft['tables']>[number])=>documentSchema.fields.find(field=>field.componentId==='base-form.batch-values'&&table.columns.some(column=>column.sourceFieldIds?.includes(field.id)||column.binding.kind==='formField'&&column.binding.fieldId===field.id))??(table.id===documentSchema.tables?.[0]?.id?documentSchema.fields.find(field=>field.componentId==='base-form.batch-values'):undefined)
-  const runtimeRows=(table:NonNullable<FormSchemaDraft['tables']>[number])=>batchValueReportRows(runtime.records,batchFieldForTable(table)?.id).map(row=>{const values=evaluateDerivedFields(documentSchema.fields,row.values,language);return {...values,id:row.id,__parentId:row.parentId,__runtimeValues:values}}) as unknown as SyntheticPerson[]
+  const runtimeRows = useMemo(() => {
+    const cache = new Map<string, SyntheticPerson[]>()
+    return (table: NonNullable<FormSchemaDraft['tables']>[number]) => {
+      const cached = cache.get(table.id)
+      if (cached) return cached
+      const rows = batchValueReportRows(runtime.records, batchFieldForTable(table)?.id).map(row => {
+        const values = evaluateDerivedFields(documentSchema.fields, row.values, language)
+        return { ...values, id: row.id, __parentId: row.parentId, __runtimeValues: values }
+      }) as unknown as SyntheticPerson[]
+      cache.set(table.id, rows)
+      return rows
+    }
+  }, [runtime.records, documentSchema, language])
   const runtimeColumns=(table:NonNullable<FormSchemaDraft['tables']>[number])=>{const columns=table.columns.map(column=>({id:column.id,label:column.label[language],width:column.width??160,type:'text' as const,multiline:column.valueComposition==='newline',value:(row:SyntheticPerson)=>{const values=(row as unknown as {__runtimeValues:Record<string,string>}).__runtimeValues;const binding=column.binding;const key=binding.kind==='formField'?binding.fieldId:binding.kind==='dataField'?binding.dataFieldId:'';const linked=column.sourceFieldIds?.map(id=>values[id]??'')??[];return linked.length>1?composeColumnFieldValue(linked,column):values[key]??linked[0]??''}}));const field=batchFieldForTable(table);if(field&&!table.columns.some(column=>column.sourceFieldIds?.includes(field.id)||column.binding.kind==='formField'&&column.binding.fieldId===field.id))columns.push({id:'batch-report:'+field.id,label:field.label[language],width:160,type:'text',multiline:false,value:(row:SyntheticPerson)=>(row as unknown as {__runtimeValues:Record<string,string>}).__runtimeValues[field.id]??''});return columns}
   const basePresentationSchema = gridFormatDialog?.scope==='toolbar'?toolbarSchemaFromDialog(gridFormatDialog):activeManagedForm?documentSchema:motherSchema ?? { ...laboratoryPresentationSchema, tables: documentSchema.tables, fields: documentSchema.fields }
   const structuralSelection = activeManagedForm ? { selectedFieldId: managedSelectedFieldId, onSelect: (id: string, event: React.MouseEvent) => { activateEditorForField(id); setManagedSelectedFieldId(id); selectField(id, event, 'input') } } : undefined
@@ -3818,41 +4016,116 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const invoiceValues = formRuntimeTesting ? (runtime.mode==='view' ? runtime.records.find(record=>record.id===runtime.selectedId)?.values : runtime.draft) : undefined
   const previewDemo = styledPresentationSchema.tables?.find(table=>table.id==='demo.items')?.settings?.demoEntries as DemoGridSettings | undefined
   const invoiceSnapshot=invoiceValues?.[invoiceItemsKey('demo.items')]
-  const invoiceDemo=useMemo(()=>{
-    if (invoiceSnapshot) { try { return JSON.parse(invoiceSnapshot) as DemoGridSettings } catch { /* use the saved definition */ } }
-    return previewDemo
-  },[invoiceSnapshot,previewDemo])
+  const localTruckEditing = truckPreviewEnabled && !operationalAdapter && formRuntimeTesting
+  const invoiceDemoSource=useMemo(()=>{
+    let demo = operationalAdapter?.emptyInvoiceGrid ?? previewDemo
+    if (invoiceSnapshot) { try { demo=JSON.parse(invoiceSnapshot) as DemoGridSettings } catch { /* use the saved definition */ } }
+    return demo && localTruckEditing ? {...demo,transportModes:true} : demo
+  },[invoiceSnapshot,previewDemo,operationalAdapter?.emptyInvoiceGrid,localTruckEditing])
+  const invoicePackaging = operationalAdapter?.invoicePackaging
+  const [invoiceProfiles,setInvoiceProfiles] = useState<{ source?: typeof invoicePackaging; byYarn:Record<string,InvoicePackagingProfile[]> }>({byYarn:{}})
+  const invoiceYarnIds = invoicePackaging && (runtime.mode !== 'view' || !!invoiceSnapshot)
+    ? [...new Set((invoiceDemoSource?.rows ?? []).map(row=>String(row.yarnItemId ?? '')).filter(Boolean))].sort().join(',')
+    : ''
+  useEffect(()=>{
+    if (!invoicePackaging || !invoiceYarnIds) return
+    const request = new AbortController()
+    const ids = invoiceYarnIds.split(',').filter(id=>invoiceProfiles.source!==invoicePackaging || !Object.hasOwn(invoiceProfiles.byYarn,id))
+    if (!ids.length) return
+    void Promise.allSettled(ids.map(async id => [id,await invoicePackaging(id,request.signal)] as const)).then(results=>{
+      if (request.signal.aborted) return
+      const resolved = results.flatMap(result=>result.status==='fulfilled'?[result.value]:[])
+      if (resolved.length) setInvoiceProfiles(previous=>({source:invoicePackaging,byYarn:{...(previous.source===invoicePackaging?previous.byYarn:{}),...Object.fromEntries(resolved)}}))
+    })
+    return ()=>request.abort()
+  },[invoicePackaging,invoiceYarnIds])
+  const invoiceDemo = useMemo(()=>{
+    if (!invoiceDemoSource || !invoicePackaging) return invoiceDemoSource
+    return {...invoiceDemoSource,rows:invoiceDemoSource.rows.map(row=>{
+      const profile = invoiceProfiles.source===invoicePackaging
+        ? invoiceProfiles.byYarn[String(row.yarnItemId)]?.find(option=>option.packagingName===row.packaging)
+        : undefined
+      const volume = profile && invoicePackagingVolume(profile,{netWeight:row.netWeight ?? '',grossWeight:row.grossWeight ?? ''})
+      const vehicleLoads = Object.fromEntries(profile?.vehicleLoads?.map(load=>['referenceGross'+load.vehicle,load.grossKg]) ?? [])
+      const baseLoad = profile?.vehicleLoads?.find(load=>load.vehicle==='40HQ')
+      const preciseRate = baseLoad?.occupiedCbm && baseLoad.grossKg>0 ? baseLoad.occupiedCbm*1000/baseLoad.grossKg : ''
+      if (runtime.mode==='view') return profile
+        ? {...row,...vehicleLoads,planningGrossCbmPerTon: !row.cbmPerTon || Number(row.cbmPerTon)===profile.cbmPerTon ? preciseRate : '',
+            cbmPerTon:row.cbmPerTon || profile.cbmPerTon,cbmPerTonBasis:row.cbmPerTonBasis || profile.cbmPerTonBasis || ''}
+        : row
+      return profile || row.cbmFromDefinition
+        ? {...row,referenceGross40HQ:'',referenceGross40GP:'',referenceGross20GP:'',referenceGrossTRUCK:'',
+            ...vehicleLoads,planningGrossCbmPerTon:preciseRate,cbm:volume ?? '',cbmPerTon:profile?.cbmPerTon ?? '',cbmPerTonBasis:profile?.cbmPerTonBasis ?? '',cbmFromDefinition:profile?1:0}
+        : row
+    })}
+  },[invoiceDemoSource,invoicePackaging,invoiceProfiles,runtime.mode])
   const invoiceLoading = activeManagedForm?.id===yarnPurchasePrototypeId ? {
     invoiceId:formRuntimeTesting ? (runtime.mode==='create' ? 'draft' : runtime.selectedId??'draft') : previewDemo?.invoiceId??'saved-design',
-    supplier:formRuntimeTesting ? invoiceValues?.supplierId??'' : componentTestValues[documentSchema.id+':supplierId']?.value??String(documentSchema.fields.find(field=>field.id==='supplierId')?.settings?.demoValue??'')
+    supplier:formRuntimeTesting ? (operationalAdapter?.fieldLookups?.supplierId ? invoiceValues?.__supplierName??'' : invoiceValues?.supplierId??'') : componentTestValues[documentSchema.id+':supplierId']?.value??String(documentSchema.fields.find(field=>field.id==='supplierId')?.settings?.demoValue??'')
   } : undefined
   const shipmentContext = shipmentEnabled && invoiceLoading ? {
     id:invoiceLoading.invoiceId, number:invoiceValues?.internalNumber || invoiceValues?.externalInvoiceNumber || '',
-    supplier:invoiceLoading.supplier, others:otherShipmentInvoices, packingList:operationalAdapter?.packingList
+    supplier:invoiceLoading.supplier, others:otherShipmentInvoices, packingList:operationalAdapter?.packingList,
+    findEquipment:operationalAdapter?.findEquipment, billDocuments:operationalAdapter?.billDocuments,
+    validateShipmentRoster: operationalAdapter?.validateShipmentRoster,
+    saveReview:invoiceSaveReview, searchInvoiceItems:operationalAdapter?.searchInvoiceItems,
+    orderSource: operationalAdapter?.invoiceOrderSource,
+    currencyQuote: operationalAdapter?.invoiceCurrencyQuote,
+    orderRequired: purchaseOrderRequired === true && runtime.mode === 'create',
+    supplierId: invoiceValues?.supplierId ?? '',
+    invoiceDate: invoiceValues?.invoiceDate ?? '', packageLimits:purchasePackageLimits, priceSuggestion:operationalAdapter?.invoicePriceSuggestion,
   } : undefined
   const invoicePrintFields=invoiceLoading ? documentSchema.fields.flatMap(field=>{
     if((field.componentId===invoiceContainerIndicatorId||field.componentId===invoiceAttachmentsComponentId)||field.kind==='button'||field.kind==='hidden'||field.kind==='file')return []
-    const value=formRuntimeTesting ? invoiceValues?.[field.id] :
+    const value=formRuntimeTesting ? (field.id==='supplierId' && operationalAdapter?.fieldLookups?.supplierId ? invoiceValues?.__supplierName : invoiceValues?.[field.id]) :
       componentTestValues[documentSchema.id+':'+field.id]?.value??field.settings?.demoValue
     if(value===undefined||value===null||value==='')return []
-    return [[field.label[language],String(value)] as [string,string]]
+    const text = String(value)
+    return [[field.label[language],operationalAdapter?.fieldDisplay?.[field.id]?.(text) ?? text] as [string,string]]
   }) : undefined
   const loadingHistory=useMemo<LoadingHistory>(()=>new Map(),[documentSchema.id])
   const invoiceRows=invoiceLoading?invoiceDemo?.rows:undefined
+  const cargoInvoiceId=invoiceLoading?.invoiceId
+  const selectInvoiceCargo=useCallback((rowId:string)=>{
+    if(cargoInvoiceId)setInvoiceCargoSelection({formId:documentSchema.id,invoiceId:cargoInvoiceId,rowId})
+  },[documentSchema.id,cargoInvoiceId])
   const focusedInvoiceRow=invoiceContainerFocus?.formId===documentSchema.id&&invoiceContainerFocus.tableId==='demo.items'
     ? invoiceRows?.find(row=>row.id===invoiceContainerFocus.rowId) : undefined
   const requestedContainer=invoiceLoading&&openLoadingContainer?.invoiceId===invoiceLoading.invoiceId
     && invoiceRows?.some(row=>invoiceContainerNumber(row)===openLoadingContainer.number)?openLoadingContainer.number:''
   const loadingNumber=requestedContainer||(focusedInvoiceRow&&invoiceContainerNumber(focusedInvoiceRow))
     || (invoiceRows?.map(invoiceContainerNumber).find(Boolean)??'')
-  const loadingContainer=useMemo(()=>loadingNumber
-    ? invoiceDemo?.containers?.find(container=>container.number===loadingNumber)??defaultDemoContainer(loadingNumber)
-    : undefined,[loadingNumber,invoiceDemo?.containers])
+  const loadingContainer=useMemo<DemoContainer|undefined>(()=>{
+    if (!loadingNumber) return
+    const saved = invoiceDemo?.containers?.find(container=>container.number===loadingNumber)
+    if (saved) return saved
+    const row = invoiceRows?.find(row=>invoiceContainerNumber(row)===loadingNumber)
+    if (row?.transportMode==='ROAD'||(truckPreviewEnabled&&row&&isTruckAllocation(row))) return {number:loadingNumber,type:'TRUCK',capacity:truckLimits.capacityCBM}
+    if (row?.equipmentType==='40GP') return {number:loadingNumber,type:'40GP',capacity:60}
+    if (row?.equipmentType==='20GP') return {number:loadingNumber,type:'20GP',capacity:30}
+    return defaultDemoContainer(loadingNumber)
+  },[loadingNumber,invoiceDemo?.containers,invoiceRows,truckPreviewEnabled])
+  const focusedTruck = Boolean(focusedInvoiceRow && isTruckAllocation(focusedInvoiceRow,
+    invoiceDemo?.containers?.some(container=>container.type==='TRUCK'&&containerKey(container.number)===containerKey(invoiceContainerNumber(focusedInvoiceRow)))))
+  const truckNumber = requestedContainer || (focusedInvoiceRow ? invoiceContainerNumber(focusedInvoiceRow) : loadingNumber)
+  const showTruck = truckPreviewEnabled && (requestedContainer||!focusedInvoiceRow ? loadingContainer?.type==='TRUCK' : focusedTruck)
+  const truckCargo=useMemo(()=>showTruck&&invoiceRows
+    ? JSON.stringify(readTruckCargo(truckNumber?invoiceRows:focusedInvoiceRow?[focusedInvoiceRow]:[],truckNumber,
+      invoiceLoading?.supplier??'',loadingContainer?.type==='TRUCK').input)
+    : undefined,[showTruck,invoiceRows,focusedInvoiceRow,truckNumber,invoiceLoading?.supplier,loadingContainer?.type])
+  const truckLoading=useMemo(()=>truckCargo ? planTruckCargo(JSON.parse(truckCargo)) : undefined,[truckCargo])
+  const unassignedContainerPreview = invoiceDemo?.transportModes && focusedInvoiceRow &&
+    ['SEA','RAIL'].includes(String(focusedInvoiceRow.transportMode)) && !invoiceContainerNumber(focusedInvoiceRow) && Number(focusedInvoiceRow.cbm)>0
+      ? 'preview:' + focusedInvoiceRow.id : ''
+  const plannedRows = useMemo(()=> unassignedContainerPreview && focusedInvoiceRow
+    ? [{...focusedInvoiceRow,containerNumber:unassignedContainerPreview}]
+    : loadingContainer?.type==='40HC' ? invoiceRows : undefined,[unassignedContainerPreview,focusedInvoiceRow,loadingContainer?.type,invoiceRows])
   const loadingPresentation=useInvoiceBlockPlan({
-    rows:loadingContainer?.type==='40HC'?invoiceRows:undefined,
-    containerNumber:loadingNumber,container:loadingContainer,
+    rows:plannedRows,
+    containerNumber:unassignedContainerPreview || loadingNumber,container:unassignedContainerPreview ? undefined : loadingContainer,
     invoiceId:invoiceLoading?.invoiceId,supplier:invoiceLoading?.supplier||invoiceDemo?.supplier||'',
     history:invoiceLoading?.invoiceId==='draft'?undefined:loadingHistory,remember:Boolean(requestedContainer),
+    deferPreview:Boolean(operationalAdapter&&!requestedContainer),
   })
   const openInvoiceLoading=(number:string)=>{
     if (invoiceLoading) setOpenLoadingContainer({number,invoiceId:invoiceLoading.invoiceId})
@@ -3886,19 +4159,43 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     activePresentationSchema=withRowHeight(activePresentationSchema,rowHeightDialog.tableId,rowHeightDialog.previewHeight)
   }
   const addHeaderPanel=(placement:'beside'|'below')=>{const id=('header:'+crypto.randomUUID()) as GridToolbarPart;commitManagedStructure(addToolbarHeaderPanel(documentSchema,activeTableId,id,'report-row.'+crypto.randomUUID(),placement));setContextMenu(null);selectToolbar(activeTableId,id)}
-  const applyInvoiceHeaderGeometry = () => {
-    const width=Math.max(900,(formFrameRef.current?.clientWidth??1200)-48), gap=14
-    const internal=width*.18, external=width*.22, date=width*.31, supplier=width-internal-external-date-gap*3
-    const positions:Record<string,{left:number;top:number;width:number}>={internalNumber:{left:0,top:0,width:internal},externalInvoiceNumber:{left:internal+gap,top:0,width:external},invoiceDate:{left:internal+external+gap*2,top:0,width:date},supplierId:{left:width-supplier,top:0,width:supplier},paymentTerms:{left:width-supplier-date-gap,top:64,width:date},payer:{left:width-supplier,top:64,width:supplier}}
-    const current=designerDraftForEditor(historyRef.current.present,documentSchema,'demo.header').canvas
-    const fields={...current?.fields}
-    for(const [id,rect] of Object.entries(positions))fields[id]={...fields[id],label:{...rect,height:22},input:{...rect,top:rect.top+25,height:34}}
-    updateDraftState(withCanvas(historyRef.current.present,{...current,width,height:126,fields},'demo.header',false))
+  const applyInvoiceAppearance = () => {
+    const section = 'demo.header'
+    const draft = historyRef.current.present
+    const stored = designerDraftForEditor(draft, documentSchema, section).canvas
+    const editor = formFrameRef.current?.querySelector<HTMLDivElement>('.laboratory-form-grid[data-section-id="demo.header"]')
+    const measured = editor && captureCurrentEditorCanvas(editor)
+    if (!measured || !Object.keys(measured.fields).length) return
+    const visibleFields = Object.fromEntries(Object.entries(measured.fields).map(([id, field]) => [id, stored?.fields[id] ?? field]))
+    const candidate = { ...measured, ...stored, fields: { ...stored?.fields, ...visibleFields } }
+    const visible = { ...candidate, fields: Object.fromEntries(Object.entries(visibleFields).map(([id, { input, label }]) => [id, { input, label }])) }
+    const blocked = validateCanvasArrangement({ ...visible, fields: {} }, visible, Object.keys(visibleFields), [], 0)
+    if (blocked) {
+      setManagedFormStatus(fa ? 'ظاهر فاکتور اعمال نشد. جای فیلدهای سربرگ را در طراحی بررسی کنید.' : 'Invoice appearance was not applied. Review the header field positions in Designer.')
+      return
+    }
+    const snapshot = latestRecoverySnapshot()
+    if (!snapshot) {
+      setManagedFormStatus(fa ? 'نسخهٔ بازیابی هنوز آماده نیست.' : 'The recovery snapshot is not ready yet.')
+      return
+    }
+    if (!persistRecoverySnapshot(snapshot, 'پیش از تنظیم ظاهر فاکتور')) return
+    const schema = {
+      ...documentSchema, settings: { ...documentSchema.settings, invoiceVisual: true },
+      fields: documentSchema.fields.map(field => field.id === 'invoiceDate' ? { ...field, settings: { ...field.settings, dualCalendar: true } } : field),
+      tables: documentSchema.tables?.map(table => {
+        const toolbar = table.settings?.toolbar as GridToolbarSettings | undefined
+        return { ...table, settings: { ...table.settings, toolbar: { ...toolbar, header: { ...toolbar?.header, height: toolbar?.header?.height ?? 52 } } } }
+      }),
+    }
+    commitManagedStructure(schema, withCanvas(draft, candidate, section, false))
   }
-  const renderDocumentEditor = (section: import('./components/base-form/formSchema').FormSchemaSection) => renderLaboratoryEditor(Boolean(activeManagedForm), visibleDraft, sectionFormSchema(documentSchema, section), structuralSelection, Boolean(activeManagedForm), section.id)
-  const renderDocumentFooter = (section: import('./components/base-form/formSchema').FormSchemaSection) => renderLaboratoryFooter(Boolean(activeManagedForm), visibleDraft, presentationActions.filter(action => action.sectionId === section.id || !action.sectionId && section.id === activePresentationSchema.sections.find(item => item.kind === 'footer')?.id), Boolean(activeManagedForm))
   const primaryEditorSection=documentSchema.sections.find(section=>section.kind==='editor'&&!section.tableHeaderFor)
-  const activeEditor = activeManagedForm && primaryEditorSection ? renderDocumentEditor(primaryEditorSection) : renderLaboratoryEditor()
+  const renderSectionEditor = (section: import('./components/base-form/formSchema').FormSchemaSection) => renderLaboratoryEditor(Boolean(activeManagedForm), visibleDraft, sectionFormSchema(documentSchema, section), structuralSelection, Boolean(activeManagedForm), section.id)
+  const activeEditor = activeManagedForm && primaryEditorSection ? renderSectionEditor(primaryEditorSection) : renderLaboratoryEditor()
+  const renderDocumentEditor = (section: import('./components/base-form/formSchema').FormSchemaSection) =>
+    activeManagedForm && section === primaryEditorSection ? activeEditor : renderSectionEditor(section)
+  const renderDocumentFooter = (section: import('./components/base-form/formSchema').FormSchemaSection) => renderLaboratoryFooter(Boolean(activeManagedForm), visibleDraft, presentationActions.filter(action => action.sectionId === section.id || !action.sectionId && section.id === activePresentationSchema.sections.find(item => item.kind === 'footer')?.id), Boolean(activeManagedForm))
   const persistDesignerColumnWidth = (tableId: string, columnId: string, width: number) => {
     const column = documentSchema.tables?.find(table => table.id === tableId)?.columns.find(item => item.id === columnId)
     if (!column || column.width === width) return
@@ -3949,11 +4246,11 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     observer.observe(frameElement)
     return () => { cancelAnimationFrame(frame); observer.disconnect() }
   }, [documentSchema, visibleDraft, activePreviewFrame.device, activePreviewFrame.width, designerOpen, managedSidebarCollapsed, managedSettingsTab])
-  const recoveryCollection = useMemo(() => readFormRecovery(browserFormStorage(), authenticatedUserId), [authenticatedUserId, recoveryRevision])
+  const recoveryCollection = useMemo(() => operationalAdapter ? undefined : readFormRecovery(browserFormStorage(), authenticatedUserId), [Boolean(operationalAdapter), authenticatedUserId, recoveryRevision])
   const activeRecovery = activeManagedForm ? recoveryCollection?.documents[activeManagedForm.id] : undefined
   const recoveryVersions = activeRecovery?.versions ?? []
   const recoverySchemas = [...(history.document?.past ?? managedStructureHistory?.past ?? []).slice().reverse(), ...recoveryVersions.slice().reverse().map(version => version.snapshot.form.schema), ...(activeManagedForm?.template.schema ? [activeManagedForm.template.schema] : [])]
-  const deletedTables = activeManagedForm ? recoverableDeletedTables(documentSchema, recoverySchemas) : []
+  const deletedTables = activeManagedForm && !operationalAdapter ? recoverableDeletedTables(documentSchema, recoverySchemas) : []
   const deletedTableHeaderFieldIds = new Set<string>()
   for (const item of deletedTables) {
     if (item.columnId) continue
@@ -3962,7 +4259,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const headerSectionIds = new Set(source.sections.filter(section => section.tableHeaderFor === item.table.id).map(section => section.id))
     for (const field of source.fields) if (headerSectionIds.has(field.sectionId)) deletedTableHeaderFieldIds.add(field.id)
   }
-  const deletedFields = activeManagedForm ? recoverableDeletedFields(activeManagedForm.schema, recoverySchemas).filter(field => !deletedTableHeaderFieldIds.has(field.id)) : []
+  const deletedFields = activeManagedForm && !operationalAdapter ? recoverableDeletedFields(activeManagedForm.schema, recoverySchemas).filter(field => !deletedTableHeaderFieldIds.has(field.id)) : []
   const recycleItemCount = deletedFields.length + deletedTables.length
   const recycleBinButtonRef = useRef<HTMLButtonElement>(null)
   const [recyclePopoverPosition, setRecyclePopoverPosition] = useState<{ left: number; top: number } | null>(null)
@@ -4023,7 +4320,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     </div>
   }
   const currentStructureHistory = activeManagedForm ? history : motherStructureHistory
-  const managedSettingsContent = <div className="managed-form-editor-metadata-panel">
+  const managedSettingsContent = !operationalAdapter && <div className="managed-form-editor-metadata-panel">
     <h2>{fa ? (activeManagedForm ? 'تنظیمات فرم مستقل' : 'تنظیمات قالب مادر') : 'Developer form settings'}</h2>
     <p>{activeManagedForm ? (fa ? `ارث‌بری از قالب آزمایشگاه — نسخهٔ ${activeManagedForm.template.version}` : `Laboratory template — version ${activeManagedForm.template.version}`) : (fa ? `نسخهٔ ثبت‌شدهٔ قالب مادر: ${managedForms.templateRevision?.version ?? laboratoryTemplateVersion}` : `Registered master version: ${managedForms.templateRevision?.version ?? laboratoryTemplateVersion}`)}</p>
     {activeManagedForm?.id === yarnPurchasePrototypeId && <fieldset className="form-recovery-controls" data-recovery-revision={recoveryRevision}>
@@ -4033,7 +4330,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       <button type="button" disabled={serverBackupBusy} onClick={()=>void restoreCurrentPurchaseDesign()}>بازخوانی نسخهٔ جاری از سرور</button>
     </fieldset>}
     {activeManagedForm && activeManagedForm.id !== yarnPurchasePrototypeId && <fieldset className="form-recovery-controls" data-recovery-revision={recoveryRevision}><legend>{fa ? 'بازیابی و نسخه‌های طراحی' : 'Design recovery and versions'}</legend><p>{fa ? 'تغییرات جاری و تاریخچه خودکار نگهداری می‌شوند؛ ذخیرهٔ نهایی جدا است.' : 'Current edits and history are recovered separately from explicit saves.'}</p>{recoveryStatus && <p role="alert">{recoveryStatus}</p>}<button type="button" onClick={() => { const snapshot=latestRecoverySnapshot(); if(snapshot && persistRecoverySnapshot(snapshot, fa ? 'نسخهٔ دستی' : 'Manual version')) void backupToServer(snapshot, 'نسخهٔ دستی') }}>{fa ? 'ثبت نسخهٔ بازیابی' : 'Create recovery version'}</button><label>{fa ? 'نسخهٔ قابل بازیابی' : 'Recoverable version'}<select value="" onChange={event => { const version = recoveryVersions.find(version => version.id === event.target.value); if (version) restoreRecoverySnapshot(version.snapshot) }}><option value="">{fa ? 'انتخاب نسخه…' : 'Choose version…'}</option>{recoveryVersions.slice().reverse().map(version => <option key={version.id} value={version.id}>{version.reason} · {new Date(version.at).toLocaleString(fa ? 'fa-IR' : 'en-US')}</option>)}</select></label></fieldset>}
-    {activeManagedForm?.id !== yarnPurchasePrototypeId && <fieldset className="form-recovery-controls"><legend>{fa?'نسخه‌های پشتیبان سرور':'Server backups'}</legend>{recoveryStatus&&<p role="alert">{recoveryStatus}</p>}<button type="button" disabled={serverBackupBusy} onClick={()=>void refreshServerBackups()}>{fa?'دریافت فهرست نسخه‌ها':'Load backups'}</button><label>{fa?'بازیابی نسخهٔ سرور':'Restore server backup'}<select value="" disabled={serverBackupBusy} onChange={event=>{if(event.target.value)void restoreServerBackup(event.target.value)}}><option value="">{fa?'انتخاب نسخه…':'Choose version…'}</option>{serverBackupVersions.filter(version=>version.formId===(activeManagedForm?.id??laboratoryDefinition.id)).map(version=><option key={version.id} value={version.id}>{version.reason} · {new Date(version.createdAt).toLocaleString(fa?'fa-IR':'en-US')}</option>)}</select></label></fieldset>}
+    {activeManagedForm?.id !== yarnPurchasePrototypeId && <fieldset className="form-recovery-controls"><legend>{fa?'نسخه‌های پشتیبان سرور':'Server backups'}</legend>{recoveryStatus&&<p role="alert">{recoveryStatus}</p>}<button type="button" disabled={serverBackupBusy} onClick={()=>void refreshServerBackups()}>{fa?'دریافت فهرست نسخه‌ها':'Load backups'}</button><button type="button" disabled={serverBackupBusy} onClick={()=>void refreshServerBackups(true)}>{fa?'دریافت بایگانی':'Load archive'}</button><label>{fa?'بازیابی نسخهٔ سرور':'Restore server backup'}<select value="" disabled={serverBackupBusy} onChange={event=>{if(event.target.value)void restoreServerBackup(event.target.value)}}><option value="">{fa?'انتخاب نسخه…':'Choose version…'}</option>{serverBackupVersions.filter(version=>version.formId===(activeManagedForm?.id??laboratoryDefinition.id)).map(version=><option key={version.id} value={version.id}>{version.reason} · {new Date(version.createdAt).toLocaleString(fa?'fa-IR':'en-US')}</option>)}</select></label></fieldset>}
     {activeManagedForm && <fieldset className="form-release-settings"><legend>نسخه و وضعیت اتصال</legend>
       <p>{operationalSource(documentSchema) ? 'بازطراحی مستقل؛ فرم عملیاتی قبلی بدون تغییر فعال است.' : 'فرم جدید؛ اتصال عملیاتی هنوز پیاده‌سازی نشده است.'}</p>
       <label>نوع بازطراحی<select value={documentSchema.settings?.specific?.values?.redesignIntent === 'fundamental' ? 'fundamental' : 'appearance'} onChange={event => commitManagedStructure({ ...documentSchema, settings: { ...documentSchema.settings, specific: { ...documentSchema.settings?.specific, values: { ...documentSchema.settings?.specific?.values, redesignIntent: event.target.value } } } })}><option value="appearance">تغییر ظاهر با حفظ رفتار</option><option value="fundamental">تغییر بنیادین؛ نیازمند اصلاح سورس و اتصال‌ها</option></select></label>
@@ -4082,26 +4379,41 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       previewSurface.current=undefined
     }
     for (const notify of previewFooterListeners.current) notify()
+    if (truckPreviewEnabled && location.port==='5175') setLaboratoryTransportPreview(operationalPreviewRef.current)
     const toggle=root.querySelector<HTMLButtonElement>('.laboratory-operational-preview-toggle')
-    for (const button of frame.querySelectorAll<HTMLButtonElement>('.invoice-compact-40hq[data-compact-design], [data-attachment-design] [data-attachment-action="open"]')) button.tabIndex=operationalPreviewRef.current?0:-1
+    for (const button of frame.querySelectorAll<HTMLButtonElement>('.invoice-compact-40hq[data-compact-design], .invoice-transport-open[data-compact-design], [data-attachment-design] [data-attachment-action="open"]')) button.tabIndex=operationalPreviewRef.current?0:-1
     if(toggle){toggle.setAttribute('aria-pressed',String(operationalPreviewRef.current));toggle.textContent=operationalPreviewRef.current?'بازگشت به طراحی':'نمای عملیاتی'}
   }
-  return <div className="form-laboratory-page" data-operational-preview={Boolean(operationalAdapter) || operationalPreviewRef.current || undefined} dir={fa ? 'rtl' : 'ltr'} data-form-laboratory data-form-design-mode={activeManagedForm ? 'independent' : 'laboratory'} data-synthetic-only={operationalAdapter ? undefined : "true"} data-test-actor-role={testActorRole} data-managed-form-id={activeManagedForm?.id} data-form-behavior-id={effectiveBehaviorId} data-form-policy={previewPolicy(effectiveBehaviorId)} data-runtime-mode={formRuntimeTesting?runtime.mode:undefined} data-entry-active={(formRuntimeTesting?runtime.mode!=='view':dataEntryActive) || undefined} data-designer-active={designerOpen&&!componentTestMode&&!formRuntimeTesting || undefined} data-button-press-effect={history.present.buttonPressEffect !== false ? "true" : "false"} onPointerMoveCapture={()=>{hoveredInputResize.current=null}} onPointerLeave={()=>{hoveredInputResize.current=null}} onKeyDown={handleDesignerKey} onContextMenu={openContextMenu}>
+  return <div className="form-laboratory-page" data-operational-preview={Boolean(operationalAdapter) || operationalPreviewRef.current || undefined} data-operational-entry={Boolean(operationalAdapter && !operationalAdapter.previewOnly) || undefined} dir={fa ? 'rtl' : 'ltr'} data-form-laboratory data-form-design-mode={activeManagedForm ? 'independent' : 'laboratory'} data-synthetic-only={operationalAdapter ? undefined : "true"} data-test-actor-role={testActorRole} data-managed-form-id={activeManagedForm?.id} data-form-behavior-id={effectiveBehaviorId} data-form-policy={previewPolicy(effectiveBehaviorId)} data-runtime-mode={formRuntimeTesting?runtime.mode:undefined} data-entry-active={(formRuntimeTesting?runtime.mode!=='view':dataEntryActive) || undefined} data-designer-active={designerOpen&&!componentTestMode&&!formRuntimeTesting || undefined} data-button-press-effect={history.present.buttonPressEffect !== false ? "true" : "false"} onPointerMoveCapture={()=>{hoveredInputResize.current=null}} onPointerLeave={()=>{hoveredInputResize.current=null}} onKeyDown={handleDesignerKey} onContextMenu={openContextMenu}>
     {!operationalAdapter && <button type="button" className="laboratory-operational-preview-toggle" aria-pressed={operationalPreviewRef.current} onClick={toggleOperationalPreview}>{operationalPreviewRef.current ? 'بازگشت به طراحی' : 'نمای عملیاتی'}</button>}
     {operationalAdapter && operationalError && <p role="alert">{operationalError}</p>}
+    {draftStorageError && !draftClose && <p role="alert">{fa ? 'ذخیرهٔ پیش‌نویس در این مرورگر انجام نشد. فرم را باز نگه دارید.' : 'The draft could not be stored in this browser. Keep the form open.'}</p>}
+    {draftClose && <FormDocumentDialog key={draftClose} language={language} title={fa ? 'بستن فاکتور خرید' : 'Close purchase invoice'} onClose={()=>{if(!operationalBusy)setDraftClose(null)}}>
+      <p>{draftClose==='discard'
+        ? (fa ? 'اطلاعات ثبت‌نشدهٔ این فاکتور حذف می‌شود و قابل بازیابی نخواهد بود. حذف و بستن را تأیید می‌کنید؟' : 'Unsaved invoice information will be permanently discarded. Confirm discard and close?')
+        : (fa ? 'با خروج، پیش‌نویس در همین مرورگر می‌ماند و با بازکردن دوبارهٔ فرم بازیابی می‌شود.' : 'The draft stays in this browser and will reopen with the form.')}</p>
+      {draftStorageError && <p role="alert">{fa ? 'تغییر پیش‌نویس ذخیره نشد. دوباره تلاش کنید یا به فرم برگردید.' : 'The draft could not be updated. Retry or return to the form.'}</p>}
+      <div className="form-document-settings-buttons">
+        {draftClose==='choose' ? <>
+          <button type="button" autoFocus disabled={operationalBusy} onClick={()=>void finishDraftClose(false)}>{fa?'خروج و نگه‌داشتن پیش‌نویس':'Close and keep draft'}</button>
+          <button type="button" disabled={operationalBusy} onClick={()=>setDraftClose('discard')}>{fa?'بستن کامل':'Discard and close'}</button>
+        </> : <button type="button" disabled={operationalBusy} onClick={()=>void finishDraftClose(true)}>{fa?'تأیید حذف و بستن':'Confirm discard and close'}</button>}
+        <button type="button" autoFocus={draftClose==='discard'} disabled={operationalBusy} onClick={()=>setDraftClose(null)}>{fa?'بازگشت به فاکتور':'Return to invoice'}</button>
+      </div>
+    </FormDocumentDialog>}
     {!operationalAdapter&&formRuntimeTesting&&<section className="form-runtime-banner" role="status"><strong>آزمایش عملکرد فرم — دادهٔ موقت؛ {runtime.mode==='view'?'نمایش':runtime.mode==='create'?'ایجاد':'ویرایش'}</strong><button type="button" onClick={()=>{if(runtime.mode!=='view'){runRuntimeAction('close');return}setFormRuntimeTesting(false);setComponentTestMode(false);setRuntimeBehaviorPreview(null)}}>پایان آزمایش عملکرد</button><span role="alert" className="form-runtime-validation">{Object.entries(runtimeErrors).map(([id,message])=><span key={id}>«{documentSchema.fields.find(field=>field.id===id)?.label[language]??id}»: {message} </span>)}</span><details><summary>گزارش رفتار همین آزمایش</summary><ol>{runtime.log.map((item,index)=><li key={index}>{item}</li>)}</ol></details></section>}
     {recoveryStatus && <p role="alert" className="laboratory-document-notice">{recoveryStatus}</p>}
     {import.meta.env.DEV && !activeManagedForm && <div className="laboratory-form-management"><button type="button" onClick={() => setManagedFormsListOpen(true)}>{fa ? 'مدیریت فرم‌ها' : language === 'zh' ? '表单管理' : 'Form management'}</button></div>}
     {import.meta.env.DEV && formsManagerOpen && <FormBuilderSandbox language={language} onClose={() => setFormsManagerOpen(false)} />}
     <div className={activeManagedForm ? "laboratory-independent-environment" + (managedSidebarCollapsed ? " managed-form-sidebar-collapsed" : "") : "laboratory-environment"}>
-    {activeManagedForm && <div ref={setExternalSidebarHost} className="laboratory-external-sidebar" />}
+    {activeManagedForm && !operationalAdapter && <div ref={setExternalSidebarHost} className="laboratory-external-sidebar" />}
     <div ref={formFrameAreaRef} className="laboratory-form-frame-area" dir={fa ? 'rtl' : 'ltr'} role="region" aria-label={activeManagedForm ? (fa ? 'فضای طراحی فرم مستقل' : 'Independent form design workspace') : (fa ? 'فضای فرم؛ برای تغییر اندازه موس را به لبه‌های بیرونی ببرید و برای جابه‌جایی نوار عنوان را بکشید.' : 'Form workspace. Move the pointer to an outer edge to resize; drag the title bar to move.')} tabIndex={0} onPointerMove={handlePreviewPointerMove} onPointerLeave={event => { if (!previewInteractionRef.current) event.currentTarget.style.cursor = '' }} onPointerDown={beginPreviewPointer} onKeyDown={handlePreviewKeyDown}>
     <div ref={formFrameRef} className="laboratory-form-frame" data-invoice-visual={documentSchema.settings?.invoiceVisual===true||undefined} data-preview-device={activePreviewFrame.device} data-preview-width={activePreviewFrame.width} dir={fa ? 'rtl' : 'ltr'} style={activeManagedForm ? { width: activePreviewFrame.fitToPage && activePreviewFrame.device === 'desktop' ? '100%' : activePreviewFrame.width, minWidth: activePreviewFrame.fitToPage && activePreviewFrame.device === 'desktop' ? 0 : activePreviewFrame.width, height: activePreviewFrame.height ?? undefined, minHeight: activePreviewFrame.height ?? undefined, left: activePreviewOffset.x, top: activePreviewOffset.y } : { width: previewFitToPage && previewDevice === 'desktop' ? '100%' : previewWidth, height: previewHeight ?? undefined, minHeight: previewHeight ?? undefined, left: previewOffset.x, top: previewOffset.y }}>
     <header ref={formBannerRef} className="form-laboratory-banner" data-document-mode={activeManagedForm ? "independent" : "laboratory"}><div className="laboratory-banner-title"><strong>{activeManagedForm?.schema.title[language] ?? motherSchema?.title[language] ?? title}</strong><span className="laboratory-document-mode" title={activeManagedForm?.id}>{activeManagedForm ? (fa ? 'ساخت/ویرایش فرم مستقل' : 'Independent form design') : (fa ? 'ویرایش قالب اصلی آزمایشگاه' : 'Original Laboratory template')}</span></div><div className="laboratory-banner-actions"><div className="laboratory-banner-variable-controls">{activeManagedForm&&<button type="button" aria-label="آزمایش کامپوننت‌ها" aria-pressed={componentTestMode} onClick={()=>{setComponentTestMode(value=>!value);setSelection([]);setToolbarSelection(null)}}>{componentTestMode?'بازگشت به طراحی':'آزمایش کامپوننت‌ها'}</button>}<div className="laboratory-device-toolbar" role="group" aria-label={fa ? 'پیش‌نمایش دستگاه' : 'Device preview'}>{(Object.keys(previewWidths) as PreviewDevice[]).map(device => <button key={device} type="button" aria-label={activeManagedForm ? (fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]) : undefined} aria-pressed={activePreviewFrame.device === device} onClick={() => { updateActivePreviewFrame({ device, fitToPage: device === 'desktop', width: previewWidths[device], height: null }); setActivePreviewOffset({ x: 0, y: 0 }) }} title={previewWidths[device] + 'px'}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">{device === 'desktop' ? <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10" /></> : <><rect x={device === 'tablet' ? 5 : 7} y="2" width={device === 'tablet' ? 14 : 10} height="20" rx="2" /><path d="M11 19h2" /></>}</svg><span className="laboratory-device-label">{fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]}</span></button>)}{activePreviewFrame.device === 'mobile' && <select aria-label={fa ? 'عرض موبایل' : 'Mobile width'} value={activePreviewFrame.width === 320 || activePreviewFrame.width === 390 ? activePreviewFrame.width : 'custom'} onChange={event => { const width = Number(event.target.value); if (width) { updateActivePreviewFrame({ fitToPage: false, width }); setActivePreviewOffset(current => ({ ...current, x: 0 })) } }}><option value="custom">{fa ? 'اندازهٔ دلخواه' : 'Custom width'}</option><option value="390">390px</option><option value="320">320px</option></select>}</div>{!activeManagedForm && <label>{fa ? 'اندازهٔ داده' : language === 'zh' ? '数据量' : 'Dataset size'}<select value={datasetSize} onChange={event => setDatasetSize(Number(event.target.value) as typeof datasetSize)}>{laboratoryDatasetSizes.map(size => <option key={size} value={size}>{size.toLocaleString()}</option>)}</select></label>}<button type="button" className="laboratory-history-button" aria-label={fa ? 'واگرد' : 'Undo'} title="Ctrl+Z" disabled={!history.past.length} onClick={undo}>↶</button><button type="button" className="laboratory-history-button" aria-label={fa ? 'ازنو' : 'Redo'} title="Ctrl+Y" disabled={!history.future.length} onClick={redo}>↷</button>{renderRecycleBin()}</div>{activeManagedForm && <><button type="button" className="laboratory-history-button laboratory-managed-save" aria-label={fa ? 'ذخیرهٔ فرم' : 'Save form'} onClick={() => setManagedSaveDialogOpen(true)}><span className="laboratory-toolbar-icon" aria-hidden="true">✓</span><span className="laboratory-toolbar-label">{fa ? 'ذخیرهٔ فرم' : 'Save form'}</span></button><button type="button" className="laboratory-history-button laboratory-managed-close" aria-label={fa ? 'بستن فرم' : 'Close form'} onClick={() => closeManagedFormEditor()}><span className="laboratory-toolbar-icon" aria-hidden="true">×</span><span className="laboratory-toolbar-label">{fa ? 'بستن فرم' : 'Close form'}</span></button></>}{import.meta.env.DEV && !activeManagedForm && <button type="button" className="laboratory-history-button" aria-label={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} title={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} style={{ width: 'auto', paddingInline: 10, fontSize: 12, whiteSpace: 'nowrap' }} disabled={designerOpen} onClick={() => setSharedTemplatePreviewOpen(true)}>{fa ? 'پیش‌نمایش قالب مشترک' : language === 'zh' ? '共享模板预览' : 'Shared template preview'}</button>}{import.meta.env.DEV && !activeManagedForm && <><button type="button" onClick={createManagedFormFromLaboratory}>{fa ? 'ایجاد فرم از قالب آزمایشگاه' : language === 'zh' ? '从实验室模板创建表单' : 'Create form from Laboratory template'}</button><button type="button" onClick={() => setManagedFormsListOpen(true)}>{fa ? 'فرم‌های مستقل' : language === 'zh' ? '独立表单' : 'Independent forms'}</button></>}{!activeManagedForm && !documentSchema.fields.some(field => field.componentId === 'base-form.cascading-tree-panels') && <FormSettingsButton language={language} label={activeManagedForm ? (fa ? "تنظیمات فرم" : "Form settings") : settingsLabel} expanded={designerOpen} className="laboratory-designer-toggle" onClick={openFormSettings} />}</div></header>
     <section className="laboratory-form-access" aria-label={fa ? 'دسترسی مستقیم و آزمایش فرم' : 'Form access and testing'} onPointerDown={event=>event.stopPropagation()} style={{display:'flex',flexWrap:'wrap',gap:8,padding:10,alignItems:'center',borderBottom:'1px solid #cbdad7'}}>
       <button type="button" disabled={formRuntimeTesting} onClick={startFullFormTest}>{fa?'ورود اطلاعات آزمایشی':'Test data entry'}</button>
       {(componentTestMode||formRuntimeTesting)&&<label data-laboratory-test-role style={{display:'inline-flex',alignItems:'center',gap:6}}>{fa?'نقش آزمایش':'Test role'}<select aria-label={fa?'نقش ورود آزمایشی':'Test entry role'} value={testActorRole} onChange={event=>setTestActorRole(event.target.value as 'admin'|'user')}><option value="admin">{fa?'مدیر':'Administrator'}</option><option value="user">{fa?'کاربر عادی':'Regular user'}</option></select></label>}
-      {activeManagedForm?.id===yarnPurchasePrototypeId && <button type="button" onClick={()=>{const snapshot=latestRecoverySnapshot();if(snapshot&&!persistRecoverySnapshot(snapshot,'پیش از تنظیم ظاهر فاکتور'))return;commitManagedStructure({...documentSchema,settings:{...documentSchema.settings,invoiceVisual:true},fields:documentSchema.fields.map(field=>field.id==='invoiceDate'?{...field,settings:{...field.settings,dualCalendar:true}}:field),tables:documentSchema.tables?.map(table=>({...table,settings:{...table.settings,toolbar:{...((table.settings?.toolbar??{}) as GridToolbarSettings),header:{...((table.settings?.toolbar as GridToolbarSettings|undefined)?.header??{}),height:52}}}}))});applyInvoiceHeaderGeometry()}}>اعمال ظاهر فاکتور تأییدشده</button>}
+      {activeManagedForm?.id===yarnPurchasePrototypeId && <button type="button" onClick={applyInvoiceAppearance}>اعمال ظاهر فاکتور تأییدشده</button>}
       {activeManagedForm && <button type="button" onClick={exportActiveForm}>{fa?'خروجی JSON همین فرم':'Export this form JSON'}</button>}
       <label style={{display:'flex',flex:'1 1 280px',gap:8,alignItems:'center',minWidth:0}}>{fa?'آدرس مستقیم فرم':'Direct form address'}<input aria-label={fa?'آدرس مستقیم فرم':'Direct form address'} dir="ltr" readOnly value={formDirectAddress.href} onFocus={event=>event.currentTarget.select()} style={{flex:1,minWidth:0}} /></label>
       <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(formDirectAddress.href);setSaveStatus(fa?'آدرس فرم کپی شد.':'Form address copied.')}catch{const input=formFrameRef.current?.querySelector<HTMLInputElement>('.laboratory-form-access input');input?.focus();input?.select();setSaveStatus(fa?'آدرس انتخاب شد؛ با Ctrl+C کپی کنید.':'Address selected; press Ctrl+C to copy.')}}}>{fa?'کپی آدرس':'Copy address'}</button>
@@ -4114,7 +4426,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
 
     <FormSchemaPresentation schema={activePresentationSchema} designerDraft={visibleDraft} laboratoryColumnVisibilityUser={authenticatedUserId ?? 'local'} validationMode={formRuntimeTesting||dataEntryActive&&!designerOpen?"local":"off"} presentationMode={formRuntimeTesting||componentTestMode?"operational":"design"} toolbarSelection={toolbarSelection??undefined} onToolbarSelect={selectToolbar} onToolbarContextMenu={(tableId,part,left,top)=>{if(toolbarSelection?.tableId!==tableId||!toolbarSelection.parts.includes(part))selectToolbar(tableId,part);setContextMenu({left,top,part:'toolbar',toolbarPart:part})}} language={language} initialHeaderRef={formBannerRef}
       columnReview={activeManagedForm ? Object.fromEntries((documentSchema.tables ?? []).map(table => [table.id, unresolvedTableColumns(documentSchema, table.id).map(column => column.id)])) : undefined} onToolbarChange={(tableId,part,patch,related)=>commitManagedStructure({...documentSchema,tables:documentSchema.tables?.map(table=>table.id===tableId?{...table,settings:{...table.settings,toolbar:patchToolbarParts((table.settings?.toolbar??{}) as GridToolbarSettings,part,patch,related)}}:table)})} onTableStructure={tableId => setStructureDialog({ kind: 'table', tableId })}
-      onTableDemoChange={onInvoiceItemsChange} shipmentContext={shipmentContext} invoiceTabDesign={embeddedButtonDesign} editableDemoTables={editableInvoiceItems} invoicePrintDocument={invoicePrintFields?{title:documentSchema.title[language],fields:invoicePrintFields}:undefined} invoiceLoading={invoiceLoading?{onOpen:openInvoiceLoading,openNumber:requestedContainer,invoiceId:invoiceLoading.invoiceId,cargoSelection:invoiceCargoSelection?.formId===documentSchema.id&&invoiceCargoSelection.invoiceId===invoiceLoading.invoiceId?invoiceCargoSelection:undefined}:undefined} onInvoiceContainerHover={(tableId,row)=>setInvoiceContainerFocus({formId:documentSchema.id,tableId,rowId:row.id})} editor={activeEditor} renderEditor={renderDocumentEditor} renderFooter={renderDocumentFooter} grids={presentationGrids} onGridActivate={activateTable} onSectionExpandedChange={(sectionId,expanded)=>commitManagedStructure({...documentSchema,sections:documentSchema.sections.map(section=>section.id===sectionId?{...section,settings:{...section.settings,expanded}}:section)})}
+      onTableDemoChange={onInvoiceItemsChange} invoiceProductLookup={operationalAdapter?.invoiceProductLookup} shipmentContext={shipmentContext} invoiceTabDesign={embeddedButtonDesign} editableDemoTables={editableInvoiceItems} invoicePrintDocument={invoicePrintFields?{title:documentSchema.title[language],fields:invoicePrintFields}:undefined} invoiceLoading={invoiceLoading?{onOpen:openInvoiceLoading,openNumber:requestedContainer,invoiceId:invoiceLoading.invoiceId,truckPreview:truckPreviewEnabled,cargoSelection:invoiceCargoSelection?.formId===documentSchema.id&&invoiceCargoSelection.invoiceId===invoiceLoading.invoiceId?invoiceCargoSelection:undefined}:undefined} onInvoiceContainerHover={(tableId,row)=>setInvoiceContainerFocus(current=>current?.formId===documentSchema.id && current.tableId===tableId && current.rowId===row.id ? current : {formId:documentSchema.id,tableId,rowId:row.id})} editor={activeEditor} renderEditor={renderDocumentEditor} renderFooter={renderDocumentFooter} grids={presentationGrids} onGridActivate={activateTable} onSectionExpandedChange={(sectionId,expanded)=>commitManagedStructure({...documentSchema,sections:documentSchema.sections.map(section=>section.id===sectionId?{...section,settings:{...section.settings,expanded}}:section)})}
       grid={{ rows: activeManagedForm ? sharedPresentationRows : [], columns: activeDesignerColumns, remoteQuery: activeManagedForm ? undefined : remoteGridQuery, remoteQueryScope: activeManagedForm ? undefined : datasetSize, resetRequest: activeManagedForm ? undefined : gridResetRequest, navigationRequest: activeManagedForm ? undefined : navigationRequest, designerMode: designerOpen, onDesignerHeaderHeightChange: updateTableHeaderHeight, ...(designerOpen&&!formRuntimeTesting?{onDesignerColumnWidthChange:(columnId:string,width:number)=>persistDesignerColumnWidth(activeTableId,columnId,width),onDesignerColumnOrderChange:(source:string,target:string,position:'before'|'after')=>persistDesignerColumnOrder(activeTableId,source,target,position)}:{}), designerSelectedColumnIds: selectedTableColumnIds, onDesignerColumnSelect: selectGridDesignerColumn, onDesignerContextMenu: openGridDesignerContextMenu, onRowSelectionChange: activeManagedForm ? undefined : setSelectedPerson, onTotalChange: activeManagedForm ? undefined : setGridRecordCount }}
       footer={activeManagedForm ? renderLaboratoryFooter(true, visibleDraft, activeActions, true) : renderLaboratoryFooter()}
       readOnly={Boolean(activeManagedForm)&&!formRuntimeTesting}
@@ -4124,8 +4436,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     </div></div></div>
     {requestedContainer&&loadingContainer&&invoiceRows&&<ContainerLoadPreview
       key={JSON.stringify([invoiceLoading?.invoiceId,requestedContainer])} container={loadingContainer}
-      currentCbm={loadingPresentation.result?.requestedCbm??0} loadingRows={invoiceRows}
-      presentation={loadingPresentation} language={language} onClose={closeInvoiceLoading} onChange={()=>{}}/>}
+      currentCbm={loadingPresentation.result?.requestedCbm??invoiceContainerLoad(invoiceRows,loadingContainer.number,invoiceContainerBinding(undefined),loadingContainer.capacity??0)?.volume??0} loadingRows={invoiceRows}
+      presentation={loadingPresentation} truckLoading={truckLoading} language={language} onClose={closeInvoiceLoading} onChange={()=>{}}/>}
     {rowHeightDialog && <FormDocumentDialog language={language} title={fa?'ارتفاع ردیف‌های جدول':'Table row height'} panelClassName="table-row-height-dialog" onClose={()=>setRowHeightDialog(null)}>
       <form onKeyDown={event=>{if(event.key==='Enter')event.stopPropagation()}} onSubmit={event=>{
         event.preventDefault()
@@ -4190,7 +4502,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           onStateChange={(id, state) => {void changeDesignLifecycle(id, state)}}>
         <FormCatalogList onRedesign={beginOperationalRedesign} onOpenOriginal={async contract => { const leaving = latestRecoverySnapshot(); if (leaving && !persistRecoverySnapshot(leaving, 'بازکردن مسیر عملیاتی')) return; if(leaving&&!await backupToServer(leaving,'بازکردن مسیر عملیاتی'))return; if(!leaving&&!await backupLaboratoryBeforeSwitch('بازکردن مسیر عملیاتی'))return; if(leaving&&JSON.stringify(recoverySnapshotRef.current)!==JSON.stringify(leaving)){setRecoveryStatus(fa?'فرم هنگام پشتیبان‌گیری تغییر کرد؛ دوباره اقدام کنید.':'The form changed during backup; try again.');return} setManagedFormsListOpen(false); window.dispatchEvent(new CustomEvent('open-operational-form', { detail: contract.route })) }} />
         <p>{fa ? 'فرم‌های مستقل — انتخاب هر فرم فقط سند فعال را تغییر می‌دهد.' : 'Independent forms — choose the active document.'}</p>
-        <fieldset><legend>{fa?'بازیابی فرم‌های موجود در سرور':'Recover server forms'}</legend><button type="button" disabled={serverBackupBusy} onClick={()=>void refreshAllServerBackups()}>{fa?'دریافت نسخه‌های سرور':'Load server backups'}</button><label>{fa?'بازیابی فرم غایب از مرورگر':'Restore a missing form'}<select value="" disabled={serverBackupBusy} onChange={event=>{if(event.target.value)void recoverMissingServerForm(event.target.value)}}><option value="">{fa?'انتخاب نسخه…':'Choose version…'}</option>{allServerBackupVersions.filter(version=>version.formId!==laboratoryDefinition.id).map(version=><option key={version.id} value={version.id}>{version.formId} · {version.reason} · {new Date(version.createdAt).toLocaleString(fa?'fa-IR':'en-US')}</option>)}</select></label></fieldset>
+        <fieldset><legend>{fa?'بازیابی فرم‌های موجود در سرور':'Recover server forms'}</legend><button type="button" disabled={serverBackupBusy} onClick={()=>void refreshAllServerBackups()}>{fa?'دریافت نسخه‌های سرور':'Load server backups'}</button><button type="button" disabled={serverBackupBusy} onClick={()=>void refreshAllServerBackups(true)}>{fa?'دریافت بایگانی':'Load archive'}</button><label>{fa?'بازیابی فرم غایب از مرورگر':'Restore a missing form'}<select value="" disabled={serverBackupBusy} onChange={event=>{if(event.target.value)void recoverMissingServerForm(event.target.value)}}><option value="">{fa?'انتخاب نسخه…':'Choose version…'}</option>{allServerBackupVersions.filter(version=>version.formId!==laboratoryDefinition.id).map(version=><option key={version.id} value={version.id}>{version.formId} · {version.reason} · {new Date(version.createdAt).toLocaleString(fa?'fa-IR':'en-US')}</option>)}</select></label></fieldset>
         {!managedForms.forms.length && !Object.keys(recoveryCollection?.documents ?? {}).length && <p>{fa ? 'هنوز پیش‌نویس مستقلی ذخیره نشده است. با «ایجاد فرم از قالب آزمایشگاه» یک پیش‌نویس بسازید.' : 'No independent drafts saved yet. Use “Create form from Laboratory template” to start one.'}</p>}
         </ManagedDesignList>
       </section>

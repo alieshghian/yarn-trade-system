@@ -168,7 +168,7 @@ try {
   await click('اندازه و چیدمان','[role=menuitem]');
   await check('registered top controls expose position alignment and spacing in the real context menu',"!!("+node('تراز جای فیلدها','[role=menuitem]')+")&&!!("+node('فاصله‌گذاری','[role=menuitem]')+")");
   await click('فاصله‌گذاری','[role=menuitem]');
-  for(const label of ['چیدمان','تراز','عرض برابر','ارتفاع برابر','اندازه برابر','فاصله برابر'])await check('shared layout command is enabled for top controls: '+label,`(()=>{const b=${node(label,'.designer-layout-tools button')};return !!b&&!b.disabled})()`);
+  for(const label of ['چیدمان','تراز','عرض برابر','ارتفاع برابر','اندازه برابر','اعمال فاصلهٔ افقی','اعمال فاصلهٔ عمودی'])await check('shared layout command is enabled for top controls: '+label,`(()=>{const b=${node(label,'.designer-layout-tools button')};return !!b&&!b.disabled})()`);
   await click('ارتفاع برابر','.designer-layout-tools button');
   const equalTop=await Promise.all(topParts.map(part=>bounds(tree(part))));
   assert.ok(equalTop.every(rect=>Math.abs(rect.height-equalTop[0].height)<1),'the actual top controls take the reference height');
@@ -179,7 +179,7 @@ try {
   const alignedTop=await Promise.all(topParts.map(part=>bounds(tree(part))));
   assert.ok(alignedTop.every(rect=>Math.abs(rect.top-alignedTop[0].top)<1),'all five actual top controls align to the reference top '+JSON.stringify(alignedTop));
   await key('z',2);
-  await click('فاصله برابر','.designer-layout-tools button');
+  await click('اعمال فاصلهٔ افقی','.designer-layout-tools button');
   const spaced=(await Promise.all(topParts.map(part=>bounds(tree(part))))).sort((a,b)=>a.left-b.left);
   const gaps=spaced.slice(1).map((rect,index)=>rect.left-spaced[index].right);
   assert.ok(gaps.every(gap=>Math.abs(gap-gaps[0])<1)&&gaps[0]>0,'actual top controls retain a positive equal gap');

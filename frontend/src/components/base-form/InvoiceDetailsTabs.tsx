@@ -92,6 +92,7 @@ export function InvoiceContainerDetails({demo,onChange,language,readOnly=false}:
   const number=numbers.includes(selection)?selection:numbers[0]
   if(!number)return <p>هنوز کانتینری انتخاب نشده است.</p>
   const container:DemoContainer=containers.find(item=>item.number===number)??{number,type:'40HC',capacity:68}
-  const currentCbm=demo.rows.filter(row=>row.containerNumber===number).reduce((sum,row)=>sum+Math.round(Number(row.packageCount||0)*(row.packaging==='کارتن'?.12:.10)*100)/100,0)
+  const currentCbm=demo.rows.filter(row=>row.containerNumber===number).reduce((sum,row)=>sum+(demo.operational
+    ? Number(row.cbm)||0 : Math.round(Number(row.packageCount||0)*(row.packaging==='کارتن'?.12:.10)*100)/100),0)
   return <div className="invoice-container-details"><label>کانتینر <select aria-label="کانتینر جزئیات" value={number} onChange={event=>setSelection(event.target.value)}>{numbers.map(value=><option key={value}>{value}</option>)}</select></label><ContainerLoadPreview embedded readOnly={readOnly} language={language} container={container} currentCbm={currentCbm} onClose={()=>{}} onChange={value=>onChange({...demo,containers:[...containers.filter(item=>item.number!==value.number),value]})}/></div>
 }

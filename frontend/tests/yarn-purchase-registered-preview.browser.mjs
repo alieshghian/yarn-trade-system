@@ -1,0 +1,1640 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
+
+// Run against the local Development frontend and API.
+const base = process.env.FORM_TEST_URL || 'http://127.1.0.1:5173'
+const executable = process.env.FORM_TEST_BROWSER || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync)
+assert.ok(executable, 'Install Chrome/Edge or set FORM_TEST_BROWSER')
+const temporaryRoot = resolve(tmpdir())
+const profile = resolve(await mkdtemp(join(temporaryRoot, 'yarn-registered-preview-test-')))
+assert.ok(profile.startsWith(temporaryRoot + sep), 'Browser profile must remain in the temporary directory')
+const browser = spawn(executable, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1600,1000', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+let socket, session, sequence = 0
+const pending = new Map(), errors = []
+const pause = ms => new Promise(resolveDelay => setTimeout(resolveDelay, ms))
+
+try {
+  const endpoint = await new Promise((resolveEndpoint, reject) => {
+    let logs = ''
+    const timer = setTimeout(() => reject(new Error('Chrome did not expose DevTools: ' + logs)), 15000)
+    browser.once('exit', code => { clearTimeout(timer); reject(new Error('Chrome startup exited ' + code + ': ' + logs)) })
+    browser.once('error', reject)
+    browser.stderr.on('data', chunk => {
+      logs += String(chunk)
+      const match = logs.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+      if (match) { clearTimeout(timer); resolveEndpoint(match[1]) }
+    })
+  })
+  socket = new WebSocket(endpoint)
+  await new Promise((resolveOpen, reject) => { socket.addEventListener('open', resolveOpen, { once: true }); socket.addEventListener('error', reject, { once: true }) })
+  const confirmations = []
+  let acceptIncompleteRows = true
+  socket.addEventListener('message', event => {
+    const data = JSON.parse(event.data)
+    if (data.method === 'Page.javascriptDialogOpening') {
+      confirmations.push(data.params.message)
+      void send('Page.handleJavaScriptDialog',{accept:acceptIncompleteRows || !data.params.message.includes('فقط ردیف‌های کامل ثبت می‌شوند')})
+    }
+    if (data.method === 'Runtime.exceptionThrown') errors.push(data.params.exceptionDetails.exception?.description || data.params.exceptionDetails.text)
+    const call = pending.get(data.id)
+    if (call) { pending.delete(data.id); data.error ? call.reject(new Error(JSON.stringify(data.error))) : call.resolve(data.result) }
+  })
+  const send = (method, params = {}, browserLevel = false) => new Promise((resolveCall, reject) => {
+    const id = ++sequence
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error('CDP timeout: ' + method)) }, 20000)
+    pending.set(id, { resolve: value => { clearTimeout(timer); resolveCall(value) }, reject: error => { clearTimeout(timer); reject(error) } })
+    socket.send(JSON.stringify({ id, method, params, ...(!browserLevel && session ? { sessionId: session } : {}) }))
+  })
+  const target = await send('Target.createTarget', { url: 'about:blank' }, true)
+  session = (await send('Target.attachToTarget', { targetId: target.targetId, flatten: true }, true)).sessionId
+  await send('Runtime.enable'); await send('Page.enable')
+  const evaluate = async expression => {
+    const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+      .catch(error => { throw new Error('Browser evaluation failed: '+expression+' — '+error.message, {cause:error}) })
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text)
+    return result.result.value
+  }
+  const until = async (expression, label) => {
+    const deadline = Date.now() + 35000
+    while (Date.now() < deadline) {
+      try { if (await evaluate("Boolean("+expression+")")) return }
+      catch (error) { if (!/Inspected target navigated|Execution context was destroyed|Cannot find context/i.test(String(error))) throw error }
+      await pause(100)
+    }
+    throw new Error('Timed out: ' + label + '\n' + await evaluate('document.body.innerText.slice(0,1500)'))
+  }
+  const reload = async () => {
+    const previousDocument = await evaluate('performance.timeOrigin')
+    await send('Page.reload')
+    await until(`performance.timeOrigin!==${previousDocument}`,'reload replaced the browser document')
+  }
+
+
+
+
+
+
+ const press = async (key, code, windowsVirtualKeyCode) => {
+  for (const type of ['keyDown','keyUp']) await send('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode})
+ }
+ if(process.env.FORM_TEST_DIRECT_COLOR==='1') await send('Page.addScriptToEvaluateOnNewDocument',{source:"window.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest?.('td[data-column=yarnColorCode]'))window.lookupStart=performance.now()},true)"})
+ await send('Network.enable')
+ const testMergedWaybill = process.env.FORM_TEST_MERGED_WAYBILL === '1'
+ if (testMergedWaybill) {
+  const reference = process.env.FORM_TEST_TRANSPORT_INVOICE
+  await send('Emulation.setDeviceMetricsOverride',{width:1920,height:1280,deviceScaleFactor:1,mobile:false})
+  await send('Fetch.enable',{patterns:[{urlPattern:'*/api/yarn-purchase-phase1/invoices/*/allocations?*',requestStage:'Response'}]})
+  socket.addEventListener('message', async ({data}) => {
+   const event = JSON.parse(data)
+   if (event.method !== 'Fetch.requestPaused') return
+   const {requestId,responseStatusCode} = event.params
+   try {
+    if (responseStatusCode !== 200) return
+    const body = await send('Fetch.getResponseBody',{requestId})
+    const page = JSON.parse(body.base64Encoded ? Buffer.from(body.body,'base64').toString('utf8') : body.body)
+    if (page.items.length !== 3 || !page.items.some(item => item.containerNumber === reference+'-SEA')) return
+    const roster = [...JSON.parse(page.items[0].billRosterJson), 'R05', 'R06', 'R07', 'R08', 'R09', 'R10']
+    const items = page.items.flatMap((item,index) => {
+     const partitions = [2,3,1][index]
+     return Array.from({length:partitions}, (_,part) => {
+      const share = total => Math.floor(total / partitions) + (part === partitions - 1 ? total % partitions : 0)
+      return {...item,id:item.id+'-'+part,netWeightKg:share(item.netWeightKg),
+       grossWeightKg:share(item.grossWeightKg),commercialCbm:item.commercialCbm/partitions,billRosterJson:JSON.stringify(roster)}
+     })
+    })
+    await send('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],
+     body:Buffer.from(JSON.stringify({...page,items,total:items.length})).toString('base64')})
+   } catch (error) {
+    errors.push(String(error))
+   } finally {
+    await send('Fetch.continueRequest',{requestId}).catch(()=>undefined)
+   }
+  })
+ }
+ const writes = []
+ let savedDraft
+ socket.addEventListener('message', ({data}) => {
+  const event = JSON.parse(data)
+  if (event.method !== 'Network.requestWillBeSent') return
+  const {method, url} = event.params.request
+  const path = new URL(url).pathname
+  if (path !== '/api/yarn-purchase-phase1/reserve-invoice-number' && !['GET','HEAD','OPTIONS'].includes(method) && /\/api\/(yarn-purchase-phase1|purchases|attachments|form-design-backups)(?:\/|\?|$)/.test(url))
+   writes.push({method, path})
+  if (method === 'POST' && path === '/api/yarn-purchase-phase1/drafts')
+   savedDraft = JSON.parse(event.params.request.postData)
+ })
+ await send('Page.navigate', {url:base+'/?form=commerce'})
+ await until("document.querySelector('.development-login button')",'Development login')
+ await evaluate("document.querySelector('.development-login button').click()")
+ const scope = "document.querySelector('[data-registered-yarn-purchase-preview]')"
+ const checkDateInk = async expression => {
+  const style = await evaluate(`(() => {const s=getComputedStyle(${expression});return [s.color,Number(s.fontWeight),s.outlineStyle,s.borderTopWidth,s.boxShadow]})()`)
+  assert.equal(style[0],'rgb(0, 0, 0)')
+  assert.ok(style[1]>=700,'date digits are bold')
+  assert.deepEqual(style.slice(2),['none','0px','none'],'date focus stays within the text selection')
+ }
+ if (process.env.FORM_TEST_PURCHASE_HEADER_ONLY === '1') {
+  assert.equal(new URL(base).origin,'http://127.1.0.1:5175')
+  await until(scope+'?.querySelector("[data-invoice-loading-peer=paymentTerms] .designer-input-part")','isolated purchase header')
+  await until(`(${scope}).querySelector('.form-runtime-banner')?.textContent.includes('ثبت در پایگاه آزمایشی توسعه')`,'restored Development form')
+  const header = await evaluate(`(${scope}).querySelector('.laboratory-form-grid[data-section-id="demo.header"]').outerHTML.includes('data-invoice-loading-peer')`)
+  assert.ok(header)
+  if (process.env.FORM_TEST_PURCHASE_MEASURE === '1') {
+   await until(scope+'?.querySelector("[data-runtime-action=create]:not(:disabled)")','purchase form ready')
+   const timing = await evaluate(`({
+    readyMs:Math.round(performance.now()),
+    resources:performance.getEntriesByType('resource').map(e=>({path:new URL(e.name).pathname,ms:Math.round(e.duration),transfer:e.transferSize})),
+   })`)
+   console.log(JSON.stringify({readyMs:timing.readyMs,resources:timing.resources.length,
+    api:timing.resources.filter(e=>e.path.startsWith('/api/')).sort((a,b)=>b.ms-a.ms).slice(0,12)}))
+  }
+  const fieldWidths = await evaluate(`[...(${scope}).querySelectorAll('[data-invoice-loading-peer=paymentTerms] .designer-input-part,[data-invoice-loading-peer=payer] .designer-input-part,[data-field-id="field.8625c812-66b0-4d45-9252-bd3f7ccab843"] .designer-input-part')].map(e=>e.getBoundingClientRect().width).sort((a,b)=>a-b)`)
+  assert.equal(fieldWidths.length,3)
+  const dateSwitch = await evaluate(`(() => {
+    const button = (${scope}).querySelector('.laboratory-date-conversion')
+    return [getComputedStyle(button).width,getComputedStyle(button).height,button.querySelector('path').getAttribute('d')]
+  })()`)
+  assert.deepEqual(dateSwitch,['32px','32px','M4 7h14m0 0-3-3m3 3-3 3M20 17H6m0 0 3 3m-3-3 3-3'])
+  assert.ok(fieldWidths.every((width,index)=>Math.abs(width-[99,114,147][index])<1),JSON.stringify(fieldWidths))
+  const destination = process.env.FORM_TEST_PURCHASE_VISUAL_DIR
+  const capture = async name => {
+    if (!destination) return
+    await mkdir(destination,{recursive:true})
+    const {data}=await send('Page.captureScreenshot',{format:'png'})
+    await writeFile(join(destination,name+'.png'),Buffer.from(data,'base64'))
+  }
+  await capture('purchase-header')
+  const reference=process.env.FORM_TEST_TRANSPORT_INVOICE
+  if(reference){
+   await until(scope+'?.querySelector("[data-runtime-action=create]:not(:disabled)")','saved invoices finished loading')
+   const invoiceNumber=scope+'.querySelector("[data-field-id=internalNumber] input")'
+   const next=scope+'.querySelector("[data-runtime-action=next]:not(:disabled)")'
+   for(let page=0;page<25&&await evaluate(invoiceNumber+'?.value')!==reference;page++){
+    if(!await evaluate('Boolean('+next+')'))break
+    const previous=await evaluate(invoiceNumber+'?.value')
+    await evaluate(next+'.click()')
+    await until(invoiceNumber+'?.value!=='+JSON.stringify(previous),'next saved test invoice')
+   }
+   assert.equal(await evaluate(invoiceNumber+'?.value'),reference,'read-only fixture invoice exists')
+   if (testMergedWaybill) {
+    const geometry = await evaluate(`(() => {
+      const rows = [...(${scope}).querySelectorAll('tbody tr[data-record-id]')]
+      const bill = rows[0].querySelector('td[data-column="billOfLading"]')
+      const card = bill.querySelector('.invoice-bill-cell')
+      const center = element => {
+        const bounds = element.getBoundingClientRect()
+        return (bounds.top+bounds.bottom)/2
+      }
+      const shapes = [...bill.querySelectorAll('.invoice-bill-container-shape')]
+      const fill = bill.querySelector('.invoice-bill-fill')
+      const label = bill.querySelector('.invoice-bill-number')
+      const border = cell => getComputedStyle(cell).borderBottomStyle + '/' + getComputedStyle(cell).borderBottomWidth
+      const containerCells = rows.flatMap(row=>[...row.querySelectorAll('td[data-column="containerNumber"]')])
+      return {
+        rows: rows.length, billSpan: bill.rowSpan, centered: Math.abs(center(bill)-center(card)) < 3,
+        spans: containerCells.map(cell=>cell.rowSpan),
+        gauges: containerCells.map(cell => {
+          const gauge = cell.querySelector('.invoice-container-gauge')
+          const number = gauge.querySelector('bdi')
+          const numberRect = number.getBoundingClientRect()
+          const body = gauge.getBoundingClientRect()
+          return {
+            weightCaption: gauge.querySelector('small').textContent,
+            gross: rows.slice(rows.indexOf(cell.closest('tr')), rows.indexOf(cell.closest('tr'))+cell.rowSpan).reduce((sum,r)=>sum+Number(r.querySelector('td[data-column="grossWeight"]').textContent.replaceAll(',','')),0),
+            numberFits: numberRect.top >= body.top && numberRect.bottom <= body.bottom && getComputedStyle(number).overflowY === 'visible',
+            span:cell.rowSpan,height:gauge.getBoundingClientRect().height,
+            icon:cell.querySelector('.invoice-container-documents-trigger svg').getBoundingClientRect().width
+          }
+        }),
+        containersCentered: containerCells.every(cell => Math.abs(center(cell)-center(cell.querySelector('.invoice-container-gauge'))) < 3),
+        slots: shapes.length, slotRows: [...new Set(shapes.map(shape=>shape.getBoundingClientRect().top))],
+        labelAbove: label.getBoundingClientRect().bottom <= shapes[0].getBoundingClientRect().top,
+        labelBackground: getComputedStyle(label).backgroundColor,
+        matchingFill: getComputedStyle(fill).backgroundColor === getComputedStyle(containerCells[0].querySelector('.invoice-container-gauge > span')).backgroundColor,
+        fillStartsAtRight: Math.abs(fill.getBoundingClientRect().right - fill.parentElement.getBoundingClientRect().right) <= 1,
+        fillReachesBottom: Math.abs(fill.getBoundingClientRect().bottom - fill.parentElement.getBoundingClientRect().bottom) <= 1,
+        plainCards: shapes.every(shape=>getComputedStyle(shape).backgroundImage === 'none'),
+        boundaries: rows.map(row=>border(row.querySelector('td[data-column="lineNumber"]'))),
+        billBorder: border(bill), billHasContainerBorder: bill.hasAttribute('data-group-end'),
+        paperclipAtCellTop: Math.abs(bill.querySelector('[data-attachment-action=open]').getBoundingClientRect().top - bill.getBoundingClientRect().top) < 5,
+        billIcon: bill.querySelector('[data-attachment-action=open] svg').getBoundingClientRect().width,
+      }
+    })()`)
+    assert.equal(geometry.rows,6)
+    assert.equal(geometry.billSpan,6)
+    assert.deepEqual([...geometry.spans].sort((a,b)=>a-b),[1,2,3])
+    assert.ok(geometry.gauges.every(gauge=>gauge.numberFits),JSON.stringify(geometry.gauges))
+    for (const {weightCaption} of geometry.gauges) assert.match(weightCaption,/^بارگیری مجاز ([\d,]+ kg|—) · \d+%$/)
+    const singleGauge = geometry.gauges.find(gauge=>gauge.span===1)
+    for (const [span,multiplier] of [[2,1.3],[3,1.5]]) {
+      const merged = geometry.gauges.find(gauge=>gauge.span===span)
+      assert.ok(Math.abs(merged.height-(singleGauge.height+4)*multiplier)<1,JSON.stringify(geometry.gauges))
+      assert.ok(merged.icon/singleGauge.icon >= 1.1 && merged.icon/singleGauge.icon <= 1.2,JSON.stringify(geometry.gauges))
+    }
+    assert.ok(geometry.centered && geometry.containersCentered,JSON.stringify(geometry))
+    assert.equal(geometry.slots,10)
+    assert.equal(geometry.slotRows.length,2)
+    assert.equal(geometry.labelAbove,true)
+    assert.equal(geometry.labelBackground,'rgba(0, 0, 0, 0)')
+    assert.equal(geometry.matchingFill,true)
+    assert.equal(geometry.fillStartsAtRight,true)
+    assert.equal(geometry.fillReachesBottom,true)
+    assert.equal(geometry.plainCards,true)
+    assert.deepEqual(geometry.boundaries,geometry.spans.flatMap((span,index) => [
+     ...Array(span-1).fill('solid/1px'), index === geometry.spans.length-1 ? 'double/3px' : 'solid/2px',
+    ]))
+    assert.equal(geometry.billBorder,'double/3px')
+    assert.equal(geometry.billHasContainerBorder,false)
+    assert.equal(geometry.paperclipAtCellTop,true)
+    assert.equal(geometry.billIcon,geometry.gauges.find(gauge=>gauge.span===2).icon)
+    const number = reference+'-SEA'
+    const gauge = scope+'.querySelector('+JSON.stringify('[data-invoice-container="'+number+'"]')+')'
+    const card = scope+'.querySelector('+JSON.stringify('.invoice-bill-slot button[aria-label^="'+number+'"]')+')'
+    await evaluate(card+'.scrollIntoView({block:"nearest",inline:"center"})')
+    const point = element => evaluate(`(() => {
+     const bounds = (${element}).getBoundingClientRect()
+     return {x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2}
+    })()`)
+    const linked = `${gauge}.hasAttribute("data-linked-container") && ${card}.parentElement.hasAttribute("data-linked-container")`
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...await point(gauge)})
+    await until(linked,'hovering the container highlights it in both columns')
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...await point(card)})
+    await until(linked+' && document.querySelector(".invoice-container-hover-info strong")?.textContent === '+JSON.stringify(number),'hovering the bill card reveals the whole linked container number')
+    assert.ok(await evaluate(`parseFloat(getComputedStyle(document.querySelector('.invoice-container-hover-info strong')).fontSize) >
+      parseFloat(getComputedStyle((${card}).querySelector('bdi')).fontSize)`))
+    await capture('linked-container-hover')
+    const location = await point(card)
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...location})
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...location})
+    await until(linked+' && document.querySelector(".invoice-shipment-details")','selected container stays linked when its details open')
+    await press('Escape','Escape',27)
+    await until('!document.querySelector(".invoice-shipment-details")','linked details closed')
+    const inactive = scope+'.querySelector(".invoice-bill-slot:has(button:disabled)")'
+    const inactiveNumber = await evaluate(inactive+'.querySelector("bdi").textContent')
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...await point(inactive)})
+    await until('document.querySelector(".invoice-container-hover-info strong")?.textContent === '+JSON.stringify(inactiveNumber),'inactive card also reveals its full number')
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:10,y:100})
+    await evaluate(card+'.blur()')
+    await until('!('+linked+')','container highlight clears after leaving both controls')
+    console.log('PASS centered 2/3-row container groups, gauge heights, paperclip sizes and bill boundaries')
+   }
+   const savedContainer = scope+'.querySelector(".invoice-bill-slot[data-current-allocation] button")'
+   await until(savedContainer,'saved bill cargo slot')
+   if (destination) {
+    await evaluate(savedContainer+'.scrollIntoView({block:"nearest",inline:"center"})')
+    await capture('saved-compact-bill')
+   }
+   const containerNumber = await evaluate(savedContainer+'.textContent.trim()')
+   await evaluate(savedContainer+'.click()')
+   await until('document.querySelector("[role=dialog] .invoice-shipment-details")','saved container details')
+   assert.ok(await evaluate('document.querySelector("[role=dialog]").textContent.includes('+JSON.stringify(containerNumber)+')'))
+   await capture('saved-container-details')
+   await press('Escape','Escape',27)
+   await until('!document.querySelector(".invoice-shipment-details")','container details closed')
+   const measure=async(suffix,type)=>{
+    const selector=`[data-invoice-container="${reference}-${suffix}"]`
+    await evaluate(`(${scope}).querySelector(${JSON.stringify(selector)}).focus()`)
+    const svg=`(${scope}).querySelector('[data-transport-type="${type}"] svg')`
+    await until(svg,'loading image '+type)
+    const width=await evaluate(`(${svg}).getBoundingClientRect().width`)
+    await capture('purchase-'+type.toLowerCase())
+    return width
+   }
+   const blue=await measure('SEA','40HQ'), truck=await measure('TRUCK','TRUCK')
+   const guide = 1.25 / (1.10 * 0.90)
+   assert.ok(Math.abs(truck/blue-guide)<.01,JSON.stringify({truck,blue}))
+   console.log(JSON.stringify({fieldWidths,truck,blue}))
+  }
+  assert.deepEqual(writes,[])
+  console.log('PASS three field widths on the existing isolated commerce route, read-only')
+ } else if (process.env.FORM_TEST_PURCHASE_DRAFT_RECOVERY === '1') {
+  assert.equal(new URL(base).origin,'http://127.1.0.1:5175')
+  const create = scope+'?.querySelector("[data-runtime-action=create]:not(:disabled)")'
+  const invoice = scope+'?.querySelector("[data-field-id=internalNumber] input")'
+  const supplierInvoice = scope+'?.querySelector("[data-field-id=externalInvoiceNumber] input")'
+  const save = scope+'?.querySelector("[data-runtime-action=save]")'
+  const editor = scope+'?.querySelector("[data-invoice-inline-entry]")'
+  const sidebar = 'document.querySelector(".app-shell > .sidebar")'
+  const workspace = 'document.querySelector(".app-shell > main")'
+  const mode = scope+'?.querySelector("[data-runtime-mode]")?.dataset.runtimeMode'
+  const frame = scope+'?.querySelector(".laboratory-form-frame")'
+  const dashboard = 'document.querySelector(".form-tabs button.active[data-workspace-route=dashboard]")'
+  const returnPurchase = 'document.querySelector("[data-nav-return-target][data-nav-route=commerce]")'
+  const sidebarToggle = sidebar+'.querySelector(".collapse-sidebar")'
+  await until(create,'isolated purchase is ready')
+  if (process.env.FORM_TEST_COLLAPSED_SIDEBAR === '1') {
+   await evaluate('document.querySelector(".app-shell:not(.sidebar-collapsed) > .sidebar .collapse-sidebar")?.click()')
+   await until(sidebar+'.getBoundingClientRect().width <= 62','manually collapsed sidebar')
+  }
+  const preference = await evaluate('localStorage.getItem("sidebar-collapsed")')
+  const browseSidebarWidth = await evaluate(sidebar+'.getBoundingClientRect().width')
+  const browseFrameWidth = await evaluate(frame+'.getBoundingClientRect().width')
+  const destination = process.env.FORM_TEST_PURCHASE_VISUAL_DIR
+  const capture = async name => {
+   if (!destination) return
+   await mkdir(destination,{recursive:true})
+   const {data} = await send('Page.captureScreenshot',{format:'png'})
+   await writeFile(join(destination,name+'.png'),Buffer.from(data,'base64'))
+  }
+  const assertWideEntry = async () => {
+   await until(mode+'==="create" && '+sidebarToggle+'?.getAttribute("aria-expanded")==="false" && '+sidebar+'.getBoundingClientRect().width <= 62','Create collapses the sidebar to the visible rail')
+   const bounds = await evaluate(`(() => {
+    const form = ${frame}, main = ${workspace}
+    const footer = form.querySelector('[data-runtime-action=save]').getBoundingClientRect()
+    const header = form.querySelector('.form-document-editor .laboratory-editor')
+    return {
+     frame: form.getBoundingClientRect().width, main: main.getBoundingClientRect().width, available: innerWidth - document.querySelector('.sidebar').getBoundingClientRect().width,
+     footerBottom: footer.bottom, viewportBottom: innerHeight,
+     headerOverflow: header ? header.scrollWidth - header.clientWidth : 0,
+    }
+   })()`)
+   assert.ok(bounds.available-bounds.main < 2 && bounds.main-bounds.frame < 18,JSON.stringify(bounds))
+   assert.ok(bounds.footerBottom <= bounds.viewportBottom,JSON.stringify(bounds))
+   assert.ok(bounds.headerOverflow <= 1,JSON.stringify(bounds))
+   assert.equal(await evaluate('localStorage.getItem("sidebar-collapsed")'),preference)
+  }
+  const assertBrowse = async width => {
+   await until(`Math.abs((${sidebar}).getBoundingClientRect().width-${width}) < 1`,'previous sidebar width returns')
+  }
+  await evaluate(create+'.click()')
+  await assertWideEntry()
+  await capture('purchase-full-width-entry')
+  await evaluate(sidebarToggle+'.click()')
+  await until(sidebarToggle+'.getAttribute("aria-expanded")==="true" && '+sidebar+'.getBoundingClientRect().width > 220','the menu can be opened during Create')
+  assert.equal(await evaluate(mode),'create')
+  await evaluate(sidebarToggle+'.click()')
+  await assertWideEntry()
+  await evaluate('document.querySelector(".form-tabs > button:first-child").click()')
+  await assertBrowse(browseSidebarWidth)
+  await evaluate('document.querySelector(".form-tabs > button:last-child").click()')
+  await assertWideEntry()
+  await until(supplierInvoice+'&&!'+supplierInvoice+'.disabled','editable supplier invoice reference')
+  const invoiceNumber = await evaluate(invoice+'.value')
+  const reference = 'UNFINISHED-' + Date.now().toString(36)
+  await evaluate(supplierInvoice+'.focus()')
+  await send('Input.insertText',{text:reference})
+  const lastField = scope+'.querySelector("[data-field-id=\'field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc\'] button[data-enter-control]")'
+  await evaluate(lastField+'.focus()')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("td[data-column=yarnCode]")','first invoice item')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.matches(".component-choice-search")','yarn variant lookup owns focus')
+  await send('Input.insertText',{text:'1010 1400'})
+  await until('document.querySelector("[data-fit-results] [role=option] .lookup-result-text")?.textContent.endsWith("۱۴۰۰") && !document.querySelector("[data-fit-results][aria-busy=true]") && !document.querySelector(".system-lookup-search-status [role=status]")','matching color variant')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("td[data-column=packaging]")','product selection reaches packaging')
+  const count = scope+'?.querySelector("[data-invoice-row-editor=packageCount]")'
+  await evaluate(count+'.focus();'+count+'.select()')
+  await send('Input.insertText',{text:'1234'})
+  await until(count+'.value.includes("234")','typed package count')
+  const assertRestored = async () => {
+   await until(save+'&&'+editor+'&&'+supplierInvoice+'.value==='+JSON.stringify(reference),'resume the same unsaved invoice')
+   await assertWideEntry()
+   assert.equal(await evaluate(invoice+'.value'),invoiceNumber)
+   assert.equal(await evaluate(scope+'.querySelector("[data-record-id] td[data-column=yarnColorCode]").textContent.trim()'),'۱۴۰۰')
+   assert.match(await evaluate(scope+'.querySelector("[data-record-id] td[data-column=packageCount]").textContent.trim()'),/1,234|1234/)
+  }
+  await reload()
+  await assertRestored()
+  await evaluate(`document.querySelector('.form-tabs .active [role=button][aria-label=close]').click()`)
+  await until('!'+scope,'closing the workspace tab keeps the draft')
+  await until(dashboard+' && '+returnPurchase+' === document.activeElement && '+sidebar+'.getBoundingClientRect().width > 220','closing opens Dashboard and focuses Purchase in the expanded menu')
+  await evaluate(returnPurchase+'.click()')
+  await assertRestored()
+  const close = scope+'?.querySelector("[data-runtime-action=close]")'
+  const dialog = `document.querySelector('[role=dialog][aria-label="بستن فاکتور خرید"]')`
+  const choose = label => evaluate(`[...(${dialog}).querySelectorAll('button')].find(button=>button.textContent===${JSON.stringify(label)}).click()`)
+  await evaluate(close+'.click()')
+  await until(dialog,'invoice close choices')
+  await choose('خروج و نگه‌داشتن پیش‌نویس')
+  await until('!'+scope,'the purchase form closes')
+  await until(dashboard+' && '+returnPurchase+' === document.activeElement','footer close returns to Dashboard')
+  await evaluate(returnPurchase+'.click()')
+  await assertRestored()
+  await evaluate(close+'.click()')
+  await until(dialog,'close options after reopening')
+  await choose('بستن کامل')
+  await until(dialog+'?.textContent.includes("قابل بازیابی نخواهد بود")','complete close warns before deleting')
+  await press('Escape','Escape',27)
+  await until('!'+dialog,'Escape cancels the discard warning')
+  await assertRestored()
+  await evaluate(close+'.click()')
+  await until(dialog,'close before explicit discard')
+  await choose('بستن کامل')
+  await choose('تأیید حذف و بستن')
+  await until('!'+scope,'confirmed discard closes the form')
+  await until(dashboard+' && '+returnPurchase+' === document.activeElement','complete close returns to Dashboard')
+  await capture('purchase-return-dashboard')
+  await evaluate(returnPurchase+'.click()')
+  await until(create,'no discarded draft is restored')
+  await until(sidebar+'.getBoundingClientRect().width > 220','the expanded menu remains available in browse')
+  if (preference !== '1') assert.ok(Math.abs(await evaluate(frame+'.getBoundingClientRect().width')-browseFrameWidth)<1)
+  await capture('purchase-normal-workspace')
+  await evaluate('window.dispatchEvent(new CustomEvent("open-operational-form",{detail:"settings"}))')
+  const settings = 'document.querySelector(".form-tabs button.active[data-workspace-route=settings]")'
+  await until(settings,'another form opens beside the purchase tab')
+  await evaluate(settings+'.querySelector("[aria-label=close]").click()')
+  await until(dashboard,'closing another form also opens Dashboard')
+  await until('document.querySelector(".form-tabs button[data-workspace-route=commerce]")','the existing purchase tab remains open')
+  await evaluate('window.dispatchEvent(new CustomEvent("open-operational-form",{detail:"settings"}))')
+  await until('document.querySelector(".form-tab-pane.active .settings-shortcuts button:last-child")','settings footer exit')
+  await evaluate('document.querySelector(".form-tab-pane.active .settings-shortcuts button:last-child").click()')
+  await until(dashboard,'footer exit uses the same Dashboard destination')
+  assert.deepEqual(writes,[],'local draft recovery does not submit an invoice')
+  console.log('PASS isolated Chrome draft recovery after refresh and close, including invoice fields and item, with explicit discard confirmation')
+ } else if (process.env.FORM_TEST_WAYBILL_ENTRY === '1') {
+  assert.equal(new URL(base).origin,'http://127.1.0.1:5175')
+  const create = scope+'?.querySelector("[data-runtime-action=create]:not(:disabled)")'
+  await until(create,'isolated purchase create action')
+  const gear = scope+ '?.querySelector(".form-document-header .form-settings-button")'
+  if(process.env.FORM_TEST_MEASURE_TYPING==='1'){
+   const search=scope+'.querySelector(".grid-search-control input[type=search]")'
+   const term='NO-MATCH-LIVE-SEARCH'
+   const prior=await evaluate(scope+'.querySelectorAll("tbody tr[data-record-id]").length')
+   await evaluate(search+'.focus()')
+   await send('Input.insertText',{text:term})
+   await until(scope+'.querySelector("[data-virtual-metrics]") && '+scope+'.textContent.includes("رکوردی یافت نشد")','server search updates the saved invoice without Enter')
+   assert.ok(writes.some(request=>request.path.endsWith('/items/query')),'the grid queried the invoice items endpoint')
+   await evaluate(search+'.select()')
+   await press('Backspace','Backspace',8)
+   await until('!'+scope+'.querySelector("[data-virtual-metrics]") && '+scope+'.querySelectorAll("tbody tr[data-record-id]").length==='+prior,'clearing search restores the invoice')
+  }
+  const preference = `document.querySelector('[role=dialog][aria-label="تنظیمات ثبت خرید نخ"] input[type=checkbox]')`
+  const checked = async () => {
+    await evaluate(gear+'.click()')
+    await until(preference+'&&!'+preference+'.disabled','purchase settings loaded from the API')
+    return evaluate(preference+'.checked')
+  }
+  const setRequired = async value => {
+    if (await evaluate(preference+'.checked') !== value) await evaluate(preference+'.click()')
+    await evaluate(preference+'.closest("form").querySelector("button[type=submit]").click()')
+    await until('!'+preference,'settings saved')
+  }
+  await until(gear,'purchase form header gear')
+  const original = await checked()
+  try {
+   await setRequired(false)
+   assert.equal(await checked(),false)
+   await setRequired(true)
+   assert.equal(await checked(),true)
+  } finally {
+   if (!(await evaluate('Boolean('+preference+')'))) await checked()
+   await setRequired(original)
+  }
+  await evaluate(create+'.click()')
+  if (process.env.FORM_TEST_CURRENT_CONTAINER === '1') {
+   const supplier = scope+'.querySelector("[data-field-id=supplierId] .system-lookup")'
+   await evaluate(supplier+'.querySelector(".number-chevron").click()')
+   await until('document.activeElement.matches(".component-choice-search")','supplier lookup focuses')
+   await send('Input.insertText',{text:'bb'})
+   const choice = '[...document.querySelectorAll("[role=option] textarea")].find(input=>input.value.endsWith("bb"))'
+   await until(choice,'test supplier found')
+   await evaluate(choice+'.closest("[role=option]").click()')
+   const supplierInvoice = scope+'.querySelector("[data-field-id=externalInvoiceNumber] input")'
+   await evaluate(supplierInvoice+'.focus()')
+   await send('Input.insertText',{text:'PARTIAL-'+Date.now().toString(36)})
+  }
+  const lastField = scope+'.querySelector("[data-field-id=\'field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc\'] button[data-enter-control]")'
+  await until(lastField,'last invoice header field')
+  await evaluate(lastField+'.focus()')
+  await press('Enter','Enter',13)
+  const mode = scope+'.querySelector("[data-invoice-row-editor=transportMode]")'
+  await until(mode,'editable invoice row')
+  const changeMode = value => evaluate(mode+'.value='+JSON.stringify(value)+';'+mode+'.dispatchEvent(new Event("change",{bubbles:true}))')
+  const equipment = scope+'.querySelector("[data-invoice-row-editor=containerNumber]")'
+  const bill = scope+'.querySelector("[data-invoice-row-editor=billOfLading]")'
+  const form = 'document.querySelector("[role=dialog] .invoice-shipment-form")'
+  const textBox = form+'?.querySelector("input")'
+  const openCell = async (selector, initialFocus = textBox) => {
+   await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))')
+   await evaluate(selector+'.focus()')
+   assert.equal(await evaluate('document.activeElement==='+selector),true)
+   await press('Enter','Enter',13)
+   await until(form+'&&'+initialFocus+'===document.activeElement','shipment editor opens on Enter with the expected initial focus')
+  }
+  const type = value => send('Input.insertText',{text:value})
+  const suffix = Date.now().toString(36).toUpperCase()
+  await changeMode('ROAD')
+  await openCell(equipment)
+  assert.equal(await evaluate(form+'.querySelectorAll("input,select").length'),1)
+  await type('CANCELLED-'+suffix)
+  await press('Escape','Escape',27)
+  await until('!'+form+'&&document.activeElement==='+equipment,'Escape closes and restores the truck cell')
+  await openCell(equipment)
+  await type('TRUCK-'+suffix)
+  await press('Enter','Enter',13)
+  await until('!'+form+'&&'+equipment+'.textContent.includes("TRUCK-")','Enter confirms and closes the truck editor')
+  await openCell(equipment)
+  assert.equal(await evaluate(textBox+'.value'),'','reopening truck entry does not prefill a selected identifier')
+  await press('Escape','Escape',27)
+  await until('!'+form,'return to the same truck row')
+  await openCell(bill)
+  assert.equal(await evaluate(form+'.querySelectorAll("input").length'),1,'road waybill has no container count or slots')
+  await type('ROAD-'+suffix)
+  await press('Enter','Enter',13)
+  await until('!'+form+'&&'+bill+'.textContent.includes("ROAD-")','Enter confirms a single-truck waybill')
+  await until(scope+'.querySelector("[data-row-state=invalid]")','unfinished invoice row is red')
+  assert.equal(await evaluate(scope+'.querySelectorAll("tbody tr[data-record-id]").length'),1)
+  await openCell(bill)
+  await evaluate(`[...(${form}).querySelectorAll('button')].find(button=>button.textContent.includes('برداشتن')).click()`)
+  await until('!'+form+'&&!'+bill+'.textContent.includes("ROAD-")','mouse unlinks the road waybill')
+  await changeMode('RAIL')
+  await openCell(equipment)
+  await type('RAIL'+suffix)
+  await press('Enter','Enter',13)
+  const railTypes = form+'?.querySelector("[data-equipment-registration] select")'
+  await until(railTypes,'a new rail container shows its eligible types')
+  assert.deepEqual(await evaluate('[...('+railTypes+').options].map(option=>option.value)'),['40HQ','40GP'])
+  await press('Escape','Escape',27)
+  await until('!'+form,'cancelling rail registration keeps the row editable')
+  await changeMode('SEA')
+  await evaluate(mode+'.focus()')
+  await press('Enter','Enter',13)
+  await until(form+'&&'+textBox+'===document.activeElement','transport Enter opens the container window immediately')
+  await type('ب۱۲')
+  assert.equal(await evaluate(textBox+'.value'),'')
+  await press('ش','KeyA',65)
+  assert.equal(await evaluate(textBox+'.value'),'A')
+  await evaluate(textBox+'.select()')
+  await type('SEA'+suffix)
+  assert.equal(await evaluate(form+'.querySelector("select")'),null,'type is report-only in the picker')
+  await press('Enter','Enter',13)
+  await until('document.activeElement==='+form+'.querySelector("select")','Enter advances to the type selector')
+  assert.equal(await evaluate(form+'.querySelector("[data-equipment-registration] select").value'),'40HQ')
+  await press('ArrowDown','ArrowDown',40)
+  assert.equal(await evaluate(form+'.querySelector("select").value'),'40GP')
+  await press('ArrowUp','ArrowUp',38)
+  await press('Enter','Enter',13)
+  await until('document.activeElement==='+form+'.querySelector("button[type=submit]")','type Enter advances to Confirm')
+  await press('Enter','Enter',13)
+  await until('!'+form,'Enter confirms the sea container')
+  assert.equal(await evaluate('Boolean('+scope+'.querySelector("[data-invoice-row-editor=orderReference]"))'),false,'disabled order column is skipped')
+  const product = scope+'.querySelector("[data-invoice-row-editor=yarnCode] textarea")'
+  await evaluate(product+'.focus()')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.matches(".component-choice-search")','yarn lookup focuses')
+  await type('1010 1400')
+  await until('document.querySelector("[data-fit-results] [role=option] .lookup-result-text")?.textContent.endsWith("۱۴۰۰") && !document.querySelector("[data-fit-results][aria-busy=true]") && !document.querySelector(".system-lookup-search-status [role=status]")','matching color variant is ready for selection')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("td[data-column=packaging]")','item selected')
+  if (process.env.FORM_TEST_MEASURE_TYPING === '1') {
+   await until(scope+'.querySelector(".invoice-container-gauge small")?.textContent.includes("21,000 kg")','assigned empty equipment already shows the product allowance')
+   assert.equal(await evaluate('Boolean('+scope+'.querySelector(".managed-form-workspace-sidebar"))'),false,'the purchase form must not mount the designer while editing an invoice')
+   await evaluate(`window.addEventListener('keydown', event => {
+    if (!/^\\d$/.test(event.key) || !event.target.matches('[data-invoice-row-editor]')) return
+    const field = event.target
+    const started = event.timeStamp
+    window.__invoiceDigitFrame = new Promise(done => requestAnimationFrame(() => setTimeout(() => {
+     done({ value: field.value, elapsed: performance.now() - started })
+    }, 0)))
+   }, true)`)
+   const profileDigits = process.env.FORM_TEST_PROFILE_DIGITS === '1'
+   if (profileDigits) { await send('Profiler.enable'); await send('Profiler.start') }
+   for (const field of ['packageCount','netWeight','grossWeight','unitPriceCNY']) {
+    const control = scope+'.querySelector("[data-invoice-row-editor='+field+']")'
+    await evaluate(control+'.focus();'+control+'.select()')
+    const timings = []
+    let expected = ''
+    for (const digit of '20000') {
+     if (expected === '2') await pause(150)
+     const key = {key:digit,code:'Digit'+digit,windowsVirtualKeyCode:digit.charCodeAt(0)}
+     await send('Input.dispatchKeyEvent',{type:'keyDown',text:digit,timestamp:Date.now()/1000,...key})
+     await send('Input.dispatchKeyEvent',{type:'keyUp',...key})
+     const {value, elapsed} = await evaluate('window.__invoiceDigitFrame')
+     expected += digit
+     assert.equal(value.replaceAll(',',''),expected,field)
+     timings.push(Math.round(elapsed))
+    }
+    console.log(field+' physical digit to frame (ms): '+timings.join(', '))
+    const sustained = timings.slice(1).sort((a,b)=>a-b)
+    assert.ok(sustained[2] < 100, field+' repeated digits must respond within 100 ms in at least three out of four frames')
+   }
+   if (profileDigits) {
+    const {profile} = await send('Profiler.stop')
+    const nodes = new Map(profile.nodes.map(node=>[node.id,node]))
+    const parents = new Map(profile.nodes.flatMap(node=>(node.children??[]).map(id=>[id,node.id])))
+    const costs = new Map()
+    profile.samples.forEach((id,index)=>{
+     let node = nodes.get(id)
+     while(node && !node.callFrame.url.includes('/src/')) node=nodes.get(parents.get(node.id))
+     if(!node) return
+     const key=node.callFrame.url.split('?')[0].split('/').pop()+':'+node.callFrame.functionName
+     costs.set(key,(costs.get(key)??0)+profile.timeDeltas[index])
+    })
+    console.log('Sampled main-thread work (ms):', [...costs].sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=>[k,Math.round(v/1000)]))
+   }
+  }
+  for (const [field,value] of [['packageCount','40'],['netWeight','1000'],['grossWeight','1100']]) {
+   const control = scope+'.querySelector("[data-invoice-row-editor='+field+']")'
+   await evaluate(control+'.focus();'+control+'.select()')
+   await type(value)
+  }
+  if (process.env.FORM_TEST_CURRENT_CONTAINER === '1') {
+   const price = scope+'.querySelector("[data-invoice-row-editor=unitPriceCNY]")'
+   await evaluate(price+'.focus();'+price+'.select()')
+   if (process.env.FORM_TEST_MEASURE_TYPING === '1') {
+    const timings = []
+    for (const digit of '17612345') {
+     await evaluate("document.addEventListener('beforeinput',()=>{const start=performance.now();window.__digitPaint=new Promise(done=>requestAnimationFrame(()=>setTimeout(()=>done(performance.now()-start),0)))},{once:true,capture:true})")
+     await type(digit)
+     timings.push(Math.round(await evaluate('window.__digitPaint')))
+    }
+    console.log('Purchase price input-to-next-frame (ms):',timings.join(', '))
+    await evaluate(price+'.select()')
+   }
+   await type('17.61')
+  }
+  const unmeasured = scope+'.querySelector("[data-transport-type=\'40HQ\'] [data-unmeasured-cargo]")'
+  await until(unmeasured+'||'+scope+'.querySelector("[data-cargo-placement]")','carton shows its measured load or the missing coefficient notice')
+  if (await evaluate('Boolean('+unmeasured+')')) {
+   const visible = await evaluate(`(()=>{const note=${unmeasured};const art=note.parentElement.querySelector('svg').getBoundingClientRect();const panel=note.closest('.laboratory-form-grid').getBoundingClientRect();return note.getBoundingClientRect().top>=art.bottom && art.bottom<=panel.bottom})()`)
+   assert.equal(visible,true,'unmeasured label is below the uncut container')
+  }
+  const packaging = scope+'.querySelector("[data-invoice-row-editor=packaging]")'
+  await evaluate(packaging+'.value="گونی";'+packaging+'.dispatchEvent(new Event("change",{bubbles:true}))')
+  await until(scope+'.querySelector("[data-cargo-placement]")','saved packaging supports volume calculation')
+  await openCell(equipment)
+  await press('Enter','Enter',13)
+  await until('!'+form,'the selected type confirms without manual payload')
+  await until(scope+'.querySelector("[data-invoice-container]")','the in-progress container gauge appears without a waybill')
+  await openCell(bill)
+  await type('BILL-'+suffix)
+  await press('Enter','Enter',13)
+  const count = form+'?.querySelector("input[type=number]")'
+  await until(count+'===document.activeElement','Enter on bill number focuses container count')
+  await evaluate(count+'.select()')
+  const rosterSize = Number(process.env.FORM_TEST_WAYBILL_ROSTER_SIZE || '4')
+  assert.ok([3,4,5].includes(rosterSize))
+  await type(String(rosterSize))
+  assert.equal(await evaluate(form+'.querySelectorAll(".invoice-shipment-slots input").length'),rosterSize)
+  await press('Enter','Enter',13)
+  const slots = form+'.querySelectorAll(".invoice-shipment-slots input")'
+  assert.equal(await evaluate(slots+'[1]===document.activeElement'),true)
+  assert.equal(await evaluate(slots+'[1].hasAttribute("aria-invalid")'),false,'a blank slot is neutral before confirmation')
+  await press('Enter','Enter',13)
+  await until(slots+'[1].getAttribute("aria-invalid")==="true"','confirming a blank slot highlights the missing container')
+  await type('SEA'+suffix)
+  await until(slots+'[1].getAttribute("aria-invalid")==="true"','duplicate slot immediately marked')
+  await evaluate(slots+'[2].focus()')
+  await type('NEW-'+suffix)
+  for (let index = 3; index < rosterSize; index++) {
+   await evaluate(slots+'['+index+'].focus()')
+   await type('EXTRA'+index+'-'+suffix)
+  }
+  await press('Enter','Enter',13)
+  await until(form+'&&'+slots+'[1]===document.activeElement','duplicate prevents saving and receives focus')
+  const existing = process.env.FORM_TEST_EXISTING_CONTAINER
+  assert.ok(existing,'a registered container is required for the history regression')
+  await evaluate(slots+'[1].select()')
+  await type(existing)
+  await press('Enter','Enter',13)
+  await until(form+'?.querySelector("[role=alert]")?.textContent.includes("قبلاً")','container registered in another bill is rejected')
+  await evaluate(slots+'[1].focus();'+slots+'[1].select()')
+  await type('AVAILABLE'+suffix)
+  await press('Enter','Enter',13)
+  await until('!'+form+'&&'+scope+'.querySelector("[data-row-state=valid]")','Enter completes the valid row')
+  const billAttachments = scope+'.querySelector(\'td[data-column="billOfLading"] [data-attachment-action=open]\')'
+  assert.ok(await evaluate('Boolean('+billAttachments+')'))
+  assert.equal(await evaluate(billAttachments+'.getBoundingClientRect().width'),await evaluate(scope+'.querySelector("td[data-column=containerNumber] .invoice-container-documents-trigger").getBoundingClientRect().width'))
+  await evaluate(billAttachments+'.click()')
+  const fileInput = 'document.querySelector(\'[role="dialog"] input[type="file"]\')'
+  await until(fileInput,'draft waybill opens its own attachments')
+  await evaluate(`(()=>{const input=${fileInput};const transfer=new DataTransfer();
+    const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZfZkAAAAASUVORK5CYII='),value=>value.charCodeAt(0));
+    transfer.items.add(new File([bytes], 'draft-waybill.png', {type:'image/png'}));
+    input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true})()`)
+  await until('document.querySelector(\'[role="dialog"]\')?.textContent.includes("draft-waybill.png")','waybill retains the added draft file')
+  await press('Escape','Escape',27)
+  await until('!document.querySelector(\'[role="dialog"]\')','waybill attachments close')
+  assert.equal(await evaluate(scope+'.querySelectorAll(".invoice-bill-containers button").length'),rosterSize)
+  assert.equal(await evaluate(scope+'.querySelectorAll(".invoice-bill-containers button:disabled").length'),rosterSize-1)
+  const compactBill = await evaluate(`(() => {
+    const bill = (${scope}).querySelector('.invoice-bill-cell[data-complete-roster]')
+    const header = bill.querySelector('.invoice-bill-number')
+    const slots = [...bill.querySelectorAll('.invoice-bill-slot')]
+    const current = bill.querySelector('.invoice-bill-slot[data-current-allocation]')
+    return {
+      number: header.textContent.trim(),
+      lines: new Set(slots.map(slot => slot.getBoundingClientRect().top)).size,
+      numbersInside: slots.every(slot => {
+        const shape = slot.querySelector('.invoice-bill-container-shape')
+        return shape.contains(slot.querySelector('.invoice-bill-container-number')) && parseFloat(getComputedStyle(shape).borderTopLeftRadius) === 4
+      }),
+      relativeHeight: slots[0].getBoundingClientRect().height / bill.closest('tr').getBoundingClientRect().height,
+      pillRadius: parseFloat(getComputedStyle(header).borderTopLeftRadius),
+      pillOverlap: header.getBoundingClientRect().bottom - slots[0].querySelector('.invoice-bill-container-shape').getBoundingClientRect().top,
+      pillBackground: getComputedStyle(header).backgroundColor,
+      height: bill.getBoundingClientRect().height,
+      unknown: slots.filter(slot => slot.dataset.rosterLoad === 'unknown' && !slot.querySelector('.invoice-bill-fill')).length,
+      tooltip: current.querySelector('button').getAttribute('aria-label'),
+      fill: parseFloat(current.querySelector('.invoice-bill-fill').style.width),
+      percentageShown: bill.textContent.includes('%'),
+    }
+  })()`)
+  assert.equal(compactBill.number,'BILL-'+suffix)
+  if (process.env.FORM_TEST_REFERENCE_RATE === '1') {
+   const card = id => scope+'.querySelector('+JSON.stringify('[data-invoice-summary-card="'+id+'"] [data-summary-value]')+')'
+   const amount = id => 'Number('+card(id)+'.textContent.replaceAll(",",""))'
+   await until(amount('reference')+' > 0 && '+amount('effective')+' > 0 && '+amount('total-usd')+' > 0','live currency cards use the invoice date')
+   const [cny, rate, usd] = await evaluate('['+['total-cny','effective','total-usd'].map(amount).join(',')+']')
+   assert.equal(Math.round(cny / rate * 100),Math.round(usd * 100))
+   assert.match(await evaluate(card('reference')+'.closest("[data-invoice-summary-card]").title'),/Frankfurter · \d{4}-\d{2}-\d{2}/)
+  }
+  assert.equal(compactBill.lines,1)
+  assert.equal(compactBill.numbersInside,true)
+  assert.ok(compactBill.relativeHeight > .75 && compactBill.relativeHeight <= 1,JSON.stringify(compactBill))
+  assert.ok(compactBill.pillRadius >= 20 && compactBill.pillOverlap > 0,JSON.stringify(compactBill))
+  assert.equal(compactBill.pillBackground,'rgba(0, 0, 0, 0)')
+  assert.ok(compactBill.height <= 50,JSON.stringify(compactBill))
+  assert.equal(compactBill.unknown,rosterSize-1)
+  assert.match(compactBill.tooltip,/CBM/)
+  assert.ok(compactBill.fill > 0 && compactBill.fill < 100)
+  assert.equal(compactBill.percentageShown,false)
+  assert.equal(await evaluate(scope+'.querySelectorAll("tbody tr[data-record-id]").length'),2)
+  await until('document.activeElement.closest("td[data-column=yarnCode]")','next row is focused at product entry')
+  assert.ok(await evaluate('Boolean('+textBox+'===undefined)'))
+  if (process.env.FORM_TEST_CURRENT_CONTAINER === '1') {
+   const invoiceId = scope+'.querySelector("[data-field-id=internalNumber] input").value'
+   assert.match(await evaluate(invoiceId),/^K\d{4,}$/)
+   const chooseColorFromCode = async (directColor = false) => {
+    await type('۱۰۱۰')
+    await press('Enter','Enter',13)
+    await until('document.activeElement.closest("td[data-column=yarnColorCode]")','typed master code focuses the color cell directly')
+    const activeRow = 'document.activeElement.closest("tr")'
+    assert.equal(await evaluate(activeRow+'.querySelector(\'td[data-column="yarnCode"] textarea\').value'),'1010')
+    await until(activeRow+'.querySelector(\'td[data-column="yarn"] textarea\').value.includes("شنیل")','master name is filled before the color is chosen')
+    if (directColor) {
+     await type('۹۸۷۶۵۴۳۲۱')
+     await press('Enter','Enter',13)
+     await until('document.activeElement.getAttribute("aria-invalid")==="true" && document.activeElement.closest("td[data-column=yarnColorCode]")','unknown color stays in the color editor')
+     await press('Tab','Tab',9)
+     assert.ok(await evaluate('Boolean(document.activeElement.closest("td[data-column=yarnColorCode]"))'))
+     const point=await evaluate('(()=>{const r='+packaging+'.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+     for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1})
+     await until('document.activeElement.closest("td[data-column=yarnColorCode]") && document.querySelector(".invoice-entry-issue")?.textContent.includes("۹۸۷۶۵۴۳۲۱")','clicking another column keeps the invalid product color and explains the error')
+     await evaluate('document.activeElement.select()')
+     await type('۱۴۰۰')
+     await press('Enter','Enter',13)
+    } else {
+     await press('Enter','Enter',13)
+     await until('document.activeElement.matches(".component-choice-search")','color search focuses')
+     await type('1400')
+     await until('document.querySelector("[data-fit-results] [role=option] .lookup-result-text")?.textContent.endsWith("۱۴۰۰") && !document.querySelector("[data-fit-results][aria-busy=true]") && !document.querySelector(".system-lookup-search-status [role=status]")','matching color scoped to the master')
+     await press('Enter','Enter',13)
+    }
+    await until('document.activeElement.closest("td[data-column=packaging]")','back at packaging')
+    assert.equal(await evaluate(activeRow+'.querySelector(\'td[data-column="yarnColorCode"] textarea\').value'),'۱۴۰۰')
+    await evaluate(packaging+'.value="گونی";'+packaging+'.dispatchEvent(new Event("change",{bubbles:true}))')
+   }
+   await type('NOEXACTPRODUCT123456')
+   await press('Enter','Enter',13)
+   await until('document.activeElement.getAttribute("aria-invalid")==="true" && document.activeElement.closest("td[data-column=yarnCode]")','unknown code stays in the code editor')
+   await evaluate('document.activeElement.select()')
+   await chooseColorFromCode(true)
+   await until(scope+'.querySelector("[data-loading-allowance]")?.textContent.includes("19,900 kg")','the next sack uses the remaining capacity of the previously loaded container before entering its weight')
+   await until('Number('+scope+'.querySelector("[data-invoice-row-editor=unitPriceCNY]").value)>0','price proposed for the same product')
+   const numeric = field => scope+'.querySelector("[data-invoice-row-editor='+field+']")'
+   const enterNumber = async (field,value) => {
+    const control = numeric(field)
+    await evaluate(control+'.focus();'+control+'.select()')
+    await type(value)
+   }
+   await enterNumber('packageCount','1')
+   await enterNumber('netWeight','20000')
+   await press('Enter','Enter',13)
+   await until(numeric('netWeight')+'?.getAttribute("aria-invalid")==="true"','one package at 20000 kg is rejected at the weight field')
+   const alert = 'document.querySelector("#invoice-entry-alert")'
+   assert.ok(await evaluate(alert+'.getBoundingClientRect().bottom < '+numeric('netWeight')+'.getBoundingClientRect().top'))
+   await enterNumber('packageCount','500')
+   await press('Enter','Enter',13)
+   await until('!'+alert,'correcting the number of packages clears the field error')
+   await enterNumber('netWeight','18000')
+   await enterNumber('grossWeight','22500')
+   await changeMode('SEA')
+   await evaluate(equipment+'.focus()')
+   await press('Enter','Enter',13)
+   await until(form,'current equipment dialog opens with its correction action')
+   const unavailable = form+'.querySelector("button[aria-invalid=true]:disabled")'
+   await until(unavailable,'over-capacity current container is unavailable')
+   assert.equal(await evaluate(form+'.querySelector("[data-equipment-correct]")'),null,'weight correction follows a capacity check')
+   assert.equal(await evaluate(form+'.querySelector("select")'),null,'existing equipment types are only reported')
+   await evaluate(textBox+'.focus()')
+   await type('۱')
+   await press('Enter','Enter',13)
+   assert.match(await evaluate(form+'.querySelector("[data-equipment-load-status=blocked]").textContent'),/٪.*CBM/)
+   assert.equal(await evaluate(form+'.querySelectorAll(".equipment-preview .invoice-container-gauge").length'),1)
+   assert.ok(await evaluate(`(() => {
+    const preview=(${form}).querySelector(".equipment-preview");
+    const tail=getComputedStyle(preview,"::before");
+    const body=getComputedStyle(preview.querySelector(".invoice-container-gauge"));
+    return tail.left==="0px" && tail.transform.startsWith("matrix(1, 0, 0, 1, -") &&
+     tail.borderTopLeftRadius==="999px" && tail.top==="1px" && tail.bottom==="1px" && tail.borderLeftWidth==="0px" &&
+     body.borderLeftColor==="rgb(0, 0, 0)" && body.borderLeftStyle==="solid" &&
+     getComputedStyle(preview.querySelector("bdi")).backgroundColor==="rgba(0, 0, 0, 0)" &&
+     getComputedStyle(preview.querySelector("small")).backgroundColor==="rgba(0, 0, 0, 0)"
+   })()`))
+   const forecast = form+'.querySelector(".equipment-preview")'
+   const tailColor = 'getComputedStyle('+forecast+',"::before").backgroundColor'
+   const blockedColor = await evaluate(tailColor)
+   assert.match(await evaluate(forecast+'.querySelector("bdi").textContent'),/40HQ/)
+   assert.equal(await evaluate('document.activeElement!=='+unavailable),true)
+   const correct = `[...(${form}).querySelectorAll('button')].find(button=>button.textContent.includes('اصلاح وزن'))`
+   await evaluate(correct+'.click()')
+   await until('document.activeElement==='+numeric('grossWeight'),'gross-based capacity correction goes directly to gross weight')
+   await enterNumber('grossWeight','19800')
+   await press('Enter','Enter',13)
+   await until(scope+'.querySelector("td[data-column=containerNumber][rowspan=\\\"2\\\"]") && document.activeElement.closest("td[data-column=yarnCode]")','valid weight finishes the row and merges the current container immediately')
+   assert.equal(await evaluate(scope+'.querySelectorAll("[data-row-state=valid]").length'),2)
+   await chooseColorFromCode()
+   await enterNumber('packageCount','50')
+   await enterNumber('netWeight','1500')
+   await enterNumber('grossWeight','1750')
+   await changeMode('SEA')
+   await evaluate(equipment+'.focus()')
+   await press('Enter','Enter',13)
+   await until('document.activeElement==='+textBox,'container picker focuses its single input')
+   await press('Enter','Enter',13)
+   await until('document.activeElement==='+form+'.querySelector("button[type=submit]")','choosing current equipment focuses confirm')
+   assert.equal(await evaluate(textBox+'.value'),'SEA'+suffix)
+   assert.ok(await evaluate(form+'.querySelector("[data-equipment-load-status=allowed]").textContent.includes("مجاز")'))
+   assert.notEqual(await evaluate(tailColor),blockedColor)
+   await press('Enter','Enter',13)
+   await until(scope+'.querySelector(\'td[data-column=containerNumber][rowspan="3"]\') && document.activeElement.closest("td[data-column=yarnCode]")','approved overage completes the row')
+   assert.ok(!confirmations.some(message=>message.includes('بالاتر از ظرفیت مرجع')),'the inline confirmation replaces a second modal')
+   await chooseColorFromCode(true)
+   await enterNumber('packageCount','50')
+   await enterNumber('netWeight','1500')
+   await enterNumber('grossWeight','1750')
+   await changeMode('SEA')
+   await openCell(equipment)
+   const available = `[...(${form}).querySelectorAll('[data-equipment-candidate]:not(:disabled)')].find(button=>button.querySelector('bdi').textContent===${JSON.stringify('AVAILABLE'+suffix)})`
+   await until(available,'free equipment on the preceding bill is offered even once the current container is full')
+   assert.equal(await evaluate(form+'.querySelectorAll("[data-equipment-candidate]").length'),rosterSize)
+   assert.equal(await evaluate(form+'.querySelector("[data-equipment-candidate]").disabled'),true)
+   await evaluate(form+'.querySelector("[data-equipment-candidate]").closest("li").dispatchEvent(new PointerEvent("pointerover",{bubbles:true}))')
+   await until(form+'.querySelector(".equipment-preview bdi").textContent.includes('+JSON.stringify('SEA'+suffix)+')','hovering a full container brings up its recorded load')
+   assert.equal(await evaluate(form+'.querySelector(".equipment-preview").hasAttribute("data-equipment-overage")'),false)
+   assert.equal(await evaluate(available+'.querySelector(".equipment-choice-index").textContent'),'۲')
+   assert.equal(await evaluate('getComputedStyle('+available+'.querySelector(".equipment-choice-index")).fontWeight'),'700')
+   const third = form+'.querySelectorAll("[data-equipment-candidate]")[2]'
+   await evaluate(third+'.click()')
+   await until(third+'.getAttribute("aria-pressed")==="true" && document.activeElement===('+form+').querySelector("button[type=submit]")','clicking the third card selects it and focuses confirm')
+   await evaluate(textBox+'.focus()')
+   await type('۲')
+   await press('Enter','Enter',13)
+   assert.equal(await evaluate(textBox+'.value'),'AVAILABLE'+suffix)
+   assert.equal(await evaluate(available+'.getAttribute("aria-pressed")'),'true')
+   assert.match(await evaluate(form+'.querySelector("[data-equipment-load-status=normal]").textContent'),/آزاد در بارنامه/)
+   await press('Enter','Enter',13)
+   await until('!'+form+'&&document.activeElement.closest("td[data-column=yarnCode]")','using a free slot preserves the bill and advances to the next item')
+   assert.equal(await evaluate(scope+'.querySelector('+JSON.stringify('td[data-column=billOfLading][rowspan="4"]')+')?.rowSpan'),4)
+   await evaluate(scope+'.querySelectorAll(\'tbody tr[data-record-id]\')[2].querySelector(\'td[data-column="netWeight"]\').click()')
+   await until(equipment,'third row can be edited')
+   if(process.env.FORM_TEST_MEASURE_TYPING==='1'){
+    const latencies=[]
+    await evaluate(`window.addEventListener('keydown',e=>{
+     if(e.code!=='NumpadEnter')return
+     const next=window.__expectedNumericField
+     window.__numericFrame=new Promise((done,reject)=>{
+      const frame=()=>{
+       if(document.activeElement.dataset.invoiceRowEditor===next) setTimeout(()=>done(Math.round(performance.now()-e.timeStamp)),0)
+       else if(performance.now()-e.timeStamp<2500)requestAnimationFrame(frame)
+       else reject(new Error('Enter did not reach '+next))
+      }
+      requestAnimationFrame(frame)
+     })
+    },true)`)
+    for(let round=0;round<8;round++){
+     await evaluate(numeric('packageCount')+'.focus();'+numeric('packageCount')+'.select()')
+     let enteredPrefix=''
+     for(const [field,digits,next] of [['packageCount','50','netWeight'],['netWeight',String(1500+(round%2)),'grossWeight'],['grossWeight','1750','unitPriceCNY']]){
+      assert.equal(await evaluate('document.activeElement.dataset.invoiceRowEditor'),field)
+      for(const digit of digits.slice(enteredPrefix.length)){
+       const key={code:'Numpad'+digit,key:digit,isKeypad:true,location:3,windowsVirtualKeyCode:96+Number(digit)}
+       await send('Input.dispatchKeyEvent',{type:'keyDown',text:digit,...key})
+       await send('Input.dispatchKeyEvent',{type:'keyUp',...key})
+      }
+      assert.equal(await evaluate('document.activeElement.value.replaceAll(",","")'),digits)
+      await evaluate('window.__expectedNumericField='+JSON.stringify(next)+';window.__numericFrame=null')
+      const key={code:'NumpadEnter',key:'Enter',isKeypad:true,location:3,windowsVirtualKeyCode:13}
+      await send('Input.dispatchKeyEvent',{type:'keyDown',timestamp:Date.now()/1000,...key})
+      await send('Input.dispatchKeyEvent',{type:'keyUp',...key})
+      enteredPrefix=next==='unitPriceCNY'?'':'1'
+      if(enteredPrefix){
+       const first={code:'Numpad1',key:'1',isKeypad:true,location:3,windowsVirtualKeyCode:97}
+       await send('Input.dispatchKeyEvent',{type:'keyDown',text:'1',...first})
+       await send('Input.dispatchKeyEvent',{type:'keyUp',...first})
+       assert.equal(await evaluate('document.activeElement.value'),'1','the first digit after Enter goes to the next cell')
+      }
+      const ms=await evaluate('window.__numericFrame')
+      assert.ok(Number.isFinite(ms)&&ms>=0,'captured keypad Enter')
+      latencies.push(ms)
+     }
+    }
+    latencies.sort((a,b)=>a-b)
+    const p95=latencies[Math.ceil(latencies.length*.95)-1]
+    console.log('Multi-container keypad Enter (ms)',{count:latencies.length,median:latencies[12],p95,max:latencies.at(-1)})
+    assert.ok(p95<100,'p95 numeric Enter should stay below 100 ms')
+    await enterNumber('netWeight','1500')
+   }
+   await openCell(equipment)
+   await type('AVAILABLE'+suffix)
+   await press('Enter','Enter',13)
+   await until('document.activeElement===('+form+').querySelector("button[type=submit]")','the real container identifier selects the same card')
+   await press('Enter','Enter',13)
+   const gauges = scope+'.querySelectorAll(".invoice-container-gauge")'
+   await until('!'+form+'&&'+equipment+'?.dataset.invoiceContainer==='+JSON.stringify('AVAILABLE'+suffix),'a single row moves to a different container')
+   await evaluate(gauges+'[0].click()')
+   const swap = form+'?.querySelector(\'select[aria-label="جابه‌جایی بار"]\')'
+   await until(swap,'swap all cargo is available for two populated containers')
+   await evaluate(`(()=>{const select=${swap};select.value=${JSON.stringify('AVAILABLE'+suffix)};select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`)
+   await evaluate(form+'.querySelector("button[type=submit]").click()')
+   await until('!'+form+'&&'+gauges+'[0]?.dataset.invoiceContainer==='+JSON.stringify('AVAILABLE'+suffix),'confirming swaps both groups')
+   await evaluate(scope+'.querySelectorAll(\'tbody tr[data-record-id]\')[3].querySelector(\'td[data-column="netWeight"]\').click()')
+   await openCell(equipment)
+   await evaluate(`[...(${form}).querySelectorAll('button')].find(button=>button.textContent==='کانتینر جدید').click()`)
+   assert.equal(await evaluate('document.activeElement==='+textBox+' && !'+textBox+'.value'),true)
+   await type('UNLISTED'+suffix)
+   await press('Enter','Enter',13)
+   await until('document.activeElement==='+form+'?.querySelector("[data-equipment-registration] select")','a genuinely new number opens the registration step')
+   await press('Enter','Enter',13)
+   await press('Enter','Enter',13)
+   await until('!'+form+'&&document.activeElement.dataset.invoiceRowEditor==="billOfLading"','typing a number outside the roster returns to the waybill cell')
+   await evaluate(packaging+'.value="پالت";'+packaging+'.dispatchEvent(new Event("change",{bubbles:true}))')
+   await enterNumber('packageCount','20')
+   await enterNumber('netWeight','20000')
+   await enterNumber('grossWeight','21500')
+   await evaluate(mode+'.focus()')
+   await press('Enter','Enter',13)
+   const truckAction = `[...(${form}).querySelectorAll('button')].find(button=>button.textContent==='حمل با تراک')`
+   await until(truckAction,'a row above every container limit can switch to a suitable truck')
+   assert.equal(await evaluate(form+'.querySelectorAll("[data-equipment-candidate],input").length'),0)
+   await evaluate(truckAction+'.click()')
+   await until(textBox+'===document.activeElement','switching to truck opens the truck-number field')
+   const approveTruck = form+'?.querySelector("[data-equipment-load-status=allowed]")'
+   assert.match(await evaluate(approveTruck+'.textContent'),/مجاز/)
+   await type('FALLBACKTRUCK'+suffix)
+   await press('Enter','Enter',13)
+   await until('!'+form+'&&document.activeElement.dataset.invoiceRowEditor==="billOfLading"','one confirmation accepts the shown truck overage and opens independent waybill entry')
+   await openCell(bill)
+   assert.equal(await evaluate(textBox+'.value'),'')
+   assert.equal(await evaluate(textBox+'.readOnly'),false)
+   await type('BILL-'+suffix)
+   await press('Enter','Enter',13)
+   await until(textBox+'?.getAttribute("aria-invalid")==="true"','a sea waybill reused for a truck marks the waybill field invalid')
+   assert.match(await evaluate(form+'.querySelector("[role=alert]").textContent'),/تکراری.*دریایی/)
+   await evaluate(textBox+'.select()')
+   await type('FALLBACKTRUCK'+suffix)
+   await press('Enter','Enter',13)
+   await until(textBox+'?.getAttribute("aria-invalid")==="true"','the truck number cannot be used as its own waybill')
+   assert.match(await evaluate(form+'.querySelector("[role=alert]").textContent'),/شمارهٔ تراک متفاوت/)
+   await evaluate(textBox+'.select()')
+   await type('TRUCK-BILL-'+suffix)
+   assert.equal(await evaluate(textBox+'.hasAttribute("aria-invalid")'),false)
+   await press('Enter','Enter',13)
+   await until('!'+form,'a distinct truck waybill is accepted alongside the sea bill')
+   const truckCard = scope+'.querySelector("[data-truck-roster] .invoice-bill-container-shape")'
+   assert.ok(await evaluate(`(() => {
+    const shape=${truckCard}; const card=shape.getBoundingClientRect();const cell=shape.closest("td").getBoundingClientRect();
+    return card.left>cell.left && card.right<cell.right && card.top>cell.top && card.bottom<cell.bottom
+   })()`))
+   await changeMode('ROAD')
+   await openCell(equipment)
+   await type('FALLBACKTRUCK'+suffix)
+   await press('Enter','Enter',13)
+   await until('!'+form+'&&document.activeElement.dataset.invoiceRowEditor==="billOfLading"','using a known truck on a new row still requires a waybill')
+   await openCell(bill)
+   assert.equal(await evaluate(textBox+'.value'),'','a known truck does not prefill a new row’s waybill')
+   await press('Escape','Escape',27)
+   await until('!'+form,'return to the invoice after checking the blank waybill')
+   const incomplete = '[...'+scope+'.querySelectorAll("tbody tr[data-record-id]")].at(-1)?.querySelector("[data-row-state=invalid]")'
+   await until(incomplete,'an incomplete populated row is red before saving')
+   const savedCount = await evaluate(scope+'.querySelectorAll("[data-row-state=valid]").length')
+   assert.equal(savedCount,4,'the completed invoice rows are green')
+   const firstRow = scope+'.querySelector("tbody tr[data-record-id]")'
+   await evaluate(firstRow+'.querySelector("td[data-column=unitPriceCNY]").click()')
+   const firstPrice = firstRow+'.querySelector("[data-invoice-row-editor=unitPriceCNY]")'
+   await until(firstPrice,'first row price editor')
+   const originalPrice = await evaluate(firstPrice+'.value')
+   await evaluate(firstPrice+'.focus();'+firstPrice+'.select()')
+   await press('Backspace','Backspace',8)
+   await pause(650)
+   assert.ok(await evaluate('Boolean('+firstRow+'.querySelector("[data-row-state=valid]"))'),'pausing in the price field leaves the committed row unchanged')
+   await press('Enter','Enter',13)
+   await until(firstRow+'.querySelector("[data-row-state=invalid]")','clearing the price makes the completed row red')
+   await evaluate(firstPrice+'.focus();'+firstPrice+'.select()')
+   await type(originalPrice)
+   await press('Enter','Enter',13)
+   await until(firstRow+'.querySelector("[data-row-state=valid]")','restoring a price makes the row green again')
+   const freightDialog = 'document.querySelector('+JSON.stringify('[role=dialog][aria-label="کرایه حمل"]')+')'
+   const warning = /فقط ردیف‌های کامل ثبت می‌شوند/
+   acceptIncompleteRows = false
+   await press('F3','F3',114)
+   assert.ok(confirmations.some(message=>warning.test(message)),'saving asks before discarding incomplete rows')
+   assert.ok(await evaluate('Boolean('+incomplete+') && !'+freightDialog),'cancelling preserves the incomplete row')
+   acceptIncompleteRows = true
+   await press('F3','F3',114)
+   await until(freightDialog,'accepting the warning advances to freight for the complete rows')
+   assert.equal(await evaluate(freightDialog+'.querySelectorAll("tbody tr").length'),savedCount)
+   const partialConsent = freightDialog+'.querySelector("input[type=checkbox]")'
+   assert.ok(await evaluate(partialConsent+' && '+freightDialog+'.querySelector("button[type=submit]").disabled'),'partial equipment requires explicit confirmation')
+   await evaluate(partialConsent+'.click()')
+   assert.ok(await evaluate(freightDialog+'.querySelector("button[type=submit]").disabled'),'partial confirmation still requires a freight rate')
+   const rateInputs = freightDialog+'.querySelectorAll("input[required]")'
+   assert.equal(await evaluate(rateInputs+'.length'),2,'two sea containers of the same type share one rate, and the truck has its own rate')
+   for (let index=0; index<2; index++) {
+    await evaluate(rateInputs+'['+index+'].focus()')
+    await type('15000')
+   }
+   assert.ok(await evaluate('!'+freightDialog+'.querySelector("button[type=submit]").disabled'))
+   await press('Escape','Escape',27)
+   await until('!'+freightDialog,'cancelling freight returns to the intact draft')
+   assert.ok(await evaluate('Boolean('+incomplete+')'))
+   const truckGauge = scope+'.querySelector('+JSON.stringify('[data-invoice-container="FALLBACKTRUCK'+suffix+'"]')+')'
+   await evaluate(truckGauge+'.closest("tr").querySelector("td[data-column=grossWeight]").click()')
+   await until(numeric('grossWeight'),'the truck row can be corrected')
+   await enterNumber('grossWeight','22500')
+   const editedTruck = scope+'.querySelector("[data-invoice-row-editor=containerNumber]")'
+   await evaluate(editedTruck+'.focus();'+editedTruck+'.click()')
+   await until(form+'?.querySelector("[data-equipment-correct]")','truck over its hard limit opens directly at weight correction')
+   assert.equal(await evaluate(form+'.querySelector("input,button[type=submit]")'),null)
+  }
+  console.log('PASS isolated Chrome settings, road/sea Enter, Escape, unlink, duplicate and registered container')
+ } else if (process.env.FORM_TEST_INVOICE_ORDER_LOOKUP === '1') {
+  assert.equal(new URL(base).origin,'http://127.1.0.1:5175')
+  const create = scope+'?.querySelector("[data-runtime-action=create]:not(:disabled)")'
+  await until(create,'isolated purchase create action')
+  await evaluate(create+'.click()')
+  const supplier = scope+'.querySelector("[data-field-id=supplierId] .system-lookup")'
+  await evaluate(supplier+'.querySelector(".number-chevron").click()')
+  await until('document.activeElement.matches(".component-choice-search")','supplier lookup focuses')
+  await send('Input.insertText',{text:'bb'})
+  await until('[...document.querySelectorAll("[role=option] textarea")].some(input=>input.value.endsWith("bb"))','test supplier found')
+  await evaluate('[...document.querySelectorAll("[role=option] textarea")].find(input=>input.value.endsWith("bb")).closest("[role=option]").click()')
+  await until(supplier+'.querySelector(".person-number-control textarea")?.value==="bb"','supplier set')
+  const lastField = scope+'.querySelector("[data-field-id=\'field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc\'] button[data-enter-control]")'
+  await evaluate(lastField+'.focus()')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("td[data-column=yarnCode]")','first item focused')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.matches(".component-choice-search")','yarn lookup focused')
+  await send('Input.insertText',{text:'1010 1400'})
+  await until('document.querySelector("[data-fit-results] [role=option] .lookup-result-text")?.textContent.endsWith("۱۴۰۰")','matching color variant')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("td[data-column=packaging]")','item selected')
+  const gear = scope+ '?.querySelector(".form-document-header .form-settings-button")'
+  const setting = `document.querySelector('[role=dialog][aria-label="تنظیمات ثبت خرید نخ"] input[type=checkbox]')`
+  const setRequired = async value => {
+    await evaluate(gear+'.click()')
+    await until(setting+'&&!'+setting+'.disabled','load saved settings')
+    const previous = await evaluate(setting+'.checked')
+    if (previous!==value) await evaluate(setting+'.click()')
+    await evaluate(setting+'.closest("form").querySelector("button[type=submit]").click()')
+    await until('!'+setting,'settings saved')
+    return previous
+  }
+  const control = scope+'.querySelector("[data-invoice-row-editor=orderReference] textarea")'
+  const original = await setRequired(true)
+  try {
+   await until(control,'required order uses the shared lookup')
+   await evaluate(control+'.focus()')
+   await press('Enter','Enter',13)
+   await until('document.activeElement.matches(".component-choice-search")','order search focuses')
+   const prefix = process.env.FORM_TEST_ORDER_PREFIX || 'TEST-ROW-QA'
+   await send('Input.insertText',{text:prefix})
+   const results = `[...document.querySelectorAll('[data-fit-results] [role=option]')]`
+   await until(results+'.length===2&&'+results+'.every(row=>row.textContent.includes('+JSON.stringify(prefix)+'))','same-product orders from both suppliers')
+   assert.deepEqual(await evaluate(results+'.map(row=>[row.textContent.includes("Z-MATCH"),row.getAttribute("aria-disabled")])'),[[true,null],[false,'true']])
+   await evaluate(results+'[1].click()')
+   assert.equal(await evaluate(control+'.value'),'')
+   await press('ArrowDown','ArrowDown',40)
+   await press('Enter','Enter',13)
+   await until(control+'.value==='+JSON.stringify(prefix+'-Z-MATCH'),'keyboard can select only the matching supplier')
+   await setRequired(false)
+   await until('!'+control,'disabling the order requirement removes the editor without losing the invoice')
+   assert.equal(await evaluate(scope+'.querySelectorAll("tbody tr[data-record-id]").length'),1)
+  } finally { await setRequired(original) }
+  console.log('PASS isolated Chrome order lookup ranking, disabled supplier, keyboard selection, and live setting')
+ } else if (process.env.FORM_TEST_YARN_COLOR_LOOKUP === '1') {
+  assert.equal(new URL(base).origin,'http://127.1.0.1:5175')
+  const create = scope+'?.querySelector("[data-runtime-action=create]:not(:disabled)")'
+  await until(create,'isolated purchase create action')
+  const catalog = await evaluate(`(async()=>{
+    const {apiRequest}=await import('/src/api.ts');
+    const {items}=await apiRequest('/api/system-lookups/yarnVariants?q=1010');
+    return ['۱۲۰۰','۱۴۰۰'].map(code=>items.find(item=>item.code==='1010'&&item.colorCode===code));
+  })()`)
+  assert.ok(catalog.every(Boolean),'the isolated catalog must have both 1200 and 1400 for code 1010')
+  assert.notEqual(catalog[0].colorId,catalog[1].colorId)
+  const header = await evaluate(`[...(${scope}).querySelectorAll('th[data-column]')].map(e=>e.dataset.column)`)
+  assert.deepEqual(header.slice(header.indexOf('yarnCode'),header.indexOf('yarnCode')+3),['yarnCode','yarn','yarnColorCode'])
+  await evaluate(create+'.click()')
+  const lastField = scope+'.querySelector("[data-field-id=\'field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc\'] button[data-enter-control]")'
+  await until(lastField,'last invoice header field')
+  await evaluate(lastField+'.focus()')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("td[data-column=yarnCode]")','first product code cell')
+  if (process.env.FORM_TEST_DIRECT_COLOR==='1') {
+   await send('Input.insertText',{text:'۱۰۱۰'})
+   await press('Enter','Enter',13)
+   const colorInput='document.querySelector("td[data-column=yarnColorCode] textarea")'
+   await until('document.activeElement==='+colorInput,'code 1010 advances to color')
+   const allowance = scope+'.querySelector("[data-loading-allowance]")'
+   const pack = scope+'.querySelector("select[data-invoice-row-editor=packaging]")'
+   await until(allowance+'?.textContent.includes("21,000 kg")','empty 40HQ shows the carton gross allowance before entering any weight')
+   await evaluate(pack+'.value="پالت";'+pack+'.dispatchEvent(new Event("change",{bubbles:true}))')
+   await until(allowance+'?.textContent.includes("17,000 kg")','switching to pallet immediately shows its own allowance')
+   await evaluate(pack+'.value="کارتن";'+pack+'.dispatchEvent(new Event("change",{bubbles:true}))')
+   await until(allowance+'?.textContent.includes("21,000 kg")','switching back restores the carton allowance without allocating the row')
+   const timings=[]
+   for(const color of ['1900','۱۸۰۰','۱۹۰۰','987654321']) {
+     await evaluate(colorInput+'.focus();'+colorInput+'.select()')
+     await send('Input.insertText',{text:color})
+     await evaluate("performance.clearResourceTimings();window.colorAdvanceMs=null;window.lookupStart=undefined;document.addEventListener('focusin',window.colorFocusListener=e=>{if(e.target.closest('td[data-column=packaging]'))window.colorAdvanceMs=performance.now()-window.lookupStart},true)")
+     await press('Enter','Enter',13)
+     if(color==='987654321'){
+       await until(colorInput+'.getAttribute("aria-invalid")==="true" && document.activeElement==='+colorInput,'unknown color retains focus')
+       assert.match(await evaluate("document.querySelector('.invoice-entry-issue').textContent"),/رنگ 987654321 برای این کالا یافت نشد/)
+     }else{
+       await until('window.colorAdvanceMs!==null','valid color advances without another Enter')
+       const shown=await evaluate(colorInput+'.value')
+       assert.equal(shown.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)),color.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)))
+     }
+     await evaluate("document.removeEventListener('focusin',window.colorFocusListener,true)")
+     const sample=await evaluate("({advanceMs:Math.round(window.colorAdvanceMs??0),lookups:performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname).filter(p=>p.startsWith('/api/system-lookups/'))})")
+     assert.equal(sample.lookups.length,1,JSON.stringify(sample))
+     assert.ok(sample.lookups[0].endsWith('/'+catalog[0].id+'/by-color'),JSON.stringify(sample))
+     if(color!=='987654321') assert.ok(Number.isFinite(sample.advanceMs) && sample.advanceMs>0,JSON.stringify(sample))
+     timings.push({color,...sample})
+   }
+   console.log(JSON.stringify(timings))
+
+  } else for (const [index, variant] of catalog.entries()) {
+   if (index) {
+    await press('ArrowRight','ArrowRight',39)
+    await until('document.activeElement.closest("td[data-column=yarnColorCode]")','color cell opens the same catalog')
+   }
+   await press('Enter','Enter',13)
+   await until('document.activeElement.matches(".component-choice-search")','variant search takes focus')
+   await send('Input.insertText',{text:index ? '1400' : variant.code})
+   const results = "[...document.querySelectorAll('[data-fit-results] [role=option] .lookup-result-text')]"
+   const label = item => [item.code,item.name,item.colorCode].join(' — ')
+   const match = `${results}.find(el=>el.textContent.trim()===${JSON.stringify(label(variant))})`
+   await until(match,'variant has its own search result')
+   if (!index) for (const option of catalog) assert.ok(await evaluate(`${results}.some(el=>el.textContent.trim()===${JSON.stringify(label(option))})`))
+   if (index) await evaluate(`(${match}).closest('[role=option]').click()`)
+   else {
+    const first = await evaluate(`${results}[0].textContent.trim()`)
+    if (first===label(variant)) await press('Enter','Enter',13)
+    else await evaluate(`(${match}).closest('[role=option]').click()`)
+   }
+   await until('document.activeElement.closest("td[data-column=packaging]")','selection advances to packaging')
+   const row = 'document.activeElement.closest("tr")'
+   const cells = `['yarnCode','yarn','yarnColorCode'].map(id=>{const cell=(${row}).querySelector('td[data-column="'+id+'"]');return cell.querySelector('textarea,input')?.value??cell.textContent.trim()})`
+   await until(`JSON.stringify(${cells})===${JSON.stringify(JSON.stringify([variant.code,variant.name,variant.colorCode]))}`,'all three cells show the selected variant')
+  }
+  assert.deepEqual(writes,[])
+  console.log('PASS isolated purchase color column and variant selection without persisting an invoice', catalog.map(({code,colorCode})=>({code,colorCode})))
+ } else if (process.env.FORM_TEST_TRANSPORT === '1') {
+  assert.equal(new URL(base).origin,'http://127.1.0.1:5175','use the isolated Development preview')
+  await until(scope+'?.querySelector("[data-runtime-action=create]:not(:disabled)")','operational create action')
+  const reference = process.env.FORM_TEST_TRANSPORT_INVOICE
+  if (reference) {
+   const invoiceNumber = scope+'.querySelector(\'[data-field-id="internalNumber"] input\')'
+   for (let page = 0; page < 25 && await evaluate(invoiceNumber+'?.value') !== reference; page++) {
+    const previous = await evaluate(invoiceNumber+'?.value')
+    await evaluate(scope+'.querySelector("[data-runtime-action=next]").click()')
+    await until(invoiceNumber+'?.value !== '+JSON.stringify(previous),'next saved test invoice')
+   }
+   assert.equal(await evaluate(invoiceNumber+'?.value'),reference,'saved test invoice')
+   const readback = (await evaluate(`[...(${scope}).querySelectorAll('.laboratory-entry-invoice tbody tr')].map(row=>row.innerText)`)).join('\n')
+   for (const entry of ['دریایی','زمینی','ریلی',reference+'-TRUCK']) assert.ok(readback.includes(entry), entry)
+   const heights = await evaluate(`(async () => {
+    const rows = [...(${scope}).querySelectorAll('.laboratory-entry-invoice tbody tr[data-record-id]')]
+    const grouped = rows.filter(row => row.querySelector('[data-invoice-container]')?.closest('td').rowSpan === 1)
+    const measure = () => grouped.map(row => row.getBoundingClientRect().height)
+    const initial = measure()
+    for (let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame)
+    return [initial, measure()]
+   })()`)
+   assert.equal(heights[0].length,3,'fixture contains three single-row shipments')
+   assert.ok(heights[0].every(height => height >= 41 && height <= 44),JSON.stringify(heights))
+   assert.deepEqual(heights[1],heights[0],'the capacity gauges must not grow their rows across animation frames')
+   const presentation = await evaluate(`[...(${scope}).querySelectorAll('.laboratory-entry-invoice tbody tr[data-record-id]')].map(row => {
+    const text = key => row.querySelector('td[data-column='+key+']')
+    const table = row.closest('.base-grid-table-wrap').getBoundingClientRect()
+    const gauge = row.querySelector('[data-invoice-container]').getBoundingClientRect()
+    const container = row.querySelector('[data-invoice-container]')
+    return {mode:text('transportMode').innerText,coefficient:container.title.includes(' CBM/t'),
+      divider:getComputedStyle(text('lineNumber')).borderBottomStyle, visible:gauge.left<table.right&&gauge.right>table.left}
+   })`)
+   const roster = scope+'.querySelector("[data-complete-roster]")'
+   assert.equal(await evaluate(roster+'.querySelectorAll(".invoice-bill-containers button").length'),4)
+   assert.equal(await evaluate(roster+'.querySelectorAll(".invoice-bill-containers button:disabled").length'),1)
+   assert.equal(await evaluate(roster+'.querySelectorAll("[data-attachment-action=open] svg").length'),1)
+   assert.equal(await evaluate('Boolean('+scope+'.querySelector("th[data-column=cbm],th[data-column=cbmPerTon]"))'),false)
+   assert.ok(presentation.every(row=>row.coefficient&&row.visible),JSON.stringify(presentation))
+   const visual = process.env.FORM_TEST_PURCHASE_VISUAL_DIR
+   const artwork = async (suffix,type) => {
+    const gauge = `[data-invoice-container="${reference}-${suffix}"]`
+    await evaluate(scope+'.querySelector('+JSON.stringify(gauge)+').focus()')
+    const svg = `(${scope}).querySelector('[data-transport-type="${type}"] svg')`
+    await until(svg,'straight loading view '+type)
+    if (visual) {
+     await mkdir(visual,{recursive:true})
+     const {data} = await send('Page.captureScreenshot',{format:'png'})
+     await writeFile(join(visual,type+'.png'),Buffer.from(data,'base64'))
+    }
+    return svg
+   }
+   const red = await artwork('RAIL','20GP')
+   assert.ok(await evaluate(`Boolean((${red}).querySelector('image[href$="20GP_RED_CANDIDATE.png"]')&&(${red}).querySelector('[data-container-door="left"]')&&(${red}).querySelector('[data-side-cargo-row]'))`),'red container reuses the supplied photo and displays the actual cargo')
+   await evaluate(`(${red}).closest('button').click()`)
+   await until('document.querySelector(\'[role="dialog"] .invoice-standard-container-art [data-side-cargo-row]\')','the red loading view also opens with its cargo')
+   await evaluate('document.querySelector("[role=dialog] .form-document-dialog-close").click()')
+   const blue = await artwork('SEA','40HQ')
+   const blueSize = await evaluate(`(()=>{const r=(${blue}).getBoundingClientRect();return [r.width,r.height]})()`)
+   const lorry = await artwork('TRUCK','TRUCK')
+   const truckSize = await evaluate(`(()=>{const svg=${lorry},box=svg.getBoundingClientRect(),body=svg.querySelector('[data-truck-body]').getBoundingClientRect();return [box.width,body.height]})()`)
+   const heightRatio = truckSize[1]/blueSize[1]
+   const priorHeightRatio = heightRatio * 1.10 * 0.90
+   assert.ok(truckSize[0] >= blueSize[0]-1 && priorHeightRatio >= 1.14 && priorHeightRatio <= 1.24,JSON.stringify({blueSize,truckSize,heightRatio}))
+   assert.ok(await evaluate(`(()=>{const art=${lorry};const label=art.closest('[data-compact-container-field]').querySelector('.invoice-container-caption');return label.getBoundingClientRect().bottom<=art.querySelector('[data-truck-body]').getBoundingClientRect().top})()`),'taller truck clears the field caption')
+   const truck = '[data-invoice-container="'+reference+'-TRUCK"]'
+   await evaluate(scope+'.querySelector('+JSON.stringify(truck)+').click()')
+   await until('document.querySelector(\'[role="dialog"] [data-transport-type="TRUCK"]\')','truck loading preview')
+   await evaluate('document.querySelector("[role=dialog] .form-document-dialog-close").click()')
+   await evaluate(`(()=>{const form=(${scope}).querySelector('[data-runtime-mode]');form.tabIndex=-1;form.focus({preventScroll:true})})()`)
+  }
+  await press(' ','Space',32)
+  await until(scope+'?.querySelector("[data-invoice-inline-entry]")','inline invoice entry')
+  const payer = scope+'.querySelector("[data-field-id=payer] select")'
+  assert.deepEqual(await evaluate(`[...(${payer}).options].map(option=>option.value)`),['','شریک چینی','خریدار'])
+  assert.equal(await evaluate(payer+'.value'),'شریک چینی')
+  assert.equal(await evaluate(payer+'.required'),true)
+  await evaluate(payer+'.focus()')
+  await press('Home','Home',36)
+  await until(payer+'.validity.valueMissing','blank payer is invalid')
+  await press('F3','F3',114)
+  await until(`document.activeElement.closest('[data-field-id=supplierId]')&&(${payer}).closest('[data-field-id]').textContent.includes('انتخاب این فیلد الزامی است.')`,'save reports missing payer and focuses the first required field')
+  assert.deepEqual(writes,[])
+  await evaluate(payer+'.focus()')
+  await press('End','End',35)
+  await until(payer+'.value==="خریدار"','native select accepts the second payer')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("[data-field-id=paymentTerms]")','payer Enter moves to payment terms')
+  assert.equal(await evaluate(payer+'.value'),'خریدار')
+  const terms = scope+'.querySelector("[data-field-id=paymentTerms]")'
+  const termDisplay = terms+'.querySelector("textarea[data-field=paymentTerms]")'
+  const openTerms = () => evaluate(terms+'.querySelector(".number-chevron").click()')
+  const termPopup = 'document.querySelector(\'[data-component-popup][aria-label="شرایط پرداخت"]\')'
+  const termRows = `[...(${termPopup}).querySelectorAll('.person-number-row:not(.new-number-row)')]`
+  const termRow = label => `${termRows}.find(row=>row.querySelector('textarea').value===${JSON.stringify(label)})`
+  const closeTerms = () => until('!'+termPopup,'payment term popup closes')
+  const termLabels = () => evaluate(`${termRows}.map(row=>row.querySelector('textarea').value)`)
+  await openTerms()
+  await until(termPopup,'shared payment terms list')
+  assert.deepEqual(await termLabels(),['نقدی','۳۰ روزه','۶۰ روزه','۹۰ روزه','۱۲۰ روزه','۱۵۰ روزه','۱۸۰ روزه'])
+  assert.equal(await evaluate(`(${termPopup}).querySelector('[data-list-move]')`),null)
+  const termSearch = termPopup+'.querySelector("input[type=search]")'
+  await evaluate(termSearch+'.focus()')
+  await send('Input.insertText',{text:'۶۰'})
+  await until(`${termRows}.length===1 && !!(${termRow('۶۰ روزه')})`,'search filters terms by day count')
+  await evaluate(`(${termRow('۶۰ روزه')}).querySelector('textarea').click()`)
+  await closeTerms()
+  assert.equal(await evaluate(termDisplay+'.value'),'۶۰ روزه')
+  await until('document.activeElement.matches("[data-enter-control]")','payment term selection advances to attachments')
+  await evaluate(terms+'.querySelector(".number-add-button").click()')
+  const newTerm = termPopup+'.querySelector(".new-number-row textarea")'
+  await until(`(${newTerm})===document.activeElement`,'numeric payment term entry')
+  assert.equal(await evaluate(newTerm+'.inputMode'),'numeric')
+  await send('Input.insertText',{text:'۲۹'})
+  await press('F3','F3',114)
+  await until(`(${termPopup}).textContent.includes('حداقل ۳۰ روز')`,'reject custom terms under 30 days')
+  await evaluate(newTerm+'.select()')
+  await send('Input.insertText',{text:'45 روزه'})
+  await press('F3','F3',114)
+  await until(`(${termPopup}).textContent.includes('با عدد صحیح وارد کنید')`,'reject a typed day suffix')
+  await evaluate(newTerm+'.select()')
+  await send('Input.insertText',{text:'۴۵'})
+  await press('F3','F3',114)
+  await closeTerms()
+  await openTerms()
+  const editTerm = termRow('۴۵ روزه')+'.querySelector("[aria-label=ویرایش]")'
+  await until(editTerm,'added payment term')
+  await evaluate(editTerm+'.click()')
+  await until('document.activeElement.matches(".person-number-row textarea:not([readonly])")','payment term edit')
+  await evaluate('document.activeElement.select()')
+  await send('Input.insertText',{text:'75'})
+  await press('F3','F3',114)
+  await closeTerms()
+  await openTerms()
+  await until(termRow('۷۵ روزه'),'edited payment term')
+  await evaluate(`(${termRow('۷۵ روزه')}).querySelector('.person-primary').click()`)
+  await press('F3','F3',114)
+  await closeTerms()
+  await evaluate(scope+'.querySelector("[data-runtime-action=close]").click()')
+  await until(scope+'?.querySelector("[data-runtime-mode=view]")','leave the invoice draft')
+  await reload()
+  await until(scope+'?.querySelector("[data-runtime-action=create]:not(:disabled)")','reloaded invoice create action')
+  await evaluate(scope+'.querySelector("[data-runtime-action=create]").click()')
+  await until(termDisplay+'.value==="۷۵ روزه"','new invoice uses the saved default after browser reload')
+  await openTerms()
+  assert.ok((await termLabels()).includes('۷۵ روزه'))
+  const removeTerm = termRow('۷۵ روزه')+'.querySelector(\'[aria-label="حذف"]\')'
+  assert.equal(await evaluate(`getComputedStyle(${removeTerm}).color`),'rgb(180, 35, 24)')
+  await evaluate(removeTerm+'.click()')
+  if (await evaluate(`Boolean(${termRow('۷۵ روزه')})`)) await evaluate(removeTerm+'.click()')
+  await press('F3','F3',114)
+  await closeTerms()
+  await until(termDisplay+'.value===""','deleting selected term clears the invoice field')
+  await press('F3','F3',114)
+  await until(`(${terms}).textContent.includes('انتخاب این فیلد الزامی است.')&&document.activeElement.closest('[data-field-id=supplierId]')`,'save reports missing payment terms and focuses the first required field')
+  await openTerms()
+  await evaluate(`(${termRow('۱۲۰ روزه')}).querySelector('textarea').click()`)
+  await closeTerms()
+  assert.deepEqual(writes,[])
+  assert.equal(await evaluate(`[...(${scope}).querySelectorAll('button')].some(e=>['افزودن ردیف','پایان اصلاح ردیف'].includes(e.textContent.trim()))`),false)
+  const day = scope+'.querySelector("[data-calendar-entry=active] input.day")'
+  await evaluate(day+'.focus()')
+  await checkDateInk(day)
+  assert.equal(await evaluate('document.querySelectorAll("[role=dialog]").length'),0)
+  const supplier = scope+'.querySelector(\'[data-field-id="supplierId"] .system-lookup[data-lookup-source="persons"]\')'
+  await until(supplier,'shared supplier lookup')
+  assert.equal(await evaluate(supplier+'.parentElement.querySelector("select")'),null)
+  const openSupplier = () => evaluate(supplier+'.querySelector(".number-chevron").click()')
+  await openSupplier()
+  await until('document.activeElement.matches(".component-choice-search")&&document.activeElement.closest("[data-component-popup]")?.getAttribute("aria-label")?.includes("کننده")','supplier search owns focus')
+  assert.equal(await evaluate('Boolean(document.activeElement.closest("[data-component-popup]").querySelector(".component-clear-choice"))'),false,'required supplier has no empty choice')
+  await press('Insert','Insert',45)
+  await until('document.querySelector(".system-lookup-create-dialog .persons-page")','approved Persons form opens from the lookup')
+  await press('Escape','Escape',27)
+  await until('!document.querySelector(".system-lookup-create-dialog")','return to the purchase draft')
+  await openSupplier()
+  await until('document.activeElement.matches(".component-choice-search")','supplier search owns focus after return')
+  await send('Input.insertText',{text:'bb'})
+  await until('[...document.querySelectorAll("[role=option] textarea")].some(input=>input.value.endsWith("bb"))','supplier loaded by server search')
+  await evaluate('[...document.querySelectorAll("[role=option] textarea")].find(input=>input.value.endsWith("bb")).closest("[role=option]").click()')
+  await until(supplier+'.querySelector(".person-number-control textarea")?.value==="bb"','supplier selected in the invoice')
+  const attachment = scope+'.querySelector("[data-field-id=\'field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc\'] button[data-enter-control]")'
+  await evaluate(attachment+'.focus()')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("td[data-column=yarnCode]")','last header field enters the first product code cell')
+  const rows = scope+'.querySelectorAll(".laboratory-entry-invoice tbody tr[data-record-id]")'
+  assert.equal(await evaluate(rows+'.length'),1)
+  assert.equal(await evaluate('getComputedStyle(document.activeElement.closest("td")).backgroundColor'),'rgb(255, 255, 224)')
+  await press('ArrowLeft','ArrowLeft',37)
+  await until('document.activeElement.closest("td[data-column=yarn]")','left arrow enters the product name cell')
+  await press('ArrowRight','ArrowRight',39)
+  await until('document.activeElement.closest("td[data-column=yarnCode]")','right arrow returns to product code')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.matches(".component-choice-search")','shared product picker')
+  assert.equal(await evaluate('Boolean(document.activeElement.closest("[data-component-popup]").querySelector(".component-clear-choice"))'),false)
+  await press('Insert','Insert',45)
+  await until('document.querySelector(".system-lookup-create-dialog .yarns-page[data-entry-active]")','Insert opens the operational Yarn Definition editor')
+  await press('Escape','Escape',27)
+  await until('!document.querySelector(".system-lookup-create-dialog")','Escape returns to the invoice without replacing its draft')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.matches(".component-choice-search")','the same product cell can reopen its lookup')
+  const productResults = "[...document.querySelectorAll('[data-fit-results] [role=option] .lookup-result-text')]"
+  await until(`${productResults}.length>0`,'product lookup returns API results')
+  assert.ok(await evaluate(`${productResults}.every(el=>el.clientHeight>=el.scrollHeight-1&&el.clientWidth>=el.scrollWidth-1)`),'the full name fits inside each result')
+  const code = process.env.FORM_TEST_INLINE_YARN_CODE || await evaluate(`${productResults}[0].textContent.split(' — ')[0]`)
+  await evaluate(`(() => {
+    const fetchSource = window.fetch
+    window.fetch = (input, options) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.origin)
+      if (url.pathname !== '/api/system-lookups/yarns' || url.searchParams.get('q') !== 'LOOKUP-LAYOUT') return fetchSource(input, options)
+      const items = Array.from({length:20},(_,index)=>({id:'synthetic-'+index,code:'ROW-'+index,name:'Synthetic long yarn description that must wrap across multiple lines in the product results'}))
+      return Promise.resolve(Response.json({items,total:items.length}))
+    }
+    window.restoreProductLookupTest = () => { window.fetch = fetchSource }
+  })()`)
+  await send('Input.insertText',{text:'LOOKUP-LAYOUT'})
+  await until(`${productResults}.length===20`,'many product results are rendered')
+  assert.ok(await evaluate(`(() => {
+    const list=document.querySelector('[data-fit-results] .number-list-items')
+    const viewport=list.getBoundingClientRect()
+    const first=(${productResults})[0]
+    const last=(${productResults}).at(-1)
+    if (list.scrollHeight<=list.clientHeight || first.scrollHeight>first.clientHeight+1 || first.scrollWidth>first.clientWidth+1) return false
+    list.scrollTop=list.scrollHeight
+    return last.getBoundingClientRect().bottom<=viewport.bottom+1
+  })()`),'long labels wrap and every result is accessible by scrolling')
+  await evaluate('window.restoreProductLookupTest(); document.activeElement.select()')
+  await send('Input.insertText',{text:code})
+  const matchByCode = `${productResults}.find(e=>e.textContent.startsWith(${JSON.stringify(code+' — ')}))`
+  await until(`!document.querySelector('[data-component-popup][aria-busy=true]')&&(${matchByCode})`,'search by product code')
+  const description = await evaluate(`(${matchByCode}).textContent.split(' — ').slice(1).join(' — ')`)
+  await evaluate(`(${matchByCode}).closest('[role=option]').querySelector('button').focus()`)
+  await press('Enter','Enter',13)
+  await until(`(${rows})[0].querySelector('td[data-column=yarn] [data-field]').value===${JSON.stringify(description)}`,'selecting by code updates the name')
+  await until('document.activeElement.matches("[data-invoice-row-editor=packaging]")','selecting the product by Enter advances past both product cells')
+  const activeCellGeometry = `(() => {
+    const active=document.activeElement, cell=active.closest('td')
+    const a=active.getBoundingClientRect(), c=cell.getBoundingClientRect()
+    return getComputedStyle(cell).backgroundColor==='rgb(255, 255, 224)' &&
+      getComputedStyle(active).backgroundColor==='rgba(0, 0, 0, 0)' &&
+      ['left','right','top','bottom'].every(edge=>Math.abs(a[edge]-c[edge])<=1.5)
+  })()`
+  const initialRowHeight = await evaluate('document.activeElement.closest("tr").getBoundingClientRect().height')
+  assert.ok(await evaluate(activeCellGeometry),'the packaging editor fills its yellow cell')
+  const naturalProductCells = `[...document.activeElement.closest('tr').querySelectorAll('td:is([data-column=yarn],[data-column=yarnCode])')].every(cell=>
+    [cell.querySelector('.person-number-control'),cell.querySelector('textarea')].every(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'))`
+  assert.ok(await evaluate(naturalProductCells),'selected product cells use the table background when focus leaves')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.matches("[data-invoice-row-editor=packageCount]")','Enter moves to package count')
+  assert.ok(await evaluate(activeCellGeometry),'the package count editor fills its yellow cell')
+  await send('Input.insertText',{text:'300'})
+  await press('Enter','Enter',13)
+  await until('document.activeElement.matches("[data-invoice-row-editor=netWeight]")','Enter moves to weight')
+  assert.ok(await evaluate(activeCellGeometry),'the weight editor fills its yellow cell')
+  assert.equal(await evaluate('document.activeElement.closest("tr").getBoundingClientRect().height'),initialRowHeight)
+  assert.ok(await evaluate(naturalProductCells))
+  const net = scope+'.querySelector("[data-invoice-row-editor=netWeight]")'
+  await evaluate(net+'.focus()')
+  await send('Input.insertText',{text:'۱۹۰۰۰٫۵'})
+  await evaluate(attachment+'.focus()')
+  await press('Enter','Enter',13)
+  await until('document.activeElement.closest("td[data-column=yarnCode]")','return from header into the same row')
+  assert.equal(await evaluate(rows+'.length'),1)
+  assert.equal(await evaluate(net+'.value'),'19,000.5')
+  await evaluate(net+'.focus()')
+  assert.deepEqual(await evaluate('([document.activeElement.selectionStart,document.activeElement.selectionEnd])'),[0,8])
+  const testOrder = process.env.FORM_TEST_INLINE_ORDER
+  if (testOrder) {
+   assert.match(testOrder,/^TEST-INLINE-[0-9A-F]{10}$/,'save uses a dedicated synthetic order')
+   const restore = await fetch('http://127.0.0.1:5224/health/yarn-purchase-restore').then(response=>response.json())
+   assert.equal(restore.databaseGuid,'477634b1-6254-44ce-9656-0a9ce6d36c86','save requires the verified isolated database')
+   const fill = async (column, value) => {
+    await evaluate(scope+'.querySelector('+JSON.stringify('[data-invoice-row-editor='+column+']')+').focus()')
+    await send('Input.insertText',{text:value})
+   }
+   await fill('netWeight','4')
+   await press('Enter','Enter',13)
+   await until('document.activeElement.matches("[data-invoice-row-editor=grossWeight]")','Enter moves to the next grid editor')
+   await send('Input.insertText',{text:'5'})
+   await fill('unitPriceCNY','12.5')
+   const select = scope+'.querySelector("[data-invoice-row-editor=orderReference]")'
+   await evaluate(select+'.value='+JSON.stringify(testOrder)+';'+select+'.dispatchEvent(new Event("change",{bubbles:true}))')
+   await evaluate(scope+'.querySelector("[data-invoice-row-editor=yarn] .number-chevron").click()')
+   await until('document.activeElement.matches(".component-choice-search")','product lookup opens from the name cell')
+   await send('Input.insertText',{text:description})
+   const selected = code+' — '+description
+   const matchByName = `${productResults}.find(e=>e.textContent===${JSON.stringify(selected)})`
+   await until(`!document.querySelector('[data-component-popup][aria-busy=true]')&&(${matchByName})`,'search by name')
+   await evaluate(`(${matchByName}).closest('[role=option]').click()`)
+   await until('document.activeElement.matches("[data-invoice-row-editor=packaging]")','selecting by name also advances to packaging')
+   const invoiceNumber = scope+'?.querySelector("[data-field-id=internalNumber] input")?.value'
+   const reference = await evaluate(invoiceNumber)
+   console.log('Isolated test invoice '+reference)
+   await press('F3','F3',114)
+   await until('document.querySelector("[role=dialog] button[type=submit]")','F3 opens the existing freight confirmation')
+   await evaluate('document.querySelector("[role=dialog] button[type=submit]").click()')
+   await until(scope+'?.querySelector("[data-runtime-mode=view]")','save returns to the invoice view')
+   assert.deepEqual(writes,[{method:'POST',path:'/api/yarn-purchase-phase1/drafts'}])
+   assert.equal(savedDraft.paymentTerms,'120','persist a canonical day count')
+   assert.equal(savedDraft.payer,'شریک چینی','persist the selected default payer')
+   const hasSavedLine = `[...(${rows})].some(row=>row.querySelector('td[data-column=yarnCode]')?.innerText===${JSON.stringify(code)}&&row.querySelector('td[data-column=yarn]')?.innerText===${JSON.stringify(description)}&&row.querySelector('td[data-column=lineAmount]')?.innerText==='50')`
+   await until(hasSavedLine,'save reloads the code, name and CNY line amount')
+   await reload()
+   await until(`(${invoiceNumber})===${JSON.stringify(reference)}&&(${hasSavedLine})`,'fresh page reload reads the same saved invoice')
+   assert.equal(await evaluate(termDisplay+'.value'),'۱۲۰ روزه','display the localized day suffix after readback')
+  } else {
+   const mode = scope+'.querySelector("[data-invoice-row-editor=transportMode]")'
+   await until(mode,'transport editor')
+   assert.deepEqual(await evaluate('[...'+mode+'.options].map(option=>option.value)'),['','SEA','ROAD','RAIL'])
+   assert.ok(await evaluate(`(${mode}).closest('td').nextElementSibling.dataset.column==='containerNumber'`),'transport is before the vehicle identifier')
+   const vehicleNumber = scope+'.querySelector("[data-invoice-row-editor=containerNumber]")'
+   const changeMode = code => evaluate(mode+'.value='+JSON.stringify(code)+';'+mode+'.dispatchEvent(new Event("change",{bubbles:true}))')
+   const enterNumber = async (value,type) => {
+    await evaluate(vehicleNumber+'.focus()')
+    await press('Enter','Enter',13)
+    const form = 'document.querySelector("[role=dialog] .invoice-shipment-form")'
+    await until(form,'equipment editor opens from the cell by Enter')
+    await evaluate(form+'.querySelector("input").focus()')
+    await send('Input.insertText',{text:value})
+    if(type) await evaluate(form+'.querySelector("select").value='+JSON.stringify(type)+';'+form+'.querySelector("select").dispatchEvent(new Event("change",{bubbles:true}))')
+    await evaluate(form+'.querySelector("button[type=submit]").click()')
+    await until('!'+form,'the new equipment is confirmed')
+   }
+   await changeMode('SEA')
+   await enterNumber('DEMOSEA001','40HQ')
+   await until(scope+'.querySelector(\'[data-container-load-indicator="DEMOSEA001"] [data-container-door="left"]\')','number entry shows the container')
+   await until(scope+'.querySelector("[data-unmeasured-cargo]")','unconfigured carton weight does not invent a CBM')
+   for (const [field,weight] of [['netWeight','2000'],['grossWeight','2200']]) {
+    await evaluate(scope+'.querySelector('+JSON.stringify('[data-invoice-row-editor='+field+']')+').focus()')
+    await send('Input.insertText',{text:weight})
+   }
+   const packageEditor = scope+'.querySelector("[data-invoice-row-editor=packaging]")'
+   await evaluate(packageEditor+'.value="گونی";'+packageEditor+'.dispatchEvent(new Event("change",{bubbles:true}))')
+   await until(scope+'.querySelector(\'[data-container-load-indicator="DEMOSEA001"] [data-cargo-placement]\')','the approved container places yarn from the saved packaging coefficient')
+   assert.equal(await evaluate(scope+'.querySelector("[data-unmeasured-cargo]")'),null)
+   await changeMode('ROAD')
+   assert.match(await evaluate(vehicleNumber+'.textContent'),/شماره تراک|Truck number/)
+   await until(scope+'.querySelector(\'[data-container-load-indicator][data-transport-type="TRUCK"] [data-truck-cab="right"]\')','switch to Road shows the truck before its number is entered')
+   await until(scope+'.querySelector("[data-container-load-indicator] [data-truck-glass] [data-truck-cargo-row]")','truck displays the same cargo through the side')
+   await enterNumber('DEMO-TRUCK-001')
+   await changeMode('RAIL')
+   await until(vehicleNumber+'.textContent.trim()==="DEMOSEA001"','switch to Rail restores the container number')
+   await until(scope+'.querySelector(\'[data-container-load-indicator="DEMOSEA001"] [data-container-door="left"]\')','switch back restores the container image')
+   await until(scope+'.querySelector(\'[data-container-load-indicator="DEMOSEA001"] [data-cargo-placement]\')','switch back restores the approved cargo layout')
+   await changeMode('SEA')
+   assert.equal(await evaluate(vehicleNumber+'.textContent.trim()'),'DEMOSEA001')
+   await changeMode('ROAD')
+   await until(vehicleNumber+'.textContent.trim()==="DEMO-TRUCK-001"','switch back to Road restores the truck number')
+   await until(scope+'.querySelector(\'[data-container-load-indicator="DEMO-TRUCK-001"] [data-truck-cab="right"]\')','truck renders with the restored number')
+   await changeMode('SEA')
+   await enterNumber('DEMO40GP001','40GP')
+   await until(scope+'.querySelector(\'[data-container-load-indicator="DEMO40GP001"][data-transport-type="40GP"] [data-container-door="left"]\')','40GP renders the green container rather than the 40HQ artwork')
+   assert.ok(await evaluate(`Boolean((${scope}).querySelector('[data-transport-type="40GP"] image[href$="40GP_GREEN_CANDIDATE.png"]'))`),'green container reuses the supplied photo')
+   if (process.env.FORM_TEST_PURCHASE_VISUAL_DIR) {
+    await mkdir(process.env.FORM_TEST_PURCHASE_VISUAL_DIR,{recursive:true})
+    const {data} = await send('Page.captureScreenshot',{format:'png'})
+    await writeFile(join(process.env.FORM_TEST_PURCHASE_VISUAL_DIR,'40GP.png'),Buffer.from(data,'base64'))
+   }
+   if (reference) {
+    await changeMode('RAIL')
+    await enterNumber(reference+'-RAIL','')
+    await until(scope+'.querySelector("[data-invoice-row-editor=billOfLading]")?.textContent.trim()==='+JSON.stringify(reference+'-B'),'registered equipment assigns its bill to a new invoice')
+    await until(scope+'.querySelector(\'[data-container-load-indicator][data-transport-type="20GP"] [data-container-door="left"]\')','registered 20GP renders without choosing its type again')
+   }
+   assert.deepEqual(writes,[])
+  }
+  console.log(testOrder ? 'PASS isolated purchase inline entry, F3, API save and fresh readback' : 'PASS isolated purchase inline entry, keyboard focus, lookup and transport editor')
+ } else {
+ const dates = scope + '?.querySelector(".laboratory-dual-date")'
+ const capturePurchase = async mode => {
+  const destination = process.env.FORM_TEST_PURCHASE_VISUAL_DIR
+  if (!destination) return
+  await evaluate('document.fonts.ready.then(()=>true)')
+  const geometry = await evaluate(`(()=>{const form=${scope};const origin=form.getBoundingClientRect();
+    const box=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {rect:[r.x-origin.x,r.y-origin.y,r.width,r.height],color:s.color,background:s.backgroundColor,fontSize:s.fontSize}}
+    const parts=['.form-runtime-banner','.laboratory-form-frame','.laboratory-editor','.form-document-grid','.grid-toolbar-panels','.laboratory-entry-rows','.invoice-row-actions'];
+    return {viewport:[innerWidth,innerHeight],parts:Object.fromEntries(parts.flatMap(selector=>{const e=form.querySelector(selector);return e?[[selector,box(e)]]:[]})),fields:Object.fromEntries([...form.querySelectorAll('.laboratory-designer-field[data-field-id]')].map(e=>[e.dataset.fieldId,Object.fromEntries(['label','input'].flatMap(part=>{const el=e.querySelector('.designer-'+part+'-part');return el?[[part,box(el)]]:[]}))])),
+      table:[...form.querySelectorAll('th[data-column]')].map(e=>[e.dataset.column,box(e)]),
+      actions:[...form.querySelectorAll('[data-runtime-action]')].map(e=>[e.dataset.runtimeAction,box(e)])}
+  })()`)
+  await mkdir(destination, {recursive:true})
+  const {data} = await send('Page.captureScreenshot',{format:'png'})
+  await writeFile(join(destination,mode+'.png'),Buffer.from(data,'base64'))
+  await writeFile(join(destination,mode+'.json'),JSON.stringify(geometry,null,2))
+  const baseline = process.env.FORM_TEST_PURCHASE_BASELINE_DIR
+  if (baseline) {
+    const expected = JSON.parse(await readFile(join(baseline,mode+'.json'),'utf8'))
+    for (const key of ['viewport','fields','table','actions']) {
+      assert.deepEqual(geometry[key],expected[key],mode+' '+key+' must retain its geometry, colors and font size')
+    }
+  }
+ }
+ await until(dates+'?.querySelector(".calendar-gregorian .year")?.textContent==="2026"','exact registered form with its Gregorian sample date')
+ await capturePurchase('view')
+ assert.equal(await evaluate('getComputedStyle('+dates+'.querySelector(".calendar-gregorian .year")).fontWeight'),'400')
+ assert.equal(await evaluate('getComputedStyle('+dates+'.querySelector("[data-calendar-kind=gregorian] .laboratory-calendar-label")).fontWeight'),'400')
+ assert.equal(await evaluate(scope+'.dataset.registeredYarnPurchasePreview'),'9631b776-5de9-4bb1-b050-5c048e95e550')
+ assert.equal(await evaluate(dates+'.querySelectorAll(".laboratory-calendar-slot").length'),2)
+ assert.match(await evaluate(dates+'.querySelector(".calendar-persian .year").value'),/^[۰-۹]{4}$/)
+ assert.equal(await evaluate(dates+'.querySelector("[data-calendar-entry=equivalent] input")'),null)
+ const create = scope + '.querySelector("[data-runtime-action=create]")'
+ await until(create+' && !'+create+'.disabled','preview create action')
+ await evaluate(create+'.click()')
+ await until(dates+'?.querySelector("[data-calendar-entry=active] input.day:not(:disabled)")','editable date in the preview draft')
+ await capturePurchase('entry')
+ const swap = dates + '.querySelector(".laboratory-date-conversion")'
+ const activeDay = dates + '.querySelector("[data-calendar-entry=active] input.day")'
+ await evaluate(activeDay+'.focus();'+activeDay+'.select()')
+ await send('Input.insertText',{text:'12'})
+ assert.equal(await evaluate(activeDay+'.value'),'۱۲')
+ await checkDateInk(activeDay)
+ assert.equal(await evaluate('getComputedStyle('+dates+'.querySelector("[data-calendar-kind=gregorian] .laboratory-calendar-label")).fontWeight'),'400')
+ assert.deepEqual(await evaluate(
+  `[...(${dates}).querySelectorAll('.system-calendar-icon')].map(icon => [icon.offsetWidth,icon.offsetHeight])`),
+  [[18,18],[18,18]],'both calendar indicators use the shared icon')
+ const beforeSwap = await evaluate(dates+'.getBoundingClientRect().width')
+ await evaluate(swap+'.click()')
+ await until(dates+'?.querySelector("[data-calendar-entry=active] .calendar-gregorian input.day")===document.activeElement','Gregorian moves to the entry side and focuses day')
+ await send('Input.insertText',{text:'12'})
+ assert.equal(await evaluate(activeDay+'.value'),'12')
+ await checkDateInk(activeDay)
+ assert.equal(await evaluate(dates+'.getBoundingClientRect().width'),beforeSwap)
+ assert.equal(await evaluate(scope+'.querySelector("[data-runtime-action=save]").disabled'),true)
+ await press('F3','F3',114)
+ assert.deepEqual(writes,[])
+ await send('Page.navigate', {url:base+'/?form=commerce&legacyPurchase=1'})
+ await until("document.querySelector('.commerce-page')",'legacy route can still be opened')
+ assert.equal(await evaluate('Boolean('+scope+')'),false)
+ console.log('PASS registered purchase preview, Gregorian/Jalali switch, live writes disabled, rollback route')
+ }
+} finally {
+  if (socket) socket.close()
+  browser.kill()
+  await new Promise(resolveExit => { if (browser.exitCode !== null) resolveExit(); else { browser.once('exit', resolveExit); setTimeout(resolveExit, 5000) } })
+  await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+}
+
+
+

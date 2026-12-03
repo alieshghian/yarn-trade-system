@@ -4,7 +4,7 @@ import { visualCapacityCbm, visualLengthMm } from './blockRegistry.ts'
 import type { BlockPlanInput, CommercialRow } from './blockTypes.ts'
 
 export type DemoContainer = {
-  number: string; type: '20GP' | '40GP' | '40HC'; capacity?: number
+  number: string; type: '20GP' | '40GP' | '40HC' | 'TRUCK'; capacity?: number
   finalized?: boolean; billOfLadingConfirmed?: boolean; priorCbm?: number
   priorAllocations?: CommercialRow[]
 }
@@ -21,6 +21,9 @@ export function invoiceDemoContainers(saved?: readonly DemoContainer[]) {
 }
 export function planDemoContainer(container: DemoContainer, rows: readonly Row[], supplier: string, invoiceId: string, width: number | null, previous?: BlockPlanInput['previousPlacements'], palletSingleHeightMm?: number) {
   const adapted = invoiceLoadingRows(rows, container.number, supplier)
+  return planAdaptedContainer(container, adapted, invoiceId, width, previous, palletSingleHeightMm)
+}
+export function planAdaptedContainer(container: DemoContainer, adapted: ReturnType<typeof invoiceLoadingRows>, invoiceId: string, width: number | null, previous?: BlockPlanInput['previousPlacements'], palletSingleHeightMm?: number) {
   const prior = container.priorAllocations ?? []
   const plan = planCargoBlocks({ rows: [...prior, ...adapted.cargo.map(row => ({ ...row, invoiceId, supplierId: row.supplier || 'demo-supplier' }))], verifiedCargoWidthMm: width, previousPlacements: previous, palletSingleHeightMm })
   const loadedCbm = visualCapacityCbm * (visualLengthMm - plan.remainingLengthMm) / visualLengthMm

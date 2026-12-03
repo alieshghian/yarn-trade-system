@@ -59,7 +59,7 @@ const load = window => runInNewContext(slice(page, 'function loadLaboratoryDraft
 
 test('all five mandatory actions remain checked/locked with legacy hidden settings after save/reload', () => {
   const required = actions.filter(action => action.required)
-  assert.deepEqual(Array.from(required, action => action.id), ['new-person', 'copy-last', 'copy-selected', 'edit-person', 'delete-person', 'demo-save', 'reset-sample'])
+  assert.deepEqual(Array.from(required, action => action.id), ['new-person', 'edit-person', 'delete-person', 'demo-save', 'reset-sample'])
   const storage = storageDouble()
   let draft = designer.emptyDesignerDraft(formId)
   draft.actions = Object.fromEntries(required.map(action => [action.id, { visible: false }]))

@@ -1,4 +1,4 @@
-import {useDefinitionRowSelection,deleteSelectedDefinitionRows} from './components/base-form/useDefinitionRowSelection'
+import {deleteSelectedDefinitionRows} from './components/base-form/useDefinitionRowSelection'
 import {BaseFormGridBoundary, type GridNavigationRequest} from './components/base-form/BaseFormGridBoundary'
 import type {GridToolbarSettings} from './components/base-form/gridToolbarLayout'
 import {FormDocumentHeader} from './components/base-form/FormDocumentHeader'
@@ -10,19 +10,17 @@ import { PersonTitleControl, type PersonTitleOption } from './components/base-fo
 import { functionKeyFromEvent } from './components/base-form/functionKeys'
 import { Field, Shortcut } from './DefinitionControls'
 import { defaultFormTheme } from './components/base-form/formTheme'
-import { ExcelGridColumnHeader, ExcelGridFilterScope } from './components/base-form/ExcelGridColumnHeader'
-import { applyGridFiltersAndSort, gridDistinctValues, type ExcelGridColumn, type GridFilterState, type GridPage, type GridQuery, type GridSortState, type GridValue } from './components/base-form/excelGrid'
+import type { ExcelGridColumn, GridPage, GridQuery } from './components/base-form/excelGrid'
 import {SystemLookup} from './components/base-form/SystemLookup'
 import {ownsFormShortcut} from './formInteraction'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { ApiError, api, apiRequest, currentUserKey, hasPermission, isConcurrencyConflict, withRowVersion } from './api'
 import type { Language } from './i18n'
 import { suggestSerial } from './sequences'
 import './personsToolbar.css'
 
 const personsAppearance = { colors: true, typography: true, formSize: true, tablePresentation: true }
-const personsGridOptions = { clearColumnFilters: true, preserveSelectionOnRefresh: true, protectExportSnapshot: true, bulkSelectionOnly: true, intrinsicToolbarHeight: true }
+const personsGridOptions = { allowColumnReordering: true, clearColumnFilters: true, preserveSelectionOnRefresh: true, protectExportSnapshot: true, bulkSelectionOnly: true, intrinsicToolbarHeight: true }
 // Use the approved Yarn title/counter typography with the shared intrinsic layout.
 const personsGridToolbar: GridToolbarSettings = {title: {fontSize: 11, bold: true}, counter: {fontSize: 12, bold: false}}
 
@@ -37,7 +35,7 @@ export type Person = {
   id: string, personCode: string, accountingCode?: string, personType: 'Individual' | 'Company', firstName?: string,
   lastName?: string, companyName?: string, directorName?: string, displayName: string, jobId?: string, job?: Parameter, titleId?: string,
   title?: Parameter, nationalityId?: string, nationality?: Parameter, preferredLanguage: 'fa' | 'en' | 'zh', creditLimitIRR: number,
-  phone?: string, phoneNumbers?: string[], mobile?: string, mobileNumbers?: string[], address?: string, addresses?: string[], notes?: string, isActive: boolean, isContractPartner?: boolean
+  phone?: string, phoneNumbers?: string[], mobile?: string, mobileNumbers?: string[], address?: string, addresses?: string[], notes?: string, isActive: boolean, isContractPartner?: boolean, isShareholder?: boolean
 }
 type Mode = 'view' | 'new' | 'edit'
 type PersonDraft = Omit<Person, 'rowVersion' | 'id' | 'displayName' | 'job' | 'title' | 'nationality'>
@@ -122,7 +120,8 @@ const demoPersons: Person[] = [
   { id: 'p3', personCode: 'SUP-CN-01', personType: 'Company', lastName: 'Xinsili Textile', displayName: 'Xinsili Textile', jobId: 'j3', job: demoParameters[2], titleId: 't2', title: demoParameters[11], nationalityId: 'n2', nationality: demoParameters[13], preferredLanguage: 'en', creditLimitIRR: 0, isActive: true }
 ]
 
-type ContractCreation = { personId?: string, onSaved: (person: Person) => void, onCancel: () => void }
+type ContractCreation = { personId?: string, onSaved: (person: Person) => void, onCancel: () => void,
+  shareholder?: { seed: Partial<PersonDraft>, investorId?: string, personId?: string, reuseContractPartner?: boolean, onApply: (draft: PersonDraft) => void } }
 export default function PersonsPage({ language, demoMode = false, contractCreation, lookupCreation, authenticatedUserId, active = true }: { language: Language, demoMode?: boolean, contractCreation?: ContractCreation, lookupCreation?: Omit<ContractCreation, 'personId'>, authenticatedUserId?: string, active?: boolean }) {
   const fa = language === 'fa'
   const standalone = !contractCreation && !lookupCreation
@@ -150,17 +149,6 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   const [topHeight, setTopHeight] = useState(() => Number(localStorage.getItem(splitKey)) || defaultFormTheme.editorHeight)
   const [columns, setColumns] = useState<ColumnState[]>(() => loadColumns(columnKey, legacyColumnKey))
   const columnOwner = useRef(columnKey)
-  const [columnMenuOpen, setColumnMenuOpen] = useState(false)
-  const [columnMenuPosition, setColumnMenuPosition] = useState<React.CSSProperties>({})
-  const columnPicker = useRef<HTMLDetailsElement>(null)
-  const columnMenu = useRef<HTMLDivElement>(null)
-  const draggedColumn = useRef<ColumnKey | null>(null)
-  const [columnDrop, setColumnDrop] = useState<{ key: ColumnKey, before: boolean } | null>(null)
-  const [filters, setFilters] = useState<GridFilterState>({})
-  const [sort, setSort] = useState<GridSortState>([])
-  const [gridPage, setGridPage] = useState(1)
-  const [personTotal, setPersonTotal] = useState(0)
-  const [gridLoading, setGridLoading] = useState(false)
   const [shortcuts, setShortcuts] = useState<ShortcutMap>(() => {
     try { return { ...defaultShortcuts, ...JSON.parse(localStorage.getItem(shortcutKey) ?? '{}') } }
     catch { return defaultShortcuts }
@@ -174,40 +162,30 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   const contractStarted = useRef(false)
   const modeRef = useRef(mode)
   modeRef.current = mode
-  const skipGridRefresh = useRef(true)
-  const gridQueryRef = useRef<GridQuery>({ page: 1, pageSize: 100, search: '', filters: {}, sort: [], language: fa ? 'fa' : 'en' })
   const selectedIdRef = useRef(selectedId)
   selectedIdRef.current = selectedId
-  gridQueryRef.current = { page: gridPage, pageSize: 100, search: '', filters, sort, language: fa ? 'fa' : 'en' }
 
   const selected = selectedGridPerson?.id === selectedId ? selectedGridPerson : persons.find(x => x.id === selectedId)
-  const {validateFields}=useFieldValidation(formRef,{enabled:mode!=='view',entity:'persons',demo:demoMode,context:{currentId:mode==='edit'?selectedId:null,personType:draft.personType,titleId:draft.titleId||null,firstName:draft.firstName,lastName:draft.lastName},rules:{personCode:{required:true,maxLength:30,remote:true},lastName:{required:true,maxLength:200,remote:true},firstName:{maxLength:200,remote:true},titleId:{required:true},directorName:{maxLength:200},creditLimitIRR:{min:0}}})
+  const shareholder = contractCreation?.shareholder
+  const {validateFields}=useFieldValidation(formRef,{enabled:mode!=='view',entity:shareholder?'investors':'persons',demo:demoMode,context:{currentId:shareholder?.investorId??(mode==='edit'?selectedId:null),personType:draft.personType,titleId:draft.titleId||null,firstName:draft.firstName,lastName:draft.lastName,reuseContractPartner:shareholder?.reuseContractPartner},rules:{personCode:{required:true,maxLength:30,remote:true},lastName:{required:true,maxLength:200,remote:!shareholder},firstName:{maxLength:200,remote:!shareholder},titleId:{required:true},directorName:{maxLength:200},creditLimitIRR:{min:0}}})
   const dirty = mode !== 'view' && JSON.stringify(draft) !== original.current
   const jobs = parameters.filter(x => x.parameterType === 'Job' && x.code !== 'PARTNER')
   const titles = parameters.filter(x => x.parameterType === 'Title').sort((a, b) => (titleOrder.includes(a.code) ? titleOrder.indexOf(a.code) : 99) - (titleOrder.includes(b.code) ? titleOrder.indexOf(b.code) : 99))
   const nationalities = parameters.filter(x => x.parameterType === 'Nationality')
   const dialingCode = nationalities.find(x => x.id === draft.nationalityId)?.code === 'CN' ? '+86' : nationalities.find(x => x.id === draft.nationalityId)?.code === 'IR' ? '+98' : ''
-  const visibleColumns = columns.filter(x => x.visible)
   const columnValue = useCallback((person: Person, key: ColumnKey): string => {
-    if (key === 'job') return fa ? person.job?.nameFa ?? '' : person.job?.nameEn ?? ''
+    if (key === 'job') return person.isShareholder ? (fa ? 'سهام‌دار' : 'Shareholder') : fa ? person.job?.nameFa ?? '' : person.job?.nameEn ?? ''
     if (key === 'nationality') return fa ? person.nationality?.nameFa ?? '' : person.nationality?.nameEn ?? ''
     if (key === 'isActive') return person.isActive ? (fa ? 'فعال' : 'Active') : (fa ? 'غیرفعال' : 'Inactive')
     return String(person[key] ?? '')
   }, [fa])
-  const gridColumns = useMemo<ExcelGridColumn<Person>[]>(() => (standalone ? defaultColumns : columns).map(column => ({
+  const gridColumns = useMemo<ExcelGridColumn<Person>[]>(() => defaultColumns.map(column => ({
     id: column.key, label: ({ personCode: fa ? 'کد' : 'Code', displayName: fa ? 'نام / عنوان' : 'Name', job: fa ? 'شغل' : 'Job', nationality: fa ? 'ملیت' : 'Nationality', mobile: fa ? 'موبایل' : 'Mobile', phone: fa ? 'تلفن' : 'Phone', isActive: fa ? 'وضعیت' : 'Status' })[column.key],
     width: column.width, type: column.key === 'isActive' ? 'boolean' : 'text',
     value: person => column.key === 'isActive' ? person.isActive : columnValue(person, column.key),
     effectiveCellColor: column.key === 'isActive' ? (person: Person) => person.isActive ? '#e4f2ec' : '#eeeeee' : undefined,
     colorAwareSort: column.key === 'isActive'
-  })), [columns, fa, columnValue, standalone])
-  const filtered = useMemo(() => demoMode ? applyGridFiltersAndSort(persons, gridColumns, filters, sort, language === 'fa' ? 'fa' : 'en') : persons, [demoMode, persons, gridColumns, filters, sort, language])
-  const selectedIndex = Math.max(0, filtered.findIndex(x => x.id === selectedId))
-  const gridTotal = demoMode ? filtered.length : personTotal
-  const gridPageCount = Math.max(1, Math.ceil(gridTotal / 100))
-  const gridStart = demoMode ? (filtered.length ? 1 : 0) : gridTotal ? (gridPage - 1) * 100 + 1 : 0
-  const gridEnd = demoMode ? filtered.length : Math.min(gridTotal, gridPage * 100)
-
+  })), [fa, columnValue])
   const queryPersons = useCallback((query: GridQuery, signal?: AbortSignal) =>
     apiRequest<GridPage<Person>>('/api/master-data/persons/grid', { method: 'POST', body: JSON.stringify(query), signal }), [])
   const selectGridPerson = useCallback((person: Person | null) => {
@@ -220,26 +198,6 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
       original.current = JSON.stringify(empty)
     }
   }, [])
-  const loadGrid = useCallback(async (query = gridQueryRef.current) => {
-    if (demoMode) { setPersonTotal(demoPersons.length); return { items: demoPersons, total: demoPersons.length, page: 1, pageSize: 100 } }
-    const result = await queryPersons(query)
-    setPersons(result.items); setPersonTotal(result.total)
-    if (!standalone && result.items.length && !result.items.some(person => person.id === selectedIdRef.current)) {
-      const next = result.items[0]
-      setSelectedId(next.id)
-      if (modeRef.current === 'view') { const value = copyDraft(next); setDraft(value); original.current = JSON.stringify(value) }
-    }
-    return result
-  }, [demoMode, queryPersons, standalone])
-  const loadGridFilterValues = useCallback(async (column: string, search: string): Promise<{ values: GridValue[], colors?: (string | null)[] }> => {
-    if (demoMode) {
-      const definition = gridColumns.find(item => item.id === column)
-      return { values: definition ? gridDistinctValues(persons, definition) : [] }
-    }
-    const result = await apiRequest<GridPage<Person>>('/api/master-data/persons/grid', { method: 'POST', body: JSON.stringify({ ...gridQueryRef.current, optionsColumn: column, optionsSearch: search }) })
-    return { values: result.filterValues ?? [], colors: result.colorValues }
-  }, [demoMode, gridColumns, persons])
-
   const load = useCallback(async (preferId?: string) => {
     setLoading(true); setError('')
     try {
@@ -250,33 +208,22 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
         return
       }
       const [people, refs] = await Promise.all([
-        loadGrid({ ...gridQueryRef.current, page: 1 }),
+        queryPersons({ page: 1, pageSize: 100, search: '', filters: {}, sort: [], language }),
         api<Parameter[]>('/api/master-data/parameters')
       ])
-      setGridPage(1); setParameters(refs)
+      setPersons(people.items); setParameters(refs)
       const latest=preferId||!standalone?undefined:await api<Person>('/api/master-data/persons/latest').catch(()=>undefined)
       if(modeRef.current!=='view')return
       const next = people.items.find(x => x.id === preferId) ?? (preferId ? await api<Person>(`/api/master-data/persons/${preferId}`).catch(() => undefined) : undefined) ?? latest ?? people.items[0]
       setSelectedId(next?.id ?? '')
-      if (standalone) {
-        setSelectedGridPerson(next ?? null)
-        if (preferId || selectedIdRef.current) setGridRevision(value => value + 1)
-      }
+      setSelectedGridPerson(next ?? null)
+      if (preferId || selectedIdRef.current) setGridRevision(value => value + 1)
       if (next) { const value = copyDraft(next); setDraft(value); original.current = JSON.stringify(value) }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     finally { setLoading(false) }
-  }, [demoMode, loadGrid, standalone])
+  }, [demoMode, queryPersons, standalone, language])
 
   useEffect(() => { void load() }, [load])
-  useEffect(() => {
-    if (skipGridRefresh.current) { skipGridRefresh.current = false; return }
-    if (demoMode || standalone) return
-    const timer = window.setTimeout(() => {
-      setGridLoading(true)
-      void loadGrid().catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setGridLoading(false))
-    }, 120)
-    return () => window.clearTimeout(timer)
-  }, [filters, sort, gridPage, fa, demoMode, loadGrid, standalone])
   useEffect(() => {
     if (mode !== 'view' || !selected) return
     const value = copyDraft(selected); setDraft(value); original.current = JSON.stringify(value)
@@ -287,47 +234,10 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [dirty])
   useEffect(() => {
-    if (columnOwner.current !== columnKey) {
-      columnOwner.current = columnKey
-      setColumns(loadColumns(columnKey, legacyColumnKey)); setColumnMenuOpen(false)
-      return
-    }
-    if (!standalone) localStorage.setItem(columnKey, JSON.stringify(columns))
-  }, [columnKey, legacyColumnKey, columns, standalone])
-  useEffect(() => {
-    if (!columnMenuOpen) return
-    const position = () => {
-      const anchor = columnPicker.current?.querySelector('summary')?.getBoundingClientRect()
-      if (!anchor) return
-      const width = Math.min(210, window.innerWidth - 16)
-      const height = Math.min(columnMenu.current?.scrollHeight ?? 260, window.innerHeight - 16)
-      const below = Math.max(0, window.innerHeight - anchor.bottom - 12)
-      const above = Math.max(0, anchor.top - 12)
-      const opensBelow = below >= height || below >= above
-      const maxHeight = opensBelow ? below : above
-      const top = opensBelow ? anchor.bottom + 4 : anchor.top - Math.min(height, maxHeight) - 4
-      setColumnMenuPosition({ left: Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8)), top: Math.max(8, top), width, maxHeight })
-    }
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !columnPicker.current?.contains(event.target) && !columnMenu.current?.contains(event.target)) setColumnMenuOpen(false)
-    }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || frameRef.current?.closest('[aria-hidden="true"]')) return
-      event.preventDefault(); event.stopImmediatePropagation(); setColumnMenuOpen(false)
-      columnPicker.current?.querySelector<HTMLElement>('summary')?.focus()
-    }
-    position()
-    document.addEventListener('pointerdown', outside, true)
-    window.addEventListener('keydown', escape, true)
-    window.addEventListener('resize', position)
-    window.addEventListener('scroll', position, true)
-    return () => {
-      document.removeEventListener('pointerdown', outside, true)
-      window.removeEventListener('keydown', escape, true)
-      window.removeEventListener('resize', position)
-      window.removeEventListener('scroll', position, true)
-    }
-  }, [columnMenuOpen])
+    if (columnOwner.current === columnKey) return
+    columnOwner.current = columnKey
+    setColumns(loadColumns(columnKey, legacyColumnKey))
+  }, [columnKey, legacyColumnKey])
   useEffect(() => { localStorage.setItem(shortcutKey, JSON.stringify(shortcuts)) }, [shortcutKey, shortcuts])
   useEffect(() => {
     if (mode === 'view') return
@@ -344,7 +254,9 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     if (key === 'lastName' && !String(value ?? '').trim()) return fa ? 'نام خانوادگی، نام شرکت یا نام اداره الزامی است.' : 'Family, company or department name is required.'
     if (key === 'firstName' || key === 'lastName') {
       const department = titles.find(x => x.id === draft.titleId)?.code === 'OFFICE'
-      const duplicate = persons.some(person => (mode !== 'edit' || person.id !== selectedId)
+      const duplicate = persons.some(person => person.id !== shareholder?.personId
+        && !(shareholder?.reuseContractPartner && person.isContractPartner && person.personCode === draft.personCode.trim().toUpperCase())
+        && (mode !== 'edit' || person.id !== selectedId)
         && person.personType === draft.personType
         && normalizeName(person.lastName ?? person.companyName) === normalizeName(draft.lastName)
         && (draft.personType === 'Individual'
@@ -354,7 +266,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     }
     if (key === 'creditLimitIRR' && Number(value) < 0) return fa ? 'مبلغ اعتبار نمی‌تواند منفی باشد.' : 'Credit limit cannot be negative.'
     return ''
-  }, [draft, fa, titles, persons, mode, selectedId])
+  }, [draft, fa, titles, persons, mode, selectedId, shareholder?.personId, shareholder?.reuseContractPartner])
 
   const validateAndShow = useCallback((key: keyof PersonDraft) => {
     const validationError = validateField(key)
@@ -384,6 +296,12 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   useEffect(() => {
     if ((contractCreation||lookupCreation) && !loading && !contractStarted.current && parameters.length) {
       contractStarted.current = true
+      if (contractCreation?.shareholder) {
+        const value = { ...emptyDraft(), ...contractCreation.shareholder.seed }
+        value.titleId = parameters.find(x => x.parameterType === 'Title' && x.code === (value.personType === 'Company' ? 'COMPANY' : 'MR'))?.id ?? ''
+        setSelectedId(''); setDraft(value); original.current = JSON.stringify(value); setMode('new'); setFieldErrors({})
+        return
+      }
       const person = persons.find(x => x.id === contractCreation?.personId)
       if (contractCreation?.personId && person) {
         const value = copyDraft(person)
@@ -394,7 +312,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     }
   }, [contractCreation, lookupCreation, loading, parameters, beginNew, persons, fa])
   const beginEdit = useCallback(() => {
-    if (!selected || selected.isContractPartner && !contractCreation) return
+    if (!selected || (selected.isContractPartner || selected.isShareholder) && !contractCreation) return
     const value = copyDraft(selected)
     if (!value.titleId) value.titleId = parameters.find(x => x.parameterType === 'Title' && x.code === (value.personType === 'Company' ? 'COMPANY' : 'MR'))?.id ?? ''
     setDraft(value); original.current = JSON.stringify(value); setMode('edit'); setError(''); setMessage(''); setFieldErrors({})
@@ -409,6 +327,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     if (!await validateFields()) return
     setError(''); setMessage('')
     if (!validateAll()) return
+    if (contractCreation?.shareholder) { contractCreation.shareholder.onApply(draft); return }
     try {
       const saved = mode === 'new'
         ? await apiRequest<Person>(contractCreation ? '/api/master-data/contract-persons' : '/api/master-data/persons', { method: 'POST', body: JSON.stringify(personPayload(draft)) })
@@ -419,7 +338,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   }, [selected?.rowVersion, mode, draft, fa, selectedId, load, validateAll, contractCreation,lookupCreation])
   const remove = useCallback(async () => {
     if(deleteSelectedDefinitionRows(frameRef.current))return;
-    if (!selected || mode !== 'view' || selected.isContractPartner && !contractCreation) return
+    if (!selected || mode !== 'view' || (selected.isContractPartner || selected.isShareholder) && !contractCreation) return
     if (!window.confirm(fa ? `شخص «${selected.displayName}» حذف شود؟` : `Delete “${selected.displayName}”?`)) return
     try {
       await apiRequest<void>(withRowVersion(`/api/master-data/persons/${selected.id}`, selected.rowVersion), { method: 'DELETE' })
@@ -440,22 +359,10 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
       await load()
     } finally { bulkDeletePending.current = false }
   }, [load])
-  const bulk=useDefinitionRowSelection<Person>({enabled:!standalone&&!demoMode&&!contractCreation&&mode==='view'&&hasPermission('persons.delete'),scope:JSON.stringify({filters,sort,language}),
-    onDelete:bulkDelete,
-    range:async(start,end,signal)=>{const result:Person[]=[];for(let index=start;index<=end;){const page=Math.floor(index/100)+1;const data=await apiRequest<GridPage<Person>>('/api/master-data/persons/grid',{method:'POST',body:JSON.stringify({...gridQueryRef.current,page}),signal});for(;index<=end&&Math.floor(index/100)+1===page;index++){const row=data.items[index%100];if(!row)throw Error('بازه انتخاب تغییر کرده است؛ دوباره انتخاب کنید.');result.push(row)}}return result}
-  })
   const move = useCallback((where: 'up' | 'down' | 'pageUp' | 'pageDown' | 'home' | 'end') => {
-    if (standalone) {
-      const command = {up:'up',down:'down',pageUp:'previous',pageDown:'next',home:'first',end:'last'} as const
-      setNavigationRequest(current => ({sequence:(current?.sequence ?? 0)+1,command:command[where],pageStep:10}))
-      return
-    }
-    if (!filtered.length) return
-    const delta = where === 'up' ? -1 : where === 'down' ? 1 : where === 'pageUp' ? -10 : where === 'pageDown' ? 10 : 0
-    const index = where === 'home' ? 0 : where === 'end' ? filtered.length - 1 : Math.max(0, Math.min(filtered.length - 1, selectedIndex + delta))
-    setSelectedId(filtered[index].id)
-    document.querySelector(`[data-person-id="${filtered[index].id}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [filtered, selectedIndex, standalone])
+    const command = {up:'up',down:'down',pageUp:'previous',pageDown:'next',home:'first',end:'last'} as const
+    setNavigationRequest(current => ({sequence:(current?.sequence ?? 0)+1,command:command[where],pageStep:10}))
+  }, [])
 
   useEffect(() => {
     if (!active || brandCreation) setShortcutsOpen(false)
@@ -559,51 +466,6 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     if (mode !== 'view' && field) validateAndShow(field)
   }
 
-  function columnDragOver(event: React.DragEvent<HTMLTableCellElement>, key: ColumnKey) {
-    if (!draggedColumn.current) return
-    event.preventDefault(); event.dataTransfer.dropEffect = 'move'
-    const rect = event.currentTarget.getBoundingClientRect()
-    const before = getComputedStyle(event.currentTarget).direction === 'rtl' ? event.clientX > rect.left + rect.width / 2 : event.clientX < rect.left + rect.width / 2
-    setColumnDrop(current => current?.key === key && current.before === before ? current : { key, before })
-  }
-
-  function dropColumn(event: React.DragEvent<HTMLTableCellElement>, key: ColumnKey) {
-    const source = draggedColumn.current
-    if (!source) return
-    event.preventDefault()
-    const rect = event.currentTarget.getBoundingClientRect()
-    const before = getComputedStyle(event.currentTarget).direction === 'rtl' ? event.clientX > rect.left + rect.width / 2 : event.clientX < rect.left + rect.width / 2
-    if (source !== key) setColumns(current => {
-      const moving = current.find(column => column.key === source)!
-      const next = current.filter(column => column.key !== source)
-      const index = next.findIndex(column => column.key === key)
-      next.splice(index + (before ? 0 : 1), 0, moving)
-      return next
-    })
-    draggedColumn.current = null; setColumnDrop(null)
-  }
-
-  function resizeColumn(event: React.PointerEvent, key: ColumnKey) {
-    event.stopPropagation()
-    const startX = event.clientX
-    const startWidth = columns.find(x => x.key === key)?.width ?? 120
-    const direction = document.documentElement.dir === 'rtl' ? -1 : 1
-    const moveResize = (e: PointerEvent) => setColumns(current => current.map(column => column.key === key ? { ...column, width: Math.max(80, startWidth + (e.clientX - startX) * direction) } : column))
-    const stopResize = () => { window.removeEventListener('pointermove', moveResize); window.removeEventListener('pointerup', stopResize) }
-    window.addEventListener('pointermove', moveResize); window.addEventListener('pointerup', stopResize)
-  }
-
-  function toggleColumn(key: ColumnKey) {
-    setColumns(current => current.map(column => column.key === key ? { ...column, visible: !column.visible } : column))
-    setFilters(current => { const next = { ...current }; delete next[key]; return next })
-    setGridPage(1)
-  }
-
-  function applyFilter(key: ColumnKey, filter?: GridFilterState[string]) {
-    setFilters(current => { const next = { ...current }; if (filter) next[key] = filter; else delete next[key]; return next })
-    setGridPage(1)
-  }
-
   const disabled = mode === 'view'
   const organization = draft.personType === 'Company'
   const selectedTitle = titles.find(x => x.id === draft.titleId)
@@ -612,15 +474,10 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     if (fieldErrors[key]) setFieldErrors(current => ({ ...current, [key]: '' }))
   }
   const parameterLabel = (x?: Parameter) => x ? (fa ? x.nameFa : x.nameEn) : '—'
-  const columnLabel = (key: ColumnKey) => ({
-    personCode: fa ? 'کد' : 'Code', displayName: fa ? 'نام / عنوان' : 'Name', job: fa ? 'شغل' : 'Job',
-    nationality: fa ? 'ملیت' : 'Nationality', mobile: fa ? 'موبایل' : 'Mobile',
-    phone: fa ? 'تلفن' : 'Phone', isActive: fa ? 'وضعیت' : 'Status'
-  })[key]
   const cell = (person: Person, key: ColumnKey) => {
     if (key === 'personCode') return <span className="mono">{person.personCode}</span>
     if (key === 'displayName') return person.displayName
-    if (key === 'job') return parameterLabel(person.job)
+    if (key === 'job') return person.isShareholder ? (fa ? 'سهام‌دار' : 'Shareholder') : parameterLabel(person.job)
     if (key === 'nationality') return parameterLabel(person.nationality)
     if (key === 'mobile') return <span className="mono">{person.mobile || '—'}</span>
     if (key === 'phone') return <span className="mono person-grid-phone" dir="ltr">{person.phone ? formatInternationalNumber(person.phone) : '—'}</span>
@@ -656,9 +513,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   }
 
   const gridTitle = fa ? 'فهرست اشخاص' : 'People'
-  const columnsLabel = fa ? 'ستون‌ها' : 'Columns'
   const shortcutLabel = fa ? 'میان‌برهای صفحه‌کلید' : 'Keyboard shortcuts'
-  const resetFilters = () => { setFilters({}); setGridPage(1) }
   const place = (id: string) => standalone ? personsFieldPlacement(id, organization) : undefined
   const detailsTitle = fa ? 'اطلاعات کامل شخص' : 'Person details'
   const formModeLabel = mode === 'new' ? (fa ? 'تعریف شخص جدید' : 'New person') : mode === 'edit' ? (fa ? 'اصلاح اطلاعات' : 'Edit person') : (fa ? 'حالت مشاهده' : 'View mode')
@@ -682,24 +537,24 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
         : <div className="person-section-head"><div><h2>{detailsTitle}</h2><p>{formModeLabel}</p></div>{renderHeaderActions()}</div>}
       {settings?.tools}
       {error && <div className="form-message error-message">{error}</div>}{message && <div className="form-message success-message">{message}</div>}
-      <div className={`person-form-grid ${mode !== 'view' ? 'editing' : ''}`} ref={formRef} style={standalone ? { '--persons-editor-tracks': personsEditorTrackSizing } as React.CSSProperties : undefined} onKeyDown={formKeyDown} onBlur={formBlur}>
+      <div className={`person-form-grid ${mode !== 'view' ? 'editing' : ''}`} data-record-mode={mode === 'view' ? 'browse' : 'entry'} ref={formRef} style={standalone ? { '--persons-editor-tracks': personsEditorTrackSizing } as React.CSSProperties : undefined} onKeyDown={formKeyDown} onBlur={formBlur}>
         <Field className="person-code-field" style={place('personCode')} label={fa ? 'کد شخص *' : 'Person code *'} error={fieldErrors.personCode}><input data-field="personCode" aria-invalid={Boolean(fieldErrors.personCode)} autoFocus={mode === 'new'} disabled={disabled || selected?.isContractPartner} maxLength={30} value={draft.personCode} onChange={e => set('personCode', e.target.value)} /></Field>
         <Field className="person-title-field" style={place('titleId')} label={fa ? 'عنوان *' : 'Title *'} error={fieldErrors.titleId}><PersonTitleControl label={fa?'عنوان':'Title'} defaultValue={titleDefaultId||draft.titleId} onSetDefault={id=>{localStorage.setItem(titleDefaultKey,id);setTitleDefaultId(id)}} onCommit={commitPersonTitleList} canEdit={option=>hasPermission('persons.edit')&&titleCanChange(option.id)} canRemove={option=>hasPermission('persons.delete')&&titleCanChange(option.id)} value={draft.titleId ?? ''} options={titles.map(title => ({ id: title.id, nameFa: title.nameFa, nameEn: title.nameEn, code: title.code, personType: titlePersonType(title) ?? 'Company' }))} disabled={disabled} required invalid={Boolean(fieldErrors.titleId)} canCreate={hasPermission('persons.create')} fa={fa} language={language} onChange={changeTitle} onCreate={createPersonTitle} /></Field>
         {!organization && <Field className="person-first-name-field" style={place('firstName')} compact label={fa ? 'نام' : 'First name'}><input data-field="firstName" disabled={disabled} value={draft.firstName} onChange={e => set('firstName', e.target.value)} /></Field>}
         <Field style={place('lastName')} className={organization ? 'person-organization-field' : 'person-family-name-field'} label={organization ? (fa ? `نام ${selectedTitle?.nameFa ?? 'شرکت'} *` : `${selectedTitle?.nameEn ?? 'Organization'} name *`) : (fa ? 'نام خانوادگی *' : 'Family name *')} wide={organization} compact={!organization} error={fieldErrors.lastName}><input data-field="lastName" required aria-invalid={Boolean(fieldErrors.lastName)} disabled={disabled} value={draft.lastName} onChange={e => set('lastName', e.target.value)} /></Field>
-        {organization && <Field className="person-director-field" style={place('directorName')} label={fa ? `نام مدیر ${selectedTitle?.nameFa ?? 'شرکت'}` : `${selectedTitle?.nameEn ?? 'Organization'} director`}><input data-field="directorName" disabled={disabled} maxLength={200} value={draft.directorName} onChange={e => set('directorName', e.target.value)} /></Field>}
+        {!shareholder && organization && <Field className="person-director-field" style={place('directorName')} label={fa ? `نام مدیر ${selectedTitle?.nameFa ?? 'شرکت'}` : `${selectedTitle?.nameEn ?? 'Organization'} director`}><input data-field="directorName" disabled={disabled} maxLength={200} value={draft.directorName} onChange={e => set('directorName', e.target.value)} /></Field>}
         {!contractCreation && <Field className="person-job-field" style={place('jobId')} compact label={fa ? 'نقش یا شغل' : 'Job'}><select data-field="jobId" disabled={disabled} value={draft.jobId} onChange={e => set('jobId', e.target.value)}><option value="">—</option>{parameters.find(x => x.id === draft.jobId)?.code === 'PARTNER' && <option value={draft.jobId} disabled>{parameterLabel(parameters.find(x => x.id === draft.jobId))}</option>}{jobs.map(x => <option key={x.id} value={x.id}>{parameterLabel(x)}</option>)}</select></Field>}
-        <Field className="person-nationality-field" style={place('nationalityId')} compact label={fa ? 'ملیت' : 'Nationality'}><select data-field="nationalityId" disabled={disabled} value={draft.nationalityId} onChange={e => set('nationalityId', e.target.value)}><option value="">—</option>{nationalities.map(x => <option key={x.id} value={x.id}>{parameterLabel(x)}</option>)}</select></Field>
+        {!shareholder && <Field className="person-nationality-field" style={place('nationalityId')} compact label={fa ? 'ملیت' : 'Nationality'}><select data-field="nationalityId" disabled={disabled} value={draft.nationalityId} onChange={e => set('nationalityId', e.target.value)}><option value="">—</option>{nationalities.map(x => <option key={x.id} value={x.id}>{parameterLabel(x)}</option>)}</select></Field>}
         <Field className="person-phone-field" style={place('phone')} label={fa ? 'تلفن' : 'Phone'}><NumberControl field="phone" label={fa ? 'تلفن' : 'Phone'} primary={draft.phone ?? ''} numbers={draft.phoneNumbers ?? []} disabled={disabled} fa={fa} suggestedCode={dialingCode} onChange={(phone, phoneNumbers) => setDraft(current => ({ ...current, phone, phoneNumbers }))} /></Field>
         <Field className="person-mobile-field" style={place('mobile')} label={fa ? 'موبایل' : 'Mobile'}><NumberControl field="mobile" label={fa ? 'موبایل' : 'Mobile'} primary={draft.mobile ?? ''} numbers={draft.mobileNumbers ?? []} disabled={disabled} fa={fa} suggestedCode={dialingCode} onChange={(mobile, mobileNumbers) => setDraft(current => ({ ...current, mobile, mobileNumbers }))} /></Field>
         <Field label={fa ? 'آدرس' : 'Address'} wide className="person-address-field" style={place('address')}><NumberControl field="address" label={fa ? 'آدرس' : 'Address'} primary={draft.address ?? ''} numbers={draft.addresses ?? []} disabled={disabled} fa={fa} onChange={(address, addresses) => setDraft(current => ({ ...current, address, addresses }))} multiline /></Field>
-        <div className="person-notes-active" style={place('notes-active-group')}><Field label={fa ? 'توضیحات' : 'Notes'} className="person-notes-field"><input data-field="notes" disabled={disabled} value={draft.notes} onChange={e => set('notes', e.target.value)} /></Field><label className="active-check"><input data-field="isActive" type="checkbox" disabled={disabled} checked={draft.isActive} onChange={e => set('isActive', e.target.checked)} />{fa ? 'فعال' : 'Active'}</label></div>
-        <Field label={fa ? 'کد و نام برند' : 'Brand code and name'} className="person-brands-field" style={place('brandIds')}><SystemLookup field="defaultBrandId" label={fa?'کد و نام برند':'Brand code and name'} value={draft.defaultBrandId??''} language={language} disabled={disabled} settings={{sourceId:'brands',returnMode:'saveAndSelect'}} ownerId={mode==='new'?'':selectedId} listSettings={{allowEmpty:true,searchEnabled:true,addPlacement:'popup'}} onCreationChange={setBrandCreation} onChange={id=>setDraft(current=>({...current,brandIds:id?[...new Set([...(current.brandIds??[]),id])]:[],defaultBrandId:id||null}))} onSelected={()=>formRef.current?.querySelector<HTMLElement>('[data-field="nationalityId"]')?.focus({preventScroll:true})}/></Field>
+        {!shareholder && <div className="person-notes-active" style={place('notes-active-group')}><Field label={fa ? 'توضیحات' : 'Notes'} className="person-notes-field"><input data-field="notes" disabled={disabled} value={draft.notes} onChange={e => set('notes', e.target.value)} /></Field><label className="active-check"><input data-field="isActive" type="checkbox" disabled={disabled} checked={draft.isActive} onChange={e => set('isActive', e.target.checked)} />{fa ? 'فعال' : 'Active'}</label></div>}
+        {!shareholder && <Field label={fa ? 'کد و نام برند' : 'Brand code and name'} className="person-brands-field" style={place('brandIds')}><SystemLookup field="defaultBrandId" label={fa?'کد و نام برند':'Brand code and name'} value={draft.defaultBrandId??''} language={language} disabled={disabled} settings={{sourceId:'brands',returnMode:'saveAndSelect'}} ownerId={mode==='new'?'':selectedId} listSettings={{allowEmpty:true,searchEnabled:true,addPlacement:'popup'}} onCreationChange={setBrandCreation} onChange={id=>setDraft(current=>({...current,brandIds:id?[...new Set([...(current.brandIds??[]),id])]:[],defaultBrandId:id||null}))} onSelected={()=>formRef.current?.querySelector<HTMLElement>('[data-field="nationalityId"]')?.focus({preventScroll:true})}/></Field>}
       </div>
     </section>
     <div className="split-handle" onPointerDown={resizeStart}><span /></div>
     <section className="person-grid-panel panel">
-      {standalone ? <div className="form-laboratory-page persons-shared-grid"><div className="laboratory-grid">
+      <div className="form-laboratory-page persons-shared-grid"><div className="laboratory-grid">
         <BaseFormGridBoundary
           gridId="persons" title={gridTitle} language={language} rows={persons} columns={gridColumns}
           toolbarSettings={personsGridToolbar}
@@ -707,32 +562,16 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
           remoteQueryScope={gridRevision} autoSelectFirstRow readOnly={mode !== 'view'}
           selectedRowId={selectedId || null} navigationRequest={navigationRequest}
           onRowSelectionChange={selectGridPerson} onRowDoubleClick={beginEdit}
-          onBulkDelete={!demoMode && hasPermission('persons.delete') ? bulkDelete : undefined}
+          onBulkDelete={!contractCreation && !demoMode && hasPermission('persons.delete') ? bulkDelete : undefined}
           renderCell={(person, columnId) => cell(person, columnId as ColumnKey)}
           operational={{...personsGridOptions, initialColumnPreferences:columns.map(({key,width,visible})=>({id:key,width,visible}))}}
         />
-      </div></div> : <>
-      <div className="grid-toolbar">
-        <div><h2>{gridTitle}</h2><span>{fa ? `${gridStart} تا ${gridEnd} از ${gridTotal} رکورد` : `${gridStart}–${gridEnd} of ${gridTotal} records`}</span></div>
-        <div className="persons-grid-pager"><button type="button" disabled={gridPage <= 1 || gridLoading} onClick={() => setGridPage(page => page - 1)}>{fa ? 'قبلی' : 'Previous'}</button><span>{gridPage} / {gridPageCount}</span><button type="button" disabled={gridPage >= gridPageCount || gridLoading} onClick={() => setGridPage(page => page + 1)}>{fa ? 'بعدی' : 'Next'}</button></div>
-        <div >
-          <details className="column-picker" ref={columnPicker} open={columnMenuOpen} data-toolbar-part="columns">
-            <summary role="button" aria-label={columnsLabel} title={columnsLabel} aria-expanded={columnMenuOpen} onClick={event => { event.preventDefault(); setColumnMenuOpen(current => !current) }}>{`☷ ${columnsLabel}`}</summary>
-          </details>
-        </div>
-      </div>
-      {columnMenuOpen && createPortal(<div ref={columnMenu} className="person-column-menu" dir={fa ? 'rtl' : 'ltr'} style={columnMenuPosition}>{columns.map(column => <label key={column.key}><input type="checkbox" checked={column.visible} disabled={column.visible && visibleColumns.length === 1} onChange={() => toggleColumn(column.key)} />{columnLabel(column.key)}</label>)}<button type="button" onClick={() => setColumns(defaultColumns)}>↺ {fa ? 'حالت پیش‌فرض' : 'Reset'}</button></div>, document.body)}
-      {(bulk.multiSelection&&(bulk.selection.size>0||bulk.error))&&<div className="definition-bulk-status" role="status">{bulk.selection.size>1&&<span>{bulk.selection.size} ردیف انتخاب شده — Delete: حذف</span>}{bulk.selection.size>0&&<button type="button" data-definition-bulk-delete disabled={bulk.busy} onClick={()=>void bulk.remove()}>حذف انتخاب‌ها</button>}{bulk.error&&<span role="alert">{bulk.error}</span>}</div>}
-      <div className="person-table-wrap" dir={fa ? 'rtl' : 'ltr'} tabIndex={0} onKeyDownCapture={bulk.keyDown}><ExcelGridFilterScope onReset={resetFilters}><table className="person-table excel-grid" style={{ minWidth: visibleColumns.reduce((sum, column) => sum + column.width, 0) }}><colgroup>{visibleColumns.map(column => <col key={column.key} style={{ width: column.width }} />)}</colgroup><thead>
-        <tr>{visibleColumns.map(column => <ExcelGridColumnHeader key={column.key} column={gridColumns.find(item => item.id === column.key)!} rows={persons} locale={fa ? 'fa' : 'en'} language={language} direction={fa ? 'rtl' : 'ltr'} filter={filters[column.key]} sort={sort} onSort={next => { setSort(next); setGridPage(1) }} onApplyFilter={filter => applyFilter(column.key, filter)} loadFilterValues={search => loadGridFilterValues(column.key, search)} thProps={{ 'data-column': column.key, className: columnDrop?.key === column.key ? `column-drop-${columnDrop.before ? 'before' : 'after'}` : undefined, onDragOver: event => columnDragOver(event, column.key), onDrop: event => dropColumn(event, column.key) }} titleProps={{ draggable: true, onDragStart: event => { draggedColumn.current = column.key; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', column.key); setColumnMenuOpen(false) }, onDragEnd: () => { draggedColumn.current = null; setColumnDrop(null) } }} resizer={<i className="column-resizer" onPointerDown={event => resizeColumn(event, column.key)} />} />)}</tr>
-      </thead><tbody>
-        {loading || gridLoading ? <tr><td colSpan={visibleColumns.length}>{fa ? 'در حال دریافت…' : 'Loading…'}</td></tr> : filtered.length ? filtered.map((person,index) => <tr key={person.id} data-person-id={person.id} className={(bulk.selection.size?bulk.selection.has(person.id):person.id===selectedId)?'selected'+(bulk.blocked.has(person.id)?' bulk-delete-blocked':''):bulk.blocked.has(person.id)?'bulk-delete-blocked':''} onClick={event=>{if(mode!=='view'||bulk.busy)return;(event.currentTarget.closest('.person-table-wrap') as HTMLElement)?.focus({preventScroll:true});void bulk.select(person,(gridPage-1)*100+index,event);if(event.ctrlKey||event.metaKey||event.shiftKey){event.preventDefault();return}setSelectedId(person.id)}} onDoubleClick={beginEdit}>{visibleColumns.map(column => <td key={column.key}>{cell(person, column.key)}</td>)}</tr>) : <tr><td colSpan={visibleColumns.length}>{fa ? 'رکوردی یافت نشد.' : 'No records found.'}</td></tr>}
-      </tbody></table></ExcelGridFilterScope></div></>}
+      </div></div>
       <div className="shortcut-bar" data-operational-action-bar={settings ? true : undefined}>
         {mode === 'view' ? <>
           <Shortcut code={shortcuts.new} label={fa ? 'شخص جدید' : 'New'} onClick={beginNew} primary disabled={!hasPermission('persons.create')} />
-          <Shortcut code={shortcuts.edit} label={fa ? 'ویرایش' : 'Edit'} onClick={beginEdit} disabled={!hasPermission('persons.edit') || selected?.isContractPartner && !contractCreation} />
-          <Shortcut code={shortcuts.delete} label={fa ? 'حذف' : 'Delete'} onClick={() => void remove()} danger disabled={!hasPermission('persons.delete') || selected?.isContractPartner && !contractCreation} />
+          <Shortcut code={shortcuts.edit} label={fa ? 'ویرایش' : 'Edit'} onClick={beginEdit} disabled={!hasPermission('persons.edit') || (selected?.isContractPartner || selected?.isShareholder) && !contractCreation} />
+          <Shortcut code={shortcuts.delete} label={fa ? 'حذف' : 'Delete'} onClick={() => void remove()} danger disabled={!hasPermission('persons.delete') || (selected?.isContractPartner || selected?.isShareholder) && !contractCreation} />
           <Shortcut code="Home" label={fa ? 'اول' : 'First'} onClick={() => move('home')} />
           <Shortcut code="PgUp" label={fa ? 'صفحه قبل' : 'Page up'} onClick={() => move('pageUp')} />
           <Shortcut code="↑ ↓" label={fa ? 'مرور' : 'Browse'} onClick={() => move('down')} />

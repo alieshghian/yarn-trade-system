@@ -52,22 +52,8 @@ public sealed class ProductGroupGridController(AppDbContext db) : ControllerBase
         var query = ReportQuery();
         if (!string.IsNullOrWhiteSpace(request.Search)) {
             var parameter = Expression.Parameter(typeof(ProductGroupReportView), "row");
-            Expression match = Expression.Constant(true);
-            var normalized=ProductGroupsController.NormalizeName(request.Search);
-            foreach (var term in request.SearchMode=="exact" ? new[]{normalized} : normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
-                Expression any = Expression.Constant(false);
-                foreach (var column in Columns) {
-                    var text = Expression.Property(parameter, column=="Code" ? column : column.Replace("Level","Search"));
-                    var value = Expression.Constant(term);
-                    Expression condition = request.SearchMode == "exact" ? Expression.Equal(text, value)
-                        : request.SearchMode == "contains" ? Expression.Call(text, nameof(string.Contains), Type.EmptyTypes, value)
-                        : Expression.OrElse(Expression.Call(text, nameof(string.StartsWith), Type.EmptyTypes, value), Expression.Call(text, nameof(string.Contains), Type.EmptyTypes, Expression.Constant(" " + term)));
-                    any = Expression.OrElse(any, condition);
-                }
-                match = Expression.AndAlso(match, any);
-            }
-            if (request.ReverseSearch) match = Expression.Not(match);
-            query = query.Where(Expression.Lambda<Func<ProductGroupReportView, bool>>(match, parameter));
+            var cells = Columns.Select(column => Expression.Property(parameter, column == "Code" ? column : column.Replace("Level", "Search"))).ToArray();
+            query = ServerReportQuery.ApplySearch(query, ProductGroupsController.NormalizeName(request.Search), request.SearchMode, request.ReverseSearch, parameter, cells, cellsAlreadyNormalized: true);
         }
         foreach (var (id, filter) in request.Filters ?? []) {
             var column = Column(id); if (column is null || id == request.OptionsColumn) continue;
@@ -88,8 +74,10 @@ public sealed class ProductGroupGridController(AppDbContext db) : ControllerBase
         }
         if (request.OptionsColumn is {} option) {
             var column = Column(option); if (column is null) return BadRequest(new {error="ستون گزارش معتبر نیست."});
-            var values = query.Select(Selector(column)).Distinct();
-            if (!string.IsNullOrWhiteSpace(request.OptionsSearch)) values = values.Where(x => x.Contains(request.OptionsSearch.Trim()));
+            var selector = Selector(column);
+            var normalizedCell = Expression.Property(selector.Parameters[0], column == "Code" ? column : column.Replace("Level", "Search"));
+            var optionSearch = request.OptionsSearch is null ? null : ProductGroupsController.NormalizeName(request.OptionsSearch);
+            var values = ServerReportQuery.ApplySearch(query, optionSearch, "contains", false, selector.Parameters[0], [normalizedCell], cellsAlreadyNormalized: true).Select(selector).Distinct();
             return Ok(new ServerGridPage<ProductGroupReportView>([], 0, page, size, (await values.OrderBy(x=>x).Take(500).ToArrayAsync(ct)).Cast<object?>().ToArray()));
         }
         var total = await query.CountAsync(ct);

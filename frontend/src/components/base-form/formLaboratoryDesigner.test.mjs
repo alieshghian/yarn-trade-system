@@ -50,6 +50,35 @@ test('registered surfaces share physical move/resize calculations and preserve u
   }
 })
 
+test('field alignment changes only the relevant axis for each of the six edges and centers', () => {
+  const field=(left,top,width,height)=>({ input:{left,top,width,height},label:{left,top:top-20,width,height:16} })
+  const canvas={width:500,height:300,fields:{a:field(30,100,130,30),b:field(30,180,150,60),peer:field(220,30,90,30)}}
+  for(const [edge,offset] of [['top',0],['verticalCenter',.5],['bottom',1]]){
+    const result=alignCanvasFieldEdges(canvas,['a','b'],'a',edge).canvas
+    const inputs=['a','b'].map(id=>result.fields[id].input)
+    assert.equal(inputs[0].top+inputs[0].height*offset,inputs[1].top+inputs[1].height*offset)
+    for(const id of ['a','b']){
+      assert.deepEqual({...result.fields[id].input,top:canvas.fields[id].input.top},canvas.fields[id].input)
+      assert.equal(result.fields[id].input.top-result.fields[id].label.top,20)
+    }
+    assert.equal(result.fields.peer,canvas.fields.peer)
+  }
+  const columns={...canvas,fields:{...canvas.fields,b:field(140,100,150,60)}}
+  for(const [edge,offset] of [['left',0],['horizontalCenter',.5],['right',1]]){
+    const result=alignCanvasFieldEdges(columns,['a','b'],'a',edge).canvas
+    const [a,b]=['a','b'].map(id=>result.fields[id].input)
+    assert.equal(a.left+a.width*offset,b.left+b.width*offset)
+    for(const id of ['a','b']){
+      assert.deepEqual({...result.fields[id].input,left:columns.fields[id].input.left},columns.fields[id].input)
+      assert.equal(result.fields[id].input.left-result.fields[id].label.left,0)
+    }
+    assert.equal(result.fields.peer,columns.fields.peer)
+  }
+  assert.equal(alignCanvasFieldEdges(canvas,['b'],'b','bottom',210).canvas.fields.b.input.top,150)
+  assert.equal(alignCanvasFieldEdges(canvas,['b'],'b','bottom',20).blockedBy,'container')
+  assert.equal(alignCanvasFieldEdges(columns,['b'],'b','right',350).canvas.fields.b.input.left,200)
+})
+
 test('the shared row command normalizes sizes and measured gaps without changing unselected controls', () => {
   const field = (left, top, width, height) => ({ input: { left, top, width, height }, label: { left, top, width, height: 0 } })
   const canvas = { width: 1000, height: 650, fields: { a: field(50, 100, 180, 290), b: field(260, 110, 200, 310), c: field(510, 105, 190, 300), untouched: field(30, 500, 100, 40) } }
@@ -66,6 +95,27 @@ test('the shared row command normalizes sizes and measured gaps without changing
   assert.equal(spaced.blockedBy, undefined)
   const ordered = ['a', 'b', 'c'].map(id => spaced.canvas.fields[id].input).sort((a, b) => a.left - b.left)
   assert.ok(ordered.slice(1).every((rect, i) => rect.left - ordered[i].left - ordered[i].width === 17))
+})
+
+test('explicit gaps keep the pinned reference fixed and preserve side-by-side columns', () => {
+  const field = (left, top, width = 80) => ({ input: { left, top, width, height: 30 }, label: { left, top: top - 18, width, height: 16 } })
+  const canvas = { width: 600, height: 450, fields: {
+    above: field(50, 45), reference: field(50, 150), below: field(50, 280),
+    otherTop: field(260, 100), otherBottom: field(260, 295), stationary: field(470, 55),
+  } }
+  const targets = ['above','reference','below','otherTop','otherBottom']
+  const options = { operation:'equalSpacing', orientation:'vertical', rtl:true, gap:35, pinnedReferenceId:'reference' }
+  const result = layoutDesignerCanvasSelection(canvas, targets, options)
+  assert.equal(result.blockedBy, undefined)
+  assert.equal(result.canvas.fields.above.input.top, 85)
+  assert.equal(result.canvas.fields.below.input.top, 215)
+  assert.equal(result.canvas.fields.otherBottom.input.top, 165)
+  assert.equal(result.canvas.fields.above.label.top, 67)
+  assert.equal(result.canvas.fields.reference, canvas.fields.reference)
+  assert.equal(result.canvas.fields.stationary, canvas.fields.stationary)
+  const rejected = layoutDesignerCanvasSelection(canvas, targets, {...options,gap:145})
+  assert.equal(rejected.blockedBy,'container')
+  assert.equal(rejected.canvas,canvas)
 })
 
 test('registered pinned full-width surfaces retain their constraints through common geometry commands', () => {
@@ -296,8 +346,8 @@ test('single-field drag keeps a half-centimeter edge inset and uses canvas edges
  assert.equal(oversized.fields.target.input.left,10,'a near-full-width input remains movable without changing canvas width')
  assert.equal(oversized.width,nearFullCanvas.width)
 })
-import { alignDesignerCanvasFieldsToEdge, autoAlignDesignerCanvas, capDesignerCanvasWidth, contextDesignerSelection, designerActionLabel, designerActionTextStyle, designerAppearancePresets, designerElementAppearanceValues, fieldGroupRect, levelDesignerCanvas, setDesignerActionText, snapResizedCanvasInputsToPeers } from './designer.ts'
-import { alignCanvasFields, anchorDesignerInputs, captureDesignerPointer, createDesignerHistory, designerAppearanceStyle, designerHistoryReducer, designerStorageKey, designerStyleForField, designerStyleForPart, emptyDesignerDraft, existingCanvasCollisions, layoutDesignerFields, loadDesignerDraft, moveDesignerFieldGroup, resizeCanvasInputs, resizeDesignerEdge, resizeDesignerInputs, resizeDesignerWidth, resetDesignerFields, saveDesignerDraft, selectDesignerPart, selectedDesignerInputs, setDesignerAppearanceProperty, setDesignerProperty, setDesignerTableHeaderHeight, stopDesignerHandleClick, validateDesignerDraft } from './designer.ts'
+import { alignDesignerCanvasFieldsToEdge, autoAlignDesignerCanvas, capDesignerCanvasWidth, contextDesignerSelection, designerActionLabel, designerActionTextStyle, designerAppearancePresets, designerElementAppearanceValues, fieldGroupRect, levelDesignerCanvas, setDesignerActionText, snapDroppedCanvasInput, snapResizedCanvasInputsToPeers } from './designer.ts'
+import { alignCanvasFieldEdges, alignCanvasFields, anchorDesignerInputs, captureDesignerPointer, createDesignerHistory, designerAppearanceStyle, designerHistoryReducer, designerStorageKey, designerStyleForField, designerStyleForPart, emptyDesignerDraft, existingCanvasCollisions, layoutDesignerFields, loadDesignerDraft, moveDesignerFieldGroup, resizeCanvasInputs, resizeDesignerEdge, resizeDesignerInputs, resizeDesignerWidth, resetDesignerFields, saveDesignerDraft, selectDesignerPart, selectedDesignerInputs, setDesignerAppearanceProperty, setDesignerProperty, setDesignerTableHeaderHeight, stopDesignerHandleClick, validateDesignerDraft } from './designer.ts'
 
 const formId = 'form-laboratory.persons-synthetic'
 const ids = ['personCode', 'firstName', 'lastName', 'address']
@@ -508,7 +558,7 @@ test('context actions use existing panel controls and exclude incompatible color
   assert.match(page, /onContextMenu=\{openContextMenu\}/)
   assert.match(page, /createPortal\(<><div ref=\{contextMenuRef\}/)
   assert.match(page, /<div ref=\{contextSubmenuRef\}/)
-  assert.match(page, /if \(!action && !field\) \{ if \(activeManagedForm\) setContextMenu\(\{[^}]*part: 'structure'[^}]*\}\); else setContextMenu\(null\); return \}/)
+  assert.match(page, /if \(activeManagedForm \|\| grid\) setContextMenu\(\{[^}]*part: 'structure'[^}]*\}\)/)
   assert.match(page, /selection.every\(key => !key.endsWith\('::label'\)\)/)
   assert.match(page, /appearanceColors.filter\(command=>command.property==='textColor'\)/)
   assert.match(page, /contextMenu.part==='label'\?'labelColor':command.property/)
@@ -520,7 +570,7 @@ test('context actions use existing panel controls and exclude incompatible color
 test('bottom bar represents reference actions once and retains required save metadata', () => {
   assert.deepEqual(Array.from(laboratoryActions, action => action.code), ['Space', 'F2', 'F4', 'Insert', 'Delete', 'Home', 'PgUp', '↑ ↓', 'PgDn', 'End', '⚙', 'F3', 'Esc'])
   assert.equal(new Set(laboratoryActions.map(action => action.id)).size, laboratoryActions.length)
-  assert.deepEqual(Array.from(laboratoryActions.filter(action => action.required), action => action.id), ['new-person', 'copy-last', 'copy-selected', 'edit-person', 'delete-person', 'demo-save', 'reset-sample'])
+  assert.deepEqual(Array.from(laboratoryActions.filter(action => action.required), action => action.id), ['new-person', 'edit-person', 'delete-person', 'demo-save', 'reset-sample'])
   assert.match(page, /if \(designerOpen \|\| !action \|\| !designerActionVisible/)
   assert.match(panel, /disabled=\{action.required\}/)
 })
@@ -587,7 +637,8 @@ test('action numeric and pointer dimensions share limits without touching other 
     assert.equal(draft.actions.a[property], max)
   }
   assert.deepEqual(draft.actions.b, other)
-  assert.match(page, /resizeDesignerActions\(startDraft, starts, horizontal \? 'width' : 'height', edge, horizontal \? dx : dy\)/)
+  assert.match(page, /if\(horizontal\)next=resizeDesignerActions\(next,starts\.map[^\n]+,'width',horizontal,dx\)/)
+  assert.match(page, /if\(vertical\)next=resizeDesignerActions\(next,starts\.map[^\n]+,'height',vertical,dy\)/)
   assert.match(panel, /designerActionDimensionLimits\[key\]/)
   const resizedGroup = resizeDesignerActions(draft, [{ id: 'a', size: 80 }, { id: 'b', size: 120 }], 'width', 'right', 20)
   assert.equal(resizedGroup.actions.a.width, 100)
@@ -616,7 +667,7 @@ test('footer action multi-select supports group appearance and deletion but keep
   assert.match(page, /removeSelectedActions\(\)/)
   assert.match(page, /removeSelectedTableColumns\(\)/)
   assert.match(page, /removeManagedFieldsFromForm\(selectedSchemaFieldIds\)/)
-  assert.match(page, /resizeDesignerActions\(startDraft, starts/)
+  assert.match(page, /selectedIds\.flatMap[\s\S]*?resizeDesignerActions\(next,starts\.map/)
 })
 
 test('color scopes resolve compatible selections independently for inputs and labels', () => {
@@ -635,7 +686,7 @@ test('palette hover and confirmed colors remain visible on disabled laboratory p
   assert.match(page, /setColorPreviewDraft\(setDesignerColorProperty\(historyRef\.current\.present,/)
   assert.match(page, /const partStyle = .*designerStyleForPart\(visibleDraft, id, part\)/)
   assert.match(theme, /background:var\(--lab-disabled,var\(--lab-bg,var\(--form-disabled-fill\)\)\)/)
-  assert.match(theme, /#root \.form-laboratory-page:not\(\[data-entry-active\]\) \.laboratory-designer-field:not\(\.laboratory-shared-contact\) \.designer-input-part>:is\(input,select,textarea\) \{\s*background-color:var\(--lab-bg,/)
+  assert.match(theme, /#root \.form-laboratory-page:not\(\[data-entry-active\]\) \.laboratory-designer-field:not\(\.laboratory-shared-contact\) \.designer-input-part>:is\(input,select,textarea\),\s*[^{}]+\[data-form-field-surface="single"\] \{\s*background-color:var\(--lab-bg,/)
   assert.match(theme, /\.laboratory-shared-contact \.designer-input-part \.person-number-control \{\s*background:var\(--lab-bg,/)
 })
 
@@ -996,6 +1047,28 @@ test('bottom action editing exposes per-button bilingual text and separate local
  assert.equal(designerActionTextStyle(independentlyStyled,action.id,'en').color,'#ff0000')
  assert.equal(designerActionTextStyle(independentlyStyled,action.id,'zh').fontSize,undefined)
  assert.equal(designerActionLabel(initial,action,'fa'),'شخص جدید','edits do not mutate the source draft')
+})
+
+test('local drop alignment keeps intentional placement for size differences, exceptions and invalid candidates', () => {
+ const field = (left, top, width, height) => ({input:{left,top,width,height},label:{left,top:top-20,width,height:15}})
+ const peer = field(200,60,120,40)
+ const target = field(235,132,90,30)
+ const canvas = {width:500,height:300,fields:{peer,target}}
+ const initial = field(400,205,90,30).input
+ const aligned = snapDroppedCanvasInput(canvas,'target',initial)
+ assert.deepEqual(aligned.fields.target.input,{left:200,top:132,width:120,height:40})
+ assert.equal(aligned.fields.target.label.width,120)
+ assert.equal(aligned.fields.peer,peer)
+ const outOfRange = {...canvas,fields:{peer,target:field(235,132,89,30)}}
+ assert.equal(snapDroppedCanvasInput(outOfRange,'target',initial),outOfRange)
+ const exempt = {...canvas,alignmentExceptionFieldIds:['peer']}
+ assert.equal(snapDroppedCanvasInput(exempt,'target',initial),exempt)
+ const blocked = {...canvas,fields:{...canvas.fields,obstacle:field(165,132,42,30)}}
+ assert.equal(snapDroppedCanvasInput(blocked,'target',initial),blocked)
+ assert.equal(snapDroppedCanvasInput(canvas,'target',{...target.input,left:peer.input.left}),canvas,'a sideways drag does not return to the original column')
+ const leavingRow = {...canvas,fields:{peer,target:field(350,72,90,30)}}
+ assert.equal(snapDroppedCanvasInput(leavingRow,'target',{...leavingRow.fields.target.input,left:330,top:60}),leavingRow,'leaving an aligned row preserves a short diagonal drag')
+ assert.equal(snapDroppedCanvasInput(canvas,'target',target.input),canvas,'no movement means no resize')
 })
 
 test('manual field drags commit the selected placement without a second layout pass',()=>{

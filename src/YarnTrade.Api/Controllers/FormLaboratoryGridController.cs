@@ -34,7 +34,7 @@ public sealed class FormLaboratoryGridController : ControllerBase
         if (!string.IsNullOrWhiteSpace(request.OptionsColumn))
         {
             var optionRows = ApplyFilters(rows, filters.Where(pair => pair.Key != request.OptionsColumn));
-            var needle = request.OptionsSearch?.Trim();
+            var terms = NormalizeSearchText(request.OptionsSearch ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var orderedValues = new SortedSet<string?>(Comparer<string?>.Create(StringComparer.CurrentCulture.Compare));
             var totalRows = 0;
             foreach (var row in optionRows)
@@ -42,7 +42,10 @@ public sealed class FormLaboratoryGridController : ControllerBase
                 if ((totalRows & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
                 totalRows++;
                 var value = Value(row, request.OptionsColumn!);
-                if (needle is not null && value?.Contains(needle, StringComparison.CurrentCultureIgnoreCase) != true) continue;
+                if (terms.Length > 0) {
+                    var label = NormalizeSearchText(value ?? "");
+                    if (!terms.All(label.Contains)) continue;
+                }
                 orderedValues.Add(value);
                 if (orderedValues.Count > 500) orderedValues.Remove(orderedValues.Max);
             }

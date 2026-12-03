@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { defaultDemoContainer, planDemoContainer, type DemoContainer } from './demoContainers.ts'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { defaultDemoContainer, planAdaptedContainer, type DemoContainer } from './demoContainers.ts'
+import { invoiceLoadingRows } from './invoiceAdapter.ts'
 import { blockContainer, defaultPalletSingleHeightMm, palletSingleHeightsMm } from './blockRegistry.ts'
 import { printTabularDocument } from '../printTabularDocument'
 import { CargoOrthographic } from './CargoOrthographic.tsx'
@@ -16,15 +17,30 @@ type InvoiceBlockInput = {
   invoiceId?: string
 }
 
-export function useInvoiceBlockPlan({ rows, containerNumber, supplier, history, container, invoiceId = 'demo-current', remember = true }: InvoiceBlockInput & {remember?:boolean}) {
+export function useInvoiceBlockPlan({ rows, containerNumber, supplier, history, container, invoiceId = 'demo-current', remember = true, deferPreview = false }: InvoiceBlockInput & {remember?:boolean; deferPreview?:boolean}) {
   const [width, setWidth] = useState<number | null>(null)
   const [palletHeight, setPalletHeight] = useState(defaultPalletSingleHeightMm)
   const localHistory = useRef<LoadingHistory>(new Map())
   const plans = history ?? localHistory.current
   const planKey = JSON.stringify([invoiceId,containerNumber])
-  const result = useMemo(() => rows && containerNumber
-    ? planDemoContainer(container ?? defaultDemoContainer(containerNumber), rows, supplier, invoiceId, width, plans.get(planKey), palletHeight)
-    : null, [container, rows, supplier, invoiceId, width, plans, planKey, containerNumber, palletHeight])
+  // Invoice edits recreate row objects. Only cargo used by the packing engine
+  // should invalidate its placement plan (prices and payment fields do not).
+  const cargo = useMemo(() => rows && containerNumber ? JSON.stringify(invoiceLoadingRows(rows, containerNumber, supplier)) : '', [rows, containerNumber, supplier])
+  const vehicle = JSON.stringify(container ?? defaultDemoContainer(containerNumber))
+  const load=useMemo(()=>({planKey,cargo,vehicle}),[planKey,cargo,vehicle])
+  const deferred=useDeferredValue(load)
+  const drawing=deferPreview && deferred.planKey===planKey ? deferred : load
+  const cache=useMemo(()=>new Map<string,{signature:string;result:ReturnType<typeof planAdaptedContainer>}>(),[invoiceId,plans])
+  const signature=JSON.stringify([drawing.cargo,drawing.vehicle,width,palletHeight])
+  const result = useMemo(() => {
+    if (!drawing.cargo) return null
+    const saved=cache.get(planKey)
+    if(saved?.signature===signature)return saved.result
+    return planAdaptedContainer(JSON.parse(drawing.vehicle), JSON.parse(drawing.cargo), invoiceId, width, plans.get(planKey), palletHeight)
+  }, [drawing, invoiceId, width, plans, planKey, palletHeight,cache,signature])
+  useEffect(()=>{
+    if(result) cache.set(planKey,{signature,result})
+  },[cache,planKey,result,signature])
   useEffect(() => {
     if (!remember || !result) return
     if (result.plan.status === 'advisory') plans.set(planKey, result.plan.placements)

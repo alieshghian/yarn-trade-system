@@ -3,7 +3,7 @@ import {allowsFieldArrow} from './fieldArrowNavigation'
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
 export type FieldRule = { required?: boolean; maxLength?: number; min?: number; max?: number; integer?: boolean; validate?: (value: string) => string; remote?: boolean; remoteContext?: () => Record<string,unknown>; remoteValue?: (value: string) => string; selector?: string }
-type Options = { enabled: boolean; entity?: string; context?: Record<string, unknown>; rules: Record<string, FieldRule>; demo?: boolean; fallback?: boolean }
+type Options = { enabled: boolean; entity?: string; context?: Record<string, unknown>; rules: Record<string, FieldRule>; demo?: boolean; fallback?: boolean; scrollToInvalid?: boolean }
 const numberText = (value: number) => new Intl.NumberFormat('fa-IR',{useGrouping:false}).format(value)
 const controlSelector = 'input:not([type=hidden]),select,textarea'
 const message = (rule: FieldRule, value: string) => rule.required && !value.trim() ? 'تکمیل این فیلد الزامی است.'
@@ -17,6 +17,7 @@ export { message as fieldRuleError }
 export function useFieldValidation(root: RefObject<HTMLElement | null>, options: Options) {
   const current = useRef(options); current.current = options
   const run = useRef<(all?: boolean) => Promise<boolean>>(async () => true)
+  const reveal = useRef<(messages: Record<string, string>) => boolean>(() => false)
   const validating = useRef(false)
   useEffect(() => {
     const host = root.current
@@ -37,9 +38,9 @@ export function useFieldValidation(root: RefObject<HTMLElement | null>, options:
     }
     const find = (key: string, rule: FieldRule) => [...host.querySelectorAll<Control>(rule.selector ?? `[data-field="${key}"]`)].find(element=>element.matches(controlSelector))
     const entry = (element: EventTarget | null) => {
-      if (!(element instanceof HTMLElement) || !element.matches(controlSelector)) return undefined
+      if (!current.current.enabled || !(element instanceof HTMLElement) || !element.matches(controlSelector)) return undefined
       if(current.current.fallback&&element.closest('[data-field-validation-owner]'))return undefined
-      for (const [key, rule] of Object.entries(current.current.rules)) if (find(key, rule) === element) return { key, rule, input: element as Control }
+      for (const [key, rule] of Object.entries(current.current.rules)) if ((rule.selector ? element.matches(rule.selector) : element.dataset.field === key) && find(key, rule) === element) return { key, rule, input: element as Control }
     }
     const clear = (input: Control) => {
       const old = errors.get(input)
@@ -80,23 +81,34 @@ export function useFieldValidation(root: RefObject<HTMLElement | null>, options:
     const validateAll = async () => {
       for (const [key,rule] of Object.entries(current.current.rules)) {
         const input=find(key,rule)
-        if (input && !await check({key,rule,input})) { input.focus({preventScroll:true}); return false }
+        if (input && !await check({key,rule,input})) { input.focus({preventScroll: !current.current.scrollToInvalid}); return false }
       }
       return true
     }
     run.current = validateAll
+    reveal.current = messages => {
+      let first: Control | undefined
+      for (const [key, text] of Object.entries(messages)) {
+        const input = find(key, current.current.rules[key] ?? {})
+        if (!text || !input || input.disabled) continue
+        show(input, text)
+        first ??= input
+      }
+      first?.focus()
+      return Boolean(first)
+    }
     const changed = (event: Event) => {
       revision++; for(const request of requests)request.abort();cache.clear(); clearTimeout(timer)
+      if (event.target instanceof HTMLElement && event.target.matches(controlSelector)) clear(event.target as Control)
       const item = entry(event.target); if (!item || !current.current.enabled) return
-      clear(item.input)
       timer=setTimeout(()=>void check(item,false),300)
     }
     const cancelled = (target: HTMLElement) => Boolean(target.closest('.field-typing-language,[data-field-validation-bypass]')) || Boolean(target.closest('button')?.textContent?.match(/Esc|انصراف|خروج|لغو|Cancel|Close/i))
     const gate = (event: Event) => {
       if (replay || event.defaultPrevented || !current.current.enabled) return
+      if (event instanceof KeyboardEvent && (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || !['Enter','Tab','ArrowLeft','ArrowRight'].includes(event.key))) return
       const item = entry(document.activeElement); if (!item) return
       if (event instanceof KeyboardEvent) {
-        if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || !['Enter','Tab','ArrowLeft','ArrowRight'].includes(event.key)) return
         if(['ArrowLeft','ArrowRight'].includes(event.key)&&!allowsFieldArrow(item.input,event.key))return
         if(event.key==='Enter'&&item.input instanceof HTMLSelectElement&&[...item.input.options].filter(option=>!option.disabled&&option.value!=='').length>1)return
       } else {
@@ -133,5 +145,6 @@ export function useFieldValidation(root: RefObject<HTMLElement | null>, options:
     return()=>{disposed=true;revision++;for(const request of requests)request.abort();clearTimeout(timer);if(!options.fallback)host.removeAttribute('data-field-validation-owner');for(const input of errors.keys())clear(input);window.removeEventListener('scroll',placeErrors,true);window.removeEventListener('resize',placeErrors);host.removeEventListener('keydown',gate,true);host.removeEventListener('pointerdown',gate,true);host.removeEventListener('click',click,true);host.removeEventListener('input',changed);host.removeEventListener('change',changed);host.removeEventListener('focusout',blur)}
   },[root,options.enabled])
   useEffect(()=>{if(!options.enabled){for(const input of root.current?.querySelectorAll<Control>('[data-field-validation-error]')??[]){input.setCustomValidity('');input.removeAttribute('data-field-validation-error');input.removeAttribute('aria-invalid');input.removeAttribute('aria-errormessage')}root.current?.querySelectorAll('.shared-field-error').forEach(x=>x.remove())}},[options.enabled,root])
-  return {validateFields:async()=>{if(validating.current)return false;validating.current=true;try{return await run.current(true)}finally{validating.current=false}}}
+  return {validateFields:async()=>{if(validating.current)return false;validating.current=true;try{return await run.current(true)}finally{validating.current=false}},
+    revealFieldErrors: (messages: Record<string, string>) => reveal.current(messages)}
 }

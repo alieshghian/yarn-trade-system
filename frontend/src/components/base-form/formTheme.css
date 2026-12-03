@@ -138,7 +138,7 @@
   font-size:var(--lab-font-size,12px);
 }
 .form-laboratory-page .laboratory-footer .laboratory-action-button>button:not(.designer-edge-handle)>kbd {
-  font-family:var(--lab-font,Consolas);
+  font-family:var(--lab-font,var(--user-font-family));
   font-size:var(--lab-font-size,var(--form-action-key-size));
   font-weight:var(--lab-bold,var(--lab-font-weight,600));line-height:var(--lab-line-height,1.2);
 }

@@ -1,9 +1,9 @@
-import { useCallback, useReducer, useRef } from 'react'
+import { useCallback, useMemo, useReducer, useRef } from 'react'
 import { attachDesignerDocument, createDesignerHistory, designerHistoryReducer, loadDesignerDraft, saveDesignerDraft, type DesignerDraft, type DesignerHistory, type DesignerHistoryAction } from './designer'
 import type { FormSchemaDraft } from './formSchema'
 
 export type DesignerSessionIdentity = { formId: string; fieldIds: readonly string[]; userId?: string }
-type Options = DesignerSessionIdentity & { initialDraftLoader?: (identity: DesignerSessionIdentity) => DesignerDraft; initialHistoryLoader?: (identity: DesignerSessionIdentity) => DesignerHistory | undefined; documentSchema?: FormSchemaDraft; legacyStructureHistory?: { past: FormSchemaDraft[]; future: FormSchemaDraft[] } }
+type Options = DesignerSessionIdentity & { normalizeHistory?: (history: DesignerHistory) => DesignerHistory; initialDraftLoader?: (identity: DesignerSessionIdentity) => DesignerDraft; initialHistoryLoader?: (identity: DesignerSessionIdentity) => DesignerHistory | undefined; documentSchema?: FormSchemaDraft; legacyStructureHistory?: { past: FormSchemaDraft[]; future: FormSchemaDraft[] } }
 type Session = { history: ReturnType<typeof createDesignerHistory>; previewDraft: DesignerDraft | null; editingBaseline: DesignerDraft | null }
 type PreviewUpdate = DesignerDraft | null | ((current: DesignerDraft | null) => DesignerDraft | null)
 
@@ -49,6 +49,9 @@ export function useDesignerSession(options: Options) {
   }
   const current = sessionsRef.current.get(initialKey)!
   if (options.documentSchema && !historyRef.current.document) historyRef.current = attachDesignerDocument(historyRef.current, options.documentSchema, options.legacyStructureHistory)
+  const { normalizeHistory } = options
+  const currentHistory = historyRef.current
+  historyRef.current = useMemo(() => normalizeHistory?.(currentHistory) ?? currentHistory, [currentHistory, normalizeHistory])
   current.history = historyRef.current
   current.previewDraft = previewDraftRef.current
   current.editingBaseline = editingBaseline.current
@@ -81,8 +84,8 @@ export function useDesignerSession(options: Options) {
   const history = historyRef.current
   const restoreHistory = (restored: DesignerHistory) => {
     if (restored.present.formId !== optionsRef.current.formId) return
-    historyRef.current = restored
-    sessionsRef.current.get(activeKeyRef.current)!.history = restored
+    historyRef.current = optionsRef.current.normalizeHistory?.(restored) ?? restored
+    sessionsRef.current.get(activeKeyRef.current)!.history = historyRef.current
     previewDraftRef.current = null
     forceRender()
   }

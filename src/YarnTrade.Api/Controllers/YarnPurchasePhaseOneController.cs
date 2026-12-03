@@ -30,11 +30,21 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
         var rows = db.Database.SqlQuery<AllocationLine>($"""
             SELECT a.Id, i.Id AS InvoiceLineId, i.OriginalDescription AS Product, i.LineNumber, a.PackageCount,
                 a.Packaging, a.NetWeightKg, a.GrossWeightKg, a.CommercialCbm,
-                c.Id AS ContainerId, c.ContainerNumber, c.ContainerType, b.BillNumber
+                c.Id AS ContainerId, c.ContainerNumber, c.ContainerType, c.VerifiedPayloadKg, b.BillNumber,
+                COALESCE(c.TransportMode, CASE WHEN c.ContainerType = 'TRUCK' THEN 'ROAD' END) AS TransportMode,
+                CASE WHEN c.ContainerType = 'TRUCK' THEN c.ContainerNumber END AS TruckNumber,
+                b.EquipmentRosterJson AS BillRosterJson, COALESCE(a.CbmPerTonSnapshot, reference.CbmPerTon) AS CbmPerTon
             FROM dbo.YarnPurchaseCargoAllocations a
             JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
             JOIN dbo.YarnPurchaseShipmentContainers c ON c.Id = a.ShipmentContainerId
             JOIN dbo.YarnPurchaseBillsOfLading b ON b.Id = c.BillOfLadingId
+            OUTER APPLY (
+                SELECT CASE WHEN COUNT_BIG(*) = 1 THEN MAX(p.CbmPerTon) END AS CbmPerTon
+                FROM dbo.YarnPackagingCoefficients p
+                JOIN dbo.YarnDefinitionReferences k ON k.Id = p.PackagingId AND k.FieldId = 'packaging'
+                WHERE p.YarnId = i.YarnItemId AND TRIM(k.Name) = CASE a.Packaging
+                    WHEN 'SACK' THEN N'گونی' WHEN 'CARTON' THEN N'کارتن' WHEN 'PALLET' THEN N'پالت' WHEN 'BALE' THEN N'عدل' END
+            ) reference
             WHERE i.PurchaseInvoiceId = {invoiceId} AND a.Status = 'Allocated'
             """);
         return Ok(await ListPage.ReadAsync(rows.OrderBy(row => row.LineNumber).ThenBy(row => row.Id), page, pageSize, ct));
@@ -70,26 +80,48 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
         if (!Enabled) return NotFound();
         var number = Normalize(request.Number);
         var type = Normalize(request.Type);
+        var mode = request.TransportMode is null ? null : Normalize(request.TransportMode);
+        if (type == "40HQ") type = "40HC";
+        if (mode == "RAIL" && type == "20GP")
+            return BadRequest(new { error = "برای حمل ریلی فقط کانتینر ۴۰ فوت یا ۴۰ فوت های‌کیوب مجاز است." });
+        if (mode is not null && (mode is not ("SEA" or "ROAD" or "RAIL") || (mode == "ROAD") != (type == "TRUCK")))
+            return BadRequest(new { error = "روش حمل با نوع وسیله مطابقت ندارد." });
         if (number.Length is 0 or > 40 || request.Id == Guid.Empty || !TryGetCapacity(type, out _)
-            || request.VerifiedPayloadKg <= 0 || !FitsPrecision(request.VerifiedPayloadKg))
+            || request.VerifiedPayloadKg <= 0 || (type == "TRUCK" && request.VerifiedPayloadKg > 22_000) || !FitsPrecision(request.VerifiedPayloadKg))
             return BadRequest(new { error = "شماره، نوع و ظرفیت وزنی تأییدشدهٔ کانتینر لازم است." });
         return await InTransaction(async () =>
         {
-            if (!await db.Database.SqlQuery<Guid>($"""
-                SELECT Id AS Value FROM dbo.YarnPurchaseBillsOfLading WITH (UPDLOCK, HOLDLOCK) WHERE Id = {billId}
-                """).AnyAsync(ct)) return NotFound();
+            var billNumber = await db.Database.SqlQuery<string>($"""
+                SELECT BillNumber AS Value FROM dbo.YarnPurchaseBillsOfLading WITH (UPDLOCK, HOLDLOCK) WHERE Id = {billId}
+                """).SingleOrDefaultAsync(ct);
+            if (billNumber is null) return NotFound();
+            if (type == "TRUCK" && SameTruckAndBillNumber(number, billNumber))
+                return BadRequest(new { code = "BILL_NUMBER_CONFLICT", error = "شمارهٔ بارنامه باید با شمارهٔ تراک متفاوت باشد." });
             var existing = await db.Database.SqlQuery<Container>($"""
-                SELECT Id, ContainerNumber, ContainerType, VerifiedPayloadKg, RowVersion
+                SELECT Id, ContainerNumber, ContainerType, VerifiedPayloadKg, RowVersion, TransportMode
                 FROM dbo.YarnPurchaseShipmentContainers WITH (UPDLOCK, HOLDLOCK)
                 WHERE BillOfLadingId = {billId} AND ContainerNumber = {number}
                 """).SingleOrDefaultAsync(ct);
             if (existing is not null)
-                return existing.ContainerType == type && existing.VerifiedPayloadKg == request.VerifiedPayloadKg
-                    ? Ok(existing) : Conflict(new { error = "این کانتینر با مشخصات دیگری در بارنامه ثبت شده است." });
+            {
+                if (existing.ContainerType != type || existing.VerifiedPayloadKg != request.VerifiedPayloadKg
+                    || (mode is not null && existing.TransportMode is not null && existing.TransportMode != mode))
+                    return Conflict(new { error = "این وسیله با مشخصات دیگری در بارنامه ثبت شده است." });
+                if (mode is null || existing.TransportMode is not null) return Ok(existing);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE dbo.YarnPurchaseShipmentContainers SET TransportMode = {mode} WHERE Id = {existing.Id}
+                    """, ct);
+                return Ok(await LockContainer(existing.Id, ct));
+            }
+            if (runtime.Restored && await db.Database.SqlQuery<Guid>($"""
+                SELECT c.Id AS Value FROM dbo.YarnPurchaseShipmentContainers c WITH (UPDLOCK, HOLDLOCK)
+                WHERE c.BillOfLadingId = {billId} AND ({type} = N'TRUCK' OR c.ContainerType = N'TRUCK')
+                """).AnyAsync(ct))
+                return Conflict(new { error = "برای هر بارنامهٔ زمینی فقط یک شماره تراک مجاز است." });
             if (await LockContainer(request.Id, ct) is not null) return Conflict(new { error = "شناسهٔ کانتینر قبلاً استفاده شده است." });
             await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT dbo.YarnPurchaseShipmentContainers (Id, BillOfLadingId, ContainerNumber, ContainerType, VerifiedPayloadKg)
-                VALUES ({request.Id}, {billId}, {number}, {type}, {Money("payload", request.VerifiedPayloadKg)})
+                INSERT dbo.YarnPurchaseShipmentContainers (Id, BillOfLadingId, ContainerNumber, ContainerType, VerifiedPayloadKg, TransportMode)
+                VALUES ({request.Id}, {billId}, {number}, {type}, {Money("payload", request.VerifiedPayloadKg)}, {mode})
                 """, ct);
             return Ok(await LockContainer(request.Id, ct));
         }, ct);
@@ -201,6 +233,7 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
 
     private async Task<IActionResult> InTransaction(Func<Task<IActionResult>> action, CancellationToken ct)
     {
+        if (db.Database.CurrentTransaction is not null) return await action();
         var retry = false;
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -208,13 +241,19 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
             retry = true;
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var response = await action();
+            if (response is ObjectResult {StatusCode: >= 400} or StatusCodeResult {StatusCode: >= 400})
+            {
+                await transaction.RollbackAsync(ct);
+                db.ChangeTracker.Clear();
+                return response;
+            }
             await transaction.CommitAsync(ct);
             return response;
         });
     }
 
     private Task<Container?> LockContainer(Guid id, CancellationToken ct) => db.Database.SqlQuery<Container>($"""
-        SELECT Id, ContainerNumber, ContainerType, VerifiedPayloadKg, RowVersion
+        SELECT Id, ContainerNumber, ContainerType, VerifiedPayloadKg, RowVersion, TransportMode
         FROM dbo.YarnPurchaseShipmentContainers WITH (UPDLOCK, HOLDLOCK) WHERE Id = {id}
         """).SingleOrDefaultAsync(ct);
 
@@ -237,6 +276,12 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
 
     private static bool TryGetCapacity(string id, out Capacity capacity)
     {
+        if (id == "TRUCK")
+        {
+            // The planning profile has a volume and payload limit. Actual door dimensions are unknown.
+            capacity = new Capacity(0, 0, 0, 80m);
+            return true;
+        }
         foreach (var item in ContainerTypes.RootElement.GetProperty("containerTypes").EnumerateArray())
         {
             if (item.GetProperty("id").GetString() != id) continue;
@@ -254,7 +299,7 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
     }
 
     public sealed record RegisterBillRequest(Guid Id, string Number);
-    public sealed record RegisterContainerRequest(Guid Id, string Number, string Type, decimal VerifiedPayloadKg);
+    public sealed record RegisterContainerRequest(Guid Id, string Number, string Type, decimal VerifiedPayloadKg, string? TransportMode = null);
     public sealed record AllocateRequest(Guid RequestId, Guid InvoiceLineId, byte[]? InvoiceRowVersion, byte[]? ContainerRowVersion,
         decimal QuantityKg, int PackageCount, decimal NetWeightKg, decimal GrossWeightKg, decimal CommercialCbm,
         int? LengthMm, int? WidthMm, int? HeightMm, string Packaging);
@@ -272,6 +317,7 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
         public Guid Id { get; set; }
         public string ContainerNumber { get; set; } = "";
         public string ContainerType { get; set; } = "";
+        public string? TransportMode { get; set; }
         public decimal? VerifiedPayloadKg { get; set; }
         public byte[] RowVersion { get; set; } = [];
     }
@@ -314,6 +360,11 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
         public decimal CommercialCbm { get; set; }
         public string ContainerNumber { get; set; } = "";
         public string ContainerType { get; set; } = "";
+        public string? TransportMode { get; set; }
+        public string? TruckNumber { get; set; }
+        public decimal? VerifiedPayloadKg { get; set; }
+        public string? BillRosterJson { get; set; }
+        public decimal? CbmPerTon { get; set; }
         public string BillNumber { get; set; } = "";
     }
     private sealed class Allocation

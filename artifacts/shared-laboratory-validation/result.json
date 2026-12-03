@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "status": "PASS",
+  "fingerprint": "99ca310b9191a61887e526e1d98027d663c4e5b6095618eb2a0cbd39d3788987",
+  "node": "v24.19.0",
+  "command": "npm run validate:form-designer",
+  "log": "validation-14050912-180020-483.log",
+  "startedAt": "2026-12-03T18:00:20.4869699Z",
+  "finishedAt": "2026-12-03T18:12:44.9694705Z",
+  "exitCode": 0,
+  "logSha256": "828A2EDF8470AC2E85625BD85D22E1A125779D831BEAB528F0F25773AA82B4A2"
+}

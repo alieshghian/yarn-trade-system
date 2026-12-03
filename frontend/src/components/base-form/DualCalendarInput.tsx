@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import SystemDateInput from '../../SystemDateInput'
 import { dualCalendarContract } from './dualCalendarContract'
+import { OpposingArrowsIcon } from './ReverseDirectionIcon'
 import './dualCalendarInput.css'
 
 /** Both calendar editors share one date-only ISO value and the application's validators. */
@@ -57,18 +58,18 @@ export function DualCalendarInput({ value, onChange, disabled, language, userId,
       : lockedOrder ? `Calendar order locked. Hold for ${seconds} seconds to unlock.` : `Swap calendars. Hold for ${seconds} seconds to lock.`
   const labels = dualCalendarContract.labels[language]
   const calendar = (locale: 'fa' | 'en', active: boolean) => <div key={locale} className="laboratory-calendar-slot"
-    ref={active ? activeSlot : undefined} data-calendar-entry={active ? 'active' : 'equivalent'}
+    ref={active ? activeSlot : undefined} data-calendar-entry={active ? 'active' : 'equivalent'} data-calendar-kind={locale === 'fa' ? 'persian' : 'gregorian'}
     onPointerDown={active ? undefined : event => { event.preventDefault(); event.stopPropagation() }}
     onContextMenu={active ? undefined : event => { event.preventDefault(); event.stopPropagation() }}>
     <span className="laboratory-calendar-label" dir={language === 'fa' ? 'rtl' : 'ltr'} style={captionStyle} aria-hidden="true">{labels[locale]}</span>
     <SystemDateInput key={active ? 'editor' : 'equivalent'} value={value} onChange={onChange}
-      disabled={disabled || !active} equivalentOnly={!active} language={locale}
+      disabled={disabled || !active} equivalentOnly={!active} language={locale} calendar={locale === 'fa' ? 'persian' : 'gregorian'}
       pickerSide={dualCalendarContract.pickerSide} ariaLabel={labels[locale]}/>
   </div>
 
   return <div className="laboratory-dual-date" role="group" data-calendar-editing={entryActive && !disabled} aria-label={labels.group} dir="ltr">
     {calendar(order === 'fa' ? 'en' : 'fa', false)}
-    <button key="swap" type="button" className="laboratory-date-conversion" aria-label={actionLabel} title={actionLabel}
+    <button key="swap" type="button" className="laboratory-date-conversion opposing-arrows-button" aria-label={actionLabel} title={actionLabel}
       data-order-locked={Boolean(lockedOrder)} onContextMenu={event => event.preventDefault()}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return
@@ -90,9 +91,7 @@ export function DualCalendarInput({ value, onChange, disabled, language, userId,
         if (!held.current) swap()
         held.current = false
       }}>
-      <svg aria-hidden="true" className="laboratory-date-order-arrows" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 10h22m-5-5 5 5-5 5M25 20H3m5-5-5 5 5 5"/>
-      </svg>
+      <OpposingArrowsIcon/>
       {lockedOrder && <svg aria-hidden="true" className="laboratory-date-order-lock" viewBox="0 0 12 12">
         <path d="M3.5 5V3.5a2.5 2.5 0 0 1 5 0V5" fill="none" stroke="currentColor" strokeWidth="1.4"/>
         <rect x="2" y="5" width="8" height="6" rx="1.4" fill="currentColor"/>

@@ -1,0 +1,1622 @@
+
+> yarn-trade-web@1.0.0 validate:form-designer
+> npm run test:form-designer && node --test src/components/base-form/designerSession.test.mjs src/components/base-form/formLaboratoryDesigner.test.mjs && tsc --noEmit -p tsconfig.app.json && npm run test:form-designer:browser
+
+
+> yarn-trade-web@1.0.0 test:form-designer
+> node --test src/components/base-form/groupedNumber.test.mjs src/components/base-form/invoiceShipments.test.mjs src/components/base-form/packagingVolume.test.mjs src/components/base-form/batchValueRecords.test.mjs src/components/base-form/numericDerived.test.mjs src/components/base-form/batchValuePattern.test.mjs src/components/base-form/operationalAcceptance.test.mjs src/components/base-form/labelTranslationQueue.test.mjs src/components/base-form/formDesignExport.test.mjs src/components/base-form/serialCode.test.mjs src/components/base-form/formSchemaPresentation.test.mjs src/components/base-form/laboratoryFormDraftState.test.mjs src/components/base-form/formDocumentStructure.test.mjs src/components/base-form/formSchemaPresentation.behavior.test.mjs src/components/base-form/formDocumentRecovery.test.mjs src/components/base-form/formCatalogAndTheme.test.mjs src/components/base-form/headerDesignerRegression.test.mjs src/components/base-form/componentBehavior.test.mjs src/components/base-form/formBehavior.test.mjs src/components/base-form/appearanceCommands.test.mjs src/components/base-form/fieldFocusOrder.test.mjs src/components/base-form/fieldTypingLanguage.test.mjs src/components/base-form/componentListSettings.test.mjs src/components/base-form/formDesignLifecycle.test.mjs
+
+✔ appearance commands are shared across native fields and toolbar targets (9.7677ms)
+✔ field and toolbar numeric appearance editors use the same component and color/font tools (7.3893ms)
+✔ numeric and alphanumeric patterns need three consistent samples (28.7301ms)
+✔ identities survive editing; duplicate spellings rejected before commit (4.9691ms)
+✔ one business master, twenty stable color details and twenty report rows with the same public code (4.3158ms)
+✔ empty color list still has one master row and collections do not leak between masters (0.4779ms)
+✔ date, configurable code and incremental code are reusable library targets (3.3855ms)
+✔ derived display and incremental code are built-in reusable library components (1.0074ms)
+✔ derived display composes ordered values, skips blanks and safely breaks cycles (1.976ms)
+✔ derived display source order is explicit, reversible, persists and isolates mixed-direction values (0.9545ms)
+✔ new derived fields are saved as read-only text with per-form source settings (1.2071ms)
+✔ Title aliases and renamed components inherit one stable behavior reference (2.4009ms)
+✔ rollback creates an immutable new revision and invalid/cyclic storage is never overwritten (1.268ms)
+✔ older component libraries gain built-in date and code choices in memory without rewriting saved bytes (0.4576ms)
+✔ saved components retain library identity after label changes and across users without sharing fields (1.3722ms)
+✔ code component settings survive reusable-library save and field installation (3.8162ms)
+✔ code settings persist in immutable library revisions, schema history, saved documents and independent copies (32.3497ms)
+✔ old numeric code blueprints remain string-valued on installation without rewriting stored settings (1.0958ms)
+✔ search matches mixed-order tokens across code/name, Arabic variants and both numeral systems (2.3277ms)
+✔ role restrictions fail closed and capability layers merge individual permissions (0.782ms)
+✔ destination copies only selected settings, independently preserving bindings, identity and layout (1.9918ms)
+✔ library revisions preserve permissions, inherited differences and new lookup sources across JSON/blueprints (4.8888ms)
+✔ component selector follows the actual field, preset and saved library definition after conversion (0.9346ms)
+✔ legacy component identity matches effective list rendering without guessing from field labels (0.5133ms)
+✔ default order follows visual rows in the current reading direction (4.8289ms)
+✔ manual positions are unique and moving one shifts the remaining positions (2.3107ms)
+✔ Enter settings list excludes archived sections and missing fields (1.0355ms)
+✔ read-only and derived fields are excluded from Enter order (0.6285ms)
+✔ invalid or duplicate positions fall back to visual order without altering stored data (6.8495ms)
+✔ arrow directions choose physical neighbors without moving fields (0.9125ms)
+✔ fractional validation offsets keep controls in the same visual row (0.4806ms)
+✔ Enter participation defaults on and skips unchecked/readonly fields without losing saved ranks (0.8287ms)
+✔ horizontal navigation preserves editing caret until the physical RTL/LTR text edge (0.5509ms)
+✔ Persian and English physical keys, shift, caps, digits and ZWNJ (3.691ms)
+✔ approved yarn correction permits shared material but retains identity, tuple rules and later owner edits (8.6554ms)
+✔ spacing defaults inherit from the Laboratory while child overrides and integration contracts persist (5.1043ms)
+✔ composite uniqueness compares normalized tuples, scopes records and excludes the edited record (0.7204ms)
+✔ rules remain structured through label changes and enforce independent uniqueness and dependencies (4.2566ms)
+✔ runtime binds the existing designed action by stable identity without replacing its presentation (0.8011ms)
+✔ runtime footer uses the design renderer and its exact action and text styles (4.2402ms)
+✔ form behavior has one Laboratory root, reusable child differences and immutable rollback (6.6622ms)
+✔ behavior storage rejects corruption and cycles without overwriting previous definitions (2.122ms)
+✔ shared runtime creates edits saves cancels and resets synthetic records without changing schema (9.4929ms)
+✔ preview validates built-in rules and blocks unimplemented custom validators honestly (0.5865ms)
+✔ the Laboratory exports the shared dual calendar rules for forms that enable them (1.4051ms)
+✔ final design freezes behavior references policies and instructions for integration review (5.3678ms)
+✔ editing an old sample keeps registration order for incremental-code suggestions (0.4907ms)
+✔ all footer renderers share mode visibility regardless of translated labels or action identifiers (1.2221ms)
+✔ the footer switches between design, view and entry using the active mode (0.3052ms)
+✔ design rule diagnostics locate broken references without validating empty record data (0.9124ms)
+✔ redesigns pin the original route and contracts while new template-derived forms are independent (13.6817ms)
+✔ automatic content fitting retains the horizontal bounds and positions of centered rows (0.881ms)
+✔ catalog includes every navigation route, distinguishes unimplemented routes, and has unique stable field/table IDs (2.0602ms)
+✔ all registered forms create independent design documents with shared appearance and no mother business geometry (32.816ms)
+✔ brand redesign inherits the current Laboratory controls and settings without copying unrelated field geometry (6.0136ms)
+✔ master publication selects source defaults and drafts independently without importing Persons schema or replacing overrides (5.0555ms)
+✔ visual edits and structural edits are classified from bindings, independent of order or labels (29.8586ms)
+✔ finalized design versions are immutable, reloadable and cannot activate or overwrite the operational original (34.0238ms)
+✔ theme definitions and user overrides remain separate; forbidden overrides cannot change effective appearance (17.6592ms)
+✔ handoff requires the exact saved permissions-approved version and ignores unverified activation (297.0282ms)
+✔ renaming a Laboratory form synchronizes its primary report without touching columns or geometry (2.092ms)
+✔ content fitting removes empty extents, preserves relative field geometry and persists through unified Undo (3.4084ms)
+✔ toolbar controls keep independent positions and sizes, clamp invalid values and Undo atomically with structure (1.7993ms)
+✔ changed field-column relations and query behavior require integration review (27.9728ms)
+✔ master conflict preview identifies and preserves form-specific decisions (4.0886ms)
+✔ handoff retains custom design and referenced inherited behavior without mutating the form (19.6455ms)
+✔ save/export captures current unified schema, component identities and section geometry instead of a stale form copy (2.3417ms)
+✔ purchase handoff uses the current weight columns and exports the strict gross weight rule (13.4335ms)
+✔ route designs reuse the newest document; only explicit forks advance editions and preserve customization (17.385ms)
+✔ archive/remove/restore affect only the exact owner and design ID, preserving source records (0.9853ms)
+✔ invalid storage and write failure cannot grant integration or erase lifecycle data (0.5014ms)
+✔ last edit and revision advance only when document content changes (41.3387ms)
+✔ automatic recovery retains earlier layouts per form across saves and reloads (9.8284ms)
+✔ unsaved schema, geometry, typography and native Undo/Redo survive reload independently of explicit saves (5.2688ms)
+✔ versions are immutable, independent forms are retained and close clears only the resume pointer (21.4388ms)
+✔ recovery refuses malformed data and quota failures without replacing an existing journal (2.4456ms)
+✔ removed fields recover their exact identity, metadata, geometry and appearance without reverting other fields (2.1395ms)
+✔ legacy and explicit column links require review after field deletion; independent purpose is explicit and reversible (2.3237ms)
+✔ equal dimensions use the chosen reference or explicit numbers; automatic arrangement never shrinks inputs (2.3095ms)
+✔ seven fields wrap with explicit horizontal and vertical distances without changing any input size (0.9492ms)
+✔ alignment changes real Canvas coordinates and collision blocking preserves the original (1.5841ms)
+✔ structural grid reconciliation adds/removes columns immediately while preserving personal visibility and widths (0.4809ms)
+✔ one native Undo/Redo timeline restores fields, columns, links, decisions and visuals in chronological order (1.5619ms)
+✔ links are bidirectional and independent fields/columns are explicit; role removal flags only its column (1.0889ms)
+✔ restoring a field recovers its removed table at the original position; restoring individual columns is reversible (1.7262ms)
+✔ joined legacy histories and unified transactions survive a journal reload without dropping either stack (1.5253ms)
+✔ recovery retains the latest three backups and losslessly packs current Undo histories within quota (284.1863ms)
+✔ failure reports distinguish quota, damaged journal and inconsistent snapshot and retain old bytes (2.2827ms)
+✔ saving prunes legacy backups across forms atomically without touching current histories or handoff records (21.7214ms)
+✔ one field cannot feed duplicate columns; deleting a legacy duplicate keeps the surviving binding valid (1.3364ms)
+✔ drag-reordering a table column preserves its identity and settings while saving its new order (4.2117ms)
+✔ one confirmation renames the owned column and repairs only an unconfirmed legacy extra source (3.4251ms)
+✔ repair an accidental code/notes link without renaming or disconnecting independent fields (1.06ms)
+✔ label suggestions synchronize both directions in one immutable schema and preserve composite sources (1.8022ms)
+✔ field or column rename preserves the relation and marks both labels for explicit review (0.5749ms)
+✔ composite table columns join two or more fields with the selected separator (0.3869ms)
+✔ one table column can retain multiple bidirectional source-field links (0.5732ms)
+✔ explicitly reconnecting a column replaces stale sources and supports read-only derived fields (6.7686ms)
+✔ composite column label changes flag its source fields and can explicitly follow a chosen primary field (18.9543ms)
+✔ one editor can have two tables, and one table can have three more below it, before the action bar (2.2839ms)
+✔ nested horizontal and vertical groups move and hide without deleting field or table data (2.3259ms)
+✔ the existing structure history and persistence retain whole documents, section IDs and decisions (36.2406ms)
+✔ Canvas coordinates are applied as absolute positions and split editors retain their own geometry (1.0807ms)
+✔ formatting one table does not change another table or its inherited global defaults (1.3114ms)
+✔ registering the master asks for explicit targets, preserves overrides and retains prior revisions (4.8817ms)
+✔ legacy full designer snapshots do not prevent inherited updates, while legacy structure is preserved (1.293ms)
+✔ twenty computed tracks alone cannot pass when inherited rules have created unequal implicit columns (1.1769ms)
+✔ choosing the grid layout preserves a saved manual Canvas and persists the choice independently (1.9219ms)
+✔ field instances and header report rows have independent stable IDs, no bindings, and reversible saved structure (2.5954ms)
+✔ Master–Detail is a declarative relation, rejects cycles and keeps behavior instructions (0.8718ms)
+✔ group removal deletes selected optional footer actions and preserves required actions (0.394ms)
+✔ group removal deletes only selected structural fields and table columns in one immutable schema (0.8368ms)
+✔ reusable definitions persist per user and instantiate without sharing field identity (5.8694ms)
+✔ frame dimensions accept complete manual Persian numbers, incomplete typing and exact size reuse (0.8121ms)
+✔ adding and removing fields projects Canvas without changing saved rectangles or discarding the source (1.7926ms)
+✔ layout observer uses each committed renderer contract, including empty panels and Canvas, instead of a stale page Schema (2.5495ms)
+✔ registered layout checks still report genuine missing fields and ignore detached or other-frame roots (0.7324ms)
+✔ the shared settings entry remains available and hierarchy configuration preserves saved data and presentation (10.0666ms)
+✔ the unchanged three-section template uses the original shared frame and splitter (20.9661ms)
+✔ chrome-only layout preview keeps the standard grids, settings and source rows (22.2292ms)
+✔ the real shared React tree renders one input panel and two or four independent grid components (58.4736ms)
+✔ nested horizontal groups render section-specific editors and hide only the selected branch (17.3077ms)
+✔ scoped table typography is emitted on exactly that shared grid boundary (13.8923ms)
+✔ report field rows render above only their own table using the shared editor (6.2797ms)
+✔ review highlighting is a temporary view projection and structural table deletion removes the actual grid (19.2945ms)
+✔ a presentation-only schema with linked columns renders without requiring editor fields (9.3098ms)
+✔ a composed multiline value uses the shared grid cell with preserved line breaks (9.7503ms)
+✔ shared presentation uses one existing shell and one grid component implementation for all tables (2.4815ms)
+✔ design read-only presentation excludes operational adapters and contains no API implementation (1.0334ms)
+✔ Laboratory and independent forms share the current document, renderer and real controller (4.9233ms)
+✔ independent identity, inheritance differences and persistence use the existing storage path (0.7536ms)
+✔ structural edits reuse the existing history and Designer panel without a second form editor (1.5168ms)
+✔ one collapsible sidebar preserves both tabs and the toolbar confines flexible controls (98.5563ms)
+✔ Canvas rendering positions the real label and input from validated geometry (16.1524ms)
+✔ development guard inspects each visible editor and reports without writing saved documents (1.393ms)
+✔ independent structure controls share the panel and context callbacks, while sidebar gestures cannot resize the canvas (1.3986ms)
+✔ recovery is separate from explicit saves, restores native history and flushes before reload or hot replacement (2.1476ms)
+✔ document mode stays explicit while every form exposes the shared settings entry (1.3838ms)
+✔ menu destinations reveal their existing sidebar tab and hovering other items clears the flyout (1.7357ms)
+✔ save and close capture the latest document and expose recovery failures outside hidden tabs (0.847ms)
+✔ only explicit table-header sections render report rows, never ordinary sections with an undefined table ID (0.2824ms)
+✔ preserves the sign, decimal scale and numeric precision while grouping (2.7116ms)
+✔ caret mapping skips thousands separators without skipping digits (0.4901ms)
+✔ toolbar content recovers outside offsets within its own header, including a short header (3.4243ms)
+✔ own label tracks horizontal input resize and selection chrome cannot block it (1.7246ms)
+✔ new fields join the visible source region, including an empty imported Canvas (1.5767ms)
+✔ a stable view origin keeps unselected fields fixed during drag and Undo (3.0199ms)
+✔ adding either header preserves all previous panel and child geometry atomically (1.3935ms)
+✔ legacy independent Canvas crops empty extents without moving fields or modifying stored geometry (1.7547ms)
+✔ automatic horizontal projection removes empty leading space and preserves source coordinates (0.9951ms)
+✔ toolbar corner resize uses field Canvas geometry; a group moves once without double-moving descendants (3.695ms)
+✔ toolbar alignment accepts its existing four-pixel row gap without weakening field defaults (1.1624ms)
+✔ header panels and search children retain independent styles and stable host identities after reload (0.9465ms)
+✔ nominal frame width does not force scrollbar width; an explicit developer minimum is respected (0.467ms)
+✔ toolbar font and box settings are sanitized and preserve independent controls (0.4166ms)
+✔ header alignment survives designer serialization (1.9534ms)
+✔ additional header field rows retain their host without changing legacy rows or their source schema (0.5846ms)
+✔ report rows never replace the original outer editor grid footer layout or splitter (0.5794ms)
+✔ scroll extent ignores obsolete selection and validation rectangles but follows manual field movement (0.493ms)
+✔ only a fully allocated declared bill is finished for the invoice (3.3168ms)
+✔ one shipment retains unknown slots and aggregates the same container across suppliers (1.2405ms)
+✔ each populated allocation must have its own weights and cannot move another invoice’s container to a different bill (1.4811ms)
+✔ yarn purchase gross-weight column and bill dividers are separate from container dividers (3.577ms)
+✔ group dictionary works in all three directions and manual corrections survive validation (36.2605ms)
+✔ typing is debounced, cached and older in-flight responses never apply (114.3904ms)
+✔ unconfigured provider is explicit and cancellation never writes labels (32.7882ms)
+✔ laboratory copy has independent schema and designer identity while retaining the pinned template (3.7749ms)
+✔ same-version template styles inherit; version changes keep the pinned baseline and form overrides (0.4705ms)
+✔ managed laboratory form save and reload preserve its independent identity and settings (2.8799ms)
+✔ Laboratory schema stores the approved 20-column positions for every editor field (1.3338ms)
+✔ independent form keeps its Designer canvas while rendering the approved first-row schema placement (1.1625ms)
+✔ existing valid per-form field placement is retained when template defaults are applied (0.6487ms)
+✔ custom schema row placement is preserved and does not claim the default first row (1.2078ms)
+✔ legacy saved forms without grid metadata reopen and receive only missing template positions (1.8805ms)
+✔ developer field edits rename and remove independently, undo/redo, and persist across reopen (2.0905ms)
+✔ one layout contract resolves default Schema grids and explicit device projections (1.6742ms)
+✔ valid Designer Canvas has the same layout precedence for Laboratory and copied forms (2.1772ms)
+✔ rendered-layout guard checks actual computed grid columns, first-row geometry, missing fields and overlap (2.787ms)
+✔ rendered-layout guard accounts for responsive view translation but still catches real geometry drift (1.2614ms)
+✔ saved old Canvas draft keeps its layout through reopen and ten Designer open/close cycles (21.6775ms)
+✔ mobile and tablet project a saved desktop Canvas without changing source geometry or persistence (2.5941ms)
+✔ generic renderer keeps text fields eligible for language switching and numeric fields numeric (1.9711ms)
+✔ decimals default unrestricted, configurable precision rejects without rounding (1.9926ms)
+✔ derived labels and custom units persist; live and saved name agree without changing legacy text (2.3271ms)
+✔ partial labels retain numeric values and original field captions across JSON (0.4409ms)
+✔ every table and hierarchy must have exact release-bound passing evidence (4.1267ms)
+✔ one successful table cannot hide missing server querying or lazy tree integration (0.6454ms)
+✔ unreferenced pass claims and unrelated table evidence do not authorize activation (0.4298ms)
+✔ shared packaging reference rejects normalized duplicate names and corrupt data (3.4166ms)
+✔ one coefficient per packaging per product; positive decimals and one default (0.6197ms)
+✔ product detail JSON retains packaging ids, coefficients and default independently of color variants (0.5097ms)
+✔ standard packaging rows are ordered before custom rows and missing choices are available (0.2677ms)
+✔ packing density uses user reference volume and ton inputs convert to kilograms (0.481ms)
+✔ gross reference proposes four vehicles, recalculates overrides and applies the truck limit (0.3356ms)
+✔ 40HQ reference weight derives volume and estimates other vehicle loads under gross limits (0.5073ms)
+✔ optional paired entry validates the entire batch without changing ordinary text and phone resolution (1.5168ms)
+✔ whole-form save validates structured CBM coefficients, never the formatted display as a number (3.0074ms)
+✔ fixed shared packaging rows may omit unused coefficients without deleting reference types (0.7683ms)
+✔ an untouched legacy coefficient survives saving reference weights for other packaging (1.2264ms)
+✔ incremental codes preserve digit width and carry into the alphabetic prefix (2.7699ms)
+✔ code rules enforce required, format and uniqueness against sample values (0.6173ms)
+✔ shared suggestion: number starts padded (0.191ms)
+✔ shared suggestion: last registration not maximum (0.1827ms)
+✔ shared suggestion: number unicode (0.2988ms)
+✔ shared suggestion: numeric capacity (0.3487ms)
+✔ shared suggestion: letters initial (0.1662ms)
+✔ shared suggestion: letters increment (0.1866ms)
+✔ shared suggestion: letters capacity (0.3958ms)
+✔ shared suggestion: AB8 (0.514ms)
+✔ shared suggestion: AB9 carry (0.2835ms)
+✔ shared suggestion: letters unicode (0.2632ms)
+✔ shared suggestion: 11A (0.1381ms)
+✔ shared suggestion: 11Z carry (0.1559ms)
+✔ shared suggestion: explicit number fastest (0.2606ms)
+✔ shared suggestion: explicit reverse carry (0.2121ms)
+✔ shared suggestion: three parts (0.1367ms)
+✔ shared suggestion: combined capacity (0.1151ms)
+✔ shared suggestion: zero rollover (0.0803ms)
+✔ shared suggestion: collision asks manual (0.0696ms)
+✔ shared suggestion: invalid newest ignored (0.0659ms)
+✔ shared suggestion: legacy prefix (0.1097ms)
+✔ shared suggestion: legacy letters carry (0.0756ms)
+✔ shared suggestion: fixed number capacity (0.1123ms)
+✔ shared suggestion: fixed letters capacity (0.0897ms)
+✔ shared suggestion: max length exhausted (0.0677ms)
+✔ shared suggestion: bad order (0.07ms)
+✔ shared suggestion: mode incompatible (0.0635ms)
+✔ shared suggestion: fixed legacy prefix width (0.1074ms)
+✔ shared validation: canonical duplicate (0.1999ms)
+✔ shared validation: arabic digits (0.0974ms)
+✔ shared validation: leading zero (0.0539ms)
+✔ shared validation: short fixed (0.0477ms)
+✔ shared validation: long max (0.0837ms)
+✔ shared validation: Persian letters (0.0563ms)
+✔ shared validation: non Latin (0.0506ms)
+✔ shared validation: uppercase expansion (0.0866ms)
+✔ shared validation: emoji (0.043ms)
+✔ shared validation: internal space (0.0426ms)
+✔ shared validation: letters only (0.0472ms)
+✔ shared validation: letters reject digits (0.0397ms)
+✔ shared validation: numeric rejects Latin (0.0375ms)
+✔ shared validation: legacy separators (0.0375ms)
+✔ shared validation: new template rejects separators (0.1047ms)
+✔ shared validation: zero under minimum (0.1134ms)
+✔ shared validation: template order (0.052ms)
+✔ shared validation: scoped duplicate disabled (0.0904ms)
+✔ shared validation: invalid config length (0.0723ms)
+✔ canonical storage and fieldRules uniqueness share code comparison, including composite scopes (3.4559ms)
+✔ input rejects invalid paste/composition and maps only a focused physical Latin letter (0.8574ms)
+✔ case is preserved for new codes, comparisons ignore case and digits are normalized (0.6884ms)
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3465.4219
+(node:19068) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ batched transactions expose the latest draft, preview never persists, undo/redo keep one history step (8.2137ms)
+✔ saved geometry and appearance reopen independently for different forms and users (2.6395ms)
+✔ legacy loader retains the editing baseline across renders and reloads only for identity changes (2.4056ms)
+✔ blocked storage, missing users and corrupt drafts do not prevent session use (3.1364ms)
+(node:11116) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ manual geometry can leave a centered saved layout without crossing the visible editor inset (3.4578ms)
+✔ registered surfaces share physical move/resize calculations and preserve unrelated overrides (1.2932ms)
+✔ field alignment changes only the relevant axis for each of the six edges and centers (1.2972ms)
+✔ the shared row command normalizes sizes and measured gaps without changing unselected controls (1.6045ms)
+✔ explicit gaps keep the pinned reference fixed and preserve side-by-side columns (0.4353ms)
+✔ registered pinned full-width surfaces retain their constraints through common geometry commands (0.2621ms)
+✔ adjacent selected inputs do not block one-pixel group resizing (0.223ms)
+✔ manual nudges near an inset never jump or reverse direction (0.2035ms)
+✔ flow layout baselines survive validation and save/reopen without changing the schema (1.133ms)
+✔ viewport growth preserves saved field geometry and dragging moves only its selected field (0.4442ms)
+✔ responsive Canvas uses a 5mm enter and 8mm release threshold without moving stored fields (0.5001ms)
+✔ persistent row centering keeps input widths and gaps and survives resize validation and Undo (1.3794ms)
+✔ paired resize keeps selection buttons anchored to their own input rather than its label edge (0.2672ms)
+✔ ordinary input resize keeps a width-matched label, selection control and error overlay attached (0.2036ms)
+✔ resizing a persistently centered field keeps the opposite edge fixed while peers and canvas bounds stay fixed (0.137ms)
+✔ resizing any field snaps only its dragged edge to a nearby stationary edge (0.7996ms)
+✔ a moved field snaps exactly to nearby stationary rows and columns without moving its references (2.2689ms)
+✔ new fields inherit shared label typography from the form defaults (0.5008ms)
+✔ coupled physical resizing preserves horizontal and vertical gaps, outer span, limits and unrelated fields (1.4455ms)
+✔ moving a canvas field ignores stale selection-chrome bounds and preserves every other field (0.1541ms)
+✔ single-field drag keeps a half-centimeter edge inset and uses canvas edges only when the input cannot fit both insets (0.2291ms)
+✔ background recovery waits for a visual gesture and superseded snapshots cancel every retry (1.2549ms)
+✔ field palette restoration removes old fills once, preserves other settings and backs up the original (1.5224ms)
+✔ designer suspends entry without losing unsaved data and restores it when closed (1.2389ms)
+✔ field validation is inactive during design and display but remains active during entry (1.1577ms)
+✔ table header height persists and its designer controls render live font styles without the blank color modal (1.3877ms)
+✔ picker has one navigation state: each Back moves one stage and More always starts Standard (0.3077ms)
+✔ all appearance presets share rendering while preserving colors, typography, size and defaults (1.4523ms)
+✔ appearance batches undo atomically and persist all validated effect properties (1.1567ms)
+✔ appearance rejects unsafe values and context menu opens the same eligible panel controls (0.8829ms)
+✔ context targeting preserves included parts, groups and stable action IDs without mutating selection (0.2492ms)
+✔ context actions use existing panel controls and exclude incompatible color or sizing targets (1.3917ms)
+✔ bottom bar represents reference actions once and retains required save metadata (0.3237ms)
+✔ optional action visibility preserves styles through undo, redo, restore and draft reload (1.3982ms)
+✔ shortcuts respect optional visibility; mandatory visibility is independent of mode guards (1.4111ms)
+✔ action numeric and pointer dimensions share limits without touching other action styles (0.6863ms)
+✔ footer action multi-select supports group appearance and deletion but keeps text editing singular (1.4676ms)
+✔ color scopes resolve compatible selections independently for inputs and labels (0.2543ms)
+✔ palette hover and confirmed colors remain visible on disabled laboratory preview fields (1.1267ms)
+✔ shared picker resets repeated confirmations and removes the compact palette behind More Colors (0.5969ms)
+✔ background palette exposes solid and gradient modes, colors, direction and live preview (0.3575ms)
+✔ Standard honeycomb has 217 distinct hexagonal colors across all hue families (1.6729ms)
+✔ HSV picker round-trips RGB, covers all primaries and retains achromatic pointer positions (24.6321ms)
+✔ global color defaults stay sparse and preserve selected overrides and legacy drafts (0.5102ms)
+✔ selected color batches are atomic and persist separately from global defaults (0.3015ms)
+✔ action identities keep color, dimensions and typography independent through history and reload (0.3562ms)
+✔ fixed-edge resize clamps to visible obstacles without moving unrelated fields (0.1668ms)
+✔ alignment uses a fixed reference and is atomic when an obstacle blocks it (0.1715ms)
+✔ captured canvas geometry survives draft validation and reload (0.2704ms)
+✔ individual, group and all-field changes stay sparse per-field and per-property (0.3241ms)
+✔ label and input can be selected, styled, reset and persisted independently (0.1791ms)
+✔ element dimensions and grid-relative position are validated, styled and preserved (0.1763ms)
+✔ moving an input group preserves label spacing and leaves both element sizes unchanged (0.1868ms)
+✔ mouse width resizing follows the visual handle edge and clamps dimensions (0.079ms)
+✔ four-edge resizing follows physical pointer movement and keeps the opposite edge fixed (0.2455ms)
+✔ direct input selection replaces a parent selection, supports Ctrl selection and never selects a label (0.176ms)
+✔ pointer completion distinguishes a released click from cancellation and cleanup (0.4264ms)
+✔ resize handle owns capture, ignores other pointers, releases once and blocks parent click selection (0.2158ms)
+✔ pointer cancellation, lost capture and component cleanup each finish a gesture once (0.1848ms)
+✔ all four edges resize rendered inputs only, retain labels and anchor the opposite edge after RTL reflow (1.6567ms)
+✔ bottom action editing exposes per-button bilingual text and separate locale formatting (0.8612ms)
+✔ local drop alignment keeps intentional placement for size differences, exceptions and invalid candidates (0.7684ms)
+✔ manual field drags commit the selected placement without a second layout pass (0.3693ms)
+✔ multi-input pointer resize remains one undo/redo operation and never changes label dimensions (0.4455ms)
+✔ moving inputs retains inherited offsets and preserves both elements sizes (0.1356ms)
+✔ horizontal layout arranges RTL field groups without resizing inputs, with chosen gaps and independent labels (0.7835ms)
+✔ vertical layout aligns field groups and distributes exact non-overlapping gaps (0.2943ms)
+✔ large RTL rows retain non-overlapping gaps beyond the normal drag offset range (0.7166ms)
+✔ each batch layout is one undo and redo step and persists through draft save and load (0.479ms)
+✔ draft validation rejects arbitrary CSS and invalid values while retaining known overrides (0.1459ms)
+✔ all typography and visual-state overrides map to immediate safe field styles and inherit on reset (0.3702ms)
+✔ Ctrl+L levels labels with fields, uses the densest row as its size unit, and centers each row (2.1972ms)
+✔ automatic alignment snaps a newly added field to the nearby input row without merging the next row (0.5013ms)
+✔ wide fields that share a column edge cannot undo horizontal row alignment during vertical spacing (0.5353ms)
+✔ Ctrl+L caps an oversized Canvas and grows only to content plus half-centimeter side insets (0.501ms)
+✔ responsive editor fitting consumes side whitespace to half-centimeter margins without changing saved geometry (0.2784ms)
+✔ responsive centering recalculates equal real margins at every width and after geometry changes (2.8177ms)
+✔ Ctrl+L keeps side labels beside their inputs with one measured gap (0.7733ms)
+✔ Ctrl+L averages widths for labels that stay beside their inputs (0.4848ms)
+✔ Ctrl+L contains an oversized notes and checkbox row within the regular grid in RTL and LTR (1.1918ms)
+✔ Ctrl+L centers the dense row and anchors later incomplete rows, including a newly added single field, at the reading edge (2.0536ms)
+✔ edge alignment translates only the selection with a half-centimeter margin and releases persistent centering (1.0997ms)
+✔ form-lab appearance colors are scoped, validated and persisted as one undoable draft (0.4795ms)
+✔ undo and redo keep 30-plus steps; continuous color changes form one undo step (0.7717ms)
+✔ local drafts reload only for their authenticated user and form ID (0.3806ms)
+✔ laboratory UI protects editable keyboard behavior, RTL, cancellation and immutable Golden source (2.5096ms)
+✔ device previews use real viewport widths and keep desktop canvas editing isolated (3.7324ms)
+✔ Form Laboratory preview and operational forms share the 12px left, right and bottom content inset (3.5916ms)
+✔ fixed Laboratory frames keep their size, align to language direction, and stay put when a field is selected (5.644ms)
+✔ neighbour compensation is opt-in and isolated fields remain resizable on every physical edge (2.4718ms)
+✔ partial row leveling averages input sizes and gaps and leaves unselected fields untouched (0.438ms)
+✔ explicit none effects never create underline or subscript in field and action rendering (0.1828ms)
+ℹ tests 96
+ℹ suites 0
+ℹ pass 96
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 414.0193
+
+> yarn-trade-web@1.0.0 test:form-designer:browser
+> node tests/component-role-runtime.browser.mjs && node tests/session-continuity.browser.mjs && node tests/runtime-typing-focused.browser.mjs && node tests/packaging-volume.browser.mjs && node tests/editor-content-scroll.browser.mjs && node tests/component-identity.browser.mjs && node tests/batch-master-runtime.browser.mjs && node tests/numeric-derived.browser.mjs && node tests/lookup-geometry.browser.mjs && node tests/batch-values.browser.mjs && node tests/grid-reset-validation.browser.mjs && node tests/yarn-uniqueness.browser.mjs && node tests/design-handoff.browser.mjs && node tests/form-designer.browser.mjs && node tests/form-runtime.browser.mjs && node tests/focus-navigation.browser.mjs && node tests/component-settings.browser.mjs && node tests/tree-geometry.browser.mjs && node tests/tree-geometry.browser.mjs --canvas && node tests/tree-geometry.browser.mjs --registered && node tests/tree-geometry.browser.mjs --edge-keyboard && node tests/tree-report.browser.mjs && node tests/layout-preview.browser.mjs && node tests/shared-interaction.browser.mjs
+
+PASS actual Laboratory role selector; admin-only creation/F3; user search/default without add/edit/delete or editable definition inputs
+PASS concurrent 401 refresh, token rotation, one write, no unsafe network retry, one expiry notification
+PASS pending requests and refreshes stay with their original sign-in
+PASS real App: no timed logout, confirmation on signout/Escape, expired session preserves unsaved form and resumes same user
+PASS application-language default per field, short Alt local only, bare held Alt changes subsequent-field default
+PASS derived source parts remain inline with inherited centered alignment
+PASS Laboratory sample-entry typing button, English typing and Alt Persian switching
+PASS shared packaging controls, Enter/F3, per-product coefficients, retained 40HQ reference weights and derived proposals
+PASS actual editor overflow follows visible field bounds, ignores stale chrome, returns to no scroll without rewriting stored geometry
+PASS actual structural selector identifies legacy list, mobile preset, number list and ordinary conversion without changing field identity
+PASS actual Laboratory: 20 colors, one master code, group count/F3, visible grid variants, row-to-color binding, view-only browsing, no code suggestion button, placeholder overlap, lost report on design return or cross-master leakage
+PASS decimal entry, configurable two-place validation, live custom units and JSON settings
+PASS actual visible lookup/list/native borders match Designer dimensions within 0.1px in flow and fixed canvas
+PASS registered batch colors, plus keyboard, selected pattern, override, atomic F3, hidden stable IDs, duplicate rejection, cancel and failed-save retry
+PASS F8 local/portal/remote/modal isolation; validation tooltip no reflow, retained focus and clear on typing
+PASS actual Laboratory approved repair; repeated material saves; duplicate identity/tuple blocked; named diagnostics, focus and draft preserved
+PASS form rename immediately updates the actual tree heading and standard report title
+PASS menu registration remains hidden until the exact design is saved
+PASS unsaved/unapproved form cannot enter integration queue
+PASS successful save prepares complete verified JSON before menu registration
+PASS legacy queue entry without approval and verified handoff remains hidden even after saving
+PASS save and menu registration share the same action row
+PASS menu displays only form name with nonvisual handoff metadata
+PASS registration reuses prepared JSON and hides its button
+PASS menu registration persists the exact release pointer on the server
+PASS pending form name is yellow in the actual sidebar
+PASS nonvisual address retrieves verified complete JSON with permissions and behavior
+PASS editing a finalized form immediately turns its menu red and removes usable handoff address
+PASS integration context command is disabled for changed release
+PASS menu registration remains hidden until the exact design is saved
+PASS reverting changes does not silently restore integration approval
+PASS reapproval publishes a yellow release of the latest form
+PASS context confirmation records the exact handoff request without falsely activating the form
+PASS saved names and handoff survive reopen in isolated storage
+PASS the server registration survives losing the browser release cache
+PASS deployed exact release disappears from queue and empty waiting heading is removed
+PASS redesign context menu targets replacement rather than a new form connection
+PASS replacement request pins original route, baseline digest and rollback requirement without activating it
+{
+  "passed": 22,
+  "results": [
+    "form rename immediately updates the actual tree heading and standard report title",
+    "menu registration remains hidden until the exact design is saved",
+    "unsaved/unapproved form cannot enter integration queue",
+    "successful save prepares complete verified JSON before menu registration",
+    "legacy queue entry without approval and verified handoff remains hidden even after saving",
+    "save and menu registration share the same action row",
+    "menu displays only form name with nonvisual handoff metadata",
+    "registration reuses prepared JSON and hides its button",
+    "menu registration persists the exact release pointer on the server",
+    "pending form name is yellow in the actual sidebar",
+    "nonvisual address retrieves verified complete JSON with permissions and behavior",
+    "editing a finalized form immediately turns its menu red and removes usable handoff address",
+    "integration context command is disabled for changed release",
+    "menu registration remains hidden until the exact design is saved",
+    "reverting changes does not silently restore integration approval",
+    "reapproval publishes a yellow release of the latest form",
+    "context confirmation records the exact handoff request without falsely activating the form",
+    "saved names and handoff survive reopen in isolated storage",
+    "the server registration survives losing the browser release cache",
+    "deployed exact release disappears from queue and empty waiting heading is removed",
+    "redesign context menu targets replacement rather than a new form connection",
+    "replacement request pins original route, baseline digest and rollback requirement without activating it"
+  ]
+}
+PASS fa Ctrl+L automatically lays out the panel without selecting fields
+PASS fa Ctrl+A selects the complete canvas without selecting page text
+PASS fa Ctrl+L aligns the notes row, checkbox and labels inside the regular grid
+PASS fa Ctrl+arrows repeatedly align in physical directions while plain arrows nudge
+PASS fa Ctrl+arrow moves only the selected field
+PASS en Ctrl+L automatically lays out the panel without selecting fields
+PASS en Ctrl+A selects the complete canvas without selecting page text
+PASS en Ctrl+L aligns the notes row, checkbox and labels inside the regular grid
+PASS en Ctrl+arrows repeatedly align in physical directions while plain arrows nudge
+PASS en Ctrl+arrow moves only the selected field
+PASS pointer drops match nearby rows and columns while distant drops remain free
+PASS RTL textarea Move and left resize handles work independently near the inline edge
+PASS upper Canvas consumes side whitespace before scrolling and keeps table width independent
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa top-edge resizing reserves space before the table and keeps content visible
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa toolbar pins controls left and search right while options stay below the input
+PASS fa clicking search selects only the actual input
+PASS fa Ctrl or Command adds each search part independently without selecting wrapper groups
+PASS fa multiselection frame matches the exact union of selected search parts
+PASS fa dragging one selected search part moves every Ctrl-selected part by the same offset
+PASS fa a plain click narrows a multi-selection to the clicked search component
+PASS fa the shared toolbar retains pinned zones outside the Laboratory page wrapper
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en top-edge resizing reserves space before the table and keeps content visible
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en toolbar pins controls left and search right while options stay below the input
+PASS en clicking search selects only the actual input
+PASS en Ctrl or Command adds each search part independently without selecting wrapper groups
+PASS en multiselection frame matches the exact union of selected search parts
+PASS en dragging one selected search part moves every Ctrl-selected part by the same offset
+PASS en a plain click narrows a multi-selection to the clicked search component
+PASS en the shared toolbar retains pinned zones outside the Laboratory page wrapper
+PASS display mode hides the Save action until data entry begins
+PASS data-entry mode shows the Save action
+PASS table scroll appears only when the column widths exceed the viewport
+PASS column resize handles stay inside their headers
+PASS horizontal scroll starts at the exact table overflow boundary
+PASS Persian resize shrinks only the selected column and leaves unused table space
+PASS expanding the selected column restores horizontal scrolling when it exceeds the viewport
+PASS column width returns to the saved compact layout after the drag
+PASS column resize stays independent at the outer frame edge
+PASS column header shows grab cursor on hover and grabbing cursor on mouse press
+PASS column drag preview is visible before release and commits only on release
+PASS mouse dragging a Persian table header reorders its column in the Laboratory
+PASS column drag order is stored in the Laboratory template and inherited by newly created forms
+PASS column resizing is stored in the Laboratory template and inherited by newly created forms
+PASS new independent identity and full shared Designer
+PASS mode banner preserves readable Save and Close controls
+PASS sidebar open keeps five first-row fields aligned
+PASS field selection control stays beside its label row
+PASS empty recycle bin is an icon-only disabled toolbar control with an empty tooltip
+PASS right-click field deletion marks related column for review
+PASS recycle bin activates and reports the deleted-field count
+PASS recycle list is opaque and contains the removed field
+PASS restored empty recycle bin is disabled and closed
+PASS restoring a field from the recycle bin restores its linked table column
+PASS Ctrl-click selects two field inputs as one Designer selection
+PASS right-click on a selected field keeps the selected field group
+PASS individual rules do not duplicate whole-form Enter settings
+PASS existing field can be made read-only in its own rules editor
+PASS read-only setting can be reversed without changing other field rules
+PASS long derived source and order sections start collapsed
+PASS existing field composes sources in a selected order and excludes itself
+PASS structure dialogs move by dragging their title bar
+PASS a field already linked to a column cannot acquire a duplicate column link
+PASS discarding the temporary column restores the original table structure
+PASS column deletion leaves Name field present and flagged
+PASS Ctrl-click selects two table columns together
+PASS right-click on a selected header keeps the selected column group
+PASS deleted table column is counted separately from fields
+PASS column restores from the top-toolbar recycle bin
+PASS table deletion marks surviving source fields
+PASS deleted table is listed once with its header fields
+PASS whole table and related header fields restore from the recycle bin
+PASS table structure destination uses the settings tab
+PASS structure menu reveals visible settings tab
+PASS appearance menu reveals existing full Designer
+PASS more settings focus the existing font control
+PASS Ctrl-click selects six optional footer actions together
+PASS Delete removes the complete selected action group and keeps required actions
+PASS right-click on a selected footer action preserves all six selections
+PASS group context deletion leaves every required footer action intact
+PASS final approval detects intentional label differences before saving
+PASS Laboratory yellow and shared Designer remains open
+PASS refresh restores form and blue document identity
+PASS mobile uses one computed column without editor overflow
+PASS desktop layout returns after mobile projection
+PASS default table title and search do not overlap
+PASS label edit opens a separate dialog without inserting controls into the table
+PASS rename proposes the exact new text for the linked column before committing
+PASS independent fields are not included in code rename suggestions
+PASS dialog choices have visible borders backgrounds and usable click targets
+PASS field label changes mark its linked field and header for review
+PASS label edit dialog does not reflow the table
+PASS header label uses the separate editor and shared font dialog, retaining red mismatch state
+PASS one confirmation synchronizes the proposed field and column labels
+PASS one Undo restores both synchronized labels
+PASS top close offers save discard and continue for an unsaved label
+PASS Escape and top close share the discard contract and preserve saved labels
+PASS composite rule selects exactly the two intended fields
+PASS composite uniqueness uses the form-level rules editor and marks both source labels
+PASS legacy extra links produce one owned-column question without checkboxes or manual deletions
+PASS one confirmation renames Notes and repairs the extra source while preserving Brand Code
+PASS one Undo restores both the rename and repaired relationship
+PASS renamed field text and linked header remain readable above the input despite an old fifteen-pixel label box
+PASS the old wrapping behavior reproduces hidden label lines
+PASS complete renamed label and matching header survive reload without vertical wrapping
+PASS one Undo restores both field and header names after the long-label rename
+PASS three field inputs can be selected together
+PASS clicking a selected field again clears the whole selection without moving fields
+PASS blank panel space outside the short Canvas clears all field selections
+PASS both intended fields remain selected after scrolling
+PASS field context exposes its text, appearance, layout and additional option groups
+PASS Persian flyout and chevron point left and stay within the viewport
+PASS context spacing toggles share the sidebar state on both axes
+PASS main old displaced selection button follows the visible field label without changing saved geometry
+PASS main numeric width preserves the physical gap and outer span
+PASS main actual nested inputs match the paired widths
+PASS main pointer height preserves the vertical gap and bottom outer edge
+PASS main actual nested inputs match the paired heights
+PASS main shrinking neighbour keeps its selection button on the label row without horizontal overflow
+PASS header old displaced selection button follows the visible field label without changing saved geometry
+PASS header numeric width preserves the physical gap and outer span
+PASS header actual nested inputs match the paired widths
+PASS header pointer height preserves the vertical gap and bottom outer edge
+PASS header actual nested inputs match the paired heights
+PASS header shrinking neighbour keeps its selection button on the label row without horizontal overflow
+PASS both axis preferences and paired rectangles survive reload across main and header hosts
+PASS center command equalizes physical panel margins without resizing inputs
+PASS paired resizing preserves centered row margins
+PASS centering is retained after reload
+PASS centered rows remain centered when available editor width changes
+PASS English menu chevron points right and flyout prefers the right side
+PASS focusing and blurring the shared numeric editor without edits commits nothing
+PASS live numeric edits commit once without an extra blur history operation
+PASS clicking a header selects it and reveals its shared sidebar controls
+PASS header uses the same real font dialog and applies its chosen size
+PASS header flyout opens from the table surface without a column identifier
+PASS repeated header height changes keep their flyout open and within the viewport
+PASS header numeric height stays visible for live edits
+PASS native mouse resize changes the real header height by the dragged distance
+PASS fullscreen is visible and usable in a read-only design document
+PASS column visibility opens in an overlay with uniform checks without resizing the toolbar
+PASS Ctrl-selected search input button and three options move together without selecting wrappers
+PASS Ctrl-selected search input and each option share the chosen font size
+PASS selected search exposes and applies its border width in the same sidebar
+PASS right-click border color applies directly to the selected search input
+PASS search input border color undo restores the previous computed color
+PASS right-click opens the real border thickness control and updates search input
+PASS the field panel confirms insertion and blocks multiple add clicks
+PASS a field added to the table header row is selectable in the same Designer
+PASS header-row fields open the same font dialog as main input fields
+PASS empty table-header report row does not leave a blank horizontal scroller
+PASS header field deletion is undone through the shared history
+PASS field deletion keeps editor scrolling bounded to the fitted canvas without stale vertical overflow
+PASS content mode crops the editor for three surviving fields
+PASS content sizing survives sidebar collapse without clipping the remaining canvas
+PASS table title and record counter have independent computed font sizes
+PASS toolbar arrow movement commits to the shared document
+PASS toolbar movement is undoable without losing typography
+PASS real pointer drag moves a toolbar part without a second designer
+PASS three-field viewport and separate toolbar typography survive refresh
+PASS search font and border survive save and refresh
+PASS old oversized saved Canvas has no scrollbars when surviving fields fit
+PASS cropping the displayed Canvas never rewrites its saved editing bounds
+PASS old Canvas also fits with the Designer collapsed
+PASS reopening the Designer selects search without moving surviving fields
+PASS fixed-height legacy Canvas removes empty leading horizontal space without rewriting saved positions
+PASS the same horizontal projection fits with the sidebar closed
+PASS horizontal projection survives refresh with the sidebar open
+PASS color hover previews the actual fullscreen button before commit
+PASS fullscreen button uses its actual width height color and corner settings
+PASS reselecting the same context destination reveals the selected box controls
+PASS only selected toolbar elements expose move and eight resize handles
+PASS Ctrl click selects multiple toolbar parts
+PASS multiselection alignment uses the shared Canvas operation
+PASS dragging inside a selected title moves the whole multiselection atomically
+PASS one Undo restores both selected toolbar boxes
+PASS a live size indicator is visible while dragging
+PASS dragging an unselected component selects it and reveals its own settings immediately
+PASS search box changes font color border and corners independently of its options
+PASS search resizes from its corner through the existing field Canvas rules
+PASS Ctrl-selected search options share formatting while the input remains independent
+PASS each search-mode option is individually selectable and styled
+PASS the reverse-search button is selectable even in the synthetic read-only preview
+PASS the complete header selects and resizes with a real mouse
+PASS shrinking the header follows the mouse before release
+PASS header release keeps the exact live size without a jump
+PASS the header height stops at visible content during a large upward drag
+PASS short headers keep title counter controls and the complete search group above the table
+PASS a legacy title offset outside the header is recovered visibly inside its own header
+PASS another header uses the same renderer and can be placed beside the original
+PASS the extra header can also be stacked below
+PASS existing header elements move to another header without copying controls
+PASS new fields use the existing field renderer inside their selected extra header
+PASS adding header content recalculates the height floor before that content can cross the header border
+PASS header rows preserve the outer splitter and bounded editor viewport after refresh
+PASS header fields keep the same real twenty-column field layout without warnings
+PASS extra header fields retain their section and host after refresh
+PASS search keeps a usable input width after narrowing the header and reloading
+PASS multiple headers and independent box settings survive save and refresh
+PASS optional guide lines overlay the layout without moving fields
+PASS Title-derived components select by body and expose the same eight resize handles
+PASS composite control corner radius changes the actual shared input immediately
+PASS component test mode enables the real custom control without design handles
+PASS renamed Title uses its own label and shared Save/Close shortcuts
+PASS Enter adds another pending row without closing the popup or form
+PASS a Title-derived component saves its whole batch and chosen default
+PASS all list popups are fully opaque above the table and outside field transforms
+PASS editing a custom list item retains the other chosen default
+PASS custom list removal preserves surviving values and their default
+PASS component testing uses the operational table without structural Designer handlers
+PASS returning to Design preserves the custom definition and its appearance
+PASS toolbar right-click and selection resume after returning to Design
+PASS component library previews the configured serial code and AB9 rollover
+PASS component library previews the shared calendar input
+PASS component library previews the searchable system lookup with the sandbox source
+PASS library draft capabilities are testable before publication
+PASS library sandbox executes the proposed remove-confirmation capability before publishing
+PASS publishing a version reaches dependent custom definitions by stable reference
+PASS published capabilities apply to existing renamed field instances without replacing their data
+PASS rollback restores old capability behavior while retaining sample values
+PASS a saved custom component can be instantiated with another label and the same library reference
+PASS new component instances and immutable library revisions survive refresh
+PASS structure settings open the same toolbar font dialog as the Design panel
+PASS all nineteen non-Laboratory routes including warehouses and product groups are catalogued with operational and placeholder distinctions
+PASS purchase order redesign uses its own seven fields, two linked tables and the existing Designer
+PASS catalog field drag uses the shared Designer and Undo restores its original position
+PASS unchanged operational contract is classified as appearance only
+PASS removing a bound field requires fundamental integration review
+PASS finalized redesign remains pending; the original operational route is never replaced
+PASS approved pending design is queued under Laboratory while retaining its operational destination
+PASS release and selected real menu group survive reload
+PASS master theme authoring saves separately without changing the active theme
+PASS theme draft reloads while Laboratory fields and original identity stay intact
+PASS the customized record Save action is visible in Designer
+PASS read-only operational preview removes record Save from the footer
+PASS returning to Designer restores the customization target
+PASS runtime view omits the record Save action
+PASS creating a record renders Save
+PASS cancelling record entry removes Save again
+PASS applying invoice appearance retains the attachment and payment fields without an overlap warning
+PASS invoice header fields move by mouse and arrow into newly available panel space
+PASS the invoice table viewport reaches both inside edges of its styled frame
+PASS invoice search and filter modes stay above the table with the reverse button on the right
+PASS invoice search participates in the shared Designer move controls
+PASS the invoice search can be moved in the Designer without falling into the table
+PASS published invoice items omit barcode and removal columns and have no editable cells
+PASS row numbers have no filter and placeholders are left unnumbered
+PASS placeholders fill the viewport without causing vertical scroll
+PASS summary cards open the shared Designer menu
+PASS the shared size controls resize the actual card
+PASS the selected summary has all eight shared resize handles
+PASS selected summary cards share row alignment
+PASS context removal hides the selected summary cards and preserves invoice rows and rate
+PASS one Undo restores both selected summary cards
+PASS dragging a summary move handle changes its real place in the row
+PASS Undo restores the order and the summaries have no data-entry inputs
+PASS summary label and value font sizes are independent on the actual controls
+PASS localized title changes do not change the stored rate
+PASS one attachment launcher lives in the top editor
+PASS the existing purchase attachment label stays above one launcher
+PASS the attachment launcher selects the one field in Designer
+PASS the grouped attachment geometry is preserved after reopening
+PASS populated row numbers are centered
+PASS the row number column can narrow past the ordinary column minimum
+PASS the actual table previews row height while the dialog is still open
+PASS incomplete height input keeps the last preview
+PASS closing the row-height dialog restores the saved height
+PASS row-height context action changes the actual table cells
+PASS one Undo restores the height from before the preview
+PASS hover still drives the upper field and missing commercial volume leaves the gauge empty
+PASS empty compact and full 40HQ views show the left door without estimating missing CBM
+PASS the rate is edited above the table and the summary remains display-only
+PASS save rejects cargo without gross weight
+PASS save rejects gross weight equal to net weight
+PASS saving an edited invoice removes the record Save action
+PASS the saved rate remains visible with its editor closed
+PASS saved rows share a vertically centered container and share a bill across two containers
+PASS the divider ends each container group, including its merged cell
+PASS one toolbar action clears column filters
+PASS clearing restores the hidden row
+PASS Print and Excel occupy separate toolbar positions
+PASS printing includes the purchase header, grouped values and summary
+PASS view mode does not offer row deletion or edit
+PASS the lower Delete button affects only the selected invoice row
+PASS right-click delete affects the targeted invoice item only in edit mode
+PASS another invoice keeps its own items and may reuse the bill reference
+PASS other invoices packing lists remain read-only
+PASS switching back restores the first invoice items with the shared bill reference
+PASS the invoice shows the Persian editor and Gregorian equivalent with a shared switch
+PASS calendar switch uses the compact reverse-direction icon
+PASS view-mode date captions match the other invoice fields before entry
+PASS view-mode Gregorian digits and caption use regular weight
+PASS a new invoice starts with its day digits selected
+PASS Persian day stays selected without a segment outline
+PASS Gregorian equivalent stays regular during Jalali entry
+PASS active Jalali digits are two pixels larger during entry
+PASS switch keeps the other calendar display-only and moves entry focus to the new day
+PASS Gregorian day stays selected without a segment outline
+PASS Gregorian entry bolds the digits only
+PASS active Gregorian digits are two pixels larger during entry
+PASS typing two digits keeps the day focused until Enter
+PASS Enter selects the month
+PASS Month retains the segment focus style
+PASS Enter selects the year even if the month was unchanged
+PASS confirming a valid year advances to the next field
+PASS the form cannot save a typed future date
+PASS entry date caption uses the active style
+PASS saving a populated invoice restores the date caption to the same presentation as the other fields
+PASS Gregorian remains regular after save
+PASS Designer label size applies independently to the date caption
+PASS Designer input size applies to the editor independently of the captions
+PASS the calendar popup uses Persian digits
+PASS choosing today displays Persian digits in the date field
+PASS a legacy invoice reload preserves the data and saves one matching recovery document without a banner
+PASS purchase design settings expose only the current server release as a recovery target
+PASS the library preview has one launcher and keeps the file input inside its manager
+PASS the attachment manager opens empty with Add enabled
+PASS the same manager keeps Add enabled when files exist
+PASS opening a file previews it inside the same manager with Add still available
+PASS the attachment manager can switch to a second file in place
+PASS the library opens the actual insertion form with the attachment component preselected
+PASS the installed component shows its saved label and only one launcher
+PASS the launcher selects its whole field in Designer
+PASS a new form document has its own empty manager with Add enabled
+PASS document view keeps the saved file accessible and the manager Add disabled
+PASS the next document starts with its own empty attachment list
+PASS Size and layout aligns the top of differently sized fields
+PASS Size and layout aligns the verticalCenter of differently sized fields
+PASS Size and layout aligns the bottom of differently sized fields
+PASS Size and layout aligns the right of differently sized fields
+PASS Size and layout aligns the horizontalCenter of differently sized fields
+PASS Size and layout aligns the left of differently sized fields
+PASS the sidebar draws a visible editable horizontal guide
+PASS dragging the horizontal guide updates its position without moving fields
+PASS the sidebar draws a visible editable vertical guide
+PASS dragging the vertical guide updates its position without moving fields
+PASS both guides can be displayed in the same panel
+PASS removing the horizontal guide leaves the vertical guide in place
+PASS undo restores the original field geometry and guides are independently removable
+PASS each guide axis can have multiple independent handles
+PASS clicking a guide handle selects that specific line
+PASS right-click pins and visibly marks the reference field
+PASS a pinned reference remains visible and available after selecting other targets
+PASS the context menu focuses the actual vertical number field
+PASS the reference can be cleared from the same context menu
+PASS selecting all summary cards shows the group move grip
+PASS the footer move handle changes the real RTL order with ArrowLeft
+PASS Undo restores the original footer order
+PASS copy action migration saves matching recovery and preserves both history directions after reload
+PASS a legacy required copy action can be removed on its own
+PASS both legacy copy actions can be removed together
+PASS the export omits both removed shortcuts from the form and its current recovery schema
+PASS a blocked reference resize explains the conflict in the same menu
+PASS equal size resizes the visible attachment launcher as well as its field box
+PASS the handoff check catches a visible composite control shrinking inside its field box
+PASS a hidden Laboratory column remains hidden after reload
+PASS the visibility list restores the unchecked state
+PASS fa clicking a header keeps keyboard focus on its title while selecting the column
+PASS fa clicking a resize grip leaves it focused for the arrow keys
+PASS en clicking a header keeps keyboard focus on its title while selecting the column
+PASS en clicking a resize grip leaves it focused for the arrow keys
+PASS operational Persons Title shares Enter batch rows without closing its parent form
+PASS operational Title F3 saves its options/default and never submits incomplete person data
+PASS operational Title exposes real edit and delete for permitted unused entries
+PASS operational new person reuses the saved Title default after editing/removing another item
+{
+  "passed": 416,
+  "results": [
+    "fa Ctrl+L automatically lays out the panel without selecting fields",
+    "fa Ctrl+A selects the complete canvas without selecting page text",
+    "fa Ctrl+L aligns the notes row, checkbox and labels inside the regular grid",
+    "fa Ctrl+arrows repeatedly align in physical directions while plain arrows nudge",
+    "fa Ctrl+arrow moves only the selected field",
+    "en Ctrl+L automatically lays out the panel without selecting fields",
+    "en Ctrl+A selects the complete canvas without selecting page text",
+    "en Ctrl+L aligns the notes row, checkbox and labels inside the regular grid",
+    "en Ctrl+arrows repeatedly align in physical directions while plain arrows nudge",
+    "en Ctrl+arrow moves only the selected field",
+    "pointer drops match nearby rows and columns while distant drops remain free",
+    "RTL textarea Move and left resize handles work independently near the inline edge",
+    "upper Canvas consumes side whitespace before scrolling and keeps table width independent",
+    "fa header content remains inside its border during live resizing",
+    "fa header content stays visible above the table after release",
+    "fa header content remains inside its border during live resizing",
+    "fa header content stays visible above the table after release",
+    "fa header content remains inside its border during live resizing",
+    "fa header content stays visible above the table after release",
+    "fa header content remains inside its border during live resizing",
+    "fa header content stays visible above the table after release",
+    "fa top-edge resizing reserves space before the table and keeps content visible",
+    "fa header content remains inside its border during live resizing",
+    "fa header content stays visible above the table after release",
+    "fa toolbar pins controls left and search right while options stay below the input",
+    "fa clicking search selects only the actual input",
+    "fa Ctrl or Command adds each search part independently without selecting wrapper groups",
+    "fa multiselection frame matches the exact union of selected search parts",
+    "fa dragging one selected search part moves every Ctrl-selected part by the same offset",
+    "fa a plain click narrows a multi-selection to the clicked search component",
+    "fa the shared toolbar retains pinned zones outside the Laboratory page wrapper",
+    "en header content remains inside its border during live resizing",
+    "en header content stays visible above the table after release",
+    "en header content remains inside its border during live resizing",
+    "en header content stays visible above the table after release",
+    "en header content remains inside its border during live resizing",
+    "en header content stays visible above the table after release",
+    "en header content remains inside its border during live resizing",
+    "en header content stays visible above the table after release",
+    "en top-edge resizing reserves space before the table and keeps content visible",
+    "en header content remains inside its border during live resizing",
+    "en header content stays visible above the table after release",
+    "en toolbar pins controls left and search right while options stay below the input",
+    "en clicking search selects only the actual input",
+    "en Ctrl or Command adds each search part independently without selecting wrapper groups",
+    "en multiselection frame matches the exact union of selected search parts",
+    "en dragging one selected search part moves every Ctrl-selected part by the same offset",
+    "en a plain click narrows a multi-selection to the clicked search component",
+    "en the shared toolbar retains pinned zones outside the Laboratory page wrapper",
+    "display mode hides the Save action until data entry begins",
+    "data-entry mode shows the Save action",
+    "Save visibility follows entry state in the regular Laboratory form",
+    "table scroll appears only when the column widths exceed the viewport",
+    "column resize handles stay inside their headers",
+    "horizontal scroll starts at the exact table overflow boundary",
+    "Persian resize shrinks only the selected column and leaves unused table space",
+    "expanding the selected column restores horizontal scrolling when it exceeds the viewport",
+    "column width returns to the saved compact layout after the drag",
+    "column resize stays independent when its handle overlaps the outer frame resize zone",
+    "column header shows the hand cursor on hover and while pressed",
+    "column drag preview shows the dragged label, release hint and marked insertion target before commit",
+    "mouse dragging a Persian table header reorders its column in the Laboratory",
+    "column drag order is stored in the Laboratory template and inherited by newly created forms",
+    "column resizing is stored in the Laboratory template and inherited by newly created forms",
+    "new independent identity and full shared Designer",
+    "mode banner preserves readable Save and Close controls",
+    "five initial desktop fields and real computed geometry",
+    "sidebar open keeps five first-row fields aligned",
+    "field selection control stays beside its label row",
+    "empty recycle bin is an icon-only disabled toolbar control with an empty tooltip",
+    "right-click field deletion marks related column for review",
+    "real mouse field delete, Undo and Redo",
+    "recycle bin activates and reports the deleted-field count",
+    "recycle list is opaque and contains the removed field",
+    "restored empty recycle bin is disabled and closed",
+    "restoring a field from the recycle bin restores its linked table column",
+    "Ctrl-click selects two field inputs as one Designer selection",
+    "right-click on a selected field keeps the selected field group",
+    "right-click removes both selected fields and Undo restores both together",
+    "individual rules do not duplicate whole-form Enter settings",
+    "existing field can be made read-only in its own rules editor",
+    "read-only setting can be reversed without changing other field rules",
+    "long derived source and order sections start collapsed",
+    "existing field composes sources in a selected order and excludes itself",
+    "structure dialogs move by dragging their title bar",
+    "a field already linked to a column cannot acquire a duplicate column link",
+    "discarding the temporary column restores the original table structure",
+    "draggable structure dialog and in-place create-and-link column workflow",
+    "column deletion leaves Name field present and flagged",
+    "real mouse column delete and Undo restores exact header",
+    "Ctrl-click selects two table columns together",
+    "right-click on a selected header keeps the selected column group",
+    "right-click removes both selected structural columns and Undo restores both",
+    "deleted table column is counted separately from fields",
+    "column restores from the top-toolbar recycle bin",
+    "deleted table columns can be restored from the shared recycle bin",
+    "table deletion marks surviving source fields",
+    "deleted table is listed once with its header fields",
+    "whole table and related header fields restore from the recycle bin",
+    "deleted tables and related header fields restore from the shared recycle bin",
+    "table structure destination uses the settings tab",
+    "header flyout closes when pointer returns to another parent item",
+    "structure menu reveals visible settings tab",
+    "appearance menu reveals existing full Designer",
+    "more settings focus the existing font control",
+    "Ctrl-click selects six optional footer actions together",
+    "Delete removes the complete selected action group and keeps required actions",
+    "right-click on a selected footer action preserves all six selections",
+    "group context deletion leaves every required footer action intact",
+    "keyboard and right-click delete full selected footer groups while preserving required actions",
+    "final approval detects intentional label differences before saving",
+    "Laboratory yellow and shared Designer remains open",
+    "ten real close/open cycles retain independent identity, all fields and first-row layout",
+    "refresh restores form and blue document identity",
+    "mobile uses one computed column without editor overflow",
+    "desktop layout returns after mobile projection",
+    "default table title and search do not overlap",
+    "label edit opens a separate dialog without inserting controls into the table",
+    "rename proposes the exact new text for the linked column before committing",
+    "independent fields are not included in code rename suggestions",
+    "dialog choices have visible borders backgrounds and usable click targets",
+    "field label changes mark its linked field and header for review",
+    "label edit dialog does not reflow the table",
+    "header label uses the separate editor and shared font dialog, retaining red mismatch state",
+    "one confirmation synchronizes the proposed field and column labels",
+    "one Undo restores both synchronized labels",
+    "top close offers save discard and continue for an unsaved label",
+    "Escape and top close share the discard contract and preserve saved labels",
+    "composite rule selects exactly the two intended fields",
+    "composite uniqueness uses the form-level rules editor and marks both source labels",
+    "legacy extra links produce one owned-column question without checkboxes or manual deletions",
+    "one confirmation renames Notes and repairs the extra source while preserving Brand Code",
+    "one Undo restores both the rename and repaired relationship",
+    "renamed field text and linked header remain readable above the input despite an old fifteen-pixel label box",
+    "the old wrapping behavior reproduces hidden label lines",
+    "complete renamed label and matching header survive reload without vertical wrapping",
+    "one Undo restores both field and header names after the long-label rename",
+    "three field inputs can be selected together",
+    "clicking a selected field again clears the whole selection without moving fields",
+    "blank panel space outside the short Canvas clears all field selections",
+    "both intended fields remain selected after scrolling",
+    "field context exposes its text, appearance, layout and additional option groups",
+    "Persian flyout and chevron point left and stay within the viewport",
+    "context spacing toggles share the sidebar state on both axes",
+    "main old displaced selection button follows the visible field label without changing saved geometry",
+    "main numeric width preserves the physical gap and outer span",
+    "main actual nested inputs match the paired widths",
+    "main pointer height preserves the vertical gap and bottom outer edge",
+    "main actual nested inputs match the paired heights",
+    "main shrinking neighbour keeps its selection button on the label row without horizontal overflow",
+    "header old displaced selection button follows the visible field label without changing saved geometry",
+    "header numeric width preserves the physical gap and outer span",
+    "header actual nested inputs match the paired widths",
+    "header pointer height preserves the vertical gap and bottom outer edge",
+    "header actual nested inputs match the paired heights",
+    "header shrinking neighbour keeps its selection button on the label row without horizontal overflow",
+    "both axis preferences and paired rectangles survive reload across main and header hosts",
+    "center command equalizes physical panel margins without resizing inputs",
+    "paired resizing preserves centered row margins",
+    "centering is retained after reload",
+    "centered rows remain centered when available editor width changes",
+    "English menu chevron points right and flyout prefers the right side",
+    "focusing and blurring the shared numeric editor without edits commits nothing",
+    "live numeric edits commit once without an extra blur history operation",
+    "clicking a header selects it and reveals its shared sidebar controls",
+    "header uses the same real font dialog and applies its chosen size",
+    "header flyout opens from the table surface without a column identifier",
+    "repeated header height changes keep their flyout open and within the viewport",
+    "header numeric height stays visible for live edits",
+    "native mouse resize changes the real header height by the dragged distance",
+    "fullscreen is visible and usable in a read-only design document",
+    "column visibility opens in an overlay with uniform checks without resizing the toolbar",
+    "Ctrl-selected search input button and three options move together without selecting wrappers",
+    "Ctrl-selected search input and each option share the chosen font size",
+    "selected search exposes and applies its border width in the same sidebar",
+    "right-click border color applies directly to the selected search input",
+    "search input border color undo restores the previous computed color",
+    "right-click opens the real border thickness control and updates search input",
+    "the field panel confirms insertion and blocks multiple add clicks",
+    "a field added to the table header row is selectable in the same Designer",
+    "header-row fields open the same font dialog as main input fields",
+    "empty table-header report row does not leave a blank horizontal scroller",
+    "header field deletion is undone through the shared history",
+    "field deletion keeps editor scrolling bounded to the fitted canvas without stale vertical overflow",
+    "content mode crops the editor for three surviving fields",
+    "content sizing survives sidebar collapse without clipping the remaining canvas",
+    "table title and record counter have independent computed font sizes",
+    "toolbar arrow movement commits to the shared document",
+    "toolbar movement is undoable without losing typography",
+    "real pointer drag moves a toolbar part without a second designer",
+    "three-field viewport and separate toolbar typography survive refresh",
+    "search font and border survive save and refresh",
+    "old oversized saved Canvas has no scrollbars when surviving fields fit",
+    "legacy Canvas reload keeps the exact surviving field coordinates",
+    "cropping the displayed Canvas never rewrites its saved editing bounds",
+    "old Canvas also fits with the Designer collapsed",
+    "reopening the Designer selects search without moving surviving fields",
+    "fixed-height legacy Canvas removes empty leading horizontal space without rewriting saved positions",
+    "the same horizontal projection fits with the sidebar closed",
+    "horizontal projection survives refresh with the sidebar open",
+    "color hover previews the actual fullscreen button before commit",
+    "fullscreen button uses its actual width height color and corner settings",
+    "reselecting the same context destination reveals the selected box controls",
+    "only selected toolbar elements expose move and eight resize handles",
+    "Ctrl click selects multiple toolbar parts",
+    "multiselection alignment uses the shared Canvas operation",
+    "dragging inside a selected title moves the whole multiselection atomically",
+    "one Undo restores both selected toolbar boxes",
+    "a live size indicator is visible while dragging",
+    "dragging an unselected component selects it and reveals its own settings immediately",
+    "search box changes font color border and corners independently of its options",
+    "search resizes from its corner through the existing field Canvas rules",
+    "Ctrl-selected search options share formatting while the input remains independent",
+    "each search-mode option is individually selectable and styled",
+    "the reverse-search button is selectable even in the synthetic read-only preview",
+    "the complete header selects and resizes with a real mouse",
+    "shrinking the header follows the mouse before release",
+    "header release keeps the exact live size without a jump",
+    "the header height stops at visible content during a large upward drag",
+    "short headers keep title counter controls and the complete search group above the table",
+    "a legacy title offset outside the header is recovered visibly inside its own header",
+    "another header uses the same renderer and can be placed beside the original",
+    "the extra header can also be stacked below",
+    "existing header elements move to another header without copying controls",
+    "new fields use the existing field renderer inside their selected extra header",
+    "adding header content recalculates the height floor before that content can cross the header border",
+    "header field deletion and Undo reuse the shared structural history",
+    "header rows preserve the outer splitter and bounded editor viewport after refresh",
+    "header fields keep the same real twenty-column field layout without warnings",
+    "extra header fields retain their section and host after refresh",
+    "search keeps a usable input width after narrowing the header and reloading",
+    "multiple headers and independent box settings survive save and refresh",
+    "mouse and keyboard resizing preserve the opposite physical header edge in RTL",
+    "context-menu Add Header uses the same atomic command and preserves the original panel",
+    "a moved field keeps its released position without moving peers",
+    "mouse resizing a centered input keeps its opposite edge fixed",
+    "optional guide lines overlay the layout without moving fields",
+    "main field body drag and arrows work without moving an unselected sibling; Undo restores coordinates",
+    "Title-derived components select by body and expose the same eight resize handles",
+    "composite control corner radius changes the actual shared input immediately",
+    "component test mode enables the real custom control without design handles",
+    "renamed Title uses its own label and shared Save/Close shortcuts",
+    "Enter adds another pending row without closing the popup or form",
+    "a Title-derived component saves its whole batch and chosen default",
+    "all list popups are fully opaque above the table and outside field transforms",
+    "editing a custom list item retains the other chosen default",
+    "custom list removal preserves surviving values and their default",
+    "component testing uses the operational table without structural Designer handlers",
+    "returning to Design preserves the custom definition and its appearance",
+    "toolbar right-click and selection resume after returning to Design",
+    "toolbar dragging and Undo resume in Design after testing the sample component",
+    "component library previews the configured serial code and AB9 rollover",
+    "component library previews the shared calendar input",
+    "component library previews the searchable system lookup with the sandbox source",
+    "library draft capabilities are testable before publication",
+    "library sandbox executes the proposed remove-confirmation capability before publishing",
+    "publishing a version reaches dependent custom definitions by stable reference",
+    "published capabilities apply to existing renamed field instances without replacing their data",
+    "rollback restores old capability behavior while retaining sample values",
+    "a saved custom component can be instantiated with another label and the same library reference",
+    "new component instances and immutable library revisions survive refresh",
+    "structure settings open the same toolbar font dialog as the Design panel",
+    "all nineteen non-Laboratory routes including warehouses and product groups are catalogued with operational and placeholder distinctions",
+    "catalog redesign inherits the full Laboratory footer and its button colors",
+    "purchase order redesign uses its own seven fields, two linked tables and the existing Designer",
+    "catalog field drag uses the shared Designer and Undo restores its original position",
+    "unchanged operational contract is classified as appearance only",
+    "removing a bound field requires fundamental integration review",
+    "finalized redesign remains pending; the original operational route is never replaced",
+    "approved pending design is queued under Laboratory while retaining its operational destination",
+    "release and selected real menu group survive reload",
+    "master theme authoring saves separately without changing the active theme",
+    "theme draft reloads while Laboratory fields and original identity stay intact",
+    "the customized record Save action is visible in Designer",
+    "read-only operational preview removes record Save from the footer",
+    "returning to Designer restores the customization target",
+    "runtime view omits the record Save action",
+    "creating a record renders Save",
+    "cancelling record entry removes Save again",
+    "applying invoice appearance retains the attachment and payment fields without an overlap warning",
+    "invoice header fields move by mouse and arrow into newly available panel space",
+    "the invoice table viewport reaches both inside edges of its styled frame",
+    "resizing a real invoice column uses the last pixels of the frame and scrolls only inside the table when exceeded",
+    "invoice search and filter modes stay above the table with the reverse button on the right",
+    "invoice search participates in the shared Designer move controls",
+    "the invoice search can be moved in the Designer without falling into the table",
+    "published invoice items omit barcode and removal columns and have no editable cells",
+    "row numbers have no filter and placeholders are left unnumbered",
+    "placeholders fill the viewport without causing vertical scroll",
+    "summary cards open the shared Designer menu",
+    "the shared size controls resize the actual card",
+    "the selected summary has all eight shared resize handles",
+    "selected summary cards share row alignment",
+    "context removal hides the selected summary cards and preserves invoice rows and rate",
+    "one Undo restores both selected summary cards",
+    "dragging a summary move handle changes its real place in the row",
+    "Undo restores the order and the summaries have no data-entry inputs",
+    "summary label and value font sizes are independent on the actual controls",
+    "localized title changes do not change the stored rate",
+    "one attachment launcher lives in the top editor",
+    "the existing purchase attachment label stays above one launcher",
+    "the attachment launcher selects the one field in Designer",
+    "the grouped attachment geometry is preserved after reopening",
+    "populated row numbers are centered",
+    "the row number column can narrow past the ordinary column minimum",
+    "the actual table previews row height while the dialog is still open",
+    "incomplete height input keeps the last preview",
+    "closing the row-height dialog restores the saved height",
+    "row-height context action changes the actual table cells",
+    "one Undo restores the height from before the preview",
+    "hover still drives the upper field and missing commercial volume leaves the gauge empty",
+    "empty compact and full 40HQ views show the left door without estimating missing CBM",
+    "the rate is edited above the table and the summary remains display-only",
+    "save rejects cargo without gross weight",
+    "save rejects gross weight equal to net weight",
+    "saving an edited invoice removes the record Save action",
+    "the saved rate remains visible with its editor closed",
+    "saved rows share a vertically centered container and share a bill across two containers",
+    "the divider ends each container group, including its merged cell",
+    "one toolbar action clears column filters",
+    "clearing restores the hidden row",
+    "Print and Excel occupy separate toolbar positions",
+    "printing includes the purchase header, grouped values and summary",
+    "view mode does not offer row deletion or edit",
+    "the lower Delete button affects only the selected invoice row",
+    "right-click delete affects the targeted invoice item only in edit mode",
+    "another invoice keeps its own items and may reuse the bill reference",
+    "other invoices packing lists remain read-only",
+    "switching back restores the first invoice items with the shared bill reference",
+    "the invoice shows the Persian editor and Gregorian equivalent with a shared switch",
+    "calendar switch uses the compact reverse-direction icon",
+    "view-mode date captions match the other invoice fields before entry",
+    "view-mode Gregorian digits and caption use regular weight",
+    "a new invoice starts with its day digits selected",
+    "Persian day stays selected without a segment outline",
+    "Gregorian equivalent stays regular during Jalali entry",
+    "active Jalali digits are two pixels larger during entry",
+    "switch keeps the other calendar display-only and moves entry focus to the new day",
+    "Gregorian day stays selected without a segment outline",
+    "Gregorian entry bolds the digits only",
+    "active Gregorian digits are two pixels larger during entry",
+    "typing two digits keeps the day focused until Enter",
+    "Enter selects the month",
+    "Month retains the segment focus style",
+    "Enter selects the year even if the month was unchanged",
+    "confirming a valid year advances to the next field",
+    "the form cannot save a typed future date",
+    "entry date caption uses the active style",
+    "saving a populated invoice restores the date caption to the same presentation as the other fields",
+    "Gregorian remains regular after save",
+    "Designer label size applies independently to the date caption",
+    "Designer input size applies to the editor independently of the captions",
+    "the calendar popup uses Persian digits",
+    "choosing today displays Persian digits in the date field",
+    "a legacy invoice reload preserves the data and saves one matching recovery document without a banner",
+    "purchase design settings expose only the current server release as a recovery target",
+    "the library preview has one launcher and keeps the file input inside its manager",
+    "the attachment manager opens empty with Add enabled",
+    "the same manager keeps Add enabled when files exist",
+    "opening a file previews it inside the same manager with Add still available",
+    "the attachment manager can switch to a second file in place",
+    "the library opens the actual insertion form with the attachment component preselected",
+    "the installed component shows its saved label and only one launcher",
+    "the launcher selects its whole field in Designer",
+    "a new form document has its own empty manager with Add enabled",
+    "document view keeps the saved file accessible and the manager Add disabled",
+    "the next document starts with its own empty attachment list",
+    "Size and layout aligns the top of differently sized fields",
+    "Size and layout aligns the verticalCenter of differently sized fields",
+    "Size and layout aligns the bottom of differently sized fields",
+    "Size and layout aligns the right of differently sized fields",
+    "Size and layout aligns the horizontalCenter of differently sized fields",
+    "Size and layout aligns the left of differently sized fields",
+    "the sidebar draws a visible editable horizontal guide",
+    "dragging the horizontal guide updates its position without moving fields",
+    "the sidebar draws a visible editable vertical guide",
+    "dragging the vertical guide updates its position without moving fields",
+    "both guides can be displayed in the same panel",
+    "removing the horizontal guide leaves the vertical guide in place",
+    "undo restores the original field geometry and guides are independently removable",
+    "each guide axis can have multiple independent handles",
+    "clicking a guide handle selects that specific line",
+    "right-click pins and visibly marks the reference field",
+    "a pinned reference remains visible and available after selecting other targets",
+    "the context menu focuses the actual vertical number field",
+    "numeric vertical and horizontal gaps and dimensions apply atomically around the fixed reference",
+    "the reference can be cleared from the same context menu",
+    "selecting all summary cards shows the group move grip",
+    "the bottom action bar stays flush and both height and summary gestures reflow the real table",
+    "the footer move handle changes the real RTL order with ArrowLeft",
+    "Undo restores the original footer order",
+    "copy action migration saves matching recovery and preserves both history directions after reload",
+    "a legacy required copy action can be removed on its own",
+    "both legacy copy actions can be removed together",
+    "the export omits both removed shortcuts from the form and its current recovery schema",
+    "context menu matches only the requested reference dimension with independent undo steps",
+    "smart layout levels stacked fields vertically and leaves peers fixed",
+    "a blocked reference resize explains the conflict in the same menu",
+    "equal size resizes the visible attachment launcher as well as its field box",
+    "the handoff check catches a visible composite control shrinking inside its field box",
+    "combined left alignment and shared attachment styling match the peer in design and operational preview",
+    "the saved invoice with a stale canvas previews and applies the selected three-field layout",
+    "collapsed Designer uses the full workspace and reopens from the floating right-edge button",
+    "a hidden Laboratory column remains hidden after reload",
+    "the visibility list restores the unchecked state",
+    "explicitly showing the column persists across another reload",
+    "fa clicking a header keeps keyboard focus on its title while selecting the column",
+    "fa clicking a resize grip leaves it focused for the arrow keys",
+    "fa column keyboard resizing moves the physical edge and persists a single undoable width",
+    "en clicking a header keeps keyboard focus on its title while selecting the column",
+    "en clicking a resize grip leaves it focused for the arrow keys",
+    "en column keyboard resizing moves the physical edge and persists a single undoable width",
+    "operational Persons Title shares Enter batch rows without closing its parent form",
+    "operational Title F3 saves its options/default and never submits incomplete person data",
+    "operational Title exposes real edit and delete for permitted unused entries",
+    "operational new person reuses the saved Title default after editing/removing another item"
+  ]
+}
+PASS shared in-form access strip exposes test entry, JSON export and a stable address
+PASS JSON exports only the active designed form with its matching Designer and direct address
+PASS search context groups text appearance and layout without unrelated structural commands
+PASS Size uses the shared sidebar, never a different settings form
+PASS shared numeric controls update actual search corners and border live
+PASS search Color opens the existing palette directly
+PASS direct shared palette previews the actual search background
+PASS Escape cancels the direct palette without changing saved appearance
+PASS direct palette commits the intended search color
+PASS one Undo restores the direct color change
+PASS Redo restores the direct color change
+PASS searchInput opens the same direct color palette
+PASS title opens the same direct color palette
+PASS counter opens the same direct color palette
+PASS expand opens the same direct color palette
+PASS columns opens the same direct color palette
+PASS searchOptions opens the same direct color palette
+PASS searchOption:exact opens the same direct color palette
+PASS main input still uses the exact same palette
+PASS direct color honors multiselection as the main field editor does
+PASS the whole header opens the same palette directly
+PASS a table column header uses the same direct color palette
+PASS the main input and search use the same live corner editing behavior
+PASS corner command reveals the intended control without any settings dialog
+PASS title has context-appropriate appearance actions
+PASS counter has context-appropriate appearance actions
+PASS expand has context-appropriate appearance actions
+PASS columns has context-appropriate appearance actions
+PASS searchOptions has context-appropriate appearance actions
+PASS runtime starts in view mode with native fields disabled
+PASS runtime preserves the actual first-row input placement without overlaps
+PASS runtime entry releases designer pointer ownership
+PASS runtime language button changes actual typing to English
+PASS runtime Alt tap switches actual typing to Persian
+PASS create shows only Save and Close and activates sample inputs
+PASS invalid save retains entry mode and identifies missing required fields
+PASS Enter inside a component adds a row without saving its parent runtime record
+PASS Enter uses shared field order after validation
+PASS F3 saves a sample into the actual table and restores normal footer actions
+PASS full runtime activates the actual search instead of dragging its designer box
+PASS closing an edit retains the saved sample record
+PASS returning to Design restores actual selection and the changed search style
+PASS draft behavior can be tested without publishing or changing form references
+PASS leaving a draft preview preserves the published Laboratory policy
+PASS scrolling a shared dialog control keeps it below the sticky header and clickable
+PASS a selected reusable child policy changes navigation without duplicated handlers
+PASS reusable capability retains its operational source instructions in the Laboratory
+PASS restoring a behavior revision restores shared Enter navigation and retained component defaults
+PASS form behavior reference and versioned library survive reload while sample sessions reset
+PASS new code suggestion is selected in the actual input
+PASS manual code normalizes digits but retains letter case without subsequent auto-overwrite
+PASS code input policy leaves Persian name input unchanged
+PASS suggestion follows last successful registration and casing
+PASS physical Persian key is local lowercase Latin input and replaces selected suggestion
+PASS preserving mixed case on middle insertion retains the caret
+PASS invalid paste is rejected atomically
+PASS invalid composition restores accepted code
+PASS canonical duplicate cannot be saved
+PASS sample cycle preserves strict code configuration in the actual designer
+PASS library persisted settings match edited controls
+PASS library code settings persist through publication and reopening
+PASS direct address opens the exact saved form through App without a sidebar click
+PASS the same Laboratory surface enters inline create with the opt-in adapter
+PASS the adapter preserves ordered Enter
+PASS a rejected operational save retains the entered draft
+PASS the form returns the adapter response instead of creating a sample
+PASS adapter form width can change through the existing frame controls
+PASS personal form width survives remount
+{
+  "passed": 84,
+  "results": [
+    "shared in-form access strip exposes test entry, JSON export and a stable address",
+    "JSON exports only the active designed form with its matching Designer and direct address",
+    "search context groups text appearance and layout without unrelated structural commands",
+    "Size uses the shared sidebar, never a different settings form",
+    "shared numeric controls update actual search corners and border live",
+    "search Color opens the existing palette directly",
+    "direct shared palette previews the actual search background",
+    "Escape cancels the direct palette without changing saved appearance",
+    "direct palette commits the intended search color",
+    "one Undo restores the direct color change",
+    "Redo restores the direct color change",
+    "searchInput opens the same direct color palette",
+    "searchInput opens the exact shared font window",
+    "title opens the same direct color palette",
+    "title opens the exact shared font window",
+    "counter opens the same direct color palette",
+    "counter opens the exact shared font window",
+    "expand opens the same direct color palette",
+    "expand opens the exact shared font window",
+    "columns opens the same direct color palette",
+    "columns opens the exact shared font window",
+    "searchOptions opens the same direct color palette",
+    "searchOptions opens the exact shared font window",
+    "searchOption:exact opens the same direct color palette",
+    "searchOption:exact opens the exact shared font window",
+    "main input still uses the exact same palette",
+    "direct color honors multiselection as the main field editor does",
+    "group color uses one Undo transaction",
+    "the whole header opens the same palette directly",
+    "whole header uses the shared font window",
+    "a table column header uses the same direct color palette",
+    "column header uses the shared font window",
+    "the main input and search use the same live corner editing behavior",
+    "corner command reveals the intended control without any settings dialog",
+    "title has context-appropriate appearance actions",
+    "counter has context-appropriate appearance actions",
+    "expand has context-appropriate appearance actions",
+    "columns has context-appropriate appearance actions",
+    "searchOptions has context-appropriate appearance actions",
+    "entering runtime preserves designed button colors, dimensions, corners and code/label typography",
+    "runtime starts in view mode with native fields disabled",
+    "runtime preserves the actual first-row input placement without overlaps",
+    "Space starts Create even when the event target is a disabled view field",
+    "runtime entry releases designer pointer ownership",
+    "runtime language button changes actual typing to English",
+    "runtime Alt tap switches actual typing to Persian",
+    "entry Save and Close retain their own designed appearance",
+    "create shows only Save and Close and activates sample inputs",
+    "invalid save retains entry mode and identifies missing required fields",
+    "Enter inside a component adds a row without saving its parent runtime record",
+    "Enter uses shared field order after validation",
+    "F3 saves a sample into the actual table and restores normal footer actions",
+    "saving restores normal buttons with their original designed appearance",
+    "full runtime activates the actual search instead of dragging its designer box",
+    "editing preserves the same Save and Close appearance as Create",
+    "closing an edit retains the saved sample record",
+    "returning to Design restores actual selection and the changed search style",
+    "draft behavior can be tested without publishing or changing form references",
+    "leaving a draft preview preserves the published Laboratory policy",
+    "scrolling a shared dialog control keeps it below the sticky header and clickable",
+    "a selected reusable child policy changes navigation without duplicated handlers",
+    "reusable capability retains its operational source instructions in the Laboratory",
+    "restoring a behavior revision restores shared Enter navigation and retained component defaults",
+    "form behavior reference and versioned library survive reload while sample sessions reset",
+    "new code suggestion is selected in the actual input",
+    "manual code normalizes digits but retains letter case without subsequent auto-overwrite",
+    "code input policy leaves Persian name input unchanged",
+    "suggestion follows last successful registration and casing",
+    "physical Persian key is local lowercase Latin input and replaces selected suggestion",
+    "preserving mixed case on middle insertion retains the caret",
+    "invalid paste is rejected atomically",
+    "invalid composition restores accepted code",
+    "canonical duplicate cannot be saved",
+    "sample cycle preserves strict code configuration in the actual designer",
+    "library persisted settings match edited controls",
+    "library code settings persist through publication and reopening",
+    "direct address opens the exact saved form through App without a sidebar click",
+    "direct form address survives refresh",
+    "the same Laboratory surface enters inline create with the opt-in adapter",
+    "the adapter preserves ordered Enter",
+    "a rejected operational save retains the entered draft",
+    "the form returns the adapter response instead of creating a sample",
+    "adapter form width can change through the existing frame controls",
+    "personal form width survives remount"
+  ]
+}
+PASS fixed editor ignores empty canvas tail and scrolls only for genuine field overflow
+PASS en Enter follows visual row order
+PASS fa Enter follows visual row order
+PASS Left/Right follow Enter order across row boundaries in both directions; Up/Down stay local
+PASS form-wide composite/dependency editor commits through existing schema
+PASS manual positions are unique and drive entry focus
+PASS seven saved invoice ranks drive real Enter, skip unavailable fields, and share attachment entry fill
+PASS compound value list Enter skips unchecked fields while preserving mouse access
+PASS Persons separate keyboard settings retains all shortcut assignments
+PASS deleted designs view returns to active designs without deleting records
+PASS ordinary user can search but cannot create
+PASS Insert respects create permissions
+PASS lookup stores stable ID and displays code/name
+PASS empty selection clears actual ID
+PASS successful save returns and selects created record
+PASS Shift alone does not open the source form
+PASS Shift+Insert remains a paste shortcut, not source creation
+PASS Insert opens the source form in create mode
+PASS cancel preserves previous selection
+PASS explicit return waits for selection
+PASS explicit selection returns the new record
+PASS late search response never replaces latest results
+PASS search failure is visible with retry
+PASS local lists clear independently without changing lookup
+PASS inside add placement has no visible external plus
+PASS inside plus opens creation and cancel preserves lookup selection
+{
+  "passed": 16,
+  "results": [
+    "ordinary user can search but cannot create",
+    "Insert respects create permissions",
+    "lookup stores stable ID and displays code/name",
+    "empty selection clears actual ID",
+    "successful save returns and selects created record",
+    "Shift alone does not open the source form",
+    "Shift+Insert remains a paste shortcut, not source creation",
+    "Insert opens the source form in create mode",
+    "cancel preserves previous selection",
+    "explicit return waits for selection",
+    "explicit selection returns the new record",
+    "late search response never replaces latest results",
+    "search failure is visible with retry",
+    "local lists clear independently without changing lookup",
+    "inside add placement has no visible external plus",
+    "inside plus opens creation and cancel preserves lookup selection"
+  ]
+}
+PASS move icon has a separate hit target from the top-right resize corner
+PASS column right
+PASS column left
+PASS column bottom
+PASS column top
+PASS column resize Undo restores original layout
+PASS column top-left
+PASS column top-right
+PASS column bottom-left
+PASS column bottom-right
+PASS header independent height
+PASS header painted border top
+PASS header painted border bottom
+PASS header painted border left
+PASS header painted border right
+PASS outer tree has no vertical scroll viewport
+PASS tree editor does not introduce an outer scroll viewport
+PASS legacy root frame is not a competing selectable layer
+PASS title and input surface have independent selectable targets
+PASS column multiselection
+PASS nonadjacent layout collision is rejected atomically
+PASS Ctrl+L selected alignment and spacing
+PASS atomic layout Undo and Redo
+PASS five-column dimensions average spacing and centering
+PASS physical keyboard movement and group keyboard resizing
+PASS report panel matches the title width while table columns retain independent widths
+{"passed":26,"results":["move icon has a separate hit target from the top-right resize corner","column right","column left","column bottom","column top","column resize Undo restores original layout","column top-left","column top-right","column bottom-left","column bottom-right","header independent height","header painted border top","header painted border bottom","header painted border left","header painted border right","outer tree has no vertical scroll viewport","tree editor does not introduce an outer scroll viewport","legacy root frame is not a competing selectable layer","title and input surface have independent selectable targets","column multiselection","nonadjacent layout collision is rejected atomically","Ctrl+L selected alignment and spacing","atomic layout Undo and Redo","five-column dimensions average spacing and centering","physical keyboard movement and group keyboard resizing","report panel matches the title width while table columns retain independent widths"]}
+PASS move icon has a separate hit target from the top-right resize corner
+PASS column right
+PASS column left
+PASS column bottom
+PASS column top
+PASS column resize Undo restores original layout
+PASS column top-left
+PASS column top-right
+PASS column bottom-left
+PASS column bottom-right
+PASS header independent height
+PASS header painted border top
+PASS header painted border bottom
+PASS header painted border left
+PASS header painted border right
+PASS outer tree has no vertical scroll viewport
+PASS tree editor does not introduce an outer scroll viewport
+PASS legacy root frame is not a competing selectable layer
+PASS title and input surface have independent selectable targets
+PASS column multiselection
+PASS nonadjacent layout collision is rejected atomically
+PASS Ctrl+L selected alignment and spacing
+PASS atomic layout Undo and Redo
+PASS five-column dimensions average spacing and centering
+PASS physical keyboard movement and group keyboard resizing
+PASS report panel matches the title width while table columns retain independent widths
+{"passed":26,"results":["move icon has a separate hit target from the top-right resize corner","column right","column left","column bottom","column top","column resize Undo restores original layout","column top-left","column top-right","column bottom-left","column bottom-right","header independent height","header painted border top","header painted border bottom","header painted border left","header painted border right","outer tree has no vertical scroll viewport","tree editor does not introduce an outer scroll viewport","legacy root frame is not a competing selectable layer","title and input surface have independent selectable targets","column multiselection","nonadjacent layout collision is rejected atomically","Ctrl+L selected alignment and spacing","atomic layout Undo and Redo","five-column dimensions average spacing and centering","physical keyboard movement and group keyboard resizing","report panel matches the title width while table columns retain independent widths"]}
+PASS registered control physical arrows: back
+PASS registered control physical arrows: all
+PASS registered control physical arrows: path
+PASS registered control physical arrows: status
+PASS registered control physical arrows: limit
+PASS registered text width/height use the standard handles without reflowing peers
+PASS top controls share Ctrl+L size normalization and row alignment
+PASS registered layout save/reopen in isolated browser storage
+{"passed":8,"results":["registered physical arrows: back","registered physical arrows: all","registered physical arrows: path","registered physical arrows: status","registered physical arrows: limit","registered text independent resize","registered top row smart layout","registered layout save/reopen"]}
+PASS 0.column hovered left
+PASS 0.column hovered right
+PASS 0.column hovered top
+PASS 0.column hovered bottom
+PASS 1.column hovered left
+PASS 1.column hovered right
+PASS 1.column hovered top
+PASS 1.column hovered bottom
+PASS 2.column hovered left
+PASS 2.column hovered right
+PASS 2.column hovered top
+PASS 2.column hovered bottom
+PASS 3.column hovered left
+PASS 3.column hovered right
+PASS 3.column hovered top
+PASS 3.column hovered bottom
+PASS 4.column hovered left
+PASS 4.column hovered right
+PASS 4.column hovered top
+PASS 4.column hovered bottom
+{"passed":25,"results":["0.column hovered left","0.column hovered right","0.column hovered top","0.column hovered bottom","0.column normal movement after leaving edge","1.column hovered left","1.column hovered right","1.column hovered top","1.column hovered bottom","1.column normal movement after leaving edge","2.column hovered left","2.column hovered right","2.column hovered top","2.column hovered bottom","2.column normal movement after leaving edge","3.column hovered left","3.column hovered right","3.column hovered top","3.column hovered bottom","3.column normal movement after leaving edge","4.column hovered left","4.column hovered right","4.column hovered top","4.column hovered bottom","4.column normal movement after leaving edge"]}
+PASS exact existing standard grid with six real schema columns
+PASS default panels compact, explicit height preserved
+PASS search stays beneath each heading and Add stays at bottom
+PASS grid directly follows tree without hidden grid parent
+PASS grid container initially matches form width
+PASS independent title begins at editor top and spans the report width
+PASS schema layout contract has no warnings
+PASS tall outer container cannot stretch default columns
+PASS actual standard resizer changes only the selected column
+PASS column width and six-column schema survive save/reopen in isolated storage
+PASS existing nodes have one report row each with stable data
+PASS long root list scrolls internally
+PASS standard grid search operates on bound hierarchy rows
+PASS supported row selection synchronizes full tree path
+PASS standard sort and filter controls remain available
+Using read-only saved backup in disposable storage
+PASS saved legacy canvas projects title and full input surface to report edges
+PASS saved individual panel dimensions are preserved
+PASS live background preview colors the complete surface without coloring the title or columns
+PASS surface background survives saved-form reopen
+PASS splitter enlarges surface including empty space beneath columns
+PASS splitter stops at fields without shrinking or covering them
+PASS operational preview retains title full width and visible report header
+{"passed":22,"results":["exact existing standard grid with six real schema columns","default panels compact, explicit height preserved","search stays beneath each heading and Add stays at bottom","grid directly follows tree without hidden grid parent","grid container initially matches form width","independent title begins at editor top and spans the report width","schema layout contract has no warnings","tall outer container cannot stretch default columns","actual standard resizer changes only the selected column","column width and six-column schema survive save/reopen in isolated storage","existing nodes have one report row each with stable data","long root list scrolls internally","standard grid search operates on bound hierarchy rows","supported row selection synchronizes full tree path","standard sort and filter controls remain available","saved legacy canvas projects title and full input surface to report edges","saved individual panel dimensions are preserved","live background preview colors the complete surface without coloring the title or columns","surface background survives saved-form reopen","splitter enlarges surface including empty space beneath columns","splitter stops at fields without shrinking or covering them","operational preview retains title full width and visible report header"],"failures":[]}
+PASS the main Laboratory enters preview with a real field selection
+PASS Design preview button floats at upper-right and reserves no layout space
+PREVIEW_PAINT_MS 0 283.7999999523163
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 0
+PASS only authoring chrome is hidden, without fake row guides, cycle 0
+PASS selected field chrome is hidden without clearing its selection, cycle 0
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 0
+PASS the real form is centered inside the available workspace, cycle 0
+PASS native table scrolling remains available in visual preview
+PASS return restores authoring chrome even after a background React render, cycle 0
+PASS return preserves the mounted table, split and Designer, cycle 0
+PREVIEW_PAINT_MS 1 185.5
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 1
+PASS only authoring chrome is hidden, without fake row guides, cycle 1
+PASS selected field chrome is hidden without clearing its selection, cycle 1
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 1
+PASS the real form is centered inside the available workspace, cycle 1
+PASS return restores authoring chrome even after a background React render, cycle 1
+PASS return preserves the mounted table, split and Designer, cycle 1
+PREVIEW_PAINT_MS 2 152.40000009536743
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 2
+PASS only authoring chrome is hidden, without fake row guides, cycle 2
+PASS selected field chrome is hidden without clearing its selection, cycle 2
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 2
+PASS the real form is centered inside the available workspace, cycle 2
+PASS return restores authoring chrome even after a background React render, cycle 2
+PASS return preserves the mounted table, split and Designer, cycle 2
+PASS Product Group design button also floats without reserved space
+PASS Product Group inherits the floating glass return button
+PASS Product Group inherits chrome-only preview with the same six columns and every report row
+PASS return retains a disjoint input surface and the complete real report header
+PASS purchase invoice splitter resizes both panes without remounting the table
+PASS purchase preview keeps the same invoice table and rows
+{"passed":30,"results":["the main Laboratory enters preview with a real field selection","Design preview button floats at upper-right and reserves no layout space","the same mounted 100000-row grid remains populated and bounded, cycle 0","only authoring chrome is hidden, without fake row guides, cycle 0","selected field chrome is hidden without clearing its selection, cycle 0","glass return button floats at the page upper-right without reserving top or side space, cycle 0","the real form is centered inside the available workspace, cycle 0","native table scrolling remains available in visual preview","return restores authoring chrome even after a background React render, cycle 0","return preserves the mounted table, split and Designer, cycle 0","the same mounted 100000-row grid remains populated and bounded, cycle 1","only authoring chrome is hidden, without fake row guides, cycle 1","selected field chrome is hidden without clearing its selection, cycle 1","glass return button floats at the page upper-right without reserving top or side space, cycle 1","the real form is centered inside the available workspace, cycle 1","return restores authoring chrome even after a background React render, cycle 1","return preserves the mounted table, split and Designer, cycle 1","the same mounted 100000-row grid remains populated and bounded, cycle 2","only authoring chrome is hidden, without fake row guides, cycle 2","selected field chrome is hidden without clearing its selection, cycle 2","glass return button floats at the page upper-right without reserving top or side space, cycle 2","the real form is centered inside the available workspace, cycle 2","return restores authoring chrome even after a background React render, cycle 2","return preserves the mounted table, split and Designer, cycle 2","Product Group design button also floats without reserved space","Product Group inherits the floating glass return button","Product Group inherits chrome-only preview with the same six columns and every report row","return retains a disjoint input surface and the complete real report header","purchase invoice splitter resizes both panes without remounting the table","purchase preview keeps the same invoice table and rows"]}
+PASS the real form-header settings button opens shared administrator settings
+PASS admin depth 2/3/4 hides inactive panels without deleting nodes
+PASS resize hit regions stay transparent with only small green marks
+PASS full-length edges and corners expose the standard directional cursors
+PASS smooth visual-only resize commits once on release and undoes atomically
+PASS resize hit regions stay transparent with only small green marks
+PASS Escape cancels the live visual gesture
+PASS selection markers retain standard compact chrome inside composite controls
+PASS corner radius applies to the actual top control and its surface: back
+PASS corner radius applies to the actual top control and its surface: all
+PASS corner radius applies to the actual top control and its surface: path
+PASS corner radius applies to the actual top control and its surface: status
+PASS corner radius applies to the actual top control and its surface: limit
+PASS the header settings button uses rounded shared chrome
+PASS all five top controls participate in the same group-layout selection
+PASS registered top controls expose position alignment and spacing in the real context menu
+PASS shared layout command is enabled for top controls: چیدمان
+PASS shared layout command is enabled for top controls: تراز
+PASS shared layout command is enabled for top controls: عرض برابر
+PASS shared layout command is enabled for top controls: ارتفاع برابر
+PASS shared layout command is enabled for top controls: اندازه برابر
+PASS shared layout command is enabled for top controls: اعمال فاصلهٔ افقی
+PASS shared layout command is enabled for top controls: اعمال فاصلهٔ عمودی
+PASS top-control alignment, equal height and positive equal spacing execute and undo through shared geometry
+PASS both outer header edges remain reachable and preserve their opposite edge
+PASS resize hit regions stay transparent with only small green marks
+PASS native fields and tree panels share full edges and deferred commits
+{"passed":21}

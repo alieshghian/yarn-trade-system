@@ -11,8 +11,9 @@ using YarnTrade.Api.Services;
 namespace YarnTrade.Api.Controllers;
 
 [ApiController, Route("api/attachments"), Authorize]
-public sealed class AttachmentsController(AppDbContext db, AttachmentSecurityService storage, YarnPurchaseRuntime? yarnPurchase = null) : ControllerBase
+public sealed class AttachmentsController(AppDbContext db, AttachmentSecurityService storage, YarnPurchaseRuntime? yarnPurchase = null, PermissionService? permissions = null) : ControllerBase
 {
+    private const string BillParent = "YarnPurchaseBillOfLading";
     [RequirePermission("commerce.upload")]
     [HttpPost]
     [EnableRateLimiting(InternetSecurity.Uploads)]
@@ -21,7 +22,7 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
         [FromForm] string documentType, [FromForm] string? description, CancellationToken ct)
     {
         if (Actor() is not { } uploadedBy) return Unauthorized();
-        await ValidateParent(entityType, entityId, ct);
+        await ValidateParent(entityType, entityId, ct, write: true);
         using var validated = await storage.StageAsync(file, ct);
         var item = validated.CreateMetadata(entityType, entityId, documentType, uploadedBy, description);
         validated.Promote();
@@ -69,7 +70,7 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
         var item = await db.Attachments.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return NotFound();
         if (Actor() is not { } actor) return Unauthorized();
-        await ValidateParent(item.EntityType, item.EntityId, ct);
+        await ValidateParent(item.EntityType, item.EntityId, ct, write: true);
         // Validate before any filesystem access, including corrupt legacy database values.
         storage.FinalPath(item.StoredFileName);
         if (item.EntityType.Equals(nameof(PurchaseInvoice), StringComparison.OrdinalIgnoreCase))
@@ -97,12 +98,29 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
 
     private Guid? Actor() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id != Guid.Empty ? id : null;
     // Both current commerce parents share the explicit action permissions above. No guessed row ownership.
-    private async Task ValidateParent(string type, Guid id, CancellationToken ct)
+    private async Task ValidateParent(string type, Guid id, CancellationToken ct, bool write = false)
     {
+        if (type == BillParent)
+        {
+            if (yarnPurchase?.Enabled != true || !User.IsInRole("Administrator") || permissions is null ||
+                !(await permissions.GetEffectiveAsync(User, ct)).Contains(write ? "purchases.edit" : "purchases.view"))
+                throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);
+            if (write && await db.Database.SqlQuery<Guid>($"""
+                SELECT p.Id AS Value FROM dbo.YarnPurchaseShipmentContainers c
+                JOIN dbo.YarnPurchaseCargoAllocations a ON a.ShipmentContainerId = c.Id AND a.Status = 'Allocated'
+                JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
+                JOIN dbo.PurchaseInvoices p ON p.Id = i.PurchaseInvoiceId
+                WHERE c.BillOfLadingId = {id} AND p.Status <> {(int)DocumentStatus.Draft}
+                """).AnyAsync(ct))
+                throw new AttachmentSecurityException("ATTACHMENT_BILL_FINALIZED", 409);
+        }
         var exists = type switch
         {
             nameof(PurchaseOrder) => await db.PurchaseOrders.AnyAsync(x => x.Id == id, ct),
             nameof(PurchaseInvoice) => await db.PurchaseInvoices.AnyAsync(x => x.Id == id, ct),
+            BillParent => await db.Database.SqlQuery<Guid>($"""
+                SELECT Id AS Value FROM dbo.YarnPurchaseBillsOfLading WHERE Id = {id}
+                """).AnyAsync(ct),
             _ => throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_SUPPORTED", 400)
         };
         if (!exists) throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);

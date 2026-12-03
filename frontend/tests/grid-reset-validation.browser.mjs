@@ -62,6 +62,11 @@ try {
   await until("!!document.querySelector('#local table')",'grid');
   const key=async(name,vk)=>send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name,windowsVirtualKeyCode:vk});
   const filter=async()=>{await evaluate("document.querySelector('#local .excel-filter-trigger').click()");await until("!!document.querySelector('.shared-excel-filter-menu')",'filter');await evaluate("(()=>{const a=[...document.querySelectorAll('.filter-values input[type=checkbox]')];a[1].click();document.querySelector('.filter-actions button:first-child').click()})()");};
+  await evaluate("document.querySelectorAll('#local .excel-filter-trigger')[1].click()")
+  await until("document.activeElement?.classList.contains('filter-value-search')",'filter search owns focus')
+  await send('Input.insertText',{text:'٢٣٧٠'})
+  await until("[...document.querySelectorAll('.filter-values > label')].length===1 && document.querySelector('.filter-values > label').textContent.includes('2370')",'Persian digits match a Latin search')
+  await evaluate("document.querySelector('.filter-close').click()")
   await filter();
   await until("document.querySelectorAll('#local tbody tr').length===2",'filter applied');
   await evaluate("document.querySelector('#local .grid-search-control input').focus()");
@@ -91,6 +96,14 @@ try {
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.shared-field-error')).position"),'fixed');
   await send('Input.insertText',{text:'A'});
   await until("!document.querySelector('.shared-field-error')",'typing clears tooltip');
+  await send('Page.navigate',{url:base+'/tests/grid-reset-validation.html?orders'})
+  await until("!!document.querySelector('.person-table tbody tr.selected')",'sample purchase order')
+  await evaluate("document.querySelector('.person-table .excel-filter-trigger').click()")
+  await until("document.activeElement?.matches('.filter-value-search')",'purchase order shared filter')
+  await send('Input.insertText',{text:'unknown'})
+  await evaluate("document.querySelector('.filter-close').click()")
+  assert.equal(await evaluate("document.querySelectorAll('.person-table tbody tr.selected').length"),1)
+  console.log('PASS purchase order uses shared filter and close preserves the selection')
   console.log('PASS F8 local/portal/remote/modal isolation; validation tooltip no reflow, retained focus and clear on typing');
 } finally {
   if (socket) socket.close()

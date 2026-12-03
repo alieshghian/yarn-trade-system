@@ -16,7 +16,7 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
     [HttpGet("persons")]
     public async Task<object> Persons([FromQuery] string? q, [FromQuery] bool includeInactive = true, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken ct = default, [FromQuery] bool purchaseSuppliersOnly = false)
     {
-        var query = db.Persons.AsNoTracking().Include(x => x.Job).Include(x => x.Title).Include(x => x.Nationality).Include(x => x.Roles).Include(x => x.BrandLinks).AsQueryable();
+        var query = db.Persons.AsNoTracking().Include(x => x.Job).Include(x => x.Title).Include(x => x.Nationality).Include(x => x.Roles).Include(x => x.BrandLinks).Include(x => x.CapitalInvestor).AsQueryable();
         if (!includeInactive) query = query.Where(x => x.IsActive);
         if (purchaseSuppliersOnly) query = query.Where(x => x.Job == null || x.Job.Code == "SUPPLIER" || x.Job.Code == "PARTNER");
         if (!string.IsNullOrWhiteSpace(q))
@@ -44,7 +44,7 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
     [HttpGet("persons/{id:guid}")]
     public async Task<ActionResult<PersonView>> PersonById(Guid id, CancellationToken ct)
     {
-        var item = await db.Persons.AsNoTracking().Include(x => x.Job).Include(x => x.Title).Include(x => x.Nationality).Include(x => x.Roles).Include(x => x.BrandLinks).SingleOrDefaultAsync(x => x.Id == id, ct);
+        var item = await db.Persons.AsNoTracking().Include(x => x.Job).Include(x => x.Title).Include(x => x.Nationality).Include(x => x.Roles).Include(x => x.BrandLinks).Include(x => x.CapitalInvestor).SingleOrDefaultAsync(x => x.Id == id, ct);
         return item is null ? NotFound() : Ok(PersonView.From(item, await LinkedToContract(id, ct)));
     }
 
@@ -429,11 +429,13 @@ public sealed record PersonView(Guid Id, string PersonCode, string? AccountingCo
     public string[] MobileNumbers { get; init; } = [];
     public string[] Addresses { get; init; } = [];
     public bool IsContractPartner { get; init; }
+    public bool IsShareholder { get; init; }
     public static PersonView From(Person x) => From(x, false);
     public static PersonView From(Person x, bool linked) => new(x.Id, x.PersonCode, x.AccountingCode, x.PersonType, x.FirstName, x.LastName ?? x.CompanyName, x.CompanyName,
         x.DisplayName, x.JobId, Map(x.Job), x.TitleId, Map(x.Title), x.NationalityId, Map(x.Nationality), x.PreferredLanguage,
         x.CreditLimitIRR, x.Phone, x.Mobile, x.Address, x.Notes, x.IsActive, x.RowVersion) { DirectorName = x.DirectorName, PhoneNumbers = PersonNumberList.Read(x.PhoneNumbersJson, x.Phone), MobileNumbers = PersonNumberList.Read(x.MobileNumbersJson, x.Mobile),
             IsContractPartner = linked || x.PartnerKind != PartnerKind.None || x.Job?.Code == "PARTNER" || x.Roles.Any(role => role.Role == "Partner"),
+            IsShareholder = x.CapitalInvestor?.InvestorCode == x.PersonCode,
             Addresses = PersonNumberList.Read(x.AddressesJson, x.Address), BrandIds = x.BrandLinks.Select(b => b.BrandId).ToArray(), DefaultBrandId = x.DefaultBrandId };
     private static ParameterView? Map(ParameterValue? x) => x is null ? null : new(x.Id, x.ParameterType, x.Code, x.NameFa, x.NameEn, x.TitlePersonType);
 }

@@ -1,6 +1,8 @@
-export type PairEntryAdapter={firstLabel:string;secondLabel:string;firstSuggestions?:readonly string[];initialEntries?:()=>{text:string;code:string;fixedName?:boolean}[];parse:(value:string)=>{text:string;code:string};serialize:(text:string,code:string)=>string}
+import type { ReactNode } from 'react'
 
-export type FormValueEntry = { id: number, code: string, text: string, fixedName?:boolean }
+export type PairEntryAdapter={firstLabel:string;secondLabel:string;firstSuggestions?:readonly string[];initialEntries?:()=>Omit<FormValueEntry,'id'>[];parse:(value:string)=>{text:string;code:string};serialize:(text:string,code:string,codeEdited?:boolean)=>string;preview?:(code:string,text:string)=>ReactNode;appendAfterFixedRows?:boolean;columnLabels?:readonly string[];columnCaptions?:readonly string[];defaultCode?:string;codeError?:(code:string)=>string;codeTitle?:(code:string,text:string)=>string|undefined;missingCodeError?:(text:string)=>string|undefined}
+
+export type FormValueEntry = { id: number, code: string, text: string, fixedName?:boolean, existingValue?:string, codeEdited?:boolean }
 
 type EntryResolution =
   | { items: string[], defaultValue: string, error?: never }
@@ -14,6 +16,14 @@ export function resolveFormValueEntries(items: string[], defaultValue: string, e
     return { error: { entryId: defaultEntryId, field: 'text' } }
   }
   for (const row of entries) {
+    const missingCode=pairEntry?.missingCodeError?.(row.text)
+    if(!row.code.trim()&&missingCode)return {error:{entryId:row.id,field:'code',message:missingCode}}
+    if (pairEntry && row.fixedName && !row.code.trim() && row.existingValue) {
+      if (values.some(value => normalize(value) === normalize(row.existingValue!))) return {error:{entryId:row.id,field:'text',reason:'duplicate'}}
+      values.push(row.existingValue)
+      selected = row.id === defaultEntryId ? row.existingValue : selected || row.existingValue
+      continue
+    }
     if (pairEntry && row.fixedName && !row.code.trim() && row.id!==defaultEntryId) continue
     if (!row.text.trim() && (!pairEntry || !row.code.trim())) {
       if (row.id === defaultEntryId) return { error: { entryId: row.id, field: 'text' } }
@@ -24,7 +34,7 @@ export function resolveFormValueEntries(items: string[], defaultValue: string, e
     if (!multiline && !/^\+\d{1,3}$/.test(prefix)) return { error: { entryId: row.id, field: 'code' } }
     if (!multiline && !digits) return { error: { entryId: row.id, field: 'text' } }
     let value:string
-    if(pairEntry){try{value=pairEntry.serialize(row.text,row.code)}catch(error){return {error:{entryId:row.id,field:!row.text.trim()?'text':'code',message:(error as Error).message}}}}else value = multiline ? row.text.trim() : `${prefix}${digits}`
+    if(pairEntry){try{value=pairEntry.serialize(row.text,row.code,row.codeEdited)}catch(error){return {error:{entryId:row.id,field:!row.text.trim()?'text':'code',message:(error as Error).message}}}}else value = multiline ? row.text.trim() : `${prefix}${digits}`
     if (values.some(existing=>normalize(existing)===normalize(value))) return { error: { entryId: row.id, field: 'text', reason:'duplicate' } }
     values.push(value)
     selected = row.id === defaultEntryId ? value : selected || value

@@ -1,0 +1,10 @@
+
+> yarn-trade-web@1.0.0 validate:form-designer
+> npm run test:form-designer && node --test src/components/base-form/designerSession.test.mjs src/components/base-form/formLaboratoryDesigner.test.mjs && tsc --noEmit -p tsconfig.app.json && npm run test:form-designer:browser
+
+
+> yarn-trade-web@1.0.0 test:form-designer
+> node --test src/components/base-form/groupedNumber.test.mjs src/components/base-form/invoiceShipments.test.mjs src/components/base-form/packagingVolume.test.mjs src/components/base-form/batchValueRecords.test.mjs src/components/base-form/numericDerived.test.mjs src/components/base-form/batchValuePattern.test.mjs src/components/base-form/operationalAcceptance.test.mjs src/components/base-form/labelTranslationQueue.test.mjs src/components/base-form/formDesignExport.test.mjs src/components/base-form/serialCode.test.mjs src/components/base-form/formSchemaPresentation.test.mjs src/components/base-form/laboratoryFormDraftState.test.mjs src/components/base-form/formDocumentStructure.test.mjs src/components/base-form/formSchemaPresentation.behavior.test.mjs src/components/base-form/formDocumentRecovery.test.mjs src/components/base-form/formCatalogAndTheme.test.mjs src/components/base-form/headerDesignerRegression.test.mjs src/components/base-form/componentBehavior.test.mjs src/components/base-form/formBehavior.test.mjs src/components/base-form/appearanceCommands.test.mjs src/components/base-form/fieldFocusOrder.test.mjs src/components/base-form/fieldTypingLanguage.test.mjs src/components/base-form/componentListSettings.test.mjs src/components/base-form/formDesignLifecycle.test.mjs
+
+✔ appearance commands are shared across native fields and toolbar targets (62.1283ms)
+✔ field and toolbar numeric appearance editors use the same component and color/font tools (48.4979ms)

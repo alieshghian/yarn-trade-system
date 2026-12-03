@@ -5,6 +5,7 @@ import { initialFormBehaviors, addFormBehavior, publishFormBehavior, emptyBehavi
 import { createProductGroupLaboratorySchema } from './productGroupLaboratoryForm.ts'
 import { createManagedLaboratoryForm, createManagedFormStructureHistory } from './laboratoryFormDraftState.ts'
 import { emptyDesignerDraft } from './designer.ts'
+import { yarnPurchasePrototype } from './yarnPurchasePrototype.ts'
 
 test('handoff retains custom design and referenced inherited behavior without mutating the form', () => {
   const schema = createProductGroupLaboratorySchema({ id: 'form-laboratory.template', schemaVersion: 1, version: 1, status: 'draft', mode: 'operational', title: { fa: 'آزمایشگاه', en: 'Laboratory', zh: 'Laboratory' }, sections: [], fields: [], tables: [], actions: [], resources: {} }, 'handoff-test')
@@ -40,7 +41,8 @@ test('handoff retains custom design and referenced inherited behavior without mu
   assert.ok(output.operationalAcceptance.requiredChecks.includes('F1-contextual-search'))
   assert.equal(output.behaviorManifest.integrationContract.scope,'all-laboratory-forms')
   assert.equal(output.behaviorManifest.integrationContract.integration.blockedWhileChanged,true)
-  assert.equal(output.behaviorManifest.integrationContract.version,6)
+  assert.equal(output.behaviorManifest.integrationContract.version,7)
+  assert.equal(output.behaviorManifest.integrationContract.serverRevision.authority,'latest-verified-server-menu-registration-for-form-id')
   assert.equal(output.behaviorManifest.integrationContract.saveActions.menuRegistration,'hidden-until-successful-save-in-current-session; exact-prepared-json-required')
   assert.equal(output.behaviorManifest.integrationContract.saveActions.reopen,'hide-registration-until-explicit-save')
   assert.equal(output.behaviorManifest.integrationContract.saveActions.changed,'hide-registration-enable-save; pending-menu-red')
@@ -69,6 +71,7 @@ test('save/export captures current unified schema, component identities and sect
  const snapshot={form,designerHistory:{present:draft,past:[],future:[],document:{present:current,past:[],future:[]}},structureHistory:createManagedFormStructureHistory(form.schema)}
  const before=JSON.stringify(snapshot),output=createFormDesignExport(snapshot,initialFormBehaviors(),{},'local')
  assert.equal(output.form.schema.fields[0].componentId,'persons.title-control')
+ assert.equal(output.behaviorManifest.invoiceAllocationWeightContract,undefined)
  assert.deepEqual(output.recoverySnapshot.structureHistory.present,current)
  assert.equal(output.snapshotIntegrity.schemaSource,'designer-history')
  assert.deepEqual(output.snapshotIntegrity.componentBindings,[{fieldId:'material',componentId:'persons.title-control',sectionId:'editor'}])
@@ -76,4 +79,24 @@ test('save/export captures current unified schema, component identities and sect
  assert.equal(JSON.stringify(snapshot),before)
  snapshot.designerHistory.present.formId='wrong-form'
  assert.throws(()=>createFormDesignExport(snapshot,initialFormBehaviors(),{},'local'),/identity mismatch/)
+})
+
+test('purchase handoff uses the current weight columns and exports the strict gross weight rule', () => {
+ const current = yarnPurchasePrototype()
+ const draft = emptyDesignerDraft(current.id)
+ const legacy = structuredClone(current)
+ const legacyTable = legacy.tables.find(table=>table.id==='demo.items')
+ legacyTable.columns = legacyTable.columns.filter(column=>column.id!=='grossWeight')
+ const form = createManagedLaboratoryForm({id:current.id,name:'Yarn purchase',mode:'operational',templateSchema:legacy,templateDesigner:draft,frame:{device:'desktop',width:1200,height:800,fitToPage:false}})
+ const snapshot = {form,designerHistory:{present:draft,past:[],future:[],document:{present:current,past:[],future:[]}},structureHistory:createManagedFormStructureHistory(form.schema)}
+ const exportDesign = () => JSON.parse(JSON.stringify(createFormDesignExport(snapshot,initialFormBehaviors(),{},'local','fixed')))
+ const output = exportDesign()
+ assert.deepEqual(output.diagnostics,[])
+ const contract = output.behaviorManifest.invoiceAllocationWeightContract
+ assert.deepEqual(contract.gross,{columnId:'grossWeight',required:true,operator:'>',comparedTo:'netWeight'})
+ assert.deepEqual(contract.net,{columnId:'netWeight',required:true,minimum:0})
+ assert.equal(contract.unit,'kg')
+ assert.ok(output.form.schema.tables.find(table=>table.id===contract.tableId).columns.some(column=>column.id===contract.gross.columnId))
+ snapshot.designerHistory.document.present = legacy
+ assert.deepEqual(exportDesign().diagnostics,[{code:'invoice-weight-columns-missing',id:'demo.items'}])
 })

@@ -284,6 +284,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         : new DateTime(2026, 7, 22, 6, 47, 29, 271, DateTimeKind.Utc).AddTicks(ticks);
 
     // SQL Server normalizes lookup characters in one operation; the body also supports in-memory tests.
+    public const string LookupSourceCharacters = "يىك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩";
+    public const string LookupTargetCharacters = "ییک01234567890123456789";
+
     [DbFunction("TRANSLATE", IsBuiltIn = true)]
     public static string TranslateLookupCharacters(string value, string from, string to) =>
         new(value.Select(character => { var index = from.IndexOf(character); return index < 0 ? character : to[index]; }).ToArray());

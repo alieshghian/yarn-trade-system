@@ -115,10 +115,20 @@ export async function loadServerDesigns(signal?: AbortSignal) {
   return { releases: releases.filter((item): item is DesignRelease => Boolean(item)), formIds: [...heads.keys()] }
 }
 
-export async function recoverRegisteredDesign(formId: string) {
-  const current = await lastRegistration(formId)
+export async function recoverRegisteredDesign(formId: string, options?: {
+  signal?: AbortSignal; expected?: { releaseId: string; digest: string }
+}) {
+  const [current, latestHandoffs] = await Promise.all([
+    lastRegistration(formId, options?.signal),
+    options?.expected ? listBackups('integration-handoff', formId, options.signal) : undefined,
+  ])
   if (current?.registration.state !== 'registered') return
   const { releaseId, handoff } = current.registration
-  const design = await readVerifiedDesignHandoff(formId, releaseId, handoff)
+  if (options?.expected) {
+    if (releaseId !== options.expected.releaseId || handoff.digest !== options.expected.digest)
+      throw new Error('The server registration does not match the approved version.')
+    if (latestHandoffs?.[0]?.id !== handoff.backupId) throw new Error('A newer approved design exists on the server.')
+  }
+  const design = await readVerifiedDesignHandoff(formId, releaseId, handoff, options?.signal)
   return design.recoverySnapshot
 }

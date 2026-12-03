@@ -1,7 +1,7 @@
 import {AppearanceNumberInput} from './AppearanceNumberInput'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Language } from '../../i18n'
-import { designerActionCode, designerActionDimensionLimits, designerActionLabel, designerActionVisible, designerProperties, designerColorScope, designerEffectiveValues, designerElementAppearanceProperties, designerElementAppearanceValues, isDesignerShortcutKey, type DesignerActionTextPart, type DesignerActionTextStyle, type DesignerAlignment, type DesignerAppearanceProperty, type DesignerDraft, type DesignerLayoutOperation, type DesignerLayoutOrientation, type DesignerProperty, type DesignerValue, type GridSearchPosition } from './designer'
+import { designerActionCode, designerActionDimensionLimits, designerActionLabel, designerActionVisible, designerProperties, designerColorScope, designerEffectiveValues, designerElementAppearanceProperties, designerElementAppearanceValues, isDesignerShortcutKey, type DesignerActionTextPart, type DesignerActionStylePart, type DesignerActionTextStyle, type DesignerAlignment, type DesignerAppearanceProperty, type DesignerDraft, type DesignerLayoutOperation, type DesignerLayoutOrientation, type DesignerProperty, type DesignerValue, type GridSearchPosition } from './designer'
 import type { BaseFormAction } from './types'
 import { ExcelColorPicker } from './ExcelColorPicker'
 import { getFormComponentById, getFormComponentPresets, getFormComponents, type FormComponentCategory } from './componentRegistry'
@@ -10,7 +10,8 @@ import { supportsSandboxPreset } from './formBuilderSandboxState'
 
 export type DesignerPropertyRequest = {
   sequence: number
-  section: 'color' | 'size' | 'font' | 'actionText' | 'align' | 'textAlign' | 'spacing' | 'more' | 'appearance' | 'tableTypography' | 'tableHeaderTypography' | 'borders' | 'shadow' | 'gradient' | 'appearanceMore'
+  preserveFocus?: boolean
+  section: 'color' | 'size' | 'font' | 'actionText' | 'align' | 'textAlign' | 'spacing' | 'spacingVertical' | 'batchSize' | 'more' | 'appearance' | 'tableTypography' | 'tableHeaderTypography' | 'borders' | 'shadow' | 'gradient' | 'appearanceMore'
   property?: DesignerProperty | DesignerAppearanceProperty | 'columnColor' | 'columnBackgroundColor' | 'columnFontFamily' | 'columnFontSize' | 'headerHeight' | 'headerColor' | 'headerBackgroundColor' | 'headerBorderColor' | 'fontFamily' | 'fontSize'
 }
 
@@ -62,9 +63,9 @@ type Props = {
   onActionTextChange: (id: string, part: DesignerActionTextPart, value: string) => void
   actionTranslationStatus?: Record<string, string>
   onActionAutoTranslate?: (id: string, locale: 'fa' | 'en' | 'zh') => void
-  onActionTextPropertyChange: (ids: string[], part: DesignerActionTextPart, property: DesignerProperty, value: DesignerValue | undefined) => void
-  onActionColorCommit: (property: DesignerProperty, value: DesignerValue | undefined) => void
-  onActionColorPreview: (property: DesignerProperty, value: DesignerValue | undefined | null) => void
+  onActionTextPropertyChange: (ids: string[], part: DesignerActionStylePart, property: DesignerProperty, value: DesignerValue | undefined) => void
+  onActionColorCommit: (property: DesignerProperty, value: DesignerValue | undefined, part?:DesignerActionStylePart) => void
+  onActionColorPreview: (property: DesignerProperty, value: DesignerValue | undefined | null, part?:DesignerActionStylePart) => void
   onClearSelection: () => void
   fieldIds: readonly string[]
   listComponentFieldIds?: readonly string[]
@@ -74,7 +75,7 @@ type Props = {
   saveStatus: string
   onApplyToAllChange: (value: boolean) => void
   onChange: (property: DesignerProperty, value: DesignerValue | undefined) => void
-  onOpenFontFormatDialog: (actionPart?: DesignerActionTextPart | 'button') => void
+  onOpenFontFormatDialog: (actionPart?: DesignerActionStylePart | 'button') => void
   onColorCommit: (property: DesignerProperty, value: DesignerValue | undefined) => void
   onColorPreview: (property: DesignerProperty, value: DesignerValue | undefined | null) => void
   onAppearanceColorCommit: (property: DesignerAppearanceProperty, value: string | undefined) => void
@@ -91,9 +92,11 @@ type Props = {
   onCancel: () => void
   onSelectAll: () => void
   onSmartLayout: () => void
-  onLayout: (operation: DesignerLayoutOperation, orientation: DesignerLayoutOrientation, gap: number, options?: { width?: number; height?: number; verticalGap?: number }) => void
+  onLayout: (operation: DesignerLayoutOperation, orientation: DesignerLayoutOrientation, gap: number, options?: { width?: number; height?: number; verticalGap?: number; preview?: boolean; alignWidthLeft?: boolean }) => void
+  onCancelLayoutPreview: () => void
   onAlign: (direction: DesignerAlignment) => void
   referenceFieldId: string
+  pinnedReferenceId?: string
   onReferenceChange: (id: string) => void
   layoutStatus: string
   layoutMetrics?: { id: string; width: number; height: number; gapX?: number; gapY?: number }[]
@@ -129,7 +132,7 @@ const propertyLabels: Record<DesignerProperty, [string, string, string]> = {
   backgroundColor: ['پس‌زمینه', 'Background', '背景色'], textColor: ['متن', 'Text', '文字颜色'], labelColor: ['برچسب', 'Label', '标签颜色'], borderColor: ['حاشیه', 'Border', '边框颜色'], focusColor: ['تمرکز', 'Focus', '焦点颜色'], focusBackgroundColor: ['پس‌زمینهٔ فوکوس', 'Focus background', '焦点背景'], focusTextColor: ['متن فوکوس', 'Focus text', '焦点文字'], focusBorderColor: ['مرز فوکوس', 'Focus border', '焦点边框'], focusLabelColor: ['متن برچسب در فوکوس', 'Focused label text', '焦点标签文字'], hoverColor: ['شناوری', 'Hover', '悬停颜色'], selectedColor: ['انتخاب', 'Selected', '选中颜色'], disabledColor: ['غیرفعال', 'Disabled', '禁用颜色'], errorColor: ['خطا', 'Error', '错误颜色'], width: ['عرض', 'Width', '宽度'], height: ['ارتفاع', 'Height', '高度'], offsetX: ['موقعیت افقی', 'Horizontal position', '水平位置'], offsetY: ['موقعیت عمودی', 'Vertical position', '垂直位置']
 }
 const colorKeys: DesignerProperty[] = ['backgroundColor', 'textColor', 'labelColor', 'borderColor', 'hoverColor', 'selectedColor', 'disabledColor', 'errorColor']
-const isActionTextStyleProperty = (property: DesignerProperty): property is keyof DesignerActionTextStyle => ['fontFamily', 'fontSize', 'fontWeight', 'bold', 'italic', 'textAlign', 'lineHeight'].includes(property)
+const isActionTextStyleProperty = (property: DesignerProperty): property is keyof DesignerActionTextStyle => ['fontFamily', 'fontSize', 'fontWeight', 'bold', 'italic', 'textColor', 'textAlign', 'lineHeight'].includes(property)
 const focusColorKeys: DesignerProperty[] = ['focusBackgroundColor', 'focusBorderColor', 'focusTextColor', 'focusLabelColor']
 const defaultColors: Record<string, string> = { backgroundColor: '#ffffff', textColor: '#202a31', labelColor: '#69747b', borderColor: '#d7dee2', focusColor: '#0e7490', focusBackgroundColor: '#ffffff', focusTextColor: '#202a31', focusBorderColor: '#0e7490', focusLabelColor: '#69747b', hoverColor: '#e9f4f5', selectedColor: '#d99a30', disabledColor: '#eef1f3', errorColor: '#c24141' }
 const appearanceLabels: Record<DesignerAppearanceProperty, [string, string, string]> = {
@@ -164,13 +167,19 @@ const appearanceGroups: [string, string, DesignerAppearanceProperty[]][] = [
 export function FormLaboratoryDesignerPanel(props: Props) {
   const [orientation, setOrientation] = useState<DesignerLayoutOrientation>('horizontal')
   const [gapX, setGapX] = useState(12)
-  const [gapY, setGapY] = useState(12)
+  const [gapY, setGapY] = useState(36)
   const [layoutUnit, setLayoutUnit] = useState<'px' | 'mm'>('px')
   const [sizeMode, setSizeMode] = useState<'reference' | 'custom'>('reference')
   const [targetWidth, setTargetWidth] = useState('200'), [targetHeight, setTargetHeight] = useState('36')
   const unitScale = layoutUnit === 'mm' ? 96 / 25.4 : 1
-  const runLayout = (operation: DesignerLayoutOperation) => props.onLayout(operation, orientation, (orientation === 'horizontal' ? gapX : gapY) * unitScale, { verticalGap: gapY * unitScale, ...(sizeMode === 'custom' && Number(targetWidth) > 0 ? { width: Number(targetWidth) * unitScale } : {}), ...(sizeMode === 'custom' && Number(targetHeight) > 0 ? { height: Number(targetHeight) * unitScale } : {}) })
-  const [actionTextPart, setActionTextPart] = useState<'button' | DesignerActionTextPart>('button')
+  const runLayout = (operation: DesignerLayoutOperation, axis = orientation, alignWidthLeft = false) => props.onLayout(operation, axis, (axis === 'horizontal' ? gapX : gapY) * unitScale, {
+    verticalGap: gapY * unitScale, alignWidthLeft,
+    ...(sizeMode === 'custom' && (operation === 'equalWidth' || operation === 'equalSize') ? { width: Number(targetWidth) * unitScale } : {}),
+    ...(sizeMode === 'custom' && (operation === 'equalHeight' || operation === 'equalSize') ? { height: Number(targetHeight) * unitScale } : {}),
+  })
+  const [requestedActionTextPart, setActionTextPart] = useState<'button' | DesignerActionStylePart>('button')
+  const editingSummary=props.selectedActionIds.length>0&&props.selectedActionIds.every(id=>props.actions.some(action=>action.id===id&&action.designerValue))
+  const actionTextPart=requestedActionTextPart==='value'&&!editingSummary||requestedActionTextPart==='code'&&editingSummary?'button':requestedActionTextPart
   const [pendingActionTextEditor, setPendingActionTextEditor] = useState<string | null>(null)
   const [componentLibraryQuery, setComponentLibraryQuery] = useState('')
   const [selectedLibraryItem, setSelectedLibraryItem] = useState<{ kind: 'component' | 'preset'; id: string } | null>(null)
@@ -281,10 +290,10 @@ export function FormLaboratoryDesignerPanel(props: Props) {
       const control = panel.querySelector<HTMLElement>(controlId)
       reveal(control)
       if (request.property === 'headerColor' || request.property === 'headerBackgroundColor' || request.property === 'headerBorderColor') control?.querySelector<HTMLButtonElement>('.excel-color-trigger')?.click()
-      else control?.focus({preventScroll:true})
+      else if (!request.preserveFocus) control?.focus({preventScroll:true})
       return
     }
-    const selectors = { size: '#designer-width', font: '#designer-font-size', align: '.designer-layout-operations button:not(:disabled)', textAlign: '#designer-text-align', spacing: '.designer-layout-gap input', more: '.designer-properties select:not(:disabled)', appearance: '#designer-appearance-preset', borders: request.property==='borderRadius'?'#designer-effect-borderRadius':'#designer-effect-borderWidth', shadow: '#designer-effect-shadowOpacity', gradient: '[data-designer-color-property="backgroundColor"] .excel-color-trigger', appearanceMore: '#designer-effect-paddingX' }
+    const selectors = { size: '#designer-width', font: '#designer-font-size', align: '.designer-layout-operations button:not(:disabled)', textAlign: '#designer-text-align', spacing: '[data-batch-gap="horizontal"]', spacingVertical: '[data-batch-gap="vertical"]', batchSize: '[data-batch-size-source]', more: '.designer-properties select:not(:disabled)', appearance: '#designer-appearance-preset', borders: request.property==='borderRadius'?'#designer-effect-borderRadius':'#designer-effect-borderWidth', shadow: '#designer-effect-shadowOpacity', gradient: '[data-designer-color-property="backgroundColor"] .excel-color-trigger', appearanceMore: '#designer-effect-paddingX' }
     const control = panel.querySelector<HTMLElement>(selectors[request.section])
     openDetailsAncestors(control ?? null, panel)
     reveal(control)
@@ -328,7 +337,8 @@ export function FormLaboratoryDesignerPanel(props: Props) {
   const valuesFor = (key: DesignerProperty) => (editingAction ? props.selectedActionIds : key.startsWith('component') ? componentFieldIds : fieldIds).map(id => readValue(id, key))
   const mixed = (key: DesignerProperty) => new Set(valuesFor(key).map(value => JSON.stringify(value))).size > 1
   const selectedNames = props.selectedFieldIds.map(id => props.fieldLabels[id.split('::')[0]] ?? id)
-  const selectedGroupCount = new Set(props.selectedFieldIds.map(id => id.split('::')[0])).size
+  const selectedGroupCount = new Set(props.selectedFieldIds.filter(id => !id.endsWith('::label')).map(id => id.split('::')[0])).size
+  const canApplyBatch = selectedGroupCount >= 2 || Boolean(props.pinnedReferenceId && selectedGroupCount === 1 && !props.selectedFieldIds.some(id => id.split('::')[0] === props.pinnedReferenceId))
   const value = (key: DesignerProperty, fallback: DesignerValue): DesignerValue => readValue(editingAction ? props.selectedActionIds[0] : key.startsWith('component') ? componentFieldIds[0] ?? firstField : firstField, key) ?? (!editingAction&&!firstField?.endsWith('::label')&&(key==='width'||key==='height')?props.layoutMetrics?.find(item=>item.id===firstField?.split('::')[0])?.[key]:undefined) ?? fallback
   const edit = (key: DesignerProperty, next: DesignerValue | undefined) => {
     if (editingAction && actionTextPart !== 'button' && isActionTextStyleProperty(key)) props.onActionTextPropertyChange(props.selectedActionIds, actionTextPart, key, next)
@@ -355,6 +365,7 @@ export function FormLaboratoryDesignerPanel(props: Props) {
     </div>
   }
   const actionColorControl = (key: DesignerProperty) => {
+    const part=key==='textColor'&&actionTextPart!=='button'?actionTextPart:undefined
     const appearanceKey = ({ backgroundColor: 'actionBackground', textColor: 'actionText', borderColor: 'actionBorder', hoverColor: 'actionHoverBackground', disabledColor: 'actionDisabledBackground' } as Partial<Record<DesignerProperty, DesignerAppearanceProperty>>)[key]
     const tokens = getComputedStyle(document.documentElement), primary = props.actions.find(action => action.id === props.selectedActionIds[0])?.primary
     const normalKey = key.includes('Text') ? 'textColor' : key.includes('Border') ? 'borderColor' : 'backgroundColor'
@@ -363,7 +374,7 @@ export function FormLaboratoryDesignerPanel(props: Props) {
     const fallback = (appearanceKey ? props.draft.appearance?.[appearanceKey] : undefined) ?? (key.startsWith('hover') || key.startsWith('disabled') ? normal : undefined) ?? designFallback ?? (appearanceKey ? appearanceDefaults[appearanceKey] : key.includes('Text') ? '#314a47' : '#6f9992')
     const labelText = propertyLabels[key][fa ? 0 : zh ? 2 : 1]
     const gradient = key === 'backgroundColor' ? { enabled: Boolean(effectValue('gradientEnabled', false)), start: String(effectValue('gradientStartColor', String(fallback))), end: String(effectValue('gradientEndColor', '#ffffff')), angle: Number(effectValue('gradientAngle', 135)), onChange: (next: { enabled?: boolean; start?: string; end?: string; angle?: number }) => { for (const [property, value] of Object.entries(next)) props.onElementAppearanceCommit(property as DesignerProperty, value) } } : undefined
-    return <div className="designer-color-control" data-designer-color-property={key} key={key}><div className="designer-color-label"><span>{labelText}</span><ExcelColorPicker language={props.language} label={`${word('دکمه', 'Button', '按钮')} ${labelText}`} value={String(value(key, fallback))} mixed={mixed(key)} gradient={gradient} onPreview={next => props.onActionColorPreview(key, next)} onCommit={next => { if (key === 'backgroundColor') props.onElementAppearanceCommit('gradientEnabled', false); props.onActionColorCommit(key, next) }} /></div><button type="button" className="designer-inherit-button" disabled={valuesFor(key).every(v => v === undefined)} onClick={() => props.onActionColorCommit(key, undefined)}>{word('پیش‌فرض', 'Default', '默认')}</button></div>
+    return <div className="designer-color-control" data-designer-color-property={key} key={key}><div className="designer-color-label"><span>{labelText}</span><ExcelColorPicker language={props.language} label={`${word('دکمه', 'Button', '按钮')} ${labelText}`} value={String(value(key, fallback))} mixed={mixed(key)} gradient={gradient} onPreview={next => props.onActionColorPreview(key, next, part)} onCommit={next => { if (key === 'backgroundColor') props.onElementAppearanceCommit('gradientEnabled', false); props.onActionColorCommit(key, next, part) }} /></div><button type="button" className="designer-inherit-button" disabled={valuesFor(key).every(v => v === undefined)} onClick={() => props.onActionColorCommit(key, undefined, part)}>{word('پیش‌فرض', 'Default', '默认')}</button></div>
   }
   const appearanceControl = (key: DesignerAppearanceProperty) => {
     const labelText = appearanceLabels[key][props.language === 'fa' ? 0 : props.language === 'zh' ? 2 : 1]
@@ -459,7 +470,7 @@ export function FormLaboratoryDesignerPanel(props: Props) {
       </div>}
       {props.selectedActionIds.length === 1 && (() => { const action = props.actions.find(item => item.id === props.selectedActionIds[0]); if (!action) return null; return <div className="designer-action-text-fields" id="designer-action-text-editor" aria-label={word('ویرایش متن کلید انتخاب‌شده', 'Edit selected button text', '编辑所选按钮文字')}>
         <strong>{word('ویرایش متن کلید انتخاب‌شده', 'Edit selected button text', '编辑所选按钮文字')}</strong>
-        <label>{word('میان‌بر', 'Shortcut', '快捷键')}<input dir="ltr" maxLength={32} value={designerActionCode(props.draft, action)} onChange={event => props.onActionTextChange(action.id, 'code', event.target.value)} /></label>
+        {!action.designerValue&&<label>{word('میان‌بر', 'Shortcut', '快捷键')}<input dir="ltr" maxLength={32} value={designerActionCode(props.draft, action)} onChange={event => props.onActionTextChange(action.id, 'code', event.target.value)} /></label>}
         {(['fa', 'en', 'zh'] as const).map(locale => <div className="designer-action-locale-row" key={locale}><label>{locale === 'fa' ? word('عنوان فارسی', 'Persian label', '波斯语标签') : locale === 'en' ? word('عنوان انگلیسی', 'English label', '英语标签') : word('عنوان چینی', 'Chinese label', '中文标签')}<input data-action-label={locale} maxLength={160} value={designerActionLabel(props.draft, action, locale)} onChange={event => props.onActionTextChange(action.id, locale, event.target.value)} /></label><button type="button" onClick={() => props.onOpenFontFormatDialog(locale)} aria-label={`${word('قلم و رنگ', 'Font and color', '字体与颜色')} ${locale === 'fa' ? word('عنوان فارسی', 'Persian label', '波斯语标签') : locale === 'en' ? word('عنوان انگلیسی', 'English label', '英语标签') : word('عنوان چینی', 'Chinese label', '中文标签')}`}>{word('قلم و رنگ…', 'Font and color…', '字体与颜色…')}</button></div>)}
         <small>{word('عنوان‌های رایج فوری ترجمه می‌شوند؛ متن جدید پس از مکث کوتاه برای سرویس ترجمهٔ تنظیم‌شده ارسال می‌شود. اصلاح دستی محفوظ می‌ماند. قلم، اندازه و رنگ هر زبان مستقل است.', 'Known labels translate immediately; new labels use the configured online service after a short pause. Manual edits are preserved. Typography is independent.', '常用标签立即翻译；新文本稍后发送至已配置的翻译服务。保留手动修改，各语言字体独立。')}</small>
         {props.actionTranslationStatus?.[action.id] && <p role="status" data-label-translation-status>{props.actionTranslationStatus[action.id]}</p>}
@@ -467,8 +478,8 @@ export function FormLaboratoryDesignerPanel(props: Props) {
       </div> })()}
     </details>
     <section className="designer-layout-tools" hidden={editingAction || !props.geometryEditable} aria-label={word('چیدمان گروهی', 'Group layout', '组合布局')}>
-      {selectedGroupCount > 1 && <>
-        <label className="designer-layout-gap">{word('فیلد مرجع', 'Reference field', '参考字段')}<select aria-label={word('فیلد مرجع', 'Reference field', '参考字段')} value={props.referenceFieldId} onChange={event => props.onReferenceChange(event.target.value)}>{[...new Set(props.selectedFieldIds.filter(id => !id.endsWith('::label')).map(id => id.split('::')[0]))].map(id => <option key={id} value={id}>{props.fieldLabels[id]}</option>)}</select></label>
+      {canApplyBatch && <>
+        <label className="designer-layout-gap">{word('فیلد مرجع', 'Reference field', '参考字段')}<select aria-label={word('فیلد مرجع', 'Reference field', '参考字段')} value={props.referenceFieldId} onChange={event => props.onReferenceChange(event.target.value)}><option value="">{word('اولین فیلد انتخاب‌شده','First selected field','首个选中字段')}</option>{[...new Set([...(props.pinnedReferenceId?[props.pinnedReferenceId]:[]),...props.selectedFieldIds.filter(id => !id.endsWith('::label')).map(id => id.split('::')[0])])].map(id => <option key={id} value={id}>{props.fieldLabels[id]}</option>)}</select></label>
         <div className="designer-layout-operations">{([
           ['top', 'تراز بالا', 'Align Top'], ['bottom', 'تراز پایین', 'Align Bottom'], ['left', 'تراز چپ', 'Align Left'], ['right', 'تراز راست', 'Align Right'], ['horizontalCenter', 'تراز مرکز افقی', 'Align Horizontal Centers'], ['verticalCenter', 'تراز مرکز عمودی', 'Align Vertical Centers']
         ] as const).map(([direction, persian, english]) => <button type="button" key={direction} title={fa ? `${persian} نسبت به فیلد مرجع؛ مرجع ثابت می‌ماند` : english} onClick={() => props.onAlign(direction)}>{fa ? persian : english}</button>)}</div>
@@ -476,19 +487,62 @@ export function FormLaboratoryDesignerPanel(props: Props) {
       {props.layoutStatus && <small role="alert">{props.layoutStatus}</small>}
       <div className="designer-layout-orientation"><button type="button" aria-pressed={orientation === 'horizontal'} onClick={() => setOrientation('horizontal')}>{word('افقی', 'Horizontal', '水平')}</button><button type="button" aria-pressed={orientation === 'vertical'} onClick={() => setOrientation('vertical')}>{word('عمودی', 'Vertical', '垂直')}</button></div>
       <label>{word('واحد طراحی', 'Design unit', '设计单位')}<select aria-label={word('واحد طراحی', 'Design unit', '设计单位')} value={layoutUnit} onChange={event => { const next = event.target.value as 'px' | 'mm', scale = next === 'mm' ? 96 / 25.4 : 1; setGapX(gapX * unitScale / scale); setGapY(gapY * unitScale / scale); setTargetWidth(String(Number(targetWidth) * unitScale / scale)); setTargetHeight(String(Number(targetHeight) * unitScale / scale)); setLayoutUnit(next) }}><option value="px">px</option><option value="mm">mm (CSS)</option></select></label>
-      <div className="form-document-settings-pair">{(['horizontal', 'vertical'] as const).map(axis => <label className="designer-layout-gap" key={axis}>{axis === 'horizontal' ? word('فاصلهٔ افقی', 'Horizontal gap', '水平间距') : word('فاصلهٔ عمودی', 'Vertical gap', '垂直间距')}<input aria-label={axis === 'horizontal' ? word('فاصلهٔ افقی', 'Horizontal gap', '水平间距') : word('فاصلهٔ عمودی', 'Vertical gap', '垂直间距')} type="number" min="0" max={300 / unitScale} step="0.1" value={axis === 'horizontal' ? gapX : gapY} onChange={event => (axis === 'horizontal' ? setGapX : setGapY)(Math.max(0, Math.min(300 / unitScale, Number(event.target.value) || 0)))} /></label>)}</div>
-      <label>{word('معیار اندازهٔ برابر', 'Equal size source', '统一尺寸来源')}<select value={sizeMode} onChange={event => setSizeMode(event.target.value as typeof sizeMode)}><option value="reference">{word('فیلد مرجع', 'Reference field', '参考字段')}</option><option value="custom">{word('اندازهٔ عددی', 'Explicit dimensions', '指定尺寸')}</option></select></label>
-      {sizeMode === 'custom' && <div className="form-document-settings-pair"><label>{word('عرض معیار', 'Target width', '目标宽度')}<input inputMode="decimal" value={targetWidth} onChange={event => setTargetWidth(event.target.value)} /></label><label>{word('ارتفاع معیار', 'Target height', '目标高度')}<input inputMode="decimal" value={targetHeight} onChange={event => setTargetHeight(event.target.value)} /></label></div>}
+      {(['horizontal', 'vertical'] as const).map(axis => {
+        const horizontal = axis === 'horizontal'
+        const label = horizontal ? word('فاصلهٔ افقی', 'Horizontal gap', '水平间距') : word('فاصلهٔ عمودی', 'Vertical gap', '垂直间距')
+        const apply = () => runLayout('equalSpacing', axis)
+        return <div key={axis} className="designer-layout-operations">
+          <label className="designer-layout-gap">{label}
+            <input data-batch-gap={axis} type="number" min="0" max={300 / unitScale} step="0.1" value={horizontal ? gapX : gapY}
+              onChange={event => {
+                const value = event.target.valueAsNumber
+                const clamped = Math.max(0, Math.min(300 / unitScale, value || 0))
+                const setGap = horizontal ? setGapX : setGapY
+                setGap(clamped)
+                if (canApplyBatch && Number.isFinite(value)) props.onLayout('equalSpacing', axis, clamped * unitScale, { preview:true })
+              }}
+              onBlur={event => { if (!event.relatedTarget?.closest('[data-apply-batch]')) props.onCancelLayoutPreview() }}
+              onKeyDown={event => {
+                if (event.key === 'Escape') { event.stopPropagation(); props.onCancelLayoutPreview(); return }
+                if (event.key !== 'Enter' || !canApplyBatch) return
+                event.preventDefault(); event.stopPropagation(); apply()
+              }} />
+          </label>
+          <button data-apply-batch type="button" disabled={!canApplyBatch} onClick={apply}>{horizontal
+            ? word('اعمال فاصلهٔ افقی', 'Apply horizontal gap', '应用水平间距')
+            : word('اعمال فاصلهٔ عمودی', 'Apply vertical gap', '应用垂直间距')}</button>
+        </div>
+      })}
+      <label>{word('معیار اندازهٔ برابر', 'Equal size source', '统一尺寸来源')}<select data-batch-size-source value={sizeMode} onChange={event => setSizeMode(event.target.value as typeof sizeMode)}><option value="reference">{word('فیلد مرجع', 'Reference field', '参考字段')}</option><option value="custom">{word('اندازهٔ عددی', 'Explicit dimensions', '指定尺寸')}</option></select></label>
+      {sizeMode === 'custom' && <div className="form-document-settings-pair">{(['width', 'height'] as const).map(dimension => {
+        const width = dimension === 'width'
+        const operation = width ? 'equalWidth' : 'equalHeight'
+        return <label key={dimension}>{width ? word('عرض معیار', 'Target width', '目标宽度') : word('ارتفاع معیار', 'Target height', '目标高度')}
+          <input inputMode="decimal" value={width ? targetWidth : targetHeight}
+            onChange={event => {
+              const value = event.target.value
+              const setValue = width ? setTargetWidth : setTargetHeight
+              setValue(value)
+              if (canApplyBatch && value.trim()) props.onLayout(operation, orientation, 0, { [dimension]: Number(value) * unitScale, preview:true })
+            }}
+            onBlur={event => { if (!event.relatedTarget?.closest('[data-apply-batch]')) props.onCancelLayoutPreview() }}
+            onKeyDown={event => {
+              if (event.key === 'Escape') { event.stopPropagation(); props.onCancelLayoutPreview(); return }
+              if (event.key !== 'Enter' || !canApplyBatch) return
+              event.preventDefault(); event.stopPropagation(); runLayout(operation)
+            }} />
+        </label>
+      })}</div>}
       <small>{word('چیدمان اندازه‌ها را تغییر نمی‌دهد. میلی‌متر، واحد CSS است. کلیدهای جهت‌دار: ۱ پیکسل؛ Shift: ۱۰ پیکسل.', 'Arrange preserves sizes. Millimeters are CSS units. Arrow keys: 1px; Shift: 10px.', '排列保留尺寸。方向键移动1像素；Shift移动10像素。')}</small>
       {props.layoutMetrics?.map(item => <div key={item.id} className="designer-layout-measurement"><span>{props.fieldLabels[item.id]}</span><output dir="ltr">{(item.width / unitScale).toFixed(1)} × {(item.height / unitScale).toFixed(1)} {layoutUnit}</output>{item.gapX !== undefined && <button type="button" onClick={() => setGapX(Math.max(0, item.gapX! / unitScale))}>{word('فاصله افقی: ', 'Horizontal gap: ', '水平间距: ')}{(item.gapX / unitScale).toFixed(1)}</button>}{item.gapY !== undefined && <button type="button" onClick={() => setGapY(Math.max(0, item.gapY! / unitScale))}>{word('فاصله عمودی: ', 'Vertical gap: ', '垂直间距: ')}{(item.gapY / unitScale).toFixed(1)}</button>}</div>)}
 
-      <div className="designer-layout-operations"><button type="button" disabled={selectedGroupCount < 2} onClick={() => runLayout('arrange')}>{word('چیدمان', 'Arrange', '排列')}</button><button type="button" disabled={selectedGroupCount < 2} onClick={() => runLayout('align')}>{word('تراز', 'Align', '对齐')}</button><button type="button" disabled={selectedGroupCount < 2} onClick={() => runLayout('equalWidth')}>{word('عرض برابر', 'Equal width', '等宽')}</button><button type="button" disabled={selectedGroupCount < 2} onClick={() => runLayout('equalHeight')}>{word('ارتفاع برابر', 'Equal height', '等高')}</button><button type="button" disabled={selectedGroupCount < 2} onClick={() => runLayout('equalSize')}>{word('اندازه برابر', 'Equal size', '等尺寸')}</button><button type="button" disabled={selectedGroupCount < 2} onClick={() => runLayout('equalSpacing')}>{word('فاصله برابر', 'Equal spacing', '等间距')}</button></div>
-      <small>{word('اندازهٔ برابر از فیلد مرجع یا عدد مشخص می‌آید؛ برچسب‌ها مستقل‌اند.', 'Input sizes are matched; label sizes remain independent.', '输入尺寸将统一；标签尺寸保持独立。')}</small>
+      <div className="designer-layout-operations"><button type="button" disabled={selectedGroupCount < 2} onClick={() => runLayout('arrange')}>{word('چیدمان', 'Arrange', '排列')}</button><button type="button" disabled={selectedGroupCount < 2} onClick={() => runLayout('align')}>{word('تراز', 'Align', '对齐')}</button><button data-apply-batch type="button" disabled={!canApplyBatch} onClick={() => runLayout('equalWidth')}>{word('عرض برابر', 'Equal width', '等宽')}</button><button data-apply-batch type="button" disabled={!canApplyBatch} onClick={() => runLayout('equalWidth',orientation,true)}>{word('تراز چپ و عرض برابر','Align left and match width','左对齐并统一宽度')}</button><button data-apply-batch type="button" disabled={!canApplyBatch} onClick={() => runLayout('equalHeight')}>{word('ارتفاع برابر', 'Equal height', '等高')}</button><button data-apply-batch type="button" disabled={!canApplyBatch} onClick={() => runLayout('equalSize')}>{word('اندازه برابر', 'Equal size', '等尺寸')}</button></div>
+      <small>{word('فاصله از لبهٔ ورودی‌ها اندازه‌گیری می‌شود. فیلد مرجع ثابت می‌ماند.', 'Gaps are measured between input edges. The pinned reference stays fixed.', '间距按输入边缘计算，固定的参考字段保持不变。')}</small>
     </section>
     {!props.geometryEditable && <small>{word('برای تغییر اندازه و چیدمان به نمای دسکتاپ برگردید.', 'Return to Desktop to edit sizes and layout.', '返回桌面视图以编辑尺寸和布局。')}</small>}
     <fieldset className="designer-properties" disabled={!editingEnabled}>
       <legend>{editingAction ? word('ویژگی‌های دکمه', 'Button properties', '按钮属性') : word('ویژگی‌های فیلد', 'Field properties', '字段属性')}</legend>
-      {editingAction && <label className="designer-action-text-part">{word('قلم و حالت برای', 'Typography for', '文字样式应用于')}<select value={actionTextPart} onChange={event => setActionTextPart(event.target.value as typeof actionTextPart)}><option value="button">{word('کل دکمه', 'Whole button', '整个按钮')}</option><option value="code">{word('میان‌بر', 'Shortcut', '快捷键')}</option><option value="fa">{word('عنوان فارسی', 'Persian label', '波斯语标签')}</option><option value="en">{word('عنوان انگلیسی', 'English label', '英语标签')}</option><option value="zh">{word('عنوان چینی', 'Chinese label', '中文标签')}</option></select></label>}
+      {editingAction && <label className="designer-action-text-part">{word('قلم و حالت برای', 'Typography for', '文字样式应用于')}<select value={actionTextPart} onChange={event => setActionTextPart(event.target.value as typeof actionTextPart)}><option value="button">{editingSummary?word('کل کادر', 'Whole card', '整个卡片'):word('کل دکمه', 'Whole button', '整个按钮')}</option>{editingSummary?<option value="value">{word('مقدار', 'Value', '数值')}</option>:<option value="code">{word('میان‌بر', 'Shortcut', '快捷键')}</option>}<option value="fa">{word('عنوان فارسی', 'Persian label', '波斯语标签')}</option><option value="en">{word('عنوان انگلیسی', 'English label', '英语标签')}</option><option value="zh">{word('عنوان چینی', 'Chinese label', '中文标签')}</option></select></label>}
       <div className="designer-typography-grid">
         {props.selectedFieldIds.length > 1 && designerProperties.some(key => mixed(key)) && <small className="designer-mixed-values" role="status">{word('بعضی ویژگی‌ها در انتخاب‌ها مقدارهای متفاوت دارند؛ برای تغییرشان یک مقدار تازه انتخاب کنید.', 'Some selected properties have mixed values; choose a value to apply it to all compatible selections.', '部分所选属性的值不同；选择新值后将应用于所有兼容项。')}</small>}
         <div className="designer-control-row"><label htmlFor="designer-font-family">{label('fontFamily')}</label><select id="designer-font-family" value={mixed('fontFamily') ? '' : String(value('fontFamily', 'inherit'))} onChange={event => edit('fontFamily', event.target.value === 'inherit' ? undefined : event.target.value)}><option value="" hidden>{word('مقدارهای متفاوت', 'Mixed values', '值不同')}</option><option value="inherit">{word('ارث‌بری از فرم', 'Inherit', '继承')}</option><option value="vazirmatn">Vazirmatn</option><option value="tahoma">Tahoma</option><option value="segoe">Segoe UI</option><option value="arial">Arial</option><option value="naskh">Noto Naskh</option></select>{clear('fontFamily')}</div>
@@ -496,10 +550,14 @@ export function FormLaboratoryDesignerPanel(props: Props) {
         <div className="designer-control-row"><label htmlFor="designer-font-weight">{label('fontWeight')}</label><select id="designer-font-weight" value={mixed('fontWeight') ? '' : String(value('fontWeight', 400))} onChange={event => edit('fontWeight', Number(event.target.value))}><option value="" hidden>{word('مقدارهای متفاوت', 'Mixed values', '值不同')}</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option><option value="700">700</option></select>{clear('fontWeight')}</div>
         <div className="designer-control-row"><label htmlFor="designer-text-align">{label('textAlign')}</label><select id="designer-text-align" value={String(value('textAlign', 'start'))} onChange={event => edit('textAlign', event.target.value)}><option value="start">{word('ابتدا', 'Start', '起始')}</option><option value="center">{word('وسط', 'Center', '居中')}</option><option value="end">{word('انتها', 'End', '末尾')}</option><option value="left">{word('چپ', 'Left', '左')}</option><option value="right">{word('راست', 'Right', '右')}</option></select>{clear('textAlign')}</div>
         <div className="designer-control-row"><label htmlFor="designer-line-height">{label('lineHeight')}</label><AppearanceNumberInput id="designer-line-height"  min="0.8" max="3" step="0.1" value={Number(value('lineHeight', 1.4))} onValueChange={next => edit('lineHeight', next)} />{clear('lineHeight')}</div>
-        {(editingAction ? ['width', 'height', 'borderRadius'] as const : ['width', 'height', 'offsetX', 'offsetY'] as const).map(key => {
+        {(editingAction
+          ? props.selectedActionIds.every(id=>props.actions.some(action=>action.id===id&&action.designerMovable))
+            ? ['width','height','offsetX','offsetY','borderRadius'] as const
+            : ['width','height','borderRadius'] as const
+          : ['width','height','offsetX','offsetY'] as const).map(key => {
           const limits = editingAction && (key === 'width' || key === 'height') ? designerActionDimensionLimits[key] : undefined
           const selectedAction = props.actions.find(action => action.id === props.selectedActionIds[0])
-          const fallback = key === 'borderRadius' ? 7 : editingAction ? key === 'height' ? 60 : selectedAction?.iconOnly ? 54 : selectedAction?.primary ? 150 : 122 : 0
+          const fallback = key==='offsetX'||key==='offsetY'?0:key === 'borderRadius' ? 7 : editingAction ? (key==='width'||key==='height'?selectedAction?.designerDefaultSize?.[key]:undefined)??(key === 'height' ? 60 : selectedAction?.iconOnly ? 54 : selectedAction?.primary ? 150 : 122) : 0
           return <div className="designer-control-row" key={key}><label htmlFor={`designer-${key}`}>{label(key)}{mixed(key) && <small className="designer-mixed-value">{word('متفاوت', 'Mixed', '不同')}</small>}</label><AppearanceNumberInput id={`designer-${key}`}  disabled={!props.geometryEditable && key !== 'borderRadius'} min={limits?.min ?? (key === 'borderRadius' ? 0 : key === 'offsetX' || key === 'offsetY' ? -10000 : 16)} max={limits?.max ?? (key === 'borderRadius' ? 100 : key === 'width' ? 1200 : key === 'height' ? 600 : 10000)} value={mixed(key) ? '' : Number(value(key, fallback))} placeholder={mixed(key) ? word('متفاوت', 'Mixed', '不同') : ''} onValueChange={next => edit(key, next)} />{clear(key)}</div>
         })}
         <div className="designer-control-row designer-check"><input id="designer-bold" type="checkbox" checked={Boolean(value('bold', Number(value('fontWeight', 400)) >= 600))} onChange={event => edit('bold', event.target.checked)} /><label htmlFor="designer-bold">{label('bold')}</label>{clear('bold')}</div>
@@ -509,7 +567,7 @@ export function FormLaboratoryDesignerPanel(props: Props) {
     </fieldset>
     {supportsAppearance && <details className="designer-element-appearance"><summary>{word('سبک و جلوه ظاهری', 'Style and appearance', '样式与外观')}</summary><div className="designer-color-groups">
       <div className="designer-control-row"><label htmlFor="designer-appearance-preset">{label('appearancePreset')}</label><select id="designer-appearance-preset" value={effectMixed('appearancePreset', 'inherit') ? '' : String(effectValue('appearancePreset', 'inherit'))} onChange={event => props.onElementAppearanceCommit('appearancePreset', event.target.value === 'inherit' ? undefined : event.target.value)}><option value="" hidden>{word('متفاوت', 'Mixed', '不同')}</option><option value="inherit">{word('پیش‌فرض', 'Default', '默认')}</option>{[['flat', 'تخت', 'Flat'], ['raised', 'برجسته / سه‌بعدی', 'Raised / 3D'], ['inset', 'فرورفته', 'Inset / Sunken'], ['outlined', 'فقط کادر', 'Outlined'], ['softShadow', 'سایهٔ ملایم', 'Soft Shadow'], ['strongShadow', 'سایهٔ قوی', 'Strong Shadow'], ['gradient', 'گرادیان', 'Gradient'], ['pill', 'گرد / کپسولی', 'Rounded / Pill']].map(([id, persian, english]) => <option key={id} value={id}>{fa ? persian : english}</option>)}</select></div>
-      <details className="designer-color-group"><summary>{word('تنظیم کادر', 'Border settings', '边框设置')}</summary>{effectNumber('borderWidth', 0, 12, 1)}<div className="designer-control-row"><label htmlFor="designer-borderStyle">{label('borderStyle')}</label><select id="designer-borderStyle" value={effectMixed('borderStyle', 'solid') ? '' : String(effectValue('borderStyle', 'solid'))} onChange={event => props.onElementAppearanceCommit('borderStyle', event.target.value)}><option value="" hidden>{word('متفاوت', 'Mixed', '不同')}</option>{[['solid', 'پیوسته'], ['dashed', 'خط‌چین'], ['dotted', 'نقطه‌چین'], ['double', 'دوتایی'], ['none', 'بدون کادر']].map(([id, text]) => <option key={id} value={id}>{fa ? text : id}</option>)}</select>{clear('borderStyle')}</div>{effectNumber('borderRadius', 0, 100, editingAction ? 7 : 6)}</details>
+      <details className="designer-color-group"><summary>{word('تنظیم کادر', 'Border settings', '边框设置')}</summary>{effectNumber('borderWidth', 0, 12, 1)}<div className="designer-control-row"><label htmlFor="designer-borderStyle">{label('borderStyle')}</label><select id="designer-borderStyle" value={effectMixed('borderStyle', 'solid') ? '' : String(effectValue('borderStyle', 'solid'))} onChange={event => props.onElementAppearanceCommit('borderStyle', event.target.value)}><option value="" hidden>{word('متفاوت', 'Mixed', '不同')}</option>{[['solid', 'پیوسته'], ['dashed', 'خط‌چین'], ['dotted', 'نقطه‌چین'], ['double', 'دوتایی'], ['none', 'بدون کادر']].map(([id, text]) => <option key={id} value={id}>{fa ? text : id}</option>)}</select>{clear('borderStyle')}</div>{effectNumber('borderRadius', 0, 100, editingAction ? 7 : 6)}{(['borderRadiusTopLeft','borderRadiusTopRight','borderRadiusBottomRight','borderRadiusBottomLeft'] as const).map(property=>effectNumber(property,0,100,Number(effectValue('borderRadius',editingAction?7:6))))}</details>
       <details className="designer-color-group"><summary>{word('تنظیم سایه', 'Shadow settings', '阴影设置')}</summary>{effectNumber('shadowOpacity', 0, 100, 0)}{effectNumber('shadowOffsetX', -40, 40, 0)}{effectNumber('shadowOffsetY', -40, 40, 2)}{effectNumber('shadowBlur', 0, 80, 6)}{effectNumber('shadowSpread', -20, 40, 0)}<label className="designer-effect-check"><input id="designer-shadowInset" type="checkbox" checked={Boolean(effectValue('shadowInset', false))} onChange={event => props.onElementAppearanceCommit('shadowInset', event.target.checked)} />{label('shadowInset')}</label></details>
       <details className="designer-color-group"><summary>{word('تنظیمات بیشتر ظاهری', 'More appearance settings', '更多外观设置')}</summary>{effectNumber('paddingX', 0, 40, 8)}{effectNumber('paddingY', 0, 40, editingAction ? 5 : 6)}<small>{word('قلم و رنگ‌های متن، زمینه و کادر از کنترل‌های مشترک همین پنل تنظیم می‌شوند.', 'Font and text, background and border colors use the shared panel controls.', '字体及文字、背景和边框颜色使用本面板的共享控件。')}</small></details>
     </div></details>}

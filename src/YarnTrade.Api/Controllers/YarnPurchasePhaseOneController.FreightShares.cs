@@ -29,6 +29,10 @@ public sealed partial class YarnPurchasePhaseOneController
         if (!Enabled || !await db.PurchaseInvoices.AnyAsync(invoice => invoice.Id == invoiceId, ct)) return NotFound();
         var containers = await FreightRows(invoiceId).OrderBy(row => row.ContainerNumber).ThenBy(row => row.ContainerId).ToListAsync(ct);
         var rows = (await FreightCargoRows(invoiceId).OrderBy(row => row.Id).ToListAsync(ct)).ToLookup(row => row.ContainerId);
+        var rates = new Dictionary<(Guid, string), WaybillRate?>();
+        if (runtime.Restored)
+            foreach (var key in containers.Select(c => (c.BillId, c.EquipmentType)).Distinct())
+                rates[key] = await ReadWaybillRate(key.BillId, key.EquipmentType, ct);
         return Ok(containers.Select(container =>
         {
             var cargo = rows[container.ContainerId].ToArray();
@@ -37,6 +41,12 @@ public sealed partial class YarnPurchasePhaseOneController
             return new
             {
                 container.ContainerId, container.ContainerNumber, container.RowVersion,
+                Tariff = runtime.Restored && container.Currency is null or Currency.USD ? new {
+                    Bill = container.BillNumber, Type = container.EquipmentType,
+                    Base = Exact(rates[(container.BillId, container.EquipmentType)]?.BaseUsd),
+                    Extra = Exact(rates[(container.BillId, container.EquipmentType)]?.ExtraUsd),
+                    Partial = false
+                } : null,
                 Amount = Exact(container.Amount), container.Currency, TotalCbm = Exact(cargo.Sum(row => row.Cbm)),
                 TotalWeight = Exact(cargo.Sum(row => row.NetWeightKg)),
                 Shared = cargo.Any(row => row.InvoiceId != invoiceId),
@@ -105,6 +115,17 @@ public sealed partial class YarnPurchasePhaseOneController
             if (cargo.Length != submitted.Count || cargo.Any(row => !submitted.TryGetValue(row.Id, out var edit)
                     || !row.RowVersion.SequenceEqual(edit.RowVersion)))
                 return Conflict(new { code = "FREIGHT_CARGO_CHANGED" });
+            if (runtime.Restored)
+            {
+                if (input.Rate is {} rate)
+                {
+                    try { await EnsureWaybillRate(container.BillId, container.EquipmentType, rate, container.BillNumber, ct); }
+                    catch (ShipmentDraftFailure error) { return Conflict(new { error = error.Message }); }
+                }
+                var agreed = input.Rate ?? await ReadWaybillRate(container.BillId, container.EquipmentType, ct);
+                if (agreed is not null && (agreed.BaseUsd + agreed.ExtraUsd != input.Amount || input.Rows.Any(row => row.Percent.HasValue)))
+                    return Conflict(new { error = "سهم کرایه باید بر اساس نرخ بارنامه و حجم هر ردیف محاسبه شود." });
+            }
             var shares = YarnContainerFreightAllocation.Calculate(input.Amount!.Value,
                 cargo.Select(row => new YarnContainerFreightAllocation.Cargo(row.Id, row.Cbm)).ToArray(),
                 submitted.Values.All(row => row.Percent.HasValue) ? submitted.ToDictionary(row => row.Key, row => row.Value.Percent!.Value) : null);
@@ -134,7 +155,7 @@ public sealed partial class YarnPurchasePhaseOneController
         return null;
     }
 
-    public sealed record FreightSharesInput(Guid ContainerId, decimal? Amount, Currency? Currency, byte[]? RowVersion, IReadOnlyList<FreightCargoShareInput> Rows);
+    public sealed record FreightSharesInput(Guid ContainerId, decimal? Amount, Currency? Currency, byte[]? RowVersion, IReadOnlyList<FreightCargoShareInput> Rows, WaybillRate? Rate = null);
     public sealed record FreightCargoShareInput(Guid Id, byte[] RowVersion, decimal? Percent);
 
     private IQueryable<StoredFreightShare> StoredFreightShares(Guid invoiceId) => db.Database.SqlQuery<StoredFreightShare>($"""

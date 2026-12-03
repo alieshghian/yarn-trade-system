@@ -24,6 +24,8 @@ public sealed class PersonsGridController(AppDbContext db) : ControllerBase
             Expression<Func<Person, bool>> legacy = person => person.PersonCode.Contains(term) || person.DisplayName.Contains(term)
                 || (person.Mobile != null && person.Mobile.Contains(term)) || (person.Phone != null && person.Phone.Contains(term))
                 || (person.Job != null && (person.Job.NameFa.Contains(term) || person.Job.NameEn.Contains(term)))
+                || (person.CapitalInvestor != null && person.PersonCode == person.CapitalInvestor.InvestorCode
+                    && ("سهام‌دار".Contains(term) || "Shareholder".Contains(term)))
                 || (person.Nationality != null && (person.Nationality.NameFa.Contains(term) || person.Nationality.NameEn.Contains(term)));
             query = query.Where(request.ReverseSearch
                 ? Expression.Lambda<Func<Person, bool>>(Expression.Not(legacy.Body), legacy.Parameters) : legacy);
@@ -35,8 +37,7 @@ public sealed class PersonsGridController(AppDbContext db) : ControllerBase
             [
                 person => person.PersonCode, person => person.DisplayName,
                 person => person.Mobile ?? "", person => person.Phone ?? "",
-                person => person.Job == null ? "" : person.Job.NameFa,
-                person => person.Job == null ? "" : person.Job.NameEn,
+                TextSelector("job", "fa"), TextSelector("job", "en"),
                 person => person.Nationality == null ? "" : person.Nationality.NameFa,
                 person => person.Nationality == null ? "" : person.Nationality.NameEn
             ];
@@ -68,7 +69,7 @@ public sealed class PersonsGridController(AppDbContext db) : ControllerBase
         if (first) sorted = sorted.OrderByDescending(person => person.UpdatedAtUtc??person.CreatedAtUtc).ThenByDescending(person => person.Id);
         sorted = ((IOrderedQueryable<Person>)sorted).ThenBy(person => person.PersonCode).ThenBy(person => person.Id);
         var entities = await sorted.Skip((page - 1) * pageSize).Take(pageSize).Include(person => person.Job).Include(person => person.Title)
-            .Include(person => person.Nationality).Include(person => person.Roles).Include(person => person.BrandLinks).ToListAsync(ct);
+            .Include(person => person.Nationality).Include(person => person.Roles).Include(person => person.BrandLinks).Include(person => person.CapitalInvestor).ToListAsync(ct);
         var ids = entities.Select(person => person.Id).ToArray();
         var linked = await db.BusinessContractVersions.Where(x => x.PartnerPersonId.HasValue && ids.Contains(x.PartnerPersonId.Value))
             .Select(x => x.PartnerPersonId!.Value).Distinct().ToListAsync(ct);
@@ -171,12 +172,7 @@ public sealed class PersonsGridController(AppDbContext db) : ControllerBase
         if (!IsSupportedColumn(column)) return [];
         if (column == "isActive") return await query.Select(person => person.IsActive).Distinct().OrderBy(value => value).Cast<object?>().ToArrayAsync(ct);
         var selector = TextSelector(column, language);
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var parameter = selector.Parameters[0];
-            var body = Expression.Call(selector.Body, typeof(string).GetMethod(nameof(string.Contains), [typeof(string)])!, Expression.Constant(search.Trim()));
-            query = query.Where(Expression.Lambda<Func<Person, bool>>(body, parameter));
-        }
+        query = ServerReportQuery.ApplySearch(query, search, "contains", false, selector.Parameters[0], [selector.Body]);
         var values = await query.Select(selector).Distinct().OrderBy(value => value).Take(500).ToListAsync(ct);
         return values.Cast<object?>().ToArray();
     }
@@ -203,7 +199,9 @@ public sealed class PersonsGridController(AppDbContext db) : ControllerBase
     {
         "personCode" => person => person.PersonCode,
         "displayName" => person => person.DisplayName,
-        "job" => person => person.Job == null ? "" : language == "fa" ? person.Job.NameFa : person.Job.NameEn,
+        "job" => person => person.CapitalInvestor != null && person.PersonCode == person.CapitalInvestor.InvestorCode
+            ? language == "fa" ? "سهام‌دار" : "Shareholder"
+            : person.Job == null ? "" : language == "fa" ? person.Job.NameFa : person.Job.NameEn,
         "nationality" => person => person.Nationality == null ? "" : language == "fa" ? person.Nationality.NameFa : person.Nationality.NameEn,
         "mobile" => person => person.Mobile ?? "",
         "phone" => person => person.Phone ?? "",

@@ -1,0 +1,16 @@
+{
+  "truck": {
+    "width": 404.421875,
+    "height": 125.375,
+    "heading": "حجم بارگیری تراک",
+    "headingBottom": 242.26138305664062,
+    "top": 247.828125,
+    "leftGap": 22.09375,
+    "rightGap": 22.09375,
+    "paymentGap": 22.09375
+  },
+  "container40HQ": {
+    "width": 365.84375,
+    "height": 84.53125
+  }
+}

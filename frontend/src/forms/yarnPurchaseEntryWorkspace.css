@@ -1,0 +1,44 @@
+.app-shell:has(.form-tab-pane.active > [data-purchase-entry-workspace] > [data-runtime-mode="create"]) > main .work-drawer-rail {
+  display: none;
+}
+
+.tabbed-content:has(> .form-tab-pane.active > [data-purchase-entry-workspace] > [data-runtime-mode="create"]) {
+  padding: 6px;
+}
+
+[data-purchase-entry-workspace]:has(> [data-runtime-mode="create"]) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+[data-purchase-entry-workspace]:has(> [data-runtime-mode="create"]) > .form-runtime-banner {
+  flex: none;
+  margin: 0 0 6px;
+  padding-block: 4px;
+}
+
+[data-purchase-entry-workspace] > [data-runtime-mode="create"] {
+  flex: 1;
+  height: auto;
+}
+
+[data-purchase-entry-workspace] > [data-runtime-mode="create"] .laboratory-form-frame {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  inset: auto !important;
+}
+
+[data-purchase-entry-workspace] > [data-runtime-mode="create"] .form-document-grid > .laboratory-entry-invoice,
+[data-purchase-entry-workspace] > [data-runtime-mode="create"] .laboratory-entry-rows {
+  flex: 1;
+  min-height: 0;
+}
+
+#root [data-purchase-entry-workspace] > [data-runtime-mode="create"] .laboratory-entry-invoice[data-invoice-fill-rows] .base-grid-table-wrap {
+  flex: 1;
+  block-size: auto;
+  min-block-size: 4rem;
+}

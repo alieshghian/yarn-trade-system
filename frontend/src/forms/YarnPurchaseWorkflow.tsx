@@ -1,8 +1,10 @@
+import { GroupedNumberInput } from '../components/base-form/GroupedNumberInput'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api, apiRequest, ApiError, downloadAttachment } from '../api'
 import { FormDocumentDialog } from '../components/base-form/FormDocumentDialog'
 import { YarnContainerFreight } from './YarnContainerFreight'
+import SystemDateInput from '../SystemDateInput'
 import { DualCalendarInput } from '../components/base-form/DualCalendarInput'
 import { nextOrderedEntryControl } from '../formInteraction'
 import { Shortcut } from '../DefinitionControls'
@@ -61,6 +63,7 @@ export function YarnPurchaseWorkflow({ people, yarns, invoiceId, containers, att
   const [contracts, setContracts] = useState<Contract[]>([])
   const [supplier, setSupplier] = useState('')
   const [date, setDate] = useState('')
+  const [partnerDate, setPartnerDate] = useState('')
   const [order, setOrder] = useState('')
   const [lines, setLines] = useState<DraftLine[]>([])
   const [detail, setDetail] = useState<PurchaseDetail>()
@@ -203,10 +206,11 @@ export function YarnPurchaseWorkflow({ people, yarns, invoiceId, containers, att
   }
 
   async function finalize(form: FormData) {
+    if (!partnerDate) throw new Error("تاریخ فاکتور شریک را وارد کنید.")
     const latest = await api<PurchaseDetail>('/api/purchases/' + invoiceId)
     if (latest.rowVersion !== detail?.rowVersion) throw new Error('فاکتور تغییر کرده است. پنجره را دوباره باز کنید.')
     const issued = await post<Snapshot>(invoiceApi + '/partner-invoice', {
-      partnerInvoiceNumber: form.get('partnerInvoiceNumber'), partnerInvoiceDate: form.get('partnerInvoiceDate'),
+      partnerInvoiceNumber: form.get('partnerInvoiceNumber'), partnerInvoiceDate: partnerDate,
       originalCny: form.get('totalCny'), rowVersion: latest.rowVersion,
       lines: sortedLines.map(line => ({ invoiceLineId: line.id, amountCny: form.get('cny-' + line.id) })),
     })
@@ -323,7 +327,7 @@ export function YarnPurchaseWorkflow({ people, yarns, invoiceId, containers, att
       <div style={{ maxHeight: '68dvh', overflow: 'auto' }}>
         {error && <p role="alert">{error}</p>}
         {status && <Message>{status}</Message>}
-        {mode === 'create' && <form ref={entryForm} data-entry-grid onSubmit={event => void submit(event, create)} onKeyDown={event => {
+        {mode === 'create' && <form ref={entryForm} data-entry-grid data-record-mode="entry" onSubmit={event => void submit(event, create)} onKeyDown={event => {
           if (event.defaultPrevented || event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey
             || !(event.target instanceof HTMLElement) || event.target.closest('.laboratory-dual-date,button')) return
           const next = nextOrderedEntryControl(event.currentTarget, event.target)
@@ -356,15 +360,15 @@ export function YarnPurchaseWorkflow({ people, yarns, invoiceId, containers, att
               <label>نخ <select required value={line.yarnItemId} onChange={event => update('yarnItemId', event.target.value)}>
                 <option value="">انتخاب</option>{yarns.map(yarn => <option key={yarn.id} value={yarn.id}>{yarn.displayName}</option>)}
               </select></label>
-              <label>وزن خالص <input type="number" required min="0.000001" step="0.000001" value={line.netWeight} onChange={event => update('netWeight', event.target.value)}/></label>
-              <label>وزن ناخالص <input type="number" required min="0.000001" step="0.000001" value={line.grossWeight} onChange={event => update('grossWeight', event.target.value)}/></label>
-              <label>تعداد بسته <input type="number" required min="0" step="1" value={line.packageCount} onChange={event => update('packageCount', event.target.value)}/></label>
+              <label>وزن خالص <GroupedNumberInput required min="0.000001" step="0.000001" value={line.netWeight} onValueChange={value => update('netWeight', value)}/></label>
+              <label>وزن ناخالص <GroupedNumberInput required min="0.000001" step="0.000001" value={line.grossWeight} onValueChange={value => update('grossWeight', value)}/></label>
+              <label>تعداد بسته <GroupedNumberInput required min="0" step="1" value={line.packageCount} onValueChange={value => update('packageCount', value)}/></label>
               {lines.length > 1 && <button type="button" onClick={() => setLines(current => current.filter(item => item.key !== line.key))}>حذف ردیف</button>}
             </fieldset>
           })}
           <button type="button" disabled={busy} onClick={() => setLines(current => [...current, newLine()])}>افزودن ردیف کالا</button>{' '}
         </form>}
-        {mode === 'edit' && <form ref={entryForm} onSubmit={event => void submit(event, updateHeader)}>
+        {mode === 'edit' && <form ref={entryForm} data-record-mode="entry" onSubmit={event => void submit(event, updateHeader)}>
           <fieldset disabled={busy} style={fieldStyle}>{headerInputs(header)}</fieldset>
         </form>}
         {entryActive && footer(true)}
@@ -376,37 +380,37 @@ export function YarnPurchaseWorkflow({ people, yarns, invoiceId, containers, att
             <bdi>{line.amountCnyText} CNY → {line.amountUsdText} USD</bdi>
           </li>)}</ol>
         </section>}
-        {mode === 'finance' && detail?.currency === 'CNY' && !snapshot && <form onSubmit={event => void submit(event, finalize)}>
+        {mode === 'finance' && detail?.currency === 'CNY' && !snapshot && <form data-record-mode="entry" onSubmit={event => void submit(event, finalize)}>
           <fieldset style={fieldStyle} disabled={busy}>
             <label>شماره فاکتور شریک <input name="partnerInvoiceNumber" required maxLength={120}/></label>
-            <label>تاریخ فاکتور شریک <input name="partnerInvoiceDate" type="date" required/></label>
-            <label>مبلغ کل یوان <input name="totalCny" type="number" required min="0" step="0.000001"/></label>
+            <div>تاریخ فاکتور شریک <SystemDateInput ariaLabel="تاریخ فاکتور شریک" value={partnerDate} onChange={setPartnerDate} disabled={busy} required/></div>
+            <label>مبلغ کل یوان <GroupedNumberInput name="totalCny" required min="0" step="0.000001"/></label>
           </fieldset>
           <fieldset style={fieldStyle} disabled={busy}>{sortedLines.map(line =>
-            <label key={line.id}>مبلغ یوان ردیف {line.lineNumber} <input name={'cny-' + line.id} type="number" required min="0" step="0.000001"/></label>)}</fieldset>
+            <label key={line.id}>مبلغ یوان ردیف {line.lineNumber} <GroupedNumberInput name={'cny-' + line.id} required min="0" step="0.000001"/></label>)}</fieldset>
           <button type="submit" disabled={busy}>محاسبه و صدور فاکتور شریک</button>
         </form>}
         {mode === 'finance' && detail && detail.currency !== 'CNY' && <p>این فاکتور به یوان ثبت نشده است.</p>}
         {mode === 'shipping' && detail && <>
           <YarnContainerFreight invoiceId={invoiceId} editable revision={containers.length}/>
-          <form onSubmit={event => void submit(event, allocate)}>
+          <form data-record-mode="entry" onSubmit={event => void submit(event, allocate)}>
             <fieldset disabled={busy} style={fieldStyle}>
               <legend>تخصیص بارنامه و کانتینر</legend>
               <label>شماره بارنامه <input name="bill" required maxLength={120}/></label>
               <label>شماره کانتینر <input name="container" required maxLength={40}/></label>
-              <label>ظرفیت وزنی تأییدشده <input name="payload" type="number" required min="1" step="0.001"/></label>
+              <label>ظرفیت وزنی تأییدشده <GroupedNumberInput name="payload" required min="1" step="0.001"/></label>
               <label>ردیف کالا <select name="line" required><option value="">انتخاب</option>
                 {sortedLines.map(line => <option key={line.id} value={line.id}>{line.lineNumber} · {line.originalDescription}</option>)}
               </select></label>
-              <label>وزن خالص تخصیص <input name="net" type="number" required min="0.000001" step="0.000001"/></label>
-              <label>وزن ناخالص تخصیص <input name="gross" type="number" required min="0.000001" step="0.000001"/></label>
-              <label>تعداد بسته تخصیص <input name="packages" type="number" required min="1"/></label>
+              <label>وزن خالص تخصیص <GroupedNumberInput name="net" required min="0.000001" step="0.000001"/></label>
+              <label>وزن ناخالص تخصیص <GroupedNumberInput name="gross" required min="0.000001" step="0.000001"/></label>
+              <label>تعداد بسته تخصیص <GroupedNumberInput name="packages" required min="1" step="1"/></label>
               <label>بسته‌بندی <select name="packaging"><option value="SACK">گونی</option><option value="CARTON">کارتن</option><option value="PALLET">پالت</option></select></label>
-              <label>حجم تجاری CBM <input name="cbm" type="number" required min="0.000001" step="0.000001"/></label>
+              <label>حجم تجاری CBM <GroupedNumberInput name="cbm" required min="0.000001" step="0.000001"/></label>
               <button type="submit">ثبت تخصیص</button>
             </fieldset>
           </form>
-          <form onSubmit={event => void submit(event, attach)}>
+          <form data-record-mode="entry" onSubmit={event => void submit(event, attach)}>
             <fieldset disabled={busy || containers.length === 0} style={fieldStyle}>
               <legend>پکینگ‌لیست</legend>
               <label>کانتینر پکینگ‌لیست <select name="packingContainer" required>

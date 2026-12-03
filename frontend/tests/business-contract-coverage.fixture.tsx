@@ -26,6 +26,10 @@ window.fetch = async (input, options) => {
   if (url.pathname === '/api/business-contract' && method === 'GET')
     return Response.json({contract, investors, partners:[], state:params.has('editable')?'Editable':'Locked', hasOperationalTransactions:!params.has('editable')})
   if (url.pathname.startsWith('/api/field-validation/')) return Response.json({error:null})
+  if (url.pathname === '/api/master-data/persons/grid') return Response.json({items:[],total:0,page:1,pageSize:100})
+  if (url.pathname === '/api/master-data/parameters') return Response.json([
+    {id:'company-title',code:'COMPANY',parameterType:'Title',nameFa:'شرکت',nameEn:'Company',personType:'Company'}
+  ])
   const body = options?.body ? JSON.parse(String(options.body)) : null
   evidence.writes.push({method, path:url.pathname, version:url.searchParams.get('rowVersion'), body})
   if (url.pathname === '/api/business-contract/amendments' && method === 'POST') {

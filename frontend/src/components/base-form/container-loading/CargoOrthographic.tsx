@@ -1,4 +1,4 @@
-import {useEffect,useId,useMemo,useRef,useState} from 'react'
+import {memo,useEffect,useId,useMemo,useRef,useState} from 'react'
 import type {BlockPlan,SectionPlacement} from './blockTypes.ts'
 import {blockContainer,blockRegistry,visualCapacityCbm,visualLengthMm} from './blockRegistry.ts'
 import {orthographicTransform,type Elevation} from './orthographic.ts'
@@ -33,14 +33,20 @@ type CompactCargoDetails = {
   forBlock: (block:SectionPlacement) => {rowId?:string; label:string; volume:string} | undefined
   onSelect: (rowId:string) => void
 }
+type CargoReference = {
+  asset: string; width: number; height: number
+  cargo: {x:number;y:number;width:number;height:number}
+  interior: {length:number;width:number;height:number}
+  viewBox?: string
+}
 
 /** Artwork is only an immutable decoration within independently checked bounds. */
-export function CargoElevation({plan,width,height=300,view,onSelect,selectedId,containerFrame=false,layout,compact=false,openDoor=false,compactDetails}:{plan:BlockPlan;width:number;height?:number;view:Elevation;onSelect?:(id:string)=>void;selectedId?:string;compact?:boolean;containerFrame?:boolean;openDoor?:boolean;layout?:VisualCargoLayout;compactDetails?:CompactCargoDetails}){
+export function CargoElevation({plan,width,height=300,view,onSelect,selectedId,containerFrame=false,layout,compact=false,openDoor=false,compactDetails,reference}:{plan:BlockPlan;width:number;height?:number;view:Elevation;onSelect?:(id:string)=>void;selectedId?:string;compact?:boolean;containerFrame?:boolean;openDoor?:boolean;layout?:VisualCargoLayout;compactDetails?:CompactCargoDetails;reference?:CargoReference}){
   const artworkId=useId()
   const placements:readonly (SectionPlacement&{frontTexture?:string})[]=layout?.blocks.map(b=>({...b.source,x:b.x,z:b.y,length:b.length,height:b.height,frontTexture:b.frontTexture}))??plan.placements
-  const transform=orthographicTransform(layout?.container??{...blockContainer,length:visualLengthMm},{width,height},view)
+  const transform=orthographicTransform(reference?.interior??layout?.container??{...blockContainer,length:visualLengthMm},reference?.cargo??{width,height},view)
   const minY=view==='side'?Math.min(0,...placements.filter(block=>block.height>blockContainer.height).map(block=>transform.project(block)?.y??0)):0
-  const pallets=view==='side'?placements.filter(block=>block.category==='PALLET'&&block.height===blockRegistry.PALLET.heightMm):[]
+  const pallets=view==='side'&&!reference?placements.filter(block=>block.category==='PALLET'&&block.height===blockRegistry.PALLET.heightMm):[]
   // A seam belongs to the block whose door-facing edge touches the next one.
   // Paint it above both images: two independently antialiased halves can leave a bright hairline.
   const contacts=pallets.filter(block=>pallets.some(next=>next.x===block.x+block.length&&next.y===block.y&&next.z===block.z))
@@ -55,7 +61,55 @@ export function CargoElevation({plan,width,height=300,view,onSelect,selectedId,c
   const top = bounds?.top??minY-rim
   const right = bounds?.right??width+rim
   const bottom = bounds?.bottom??height+rim
-  return <svg width="100%" height={bottom-top} viewBox={`${left} ${top} ${right-left} ${bottom-top}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={view==='side'?'نمای جانبی — درها سمت چپ':'نمای بالا — درها سمت چپ'}>
+  const bayClip=artworkId+'-reference-bay'
+  const cargo=placements.map((block,index)=>{
+      const box=transform.project(block);if(!box)return null
+      const spec=blockRegistry[block.category]
+      const texture=block.frontTexture??spec.renderAssetUrl
+      const cartonArtwork=view==='side'&&block.category==='CARTON'?texture:null
+      const palletArtwork=view==='side'&&block.category==='PALLET'&&block.height===spec.heightMm?texture:null
+      // The immutable sack artwork is 210 × 1322 pixels. Fit its full height
+      // uniformly and contain the side edges within the approved block width.
+      const artworkWidth=box.height*210/1322
+      const clipId=artworkId+'-'+index
+      const details=compactDetails?.forBlock(block)
+      const geometry=`${block.rowId}: X=${block.x}, Y=${block.y}, Z=${block.z}; ${block.length}×${block.width??'?'}×${block.height} mm`
+      const measureY=box.y+box.height/2+9
+      if(reference){
+        const x=reference.cargo.x+box.x+frame.x
+        const y=reference.cargo.y+box.y+frame.y
+        const sourceHeight=spec.heightMm*transform.scale
+        const ratio={SACK:210/1322,CARTON:281/1848,PALLET:1200/2600}[block.category]
+        const artWidth=sourceHeight*ratio
+        return <g key={block.id} data-truck-cargo={block.category} data-placement-geometry={geometry}>
+          <title>{geometry}</title>
+          <clipPath id={clipId}><rect x={x} y={y} width={box.width} height={box.height}/></clipPath>
+          <image href={texture} x={x+(box.width-artWidth)/2} y={y+box.height-sourceHeight}
+            width={artWidth} height={sourceHeight} clipPath={`url(#${clipId})`}/>
+        </g>
+      }
+      return <g key={block.id} data-cargo-placement={block.id} data-placement-geometry={geometry} role={onSelect?'button':undefined} tabIndex={onSelect?0:undefined} aria-label={`${block.rowId} ${block.category} ${block.length} mm`} data-compact-cargo={Boolean(details)||undefined} data-invoice-cargo-row={details?.rowId} onClick={event=>{
+        if(details?.rowId){event.stopPropagation();compactDetails?.onSelect(details.rowId)}
+        else onSelect?.(block.id)
+      }} onKeyDown={event=>{if(onSelect&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();onSelect?.(block.id)}}}>
+        <title>{details?.label??geometry}</title>
+        {cartonArtwork?<CartonArtwork url={cartonArtwork} box={box}/>:palletArtwork?<image href={palletArtwork} {...box}/>:<rect {...box} fill={view==='top'?'#bcd9ce':block.category==='PALLET'?'#aabecb':'#8d969a'}/>}
+        {view==='side'&&block.category==='SACK'&&texture&&<>
+          <clipPath id={clipId}><rect {...box}/></clipPath>
+          <image href={texture} x={box.x+(box.width-artworkWidth)/2} y={box.y} width={artworkWidth} height={box.height} clipPath={`url(#${clipId})`}/>
+        </>}
+        {!cartonArtwork&&!palletArtwork&&(selectedId===block.id||view==='top')&&<rect {...box} fill="none" stroke={selectedId===block.id?'#005a3b':'#638377'} strokeWidth={selectedId===block.id?2:0.5}/>}
+        {details&&box.width>=24&&box.height>=45&&<g className="compact-cargo-measure" pointerEvents="none" aria-hidden="true">
+          <path d={`M${box.x+3} ${measureY}h${box.width-6} m-5-4 5 4-5 4 M${box.x+8} ${measureY-4}l-5 4 5 4`} />
+          <text x={Math.min(right-52,Math.max(left+52,box.x+box.width/2))} y={measureY-8} textAnchor="middle" direction="ltr">{details.volume}</text>
+        </g>}
+      </g>
+    })
+  return <svg width="100%" height={reference?undefined:bottom-top} viewBox={reference?(reference.viewBox??`0 0 ${reference.width} ${reference.height}`):`${left} ${top} ${right-left} ${bottom-top}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={reference?'نمای جانبی تراک':view==='side'?'نمای جانبی — درها سمت چپ':'نمای بالا — درها سمت چپ'}>
+    {reference&&<>
+      <image href={reference.asset} width={reference.width} height={reference.height} data-truck-approved-reference=""/>
+      <clipPath id={bayClip}><rect {...reference.cargo}/></clipPath>
+    </>}
     {contacts.length>0&&<defs>
       <linearGradient id={shadow+'-fade'}>
         <stop offset="0%" stopColor="white" stopOpacity="0"/>
@@ -76,38 +130,9 @@ export function CargoElevation({plan,width,height=300,view,onSelect,selectedId,c
       <linearGradient id={artworkId+'-frame'} x2="0" y2="1"><stop stopColor="#183f68"/><stop offset=".18" stopColor="#659dcb"/><stop offset=".5" stopColor="#285d90"/><stop offset=".82" stopColor="#4d91c6"/><stop offset="1" stopColor="#1b4772"/></linearGradient>
       <linearGradient id={artworkId+'-post'}><stop stopColor="#143f68"/><stop offset=".22" stopColor="#77b0db"/><stop offset=".43" stopColor="#3d83bd"/><stop offset="1" stopColor="#183f68"/></linearGradient>
     </defs>}
-    <rect {...frame} fill={containerFrame?`url(#${artworkId}-wall)`:'#f2f8f8'} stroke="#4b7783"/>
+    {!reference&&<rect {...frame} fill={containerFrame?`url(#${artworkId}-wall)`:'#f2f8f8'} stroke="#4b7783"/>}
     {containerFrame&&Array.from({length:41},(_,i)=><line key={i} x1={frame.x+frame.width*i/40} x2={frame.x+frame.width*i/40} y1={frame.y} y2={frame.y+frame.height} stroke="#aac3dc" opacity=".42"/>)}
-    {placements.map((block,index)=>{
-      const box=transform.project(block);if(!box)return null
-      const spec=blockRegistry[block.category]
-      const texture=block.frontTexture??spec.renderAssetUrl
-      const cartonArtwork=view==='side'&&block.category==='CARTON'?texture:null
-      const palletArtwork=view==='side'&&block.category==='PALLET'&&block.height===spec.heightMm?texture:null
-      // The immutable sack artwork is 210 × 1322 pixels. Fit its full height
-      // uniformly and contain the side edges within the approved block width.
-      const artworkWidth=box.height*210/1322
-      const clipId=artworkId+'-'+index
-      const details=compactDetails?.forBlock(block)
-      const geometry=`${block.rowId}: X=${block.x}, Y=${block.y}, Z=${block.z}; ${block.length}×${block.width??'?'}×${block.height} mm`
-      const measureY=box.y+box.height/2+9
-      return <g key={block.id} data-cargo-placement={block.id} data-placement-geometry={geometry} role={onSelect?'button':undefined} tabIndex={onSelect?0:undefined} aria-label={`${block.rowId} ${block.category} ${block.length} mm`} data-compact-cargo={Boolean(details)||undefined} data-invoice-cargo-row={details?.rowId} onClick={event=>{
-        if(details?.rowId){event.stopPropagation();compactDetails?.onSelect(details.rowId)}
-        else onSelect?.(block.id)
-      }} onKeyDown={event=>{if(onSelect&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();onSelect?.(block.id)}}}>
-        <title>{details?.label??geometry}</title>
-        {cartonArtwork?<CartonArtwork url={cartonArtwork} box={box}/>:palletArtwork?<image href={palletArtwork} {...box}/>:<rect {...box} fill={view==='top'?'#bcd9ce':block.category==='PALLET'?'#aabecb':'#8d969a'}/>}
-        {view==='side'&&block.category==='SACK'&&texture&&<>
-          <clipPath id={clipId}><rect {...box}/></clipPath>
-          <image href={texture} x={box.x+(box.width-artworkWidth)/2} y={box.y} width={artworkWidth} height={box.height} clipPath={`url(#${clipId})`}/>
-        </>}
-        {!cartonArtwork&&!palletArtwork&&(selectedId===block.id||view==='top')&&<rect {...box} fill="none" stroke={selectedId===block.id?'#005a3b':'#638377'} strokeWidth={selectedId===block.id?2:0.5}/>}
-        {details&&box.width>=24&&box.height>=45&&<g className="compact-cargo-measure" pointerEvents="none" aria-hidden="true">
-          <path d={`M${box.x+3} ${measureY}h${box.width-6} m-5-4 5 4-5 4 M${box.x+8} ${measureY-4}l-5 4 5 4`} />
-          <text x={Math.min(right-52,Math.max(left+52,box.x+box.width/2))} y={measureY-8} textAnchor="middle" direction="ltr">{details.volume}</text>
-        </g>}
-      </g>
-    })}
+    {reference?<g clipPath={`url(#${bayClip})`}>{cargo}</g>:cargo}
     {contacts.map(block=>{
       const box=transform.project(block);if(!box)return null
       const band=Math.min(2.75,box.width*.09)
@@ -141,7 +166,7 @@ export function CargoElevation({plan,width,height=300,view,onSelect,selectedId,c
     </g>}
   </svg>
 }
-export function CompactCargoElevation({plan,language,capacity,invoiceId,onCargoSelect}:{plan:BlockPlan;language:string;capacity:number;invoiceId?:string;onCargoSelect?:(rowId:string)=>void}){
+export const CompactCargoElevation=memo(function CompactCargoElevation({plan,language,capacity,invoiceId,onCargoSelect}:{plan:BlockPlan;language:string;capacity:number;invoiceId?:string;onCargoSelect?:(rowId:string)=>void}){
   const layout=useMemo(()=>createVisualCargoLayout(plan.placements),[plan.placements])
   const placements=useMemo(()=>new Map(plan.placements.map(block=>[block.id,block])),[plan.placements])
   const rows=useMemo(()=>new Map(plan.rows.map(row=>[row.id,row])),[plan.rows])
@@ -161,7 +186,7 @@ export function CompactCargoElevation({plan,language,capacity,invoiceId,onCargoS
     }
   }
   return <CargoElevation plan={plan} layout={layout} {...compactContainerViewport} view="side" containerFrame compact openDoor compactDetails={details}/>
-}
+})
 
 export function CargoOrthographic({plan,directOnly=false}:{plan:BlockPlan;directOnly?:boolean}){
   const host=useRef<HTMLDivElement>(null),[width,setWidth]=useState(600),[view,setView]=useState<'side'|'oblique'>('side'),[selectedId,setSelected]=useState<string>()

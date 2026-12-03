@@ -1,0 +1,3 @@
+PASS purchase invoice splitter resizes both panes without remounting the table
+PASS purchase preview keeps the same invoice table and rows
+{"passed":2,"results":["purchase invoice splitter resizes both panes without remounting the table","purchase preview keeps the same invoice table and rows"]}

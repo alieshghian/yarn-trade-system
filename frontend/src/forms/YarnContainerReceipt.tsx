@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, apiRequest } from '../api'
+import { GroupedNumberInput } from '../components/base-form/GroupedNumberInput'
 
 type Review = {
   container: { rowVersion: string; containerNumber: string }
@@ -109,8 +110,8 @@ export function YarnContainerReceipt({ containers, warehouses, onReceipt }: {
                     ['grossKg', 'ناخالص واقعی', item.grossWeightKg, '0.000001'],
                     ['packages', 'تعداد واقعی', item.packageCount, '1'],
                   ] as const).map(([key, label, max, step]) =>
-                    <label key={key}>{label} <input required type="number" min={0} max={max} step={step} value={edit[key]}
-                      onChange={event => setActual(value => ({ ...value, [item.id]: { ...edit, [key]: event.target.value } }))}/></label>)}
+                    <label key={key}>{label} <GroupedNumberInput required min={0} max={max} step={step} value={edit[key]}
+                      onValueChange={number => setActual(value => ({ ...value, [item.id]: { ...edit, [key]: number } }))}/></label>)}
                   <label>دلیل مغایرت <input required maxLength={500} value={edit.reason}
                     onChange={event => setActual(value => ({ ...value, [item.id]: { ...edit, reason: event.target.value } }))}/></label>
                   <button type="button" onClick={() => setActual(value => Object.fromEntries(

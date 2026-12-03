@@ -1,0 +1,149 @@
+node tests/tree-geometry.browser.mjs --canvas
+PASS move icon has a separate hit target from the top-right resize corner
+PASS column right
+PASS column left
+PASS column bottom
+PASS column top
+PASS column resize Undo restores original layout
+PASS column top-left
+PASS column top-right
+PASS column bottom-left
+PASS column bottom-right
+PASS header independent height
+PASS header painted border top
+PASS header painted border bottom
+PASS header painted border left
+PASS header painted border right
+PASS outer tree has no vertical scroll viewport
+PASS tree editor does not introduce an outer scroll viewport
+PASS legacy root frame is not a competing selectable layer
+PASS title and input surface have independent selectable targets
+PASS column multiselection
+PASS nonadjacent layout collision is rejected atomically
+PASS Ctrl+L selected alignment and spacing
+PASS atomic layout Undo and Redo
+PASS five-column dimensions average spacing and centering
+PASS physical keyboard movement and group keyboard resizing
+PASS report panel matches the title width while table columns retain independent widths
+{"passed":26,"results":["move icon has a separate hit target from the top-right resize corner","column right","column left","column bottom","column top","column resize Undo restores original layout","column top-left","column top-right","column bottom-left","column bottom-right","header independent height","header painted border top","header painted border bottom","header painted border left","header painted border right","outer tree has no vertical scroll viewport","tree editor does not introduce an outer scroll viewport","legacy root frame is not a competing selectable layer","title and input surface have independent selectable targets","column multiselection","nonadjacent layout collision is rejected atomically","Ctrl+L selected alignment and spacing","atomic layout Undo and Redo","five-column dimensions average spacing and centering","physical keyboard movement and group keyboard resizing","report panel matches the title width while table columns retain independent widths"]}
+node tests/tree-geometry.browser.mjs --registered
+PASS registered control physical arrows: back
+PASS registered control physical arrows: all
+PASS registered control physical arrows: path
+PASS registered control physical arrows: status
+PASS registered control physical arrows: limit
+PASS registered text width/height use the standard handles without reflowing peers
+PASS top controls share Ctrl+L size normalization and row alignment
+PASS registered layout save/reopen in isolated browser storage
+{"passed":8,"results":["registered physical arrows: back","registered physical arrows: all","registered physical arrows: path","registered physical arrows: status","registered physical arrows: limit","registered text independent resize","registered top row smart layout","registered layout save/reopen"]}
+node tests/tree-geometry.browser.mjs --edge-keyboard
+PASS 0.column hovered left
+PASS 0.column hovered right
+PASS 0.column hovered top
+PASS 0.column hovered bottom
+PASS 1.column hovered left
+PASS 1.column hovered right
+PASS 1.column hovered top
+PASS 1.column hovered bottom
+PASS 2.column hovered left
+PASS 2.column hovered right
+PASS 2.column hovered top
+PASS 2.column hovered bottom
+PASS 3.column hovered left
+PASS 3.column hovered right
+PASS 3.column hovered top
+PASS 3.column hovered bottom
+PASS 4.column hovered left
+PASS 4.column hovered right
+PASS 4.column hovered top
+PASS 4.column hovered bottom
+{"passed":25,"results":["0.column hovered left","0.column hovered right","0.column hovered top","0.column hovered bottom","0.column normal movement after leaving edge","1.column hovered left","1.column hovered right","1.column hovered top","1.column hovered bottom","1.column normal movement after leaving edge","2.column hovered left","2.column hovered right","2.column hovered top","2.column hovered bottom","2.column normal movement after leaving edge","3.column hovered left","3.column hovered right","3.column hovered top","3.column hovered bottom","3.column normal movement after leaving edge","4.column hovered left","4.column hovered right","4.column hovered top","4.column hovered bottom","4.column normal movement after leaving edge"]}
+node tests/tree-report.browser.mjs
+PASS exact existing standard grid with six real schema columns
+PASS default panels compact, explicit height preserved
+PASS search stays beneath each heading and Add stays at bottom
+PASS grid directly follows tree without hidden grid parent
+PASS grid container initially matches form width
+PASS independent title begins at editor top and spans the report width
+PASS schema layout contract has no warnings
+PASS tall outer container cannot stretch default columns
+PASS actual standard resizer changes only the selected column
+PASS column width and six-column schema survive save/reopen in isolated storage
+PASS existing nodes have one report row each with stable data
+PASS long root list scrolls internally
+PASS standard grid search operates on bound hierarchy rows
+PASS supported row selection synchronizes full tree path
+PASS standard sort and filter controls remain available
+Using read-only saved backup in disposable storage
+PASS saved legacy canvas projects title and full input surface to report edges
+PASS saved individual panel dimensions are preserved
+PASS live background preview colors the complete surface without coloring the title or columns
+PASS surface background survives saved-form reopen
+PASS splitter enlarges surface including empty space beneath columns
+PASS splitter stops at fields without shrinking or covering them
+PASS operational preview retains title full width and visible report header
+{"passed":22,"results":["exact existing standard grid with six real schema columns","default panels compact, explicit height preserved","search stays beneath each heading and Add stays at bottom","grid directly follows tree without hidden grid parent","grid container initially matches form width","independent title begins at editor top and spans the report width","schema layout contract has no warnings","tall outer container cannot stretch default columns","actual standard resizer changes only the selected column","column width and six-column schema survive save/reopen in isolated storage","existing nodes have one report row each with stable data","long root list scrolls internally","standard grid search operates on bound hierarchy rows","supported row selection synchronizes full tree path","standard sort and filter controls remain available","saved legacy canvas projects title and full input surface to report edges","saved individual panel dimensions are preserved","live background preview colors the complete surface without coloring the title or columns","surface background survives saved-form reopen","splitter enlarges surface including empty space beneath columns","splitter stops at fields without shrinking or covering them","operational preview retains title full width and visible report header"],"failures":[]}
+node tests/layout-preview.browser.mjs
+PASS the main Laboratory enters preview with a real field selection
+PASS Design preview button floats at upper-right and reserves no layout space
+PREVIEW_PAINT_MS 0 77.29999995231628
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 0
+PASS only authoring chrome is hidden, without fake row guides, cycle 0
+PASS selected field chrome is hidden without clearing its selection, cycle 0
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 0
+PASS the real form is centered inside the available workspace, cycle 0
+PASS native table scrolling remains available in visual preview
+PASS return restores authoring chrome even after a background React render, cycle 0
+PASS return preserves the mounted table, split and Designer, cycle 0
+PREVIEW_PAINT_MS 1 97.5
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 1
+PASS only authoring chrome is hidden, without fake row guides, cycle 1
+PASS selected field chrome is hidden without clearing its selection, cycle 1
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 1
+PASS the real form is centered inside the available workspace, cycle 1
+PASS return restores authoring chrome even after a background React render, cycle 1
+PASS return preserves the mounted table, split and Designer, cycle 1
+PREVIEW_PAINT_MS 2 142.59999990463257
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 2
+PASS only authoring chrome is hidden, without fake row guides, cycle 2
+PASS selected field chrome is hidden without clearing its selection, cycle 2
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 2
+PASS the real form is centered inside the available workspace, cycle 2
+PASS return restores authoring chrome even after a background React render, cycle 2
+PASS return preserves the mounted table, split and Designer, cycle 2
+PASS Product Group design button also floats without reserved space
+PASS Product Group inherits the floating glass return button
+PASS Product Group inherits chrome-only preview with the same six columns and every report row
+PASS return retains a disjoint input surface and the complete real report header
+PASS purchase invoice splitter resizes both panes without remounting the table
+PASS purchase preview keeps the same invoice table and rows
+{"passed":30,"results":["the main Laboratory enters preview with a real field selection","Design preview button floats at upper-right and reserves no layout space","the same mounted 100000-row grid remains populated and bounded, cycle 0","only authoring chrome is hidden, without fake row guides, cycle 0","selected field chrome is hidden without clearing its selection, cycle 0","glass return button floats at the page upper-right without reserving top or side space, cycle 0","the real form is centered inside the available workspace, cycle 0","native table scrolling remains available in visual preview","return restores authoring chrome even after a background React render, cycle 0","return preserves the mounted table, split and Designer, cycle 0","the same mounted 100000-row grid remains populated and bounded, cycle 1","only authoring chrome is hidden, without fake row guides, cycle 1","selected field chrome is hidden without clearing its selection, cycle 1","glass return button floats at the page upper-right without reserving top or side space, cycle 1","the real form is centered inside the available workspace, cycle 1","return restores authoring chrome even after a background React render, cycle 1","return preserves the mounted table, split and Designer, cycle 1","the same mounted 100000-row grid remains populated and bounded, cycle 2","only authoring chrome is hidden, without fake row guides, cycle 2","selected field chrome is hidden without clearing its selection, cycle 2","glass return button floats at the page upper-right without reserving top or side space, cycle 2","the real form is centered inside the available workspace, cycle 2","return restores authoring chrome even after a background React render, cycle 2","return preserves the mounted table, split and Designer, cycle 2","Product Group design button also floats without reserved space","Product Group inherits the floating glass return button","Product Group inherits chrome-only preview with the same six columns and every report row","return retains a disjoint input surface and the complete real report header","purchase invoice splitter resizes both panes without remounting the table","purchase preview keeps the same invoice table and rows"]}
+node tests/shared-interaction.browser.mjs
+PASS the real form-header settings button opens shared administrator settings
+PASS admin depth 2/3/4 hides inactive panels without deleting nodes
+PASS resize hit regions stay transparent with only small green marks
+PASS full-length edges and corners expose the standard directional cursors
+PASS smooth visual-only resize commits once on release and undoes atomically
+PASS resize hit regions stay transparent with only small green marks
+PASS Escape cancels the live visual gesture
+PASS selection markers retain standard compact chrome inside composite controls
+PASS corner radius applies to the actual top control and its surface: back
+PASS corner radius applies to the actual top control and its surface: all
+PASS corner radius applies to the actual top control and its surface: path
+PASS corner radius applies to the actual top control and its surface: status
+PASS corner radius applies to the actual top control and its surface: limit
+PASS the header settings button uses rounded shared chrome
+PASS all five top controls participate in the same group-layout selection
+PASS registered top controls expose position alignment and spacing in the real context menu
+PASS shared layout command is enabled for top controls: چیدمان
+PASS shared layout command is enabled for top controls: تراز
+PASS shared layout command is enabled for top controls: عرض برابر
+PASS shared layout command is enabled for top controls: ارتفاع برابر
+PASS shared layout command is enabled for top controls: اندازه برابر
+PASS shared layout command is enabled for top controls: اعمال فاصلهٔ افقی
+PASS shared layout command is enabled for top controls: اعمال فاصلهٔ عمودی
+PASS top-control alignment, equal height and positive equal spacing execute and undo through shared geometry
+PASS both outer header edges remain reachable and preserve their opposite edge
+PASS resize hit regions stay transparent with only small green marks
+PASS native fields and tree panels share full edges and deferred commits
+{"passed":21}

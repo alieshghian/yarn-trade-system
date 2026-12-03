@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "../../../vite-env.d.ts",
+    "../ContainerLoadPreview.tsx",
+    "../InvoiceDetailsTabs.tsx",
+    "../LaboratoryEntryGrid.tsx"
+  ]
+}

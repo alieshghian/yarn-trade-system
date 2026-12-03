@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {initialFormBehaviors,addFormBehavior,publishFormBehavior,resolveFormBehavior,resolveColumnLinkBehavior,readFormBehaviors,writeFormBehaviors,formBehaviorKey,laboratoryBehaviorId,emptyBehaviorInstructions,behaviorManifest,formTestReducer,initialFormTest,formTestActionFor,formActionVisible,testActionVisible,validateTestRecord} from './formBehavior.ts'
+import {initialFormBehaviors,addFormBehavior,publishFormBehavior,resolveFormBehavior,resolveColumnLinkBehavior,readFormBehaviors,writeFormBehaviors,formBehaviorKey,laboratoryBehaviorId,emptyBehaviorInstructions,behaviorManifest,formTestReducer,initialFormTest,formTestActionFor,formActionVisible,formFooterMode,testActionVisible,validateTestRecord} from './formBehavior.ts'
 import {registerTemplateRevision} from './formTemplateInheritance.ts'
 import {finalizeDesign,loadDesignReleases} from './formDesignReleases.ts'
 import {createManagedLaboratoryForm} from './laboratoryFormDraftState.ts'
@@ -40,6 +40,8 @@ test('spacing defaults inherit from the Laboratory while child overrides and int
  const saved=readFormBehaviors(storage),manifest=behaviorManifest({...schema,settings:{shared:{behaviorId:'paired.child'}}},saved)
  assert.equal(manifest.resizeContract.preserveOuterSpan,true)
  assert.equal(manifest.resizeContract.preserveOppositeEdge,true)
+ assert.equal(manifest.resizeContract.dropAlignment.sizeTolerance,0.25)
+ assert.equal(manifest.resizeContract.dropAlignment.scope,'nearest-stationary-peer')
  assert.equal(manifest.geometryContract.physicalCoordinates,true)
  assert.equal(manifest.layoutPreviewContract.data,'preserve')
  assert.equal(manifest.layoutPreviewContract.remoteRequests,'existing-virtual-source')
@@ -164,6 +166,33 @@ test('preview validates built-in rules and blocks unimplemented custom validator
  assert.deepEqual(validateTestRecord(document,{code:'xxx',quantity:'2'}),{})
  assert.ok(validateTestRecord({...schema,fields:[{...field('x'),validation:[{type:'custom',validatorId:'server-rule'}]}]},{x:'test'}).x)
 })
+test('the Laboratory exports the shared dual calendar rules for forms that enable them',()=>{
+ const library=initialFormBehaviors()
+ const date={...field('date'),componentId:'base-form.date-input'}
+ const dateManifest=behaviorManifest({...schema,fields:[date]},library)
+ assert.equal(dateManifest.componentPopupOverlayContract.surface,'opaque')
+ assert.deepEqual(dateManifest.systemDateInputContract.yearJumps,[-10,-1,1,10])
+ assert.deepEqual(dateManifest.systemDateInputContract.monthJumps,[-6,-1,1,6])
+ assert.equal(dateManifest.systemDateInputContract.selectionHighlight,'digits-only')
+ assert.deepEqual(dateManifest.systemDateInputContract.numberingSystems,{persian:'arabext',gregorian:'latn'})
+ assert.equal(dateManifest.systemDateInputContract.dateDigitsMinimumWeight,700)
+ assert.equal(dateManifest.systemDateInputContract.dateDigitsColor,'#000')
+ assert.equal(dateManifest.systemDateInputContract.newRecordFocus,'day')
+ assert.deepEqual(dateManifest.systemDateInputContract.enterOrder,['day','month','year'])
+ assert.equal(dateManifest.systemDateInputContract.latestEntryDate,'local-today')
+ assert.equal(behaviorManifest({...schema,fields:[date]},library).dualCalendarContract,undefined)
+ const manifest=behaviorManifest({...schema,fields:[{...date,settings:{dualCalendar:true}}]},library)
+ assert.equal(manifest.dualCalendarContract.calendar,'persian')
+ assert.equal(manifest.dualCalendarContract.alternateCalendar,'gregorian')
+ assert.equal(manifest.dualCalendarContract.numberingSystem,'arabext')
+ assert.equal(manifest.dualCalendarContract.alternateNumberingSystem,'latn')
+ assert.equal(manifest.dualCalendarContract.pickerSide,'left')
+ assert.equal(manifest.dualCalendarContract.designerFontSize,'separate-label-and-input-overrides')
+ assert.equal(manifest.dualCalendarContract.activeLabel,'bold-black-during-entry-only')
+ assert.deepEqual(manifest.dualCalendarContract.gregorianTypography,{labelWeight:400,entryWeight:700,equivalentWeight:400,viewWeight:400})
+ assert.equal(manifest.dualCalendarContract.labels.fa.group,'تاریخ')
+})
+
 test('final design freezes behavior references policies and instructions for integration review',()=>{
  const values=new Map(),storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}
  let library=addFormBehavior(initialFormBehaviors(),'custom','ویژه')
@@ -194,13 +223,23 @@ test('editing an old sample keeps registration order for incremental-code sugges
 
 
 test('all footer renderers share mode visibility regardless of translated labels or action identifiers',()=>{
- const actions=[{id:'custom-save',code:'F3'},{id:'demo-save',code:'F3'},{id:'operational.save',operationId:'record.save',code:'F3'},{id:'new-person',code:'Space'},{id:'edit-person',code:'Insert'},{id:'copy-selected',code:'F4'},{id:'delete-person',code:'Delete'},{id:'reset-sample',code:'Esc'},{id:'custom',code:'Other'}]
+ const actions=[{id:'custom-save',code:'F3'},{id:'demo-save',code:'F8'},{id:'operational.save',code:'F10'},{id:'custom-record-action',operationId:'record.save',code:'F9'},{id:'new-person',code:'Space'},{id:'edit-person',code:'Insert'},{id:'copy-selected',code:'F4'},{id:'delete-person',code:'Delete'},{id:'reset-sample',code:'Esc'},{id:'custom',code:'Other'}]
  for(const action of actions){
   const operation=formTestActionFor(action)
   assert.equal(formActionVisible('design',action),true)
   assert.equal(formActionVisible('view',action),operation!=='save')
   for(const mode of ['create','edit'])assert.equal(formActionVisible(mode,action),operation==='save'||operation==='close')
+  assert.equal(formActionVisible(formFooterMode({operationalPreview:true,runtimeMode:'edit',entryActive:true,designing:true}),action),operation!=='save')
  }
+})
+
+test('the footer switches between design, view and entry using the active mode',()=>{
+ const base={operationalPreview:false,entryActive:false,designing:true}
+ assert.equal(formFooterMode(base),'design')
+ assert.equal(formFooterMode({...base,operationalPreview:true}),'view')
+ assert.equal(formFooterMode({...base,runtimeMode:'edit'}),'edit')
+ assert.equal(formFooterMode({...base,runtimeMode:'view',entryActive:true}),'view')
+ assert.equal(formFooterMode({...base,designing:false,entryActive:true}),'create')
 })
 
 test('design rule diagnostics locate broken references without validating empty record data',()=>{

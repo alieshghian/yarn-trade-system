@@ -1,0 +1,34 @@
+PASS the main Laboratory enters preview with a real field selection
+PASS Design preview button floats at upper-right and reserves no layout space
+PREVIEW_PAINT_MS 0 221
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 0
+PASS only authoring chrome is hidden, without fake row guides, cycle 0
+PASS selected field chrome is hidden without clearing its selection, cycle 0
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 0
+PASS the real form is centered inside the available workspace, cycle 0
+PASS native table scrolling remains available in visual preview
+PASS return restores authoring chrome even after a background React render, cycle 0
+PASS return preserves the mounted table, split and Designer, cycle 0
+PREVIEW_PAINT_MS 1 176.30000001192093
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 1
+PASS only authoring chrome is hidden, without fake row guides, cycle 1
+PASS selected field chrome is hidden without clearing its selection, cycle 1
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 1
+PASS the real form is centered inside the available workspace, cycle 1
+PASS return restores authoring chrome even after a background React render, cycle 1
+PASS return preserves the mounted table, split and Designer, cycle 1
+PREVIEW_PAINT_MS 2 146.30000001192093
+PASS the same mounted 100000-row grid remains populated and bounded, cycle 2
+PASS only authoring chrome is hidden, without fake row guides, cycle 2
+PASS selected field chrome is hidden without clearing its selection, cycle 2
+PASS glass return button floats at the page upper-right without reserving top or side space, cycle 2
+PASS the real form is centered inside the available workspace, cycle 2
+PASS return restores authoring chrome even after a background React render, cycle 2
+PASS return preserves the mounted table, split and Designer, cycle 2
+PASS Product Group design button also floats without reserved space
+PASS Product Group inherits the floating glass return button
+PASS Product Group inherits chrome-only preview with the same six columns and every report row
+PASS return retains a disjoint input surface and the complete real report header
+PASS purchase invoice splitter resizes both panes without remounting the table
+PASS purchase preview keeps the same invoice table and rows
+{"passed":30,"results":["the main Laboratory enters preview with a real field selection","Design preview button floats at upper-right and reserves no layout space","the same mounted 100000-row grid remains populated and bounded, cycle 0","only authoring chrome is hidden, without fake row guides, cycle 0","selected field chrome is hidden without clearing its selection, cycle 0","glass return button floats at the page upper-right without reserving top or side space, cycle 0","the real form is centered inside the available workspace, cycle 0","native table scrolling remains available in visual preview","return restores authoring chrome even after a background React render, cycle 0","return preserves the mounted table, split and Designer, cycle 0","the same mounted 100000-row grid remains populated and bounded, cycle 1","only authoring chrome is hidden, without fake row guides, cycle 1","selected field chrome is hidden without clearing its selection, cycle 1","glass return button floats at the page upper-right without reserving top or side space, cycle 1","the real form is centered inside the available workspace, cycle 1","return restores authoring chrome even after a background React render, cycle 1","return preserves the mounted table, split and Designer, cycle 1","the same mounted 100000-row grid remains populated and bounded, cycle 2","only authoring chrome is hidden, without fake row guides, cycle 2","selected field chrome is hidden without clearing its selection, cycle 2","glass return button floats at the page upper-right without reserving top or side space, cycle 2","the real form is centered inside the available workspace, cycle 2","return restores authoring chrome even after a background React render, cycle 2","return preserves the mounted table, split and Designer, cycle 2","Product Group design button also floats without reserved space","Product Group inherits the floating glass return button","Product Group inherits chrome-only preview with the same six columns and every report row","return retains a disjoint input surface and the complete real report header","purchase invoice splitter resizes both panes without remounting the table","purchase preview keeps the same invoice table and rows"]}

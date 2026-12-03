@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,8 +74,11 @@ function windowsColorSamplerPlugin() {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const proxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.1.0.1:5223'
+  // The main and restored development sites can run concurrently in this checkout.
+  const cacheDir = 'node_modules/.vite/' + createHash('sha256').update(proxyTarget).digest('hex').slice(0,12)
 
   return {
+    cacheDir,
     plugins: [react(), windowsColorSamplerPlugin()],
     server: { port: 5173, strictPort: true, proxy: {
       '/api': { target: proxyTarget, configure(proxy) {

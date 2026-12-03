@@ -1,0 +1,407 @@
+
+> yarn-trade-web@1.0.0 test:approved
+> node tools/approved-form-gate.mjs production
+
+Approved contract coverage {"forms":8,"assets":11,"suites":65,"capabilities":64,"covered":56,"partial":7,"unverified":1}
+TAP version 13
+# Subtest: Golden reference is versioned, stable-ID based and contains no Person records
+ok 1 - Golden reference is versioned, stable-ID based and contains no Person records
+  ---
+  duration_ms: 4.484
+  type: 'test'
+  ...
+# Subtest: Golden editor track proportions, rows, and responsive breakpoints remain anchored to CSS
+ok 2 - Golden editor track proportions, rows, and responsive breakpoints remain anchored to CSS
+  ---
+  duration_ms: 1.7677
+  type: 'test'
+  ...
+# Subtest: Golden grid retains sorting, Excel filtering, column search, resize, ordering and visibility
+ok 3 - Golden grid retains sorting, Excel filtering, column search, resize, ordering and visibility
+  ---
+  duration_ms: 1.3694
+  type: 'test'
+  ...
+# Subtest: Search, filters, counts and paging run against the full server-side Persons query
+ok 4 - Search, filters, counts and paging run against the full server-side Persons query
+  ---
+  duration_ms: 0.3496
+  type: 'test'
+  ...
+# Subtest: Editor/grid splitter retains pointer resize bounds and per-user storage
+ok 5 - Editor/grid splitter retains pointer resize bounds and per-user storage
+  ---
+  duration_ms: 0.2295
+  type: 'test'
+  ...
+# Subtest: Footer actions, per-user shortcut settings and F3 behavior remain protected
+ok 6 - Footer actions, per-user shortcut settings and F3 behavior remain protected
+  ---
+  duration_ms: 0.4366
+  type: 'test'
+  ...
+# Subtest: Global user theme and font preferences remain inherited by the form
+ok 7 - Global user theme and font preferences remain inherited by the form
+  ---
+  duration_ms: 0.4265
+  type: 'test'
+  ...
+# Subtest: RTL/LTR direction and existing field error/disabled states remain represented
+ok 8 - RTL/LTR direction and existing field error/disabled states remain represented
+  ---
+  duration_ms: 0.2412
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 238.8573
+TAP version 13
+# Subtest: declared text keeps digit codes textual and preserves blanks distinctly
+ok 1 - declared text keeps digit codes textual and preserves blanks distinctly
+  ---
+  duration_ms: 31.125
+  type: 'test'
+  ...
+# Subtest: column resize shrinks in the language direction and keeps its minimum width
+ok 2 - column resize shrinks in the language direction and keeps its minimum width
+  ---
+  duration_ms: 0.5372
+  type: 'test'
+  ...
+# Subtest: smart search defaults to word starts, with optional contains and exact modes
+ok 3 - smart search defaults to word starts, with optional contains and exact modes
+  ---
+  duration_ms: 8.3631
+  type: 'test'
+  ...
+# Subtest: number comparisons and inclusive Between use numeric values
+ok 4 - number comparisons and inclusive Between use numeric values
+  ---
+  duration_ms: 1.6944
+  type: 'test'
+  ...
+# Subtest: date filters compare dates and support inclusive Between
+ok 5 - date filters compare dates and support inclusive Between
+  ---
+  duration_ms: 5.2244
+  type: 'test'
+  ...
+# Subtest: two conditions combine with AND or OR and separate columns combine with AND
+ok 6 - two conditions combine with AND or OR and separate columns combine with AND
+  ---
+  duration_ms: 1.082
+  type: 'test'
+  ...
+# Subtest: cell color filtering and sorting group real fills before no-fill without changing data
+ok 7 - cell color filtering and sorting group real fills before no-fill without changing data
+  ---
+  duration_ms: 1.9555
+  type: 'test'
+  ...
+# Subtest: multi-column sorting keeps the first sort as primary and applies later sorts within ties
+ok 8 - multi-column sorting keeps the first sort as primary and applies later sorts within ties
+  ---
+  duration_ms: 1.1086
+  type: 'test'
+  ...
+# Subtest: Excel number rules support Top 10 counts and averages
+ok 9 - Excel number rules support Top 10 counts and averages
+  ---
+  duration_ms: 1.8507
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 412.1262
+TAP version 13
+# {"size":100,"filterSortMs":27.241299999999995,"searchMs":4.817799999999977,"heapUsed":10225992}
+# {"size":1000,"filterSortMs":3.7213000000000136,"searchMs":7.062099999999987,"heapUsed":10640448}
+# {"size":10000,"filterSortMs":24.11070000000001,"searchMs":57.73969999999997,"heapUsed":12853728}
+# {"size":50000,"filterSortMs":147.20839999999998,"searchMs":315.9886,"heapUsed":38999344}
+# Subtest: approved grid filters and stable Persian ordering across 100 synthetic records
+ok 1 - approved grid filters and stable Persian ordering across 100 synthetic records
+  ---
+  duration_ms: 40.5516
+  type: 'test'
+  ...
+# Subtest: approved grid filters and stable Persian ordering across 1000 synthetic records
+ok 2 - approved grid filters and stable Persian ordering across 1000 synthetic records
+  ---
+  duration_ms: 12.9726
+  type: 'test'
+  ...
+# Subtest: approved grid filters and stable Persian ordering across 10000 synthetic records
+ok 3 - approved grid filters and stable Persian ordering across 10000 synthetic records
+  ---
+  duration_ms: 92.6517
+  type: 'test'
+  ...
+# Subtest: approved grid filters and stable Persian ordering across 50000 synthetic records
+ok 4 - approved grid filters and stable Persian ordering across 50000 synthetic records
+  ---
+  duration_ms: 554.0706
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1064.3532
+TAP version 13
+# Subtest: immutable records permit append and reject deletion or rewrites
+ok 1 - immutable records permit append and reject deletion or rewrites
+  ---
+  duration_ms: 41.9846
+  type: 'test'
+  ...
+# Subtest: required evidence cannot be replaced with a skip or an empty run
+ok 2 - required evidence cannot be replaced with a skip or an empty run
+  ---
+  duration_ms: 4.2559
+  type: 'test'
+  ...
+# Subtest: registered contracts reject a missing required test
+ok 3 - registered contracts reject a missing required test
+  ---
+  duration_ms: 330.8608
+  type: 'test'
+  ...
+# Subtest: coverage counts the latest version and successors preserve prior evidence
+ok 4 - coverage counts the latest version and successors preserve prior evidence
+  ---
+  duration_ms: 373.579
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1001.0935
+TAP version 13
+# Subtest: Brand owner export matches the historical hash and companion preserves geometry
+ok 1 - Brand owner export matches the historical hash and companion preserves geometry
+  ---
+  duration_ms: 22.881
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 259.6201
+
+> yarn-trade-web@1.0.0 build
+> node --test src/components/base-form/formDocumentRecovery.test.mjs && tsc --noEmit -p tsconfig.app.json && vite build --outDir C:\Users\TECHNO~1\AppData\Local\Temp\yarn-approved-build-S0Fd33\historical\dist
+
+✔ last edit and revision advance only when document content changes (9.4192ms)
+✔ automatic recovery retains earlier layouts per form across saves and reloads (13.7332ms)
+✔ unsaved schema, geometry, typography and native Undo/Redo survive reload independently of explicit saves (5.9071ms)
+✔ versions are immutable, independent forms are retained and close clears only the resume pointer (9.9512ms)
+✔ recovery refuses malformed data and quota failures without replacing an existing journal (2.5888ms)
+✔ removed fields recover their exact identity, metadata, geometry and appearance without reverting other fields (2.16ms)
+✔ legacy and explicit column links require review after field deletion; independent purpose is explicit and reversible (2.768ms)
+✔ equal dimensions use the chosen reference or explicit numbers; automatic arrangement never shrinks inputs (2.8899ms)
+✔ seven fields wrap with explicit horizontal and vertical distances without changing any input size (1.7351ms)
+✔ alignment changes real Canvas coordinates and collision blocking preserves the original (2.4967ms)
+✔ structural grid reconciliation adds/removes columns immediately while preserving personal visibility and widths (0.9481ms)
+✔ one native Undo/Redo timeline restores fields, columns, links, decisions and visuals in chronological order (2.5083ms)
+✔ links are bidirectional and independent fields/columns are explicit; role removal flags only its column (1.6303ms)
+✔ restoring a field recovers its removed table at the original position; restoring individual columns is reversible (5.6974ms)
+✔ joined legacy histories and unified transactions survive a journal reload without dropping either stack (1.9961ms)
+✔ recovery retains the latest three backups and losslessly packs current Undo histories within quota (135.9417ms)
+✔ failure reports distinguish quota, damaged journal and inconsistent snapshot and retain old bytes (5.8855ms)
+✔ saving prunes legacy backups across forms atomically without touching current histories or handoff records (14.7296ms)
+✔ one field cannot feed duplicate columns; deleting a legacy duplicate keeps the surviving binding valid (1.1682ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 764.6499
+vite v8.1.4 building client environment for production...
+[2K
+transforming...✓ 196 modules transformed.
+
+(!) outDir C:\Users\TECHNO~1\AppData\Local\Temp\yarn-approved-build-S0Fd33\historical\dist is not inside project root and will not be emptied.
+Use --emptyOutDir to override.
+
+rendering chunks...
+computing gzip size...
+../dist/index.html                                         0.64 kB │ gzip:   0.39 kB
+../dist/assets/ProductGroupOperationalPage-Cn57seRy.css    0.78 kB │ gzip:   0.33 kB
+../dist/assets/derivedField-CMNWe8w1.css                   1.12 kB │ gzip:   0.44 kB
+../dist/assets/DesignerFontPanel-PPUCwivx.css              1.27 kB │ gzip:   0.41 kB
+../dist/assets/PersonsPage-CAeR7gLB.css                    2.88 kB │ gzip:   1.02 kB
+../dist/assets/WarehousesPage-CjrS8ScM.css                 5.27 kB │ gzip:   1.52 kB
+../dist/assets/FormSchemaPresentation-CMVNC_NT.css         6.69 kB │ gzip:   1.86 kB
+../dist/assets/FormLaboratoryPage-cbMNerv_.css             7.03 kB │ gzip:   1.49 kB
+../dist/assets/OperationalFormFrame-wc_dQNf-.css           7.20 kB │ gzip:   1.60 kB
+../dist/assets/SystemLookup-DYScbRl-.css                  11.86 kB │ gzip:   2.82 kB
+../dist/assets/CascadingTreePanels-DDMWN7xG.css           28.93 kB │ gzip:   4.59 kB
+../dist/assets/index-B_C7bLrC.css                        298.58 kB │ gzip:  48.96 kB
+../dist/assets/sequences-Ce146btv.js                       0.32 kB │ gzip:   0.25 kB
+../dist/assets/formLayoutContract-DDk3LPD7.js              1.83 kB │ gzip:   0.91 kB
+../dist/assets/ThemeDesignControls-CMAKvNMF.js             2.17 kB │ gzip:   1.16 kB
+../dist/assets/PersonTitleControl-CpPXDaBo.js              2.21 kB │ gzip:   1.23 kB
+../dist/assets/productGroupApi-D04GH3rm.js                 2.87 kB │ gzip:   1.21 kB
+../dist/assets/cascadingTree-CHBvbjfw.js                   5.98 kB │ gzip:   2.32 kB
+../dist/assets/api-UKJSmoUH.js                             6.00 kB │ gzip:   2.77 kB
+../dist/assets/UserSettingsPage-BPApTyUf.js                6.76 kB │ gzip:   2.18 kB
+../dist/assets/useFieldValidation-BEwF03TO.js              7.11 kB │ gzip:   3.12 kB
+../dist/assets/exportGridWorkbook-BhN97jgg.js              7.80 kB │ gzip:   2.76 kB
+../dist/assets/jsx-runtime-n5LQ9ujS.js                     8.53 kB │ gzip:   3.26 kB
+../dist/assets/DataBackupPage-BdQR0lEM.js                 11.20 kB │ gzip:   4.10 kB
+../dist/assets/UsersPage-ZjtZRG7O.js                      11.47 kB │ gzip:   4.10 kB
+../dist/assets/SystemDateInput-LCKBDWhc.js                13.46 kB │ gzip:   5.13 kB
+../dist/assets/derivedField-NYO_zsxO.js                   15.75 kB │ gzip:   6.28 kB
+../dist/assets/BrandsPage-CTFkJDg3.js                     17.45 kB │ gzip:   6.59 kB
+../dist/assets/CommercePage-BuWHjS95.js                   20.86 kB │ gzip:   6.27 kB
+../dist/assets/ExcelGridColumnHeader-BubAu8IW.js          21.19 kB │ gzip:   7.29 kB
+../dist/assets/BusinessContractPage-CUMpV5fy.js           22.88 kB │ gzip:   6.33 kB
+../dist/assets/ExcelColorPicker-BKOrznaz.js               26.55 kB │ gzip:   9.33 kB
+../dist/assets/OperationalFormFrame-CZovT1EW.js           26.69 kB │ gzip:   8.65 kB
+../dist/assets/PurchaseOrdersPage-B7bPw2_d.js             27.97 kB │ gzip:   9.01 kB
+../dist/assets/CascadingTreePanels-CDam_tC9.js            38.70 kB │ gzip:  11.74 kB
+../dist/assets/SystemLookup-REo_5ytG.js                   43.27 kB │ gzip:  14.91 kB
+../dist/assets/PersonsPage-DPEygDe3.js                    45.41 kB │ gzip:  15.51 kB
+../dist/assets/ProductGroupOperationalPage-CeXYB4Q5.js    61.88 kB │ gzip:  16.92 kB
+../dist/assets/DesignerFontPanel-CA85q5r7.js              71.43 kB │ gzip:  26.27 kB
+../dist/assets/brandDesign-BQDeX2AT.js                    75.77 kB │ gzip:  22.48 kB
+../dist/assets/FormSchemaPresentation-Bqmk66zo.js         76.47 kB │ gzip:  25.29 kB
+../dist/assets/WarehousesPage-DGkowRmW.js                143.67 kB │ gzip:  48.28 kB
+../dist/assets/YarnsOperationalRoute-BFQ4hpIa.js         197.42 kB │ gzip:  45.78 kB
+../dist/assets/FormLaboratoryPage-DC33Oe2g.js            424.09 kB │ gzip: 118.05 kB
+../dist/assets/index-BD7NfbBY.js                         488.77 kB │ gzip: 155.63 kB
+
+✓ built in 1.96s
+PASS restored inactive tabs do not load their page code
+PASS page code loads on selection and tab state survives switching
+PASS an unavailable page leaves other tabs and their state usable
+PASS Persons Golden screenshot and geometry survive shared grid styling
+PASS Persons shortcuts close on application tab switches
+PASS Persons fields, toolbar and footer remain reachable at both narrow widths
+PASS Business Contract Create and Cancel keep the operational tab usable
+PASS all remaining page modules load when selected
+PASS direct form address opens the requested laboratory form
+
+> yarn-trade-web@1.0.0 build
+> node --test src/components/base-form/formDocumentRecovery.test.mjs && tsc --noEmit -p tsconfig.app.json && vite build --outDir C:\Users\TECHNO~1\AppData\Local\Temp\yarn-approved-build-S0Fd33
+
+✔ last edit and revision advance only when document content changes (24.0118ms)
+✔ automatic recovery retains earlier layouts per form across saves and reloads (20.7526ms)
+✔ unsaved schema, geometry, typography and native Undo/Redo survive reload independently of explicit saves (8.8182ms)
+✔ versions are immutable, independent forms are retained and close clears only the resume pointer (9.9367ms)
+✔ recovery refuses malformed data and quota failures without replacing an existing journal (5.6965ms)
+✔ removed fields recover their exact identity, metadata, geometry and appearance without reverting other fields (7.2809ms)
+✔ legacy and explicit column links require review after field deletion; independent purpose is explicit and reversible (14.908ms)
+✔ equal dimensions use the chosen reference or explicit numbers; automatic arrangement never shrinks inputs (7.0382ms)
+✔ seven fields wrap with explicit horizontal and vertical distances without changing any input size (4.1566ms)
+✔ alignment changes real Canvas coordinates and collision blocking preserves the original (3.3081ms)
+✔ structural grid reconciliation adds/removes columns immediately while preserving personal visibility and widths (1.1524ms)
+✔ one native Undo/Redo timeline restores fields, columns, links, decisions and visuals in chronological order (3.5038ms)
+✔ links are bidirectional and independent fields/columns are explicit; role removal flags only its column (2.5313ms)
+✔ restoring a field recovers its removed table at the original position; restoring individual columns is reversible (5.1069ms)
+✔ joined legacy histories and unified transactions survive a journal reload without dropping either stack (3.195ms)
+✔ recovery retains the latest three backups and losslessly packs current Undo histories within quota (405.5986ms)
+✔ failure reports distinguish quota, damaged journal and inconsistent snapshot and retain old bytes (4.3381ms)
+✔ saving prunes legacy backups across forms atomically without touching current histories or handoff records (42.0473ms)
+✔ one field cannot feed duplicate columns; deleting a legacy duplicate keeps the surviving binding valid (5.2578ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1568.553
+vite v8.1.4 building client environment for production...
+[2K
+transforming...✓ 197 modules transformed.
+
+(!) outDir C:\Users\TECHNO~1\AppData\Local\Temp\yarn-approved-build-S0Fd33 is not inside project root and will not be emptied.
+Use --emptyOutDir to override.
+
+rendering chunks...
+computing gzip size...
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/index.html                                         0.64 kB │ gzip:   0.39 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/ProductGroupOperationalPage-Cn57seRy.css    0.78 kB │ gzip:   0.33 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/derivedField-CMNWe8w1.css                   1.12 kB │ gzip:   0.44 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/PersonsPage-ba9avtnz.css                    2.15 kB │ gzip:   0.77 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/FormSchemaPresentation-DLhJmRjl.css         2.75 kB │ gzip:   0.96 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/DesignerFontPanel-DnpOMr5t.css              5.21 kB │ gzip:   1.46 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/WarehousesPage-CjrS8ScM.css                 5.27 kB │ gzip:   1.52 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/FormLaboratoryPage-cbMNerv_.css             7.03 kB │ gzip:   1.49 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/OperationalFormFrame-K8z4mzMd.css           8.44 kB │ gzip:   1.71 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/SystemLookup-DYScbRl-.css                  11.86 kB │ gzip:   2.82 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/CascadingTreePanels-DDMWN7xG.css           28.93 kB │ gzip:   4.59 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/index-BLSgTV0O.css                        300.15 kB │ gzip:  49.16 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/sequences-Ce146btv.js                       0.32 kB │ gzip:   0.25 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/formLayoutContract-CuhGuQya.js              1.83 kB │ gzip:   0.91 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/ThemeDesignControls-DGAAJCCJ.js             2.17 kB │ gzip:   1.16 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/PersonTitleControl-CrdaKixl.js              2.21 kB │ gzip:   1.23 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/productGroupApi-CGFhjKDd.js                 2.87 kB │ gzip:   1.21 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/cascadingTree-BqxMYIC0.js                   5.98 kB │ gzip:   2.32 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/api-UKJSmoUH.js                             6.00 kB │ gzip:   2.77 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/UserSettingsPage-BMuXBj7g.js                6.76 kB │ gzip:   2.18 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/useFieldValidation-BaVVGgu9.js              7.11 kB │ gzip:   3.12 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/jsx-runtime-n5LQ9ujS.js                     8.53 kB │ gzip:   3.26 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/DataBackupPage-BdQR0lEM.js                 11.20 kB │ gzip:   4.10 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/UsersPage-G3iX1K-6.js                      11.47 kB │ gzip:   4.10 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/SystemDateInput-zbL9ZGJV.js                13.46 kB │ gzip:   5.13 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/derivedField-Knxv1MJP.js                   15.75 kB │ gzip:   6.28 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/BrandsPage-C5l9oUOI.js                     17.45 kB │ gzip:   6.59 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/CommercePage-BbwcG8gd.js                   20.86 kB │ gzip:   6.27 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/ExcelGridColumnHeader-BTaIlLIy.js          21.19 kB │ gzip:   7.29 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/BusinessContractPage-V_jcgTQC.js           22.88 kB │ gzip:   6.33 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/ExcelColorPicker-DxegEQsg.js               26.55 kB │ gzip:   9.33 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/PurchaseOrdersPage-CF3Q809H.js             27.97 kB │ gzip:   9.01 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/OperationalFormFrame-B55YSsx5.js           28.00 kB │ gzip:   8.89 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/FormSchemaPresentation-Dqi0N-f1.js         33.42 kB │ gzip:  11.77 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/CascadingTreePanels-C3JARdOS.js            38.70 kB │ gzip:  11.74 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/SystemLookup-DRGvQsRa.js                   43.22 kB │ gzip:  14.89 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/PersonsPage-BeI1rhJe.js                    44.48 kB │ gzip:  15.29 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/ProductGroupOperationalPage-MbuFFxPn.js    61.88 kB │ gzip:  16.92 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/brandDesign-BeKp46yR.js                    75.77 kB │ gzip:  22.48 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/DesignerFontPanel-DhwpIsD4.js             125.98 kB │ gzip:  43.48 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/WarehousesPage-Bv9ez0Ic.js                143.70 kB │ gzip:  48.29 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/YarnsOperationalRoute-DTuquIEn.js         197.61 kB │ gzip:  45.82 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/FormLaboratoryPage-BAHl7QI7.js            424.09 kB │ gzip: 118.04 kB
+../../../../../../TECHNO~1/AppData/Local/Temp/yarn-approved-build-S0Fd33/assets/index-D6z9YHL-.js                         488.92 kB │ gzip: 155.67 kB
+
+✓ built in 1.57s
+PASS restored inactive tabs do not load their page code
+PASS page code loads on selection and tab state survives switching
+PASS an unavailable page leaves other tabs and their state usable
+PASS Persons Golden editor geometry survives the shared toolbar
+PASS Persons shortcuts close on application tab switches
+PASS Persons fields, toolbar and footer remain reachable at both narrow widths
+PASS Business Contract Create and Cancel keep the operational tab usable
+PASS all remaining page modules load when selected
+PASS direct form address opens the requested laboratory form
+PASS central approved-form gate: production

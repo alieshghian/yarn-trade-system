@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import toolbarContract from '../src/components/base-form/gridToolbarActions.json' with { type: 'json' }
 
 // Run against `npm run preview`; the browser profile and workspace are disposable.
 const base = process.env.FORM_TEST_URL || 'http://127.1.0.1:5173'
@@ -47,6 +48,7 @@ try {
   const target = await send('Target.createTarget', { url: 'about:blank' }, true)
   session = (await send('Target.attachToTarget', { targetId: target.targetId, flatten: true }, true)).sessionId
   await send('Runtime.enable'); await send('Page.enable')
+  await send('Browser.setDownloadBehavior', { behavior:'allow', downloadPath:profile }, true)
   const evaluate = async expression => {
     const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text)
@@ -68,9 +70,43 @@ try {
  }
  await send('Page.navigate',{url:base+'/tests/approved-yarns.html?empty'});await until("document.querySelector('[data-approved-yarn-release]')",'approved form');
  await until("document.body.innerText.includes('رکوردی یافت نشد')",'empty persisted dataset');assert.equal(await evaluate("document.querySelectorAll('tbody tr[data-row-index]').length"),0);
+ assert.ok(await evaluate("['pdf','print','export'].every(id=>document.querySelector('[data-grid-tool='+id+'] button')?.disabled)"),'empty grid disables output actions');
  await send('Page.navigate',{url:base+'/tests/approved-yarns.html'});await until("document.querySelectorAll('tbody tr[data-row-index]').length===2",'two real color rows');
  await evaluate("document.querySelector('tbody tr[data-row-index]').click()");
  await until("document.querySelector('[data-field=name]')?.value==='DTY'",'master loaded from selected report row');
+ const assertPackagingSummary = async mode => {
+  const summary = await evaluate(`(() => {
+   const editor = document.querySelector('.laboratory-editor[data-field-presentation]')
+   const field = editor.querySelector('[data-packaging-volume]')
+   const native = field.querySelector('textarea[data-field]')
+   const visible = field.querySelector('.packaging-volume-summary')
+   return {
+    mode: editor.dataset.fieldPresentation,
+    value: native.value,
+    nativeFill: getComputedStyle(native).webkitTextFillColor,
+    name: visible.querySelector('.packaging-volume-summary-name').textContent,
+    coefficient: visible.querySelector('.packaging-volume-summary-number').textContent,
+    visibleFill: getComputedStyle(visible).webkitTextFillColor,
+   }
+  })()`)
+  assert.equal(summary.mode, mode)
+  assert.equal(summary.value, 'کارتن: 2.740', 'native field retains the accessible value')
+  assert.equal(summary.nativeFill, 'rgba(0, 0, 0, 0)', 'only the separated summary paints the value')
+  assert.equal(summary.name, 'کارتن:')
+  assert.equal(summary.coefficient, '2.740')
+  assert.notEqual(summary.visibleFill, summary.nativeFill)
+ }
+ await assertPackagingSummary('view')
+ await evaluate("document.querySelector('[data-packaging-volume] .number-chevron').click()")
+ await until("document.querySelector('.number-read-only-summary li')?.textContent==='کارتن: 2.740'",'approved view shows the coefficient saved on the master')
+ assert.ok(await evaluate(`(() => {
+  const field = document.querySelector('[data-packaging-volume] .person-number-control').getBoundingClientRect()
+  const popup = document.querySelector('[data-component-popup]').getBoundingClientRect()
+  return Math.abs(popup.width - field.width) <= .1 && Math.abs(popup.right - field.right) <= .1
+ })()`),'read-only popup matches the approved field width and right edge')
+ assert.equal(await evaluate("document.querySelectorAll('[data-component-popup] :is(input,textarea,button,.number-column-labels)').length"),0,'no calculation or selection controls in the approved view')
+ await press('Escape','Escape',27)
+ await until("!document.querySelector('[data-component-popup]')",'close saved packaging summary')
  assert.equal(await evaluate("document.querySelectorAll('[data-field-id]').length"),18,'all approved fields retained');
  assert.equal(await evaluate("document.querySelectorAll('[data-runtime-action=save]').length"),0,'save hidden during view');
  // Compare to the saved section Canvas, not the legacy root Canvas.
@@ -86,14 +122,76 @@ try {
  await evaluate("document.querySelector('.excel-filter-trigger').click()");
  await until("document.querySelector('.shared-excel-filter-menu')",'operational filter overlays form');
  await until("window.approvedYarnCalls.some(c=>c.body?.optionsColumn)",'filter values requested from server');
+ await until("document.querySelectorAll('.filter-values > label').length===42",'scrollable options received')
+ assert.ok(await evaluate(`(() => {
+   const list=document.querySelector('.filter-values'), button=list.querySelector('.filter-invert-selection')
+   list.scrollTop=list.scrollHeight
+   const box=button.getBoundingClientRect()
+   return list.scrollTop>0 && button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
+ })()`),'invert selection remains clickable after scrolling')
+ const draftFilter = '.filter-value-search'
+ await send('Input.insertText',{text:'2370'})
+ await evaluate("document.querySelector('.filter-value-search').select()")
+ await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Delete',code:'Delete',windowsVirtualKeyCode:46})
+ await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Delete',code:'Delete',windowsVirtualKeyCode:46})
+ assert.equal(await evaluate("document.querySelector("+JSON.stringify(draftFilter)+").value"),'')
+ assert.equal(await evaluate("window.approvedYarnCalls.some(c=>c.path.endsWith('bulk-delete') || c.method==='DELETE')"),false)
+ await evaluate("document.querySelector('.filter-close').click()")
+ assert.equal(await evaluate("!!document.querySelector('.shared-excel-filter-menu')"),false)
+ await evaluate("document.querySelector('.excel-filter-trigger').click()")
+ await until("document.querySelector('.filter-values > label input')",'reopened without applying the draft');
  await evaluate("[...document.querySelectorAll('.shared-excel-filter-menu button')].find(b=>b.textContent.includes('مرتب‌سازی صعودی')).click()");
  await until("window.approvedYarnCalls.some(c=>c.body?.sort?.length)",'sort delegated to server');
  await evaluate("document.querySelector('.grid-search-control input').focus()");await send('Input.insertText',{text:'DTY'});
  await until("window.approvedYarnCalls.some(c=>c.body?.search==='DTY')",'search delegated to server');
+ const toolbar = '.base-grid-boundary .grid-toolbar'
+ const toolSelectors = {
+  clearFilters:'[data-grid-tool=clearFilters] button',
+  columns:'.grid-columns-slot summary', expand:'.grid-expand-toggle', pdf:'[data-grid-tool=pdf] button',
+  print:'[data-grid-tool=print] button', excel:'[data-grid-tool=export] button',
+ }
+ const tool = name => 'document.querySelector('+JSON.stringify(toolbar+' '+toolSelectors[name])+')'
+ const positions = await evaluate('['+toolbarContract.order.map(name=>tool(name)+'.getBoundingClientRect().left').join(',')+']')
+ assert.deepEqual(positions,[...positions].sort((a,b)=>a-b),'toolbar actions have the contract order')
+ assert.equal(new Set(positions).size,toolbarContract.order.length,'actions have independent hit targets')
+ assert.equal(await evaluate("document.querySelectorAll('[data-grid-tool=resetView]').length"),0,'table reset is absent')
+ assert.ok(await evaluate("Array.from(document.querySelectorAll('.grid-toolbar-fixed-control')).every(slot=>slot.getBoundingClientRect().width<=slot.querySelector('button').getBoundingClientRect().width+1)"),'fixed icon slots do not reserve widths meant for general controls')
+ assert.equal(await evaluate(tool('clearFilters')+'.disabled'),true)
+ assert.equal(await evaluate(tool('pdf')+'.style.color'), 'rgb('+toolbarContract.pdfColor.slice(1).match(/../g).map(value=>parseInt(value,16)).join(', ')+')')
+ for(const [index,count] of [[0,1],[1,2]]) {
+  await evaluate(`document.querySelectorAll('thead .excel-filter-trigger')[${index}].click()`)
+  await until("document.querySelector('.filter-values > label input')",'filtered column values');
+  await evaluate("document.querySelector('.filter-values > label input').click()")
+  await evaluate("document.querySelector('.filter-actions .primary').click()")
+  await until(`!${tool('clearFilters')}.disabled && ${tool('clearFilters')}.querySelector('.grid-filter-count')?.textContent===${JSON.stringify(count.toLocaleString('fa'))}`,'filter count '+count)
+ }
+ await evaluate(tool('clearFilters')+'.click()')
+ await until("(() => {const body=approvedYarnCalls.filter(c=>c.path.endsWith('definition-grid')&&!c.body.optionsColumn).at(-1)?.body;return body?.search==='DTY'&&body.sort.length&&Object.keys(body.filters).length===0})()",'filter clear preserves query and sort')
+ assert.equal(await evaluate(tool('clearFilters')+'.disabled'),true)
+ for(const [name,extension,signature] of [['pdf','.pdf','%PDF'],['excel','.xlsx','PK']]) {
+  await evaluate(tool(name)+'.click()')
+  let file
+  for(let i=0;i<100&&!file;i++) { file=(await readdir(profile)).find(path=>path.endsWith(extension)); if(!file)await pause(100) }
+  assert.ok(file,name+' downloaded')
+  assert.ok((await readFile(join(profile,file))).subarray(0,signature.length).equals(Buffer.from(signature)),name+' file signature')
+ }
+ await evaluate(`(() => {const observer=new MutationObserver(()=>{const frame=document.querySelector('iframe[aria-hidden=true]');if(!frame?.contentWindow)return;observer.disconnect();frame.contentWindow.print=()=>{window.yarnGridPrint=frame.contentDocument.body.textContent;frame.contentWindow.dispatchEvent(new Event('afterprint'))}});observer.observe(document.body,{childList:true});${tool('print')}.click()})()`)
+ await until("window.yarnGridPrint?.includes('001')",'print uses the grid dataset')
+ console.log('PASS approved Yarn grid toolbar order, filter-count states, separate print, PDF and Excel')
  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'F8',code:'F8',windowsVirtualKeyCode:119});
  await until("window.approvedYarnCalls.filter(c=>c.path.endsWith('definition-grid')).at(-1)?.body.search===''",'F8 resets server query');
+ const visibleColumnCount = await evaluate("document.querySelectorAll('thead th').length")
+ await evaluate(tool('columns')+'.click()')
+ await until("document.querySelector('.grid-column-visibility-list input:checked')",'open column preferences')
+ await evaluate("document.querySelector('.grid-column-visibility-list input:checked').click()")
+ await until("document.querySelectorAll('thead th').length==="+(visibleColumnCount-1),'hide one column')
+ assert.equal(await evaluate("document.querySelectorAll('[data-grid-tool=resetView]').length"),0,'changing column preferences does not add reset')
+ await evaluate("document.querySelector('.grid-column-visibility-list input:not(:checked)').click()")
+ await until("document.querySelectorAll('thead th').length==="+visibleColumnCount,'restore the chosen column manually')
+ await evaluate(tool('columns')+'.click()')
  await evaluate("[...document.querySelectorAll('.laboratory-footer button')].find(b=>b.textContent.includes('ویرایش')).click()");
  await until("document.querySelector('[data-entry-active]')",'edit mode');assert.equal(await evaluate("document.querySelectorAll('.laboratory-footer button').length"),2,'only save and cancel during entry');
+ await assertPackagingSummary('entry')
  assert.equal(await evaluate("document.querySelectorAll('tbody tr[data-row-index]').length"),2,'grid remains populated during entry');
  await evaluate("document.querySelector('[data-field-id=material] .number-add-button').click()");
  await until("document.querySelector('.person-number-list .new-number-row textarea')",'saved title component opens a text entry');
@@ -176,6 +274,25 @@ try {
   assert.deepEqual(await evaluate(`(async()=>{const {approvedYarnRouteActive}=await import('/src/forms/YarnsOperationalRoute.tsx');const {integratedDesignReleases}=await import('/src/components/base-form/formIntegrationRegistry.ts');const changed=patch=>integratedDesignReleases.map(item=>item.route==='yarns'?patch(structuredClone(item)):item);return {active:approvedYarnRouteActive(),withoutReceipt:approvedYarnRouteActive([]),wrongDigest:approvedYarnRouteActive(changed(item=>({...item,digest:'0'.repeat(64)}))),wrongBaseline:approvedYarnRouteActive(changed(item=>({...item,replacement:{...item.replacement,sourceBaselineDigest:'0'.repeat(64)}}))),missingEvidence:approvedYarnRouteActive(changed(item=>({...item,acceptance:undefined})))}})()`),{active:true,withoutReceipt:false,wrongDigest:false,wrongBaseline:false,missingEvidence:false});
   console.log('PASS exact approved release activates; missing receipt, wrong digest/baseline or missing acceptance retain the legacy route');
  }
+ // The operational Persons editor must use the reference Yarn palette on real controls.
+ const permissionScript = await send('Page.addScriptToEvaluateOnNewDocument',{source:"sessionStorage.setItem('permissions',JSON.stringify(['persons.create','persons.edit']))"});
+ await send('Page.navigate',{url:base+'/?demo=1'});
+ await until("[...document.querySelectorAll('button')].some(b=>b.textContent.includes('تعریف اشخاص'))",'Persons menu');
+ await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('تعریف اشخاص')).click()");
+ await until("[...document.querySelectorAll('.persons-page button')].some(b=>b.textContent.includes('شخص جدید')&&!b.disabled)",'Persons create action');
+ await evaluate("[...document.querySelectorAll('.persons-page button')].find(b=>b.textContent.includes('شخص جدید')).click()");
+ await until("document.querySelector('.persons-page[data-record-presentation=entry] [data-field=personCode]:focus')",'focused person code');
+ const personPalette = selector => evaluate(`(async()=>{const field=document.querySelector(${JSON.stringify(selector)});await Promise.allSettled(field.getAnimations().map(animation=>animation.finished));const s=getComputedStyle(field);return [s.backgroundColor,s.borderColor,s.boxShadow,s.outlineStyle]})()`);
+ const focusedPalette = ['rgb(255, 255, 224)','rgb(203, 210, 206)','rgb(203, 210, 206) 0px 0px 0px 2px','none'];
+ assert.deepEqual(await personPalette('[data-field=personCode]'),focusedPalette,'person code matches the Yarn focus colors');
+ await evaluate("document.querySelector('.persons-page [data-field=jobId]').focus()");
+ assert.deepEqual(await personPalette('[data-field=jobId]'),focusedPalette,'a person select matches the Yarn focus colors');
+ assert.equal((await personPalette('[data-field=personCode]'))[0],'rgb(216, 216, 216)','person code returns to the Yarn resting color');
+ await evaluate("document.querySelector('.persons-page .excel-filter-trigger').click()");
+ await until("document.querySelector('.shared-excel-filter-menu input[type=search]:focus')",'focused Persons filter search');
+ assert.deepEqual(await personPalette('.shared-excel-filter-menu input[type=search]'),focusedPalette,'filter search matches the Yarn focus colors');
+ await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:permissionScript.identifier});
+ console.log('PASS operational Persons fields and column-filter search use the exact Yarn focus palette');
  assert.deepEqual(errors,[]);console.log('PASS approved immutable schema, empty API dataset, master/colors grid binding, populated grid during edit, derived name, saved identity, one-click Save, bounded 100000-total report and sticky header controls');
 } finally {
   if (socket) socket.close()

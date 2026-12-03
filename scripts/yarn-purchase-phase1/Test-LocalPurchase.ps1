@@ -8,6 +8,8 @@ $tag = [Guid]::NewGuid().ToString('N').Substring(0, 10).ToUpperInvariant()
 $order = [Guid]::NewGuid()
 $browserOrder = [Guid]::NewGuid()
 $contract = [Guid]::NewGuid()
+$firstInvestor = [Guid]::NewGuid()
+$secondInvestor = [Guid]::NewGuid()
 
 function Sql($body) {
     $output = & sqlcmd -E -S . -d $database -b -W -h -1 -Q @"
@@ -45,6 +47,9 @@ $invoiceNumber = "TEST-LOCAL-$tag"
 Sql @"
 DECLARE @actor uniqueidentifier = (SELECT Id FROM dbo.AspNetUsers WHERE Email = N'admin@yarntrade.local');
 DECLARE @version int = COALESCE((SELECT MAX(VersionNumber) FROM dbo.BusinessContractVersions), 0) + 1;
+INSERT dbo.Investors(Id, InvestorCode, LegalName, PersonType, CreatedAtUtc)
+VALUES('$firstInvestor','TEST-P1-$tag',N'SYNTHETIC PARTY ONE',1,SYSUTCDATETIME()),
+ ('$secondInvestor','TEST-P2-$tag',N'SYNTHETIC PARTY TWO',1,SYSUTCDATETIME());
 INSERT dbo.PurchaseOrders(Id,OrderNumber,OrderDate,Priority,Currency,RequestedByUserId,PreferredSupplierId,Status,CreatedAtUtc)
 VALUES('$order','TEST-LOCAL-ORDER-$tag','$date',0,2,@actor,'$supplier',2,SYSUTCDATETIME());
 INSERT dbo.PurchaseOrders(Id,OrderNumber,OrderDate,Priority,Currency,RequestedByUserId,PreferredSupplierId,Status,CreatedAtUtc)
@@ -53,14 +58,14 @@ INSERT dbo.PurchaseOrderItems(Id,PurchaseOrderId,LineNumber,YarnItemId,Descripti
 VALUES(NEWID(),'$order',1,'$yarn',N'SYNTHETIC LOCAL PURCHASE',50,N'KG'),
     (NEWID(),'$browserOrder',1,'$yarn',N'SYNTHETIC LOCAL BROWSER',50,N'KG');
 INSERT dbo.BusinessContractVersions
-    (Id, PartnerPersonId, VersionNumber, ContractName, EffectiveFrom, BaseCurrency, BusinessStructure,
+    (Id, PartnerPersonId, PrimaryInvestorId, PartnerInvestorId, VersionNumber, ContractName, EffectiveFrom, BaseCurrency, BusinessStructure,
      OwnershipParty1Percent, OwnershipParty2Percent, NormalSaleProfitParty1Percent, NormalSaleProfitParty2Percent,
      CreditSaleProfitParty1Percent, CreditSaleProfitParty2Percent, LossParty1Percent, LossParty2Percent,
      CostResponsibilitiesJson, CashSalesAllowed, CreditSalesAllowed, ReceivablesFinancingAllowed,
      PartnerEntitlementCreatedWhen, CashSaleClaimPayableWhen, CreditSaleClaimPayableWhen,
      UseActualTransactionFxRate, SeparateFxPurchaseAndPartnerRemittance, CarryPartnerOverpaymentToCurrentAccount, CreatedAtUtc)
-VALUES ('$contract','$supplier',@version,'SYNTHETIC LOCAL PURCHASE','$date',1,0,
-    50,50,50,50,50,50,50,50,N'{}',1,1,0,'test','test','test',1,1,0,SYSUTCDATETIME());
+VALUES ('$contract','$supplier','$firstInvestor','$secondInvestor',@version,'SYNTHETIC LOCAL PURCHASE','$date',1,1,
+    50,50,50,50,50,50,50,50,N'[{"CostType":"GoodsPurchase","Party1Percent":50,"Party2Percent":50},{"CostType":"InternationalFreight","Party1Percent":50,"Party2Percent":50}]',1,1,0,'test','test','test',1,1,0,SYSUTCDATETIME());
 IF NOT EXISTS (SELECT 1 FROM dbo.ExchangeRates WHERE RateDate='$date' AND FromCurrency=1 AND ToCurrency=2)
 INSERT dbo.ExchangeRates(Id,RateDate,FromCurrency,ToCurrency,Rate,Source,IsFinal,CreatedAtUtc)
 VALUES(NEWID(),'$date',1,2,6.67,'SYNTHETIC LOCAL PURCHASE',1,SYSUTCDATETIME());

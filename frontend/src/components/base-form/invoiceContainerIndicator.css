@@ -5,6 +5,39 @@
 .invoice-compact-container,.invoice-compact-40hq {display:block;width:100%;height:100%;padding:0;border:0;margin:0;background:transparent}
 .invoice-compact-40hq {cursor:pointer;pointer-events:auto}
 .invoice-compact-40hq > svg {display:block;width:100%;height:100%;pointer-events:none}
+.invoice-compact-container {position:relative}
+.invoice-compact-container > svg {display:block;width:100%;height:100%}
+.invoice-transport-open {position:relative;display:block;width:100%;height:100%;padding:0;border:0;background:transparent}
+.invoice-compact-transport svg.invoice-standard-container-art {display:block;width:100%;height:100%}
+[data-compact-container-field] .invoice-compact-transport[data-transport-type="TRUCK"] svg.invoice-truck-art {
+  position:absolute;display:block;bottom:-11px;left:-4px;width:calc(100% + 8px);height:auto;
+}
+[data-compact-container-field]:has(.invoice-compact-transport svg.invoice-truck-art) .invoice-container-caption {
+  display:inline-block;transform:translateY(-32px);
+}
+.invoice-truck-art {display:block;max-width:760px;margin-inline:auto}
+.invoice-approved-truck-compact {display:block;position:relative;width:100%;height:100%}
+.invoice-approved-truck-compact svg {display:block;width:100%;height:100%;pointer-events:none}
+[data-truck-header-sized] :is(.invoice-compact-transport:has(.invoice-approved-truck-compact), .invoice-compact-container[data-transport-type="40HQ"]) {
+  position:absolute;left:var(--truck-header-left);bottom:0;
+  width:var(--truck-header-width);height:var(--truck-header-height);
+}
+[data-truck-header-sized] .invoice-container-caption {
+  display:inline-block;transform:translateY(var(--truck-header-caption-y));
+}
+.form-laboratory-page:is([data-operational-preview],:not([data-designer-active]))
+  [data-compact-container-field]:has([data-invoice-loading-empty]) :is(.invoice-container-caption,[data-invoice-loading-empty]) {visibility:hidden}
+.invoice-transport-open:has(.invoice-approved-truck-compact):not([data-compact-design]),
+[data-operational-preview] .invoice-transport-open[data-compact-design] {pointer-events:auto;cursor:pointer}
+.invoice-approved-truck-compact small {position:absolute;inset:auto 0 0;background:var(--surface,#fff);color:#943b2b}
+.invoice-approved-truck-full {width:min(100%,1040px);margin-inline:auto}
+.invoice-approved-truck-full svg {display:block;width:100%;height:auto}
+.invoice-approved-truck-full table {width:100%;border-collapse:collapse}
+.invoice-approved-truck-full th,.invoice-approved-truck-full td {text-align:start;padding:5px;border-bottom:1px solid #bed1e1}
+.invoice-compact-transport [data-side-cargo-row][role="button"] {cursor:pointer}
+.invoice-compact-container > [data-unmeasured-cargo] {position:absolute;inset:auto 0 0;text-align:center;background:var(--surface,#fff);pointer-events:auto}
+[data-truck-header-sized] .invoice-compact-container[data-transport-type="40HQ"]:has(> [data-unmeasured-cargo]) {bottom:1.35em}
+[data-truck-header-sized] .invoice-compact-container[data-transport-type="40HQ"] > [data-unmeasured-cargo] {inset:calc(100% + 2px) 0 auto;background:transparent}
 .invoice-compact-40hq[data-compact-design] {pointer-events:none}
 [data-operational-preview] .invoice-compact-40hq[data-compact-design] {pointer-events:auto}
 #root .laboratory-form-grid:not(.has-fixed-geometry) .invoice-compact-container svg[role=img] {height:auto}
@@ -13,7 +46,8 @@
 .invoice-load-indicator small {font-size:.85em}
 [data-invoice-container-preview] .invoice-load-indicator > svg {min-height:150px}
 .invoice-container-cell .invoice-container-gauge {position:relative;display:grid;justify-items:center;align-content:center;min-height:100%;width:100%;padding:3px 6px;overflow:hidden;border:1px solid #b6ccc3;border-radius:5px;background:#f5faf7;color:#174735}
-.invoice-container-gauge>span {position:absolute;right:0;top:0;bottom:0;background:#bdebd1;pointer-events:none}
+.laboratory-entry-invoice {--invoice-container-fill:#bdebd1}
+.invoice-container-gauge>span {position:absolute;right:0;top:0;bottom:0;background:var(--invoice-container-fill,#bdebd1);pointer-events:none}
 .invoice-container-gauge :is(bdi,small) {position:relative;z-index:1}
 
 .invoice-compact-40hq:not([data-compact-design]) [data-compact-cargo],
@@ -21,16 +55,21 @@
 .compact-cargo-measure{visibility:hidden;fill:#183c45;stroke:#fff;paint-order:stroke fill;stroke-linejoin:round}
 [data-compact-cargo]:hover > .compact-cargo-measure{visibility:visible}
 .compact-cargo-measure path{fill:none;stroke:#183c45;stroke-width:1.5}
-.compact-cargo-measure text{font:700 24px sans-serif;stroke-width:4}
-.laboratory-entry-invoice .base-grid-table td[data-group-end]{border-bottom-color:#8aaba2}
-.laboratory-entry-invoice .base-grid-table td[data-group-end]:not(.is-cell-selected){box-shadow:inset 0 -1px #44837133}
+.compact-cargo-measure text{font:700 24px var(--user-font-family);stroke-width:4}
+.laboratory-entry-invoice .base-grid-table td[data-group-end]:not([data-column="billOfLading"],[data-bill-group-end]){border-bottom:2px solid #8aaba2}
 .laboratory-entry-invoice .base-grid-table td[data-column="containerNumber"]{padding-block:1px}
 .laboratory-entry-invoice .base-grid-table td[data-column="lineNumber"]{text-align:center!important}
 .laboratory-entry-invoice .base-grid-table th[data-column="lineNumber"] .column-label{white-space:nowrap}
 .laboratory-entry-invoice .invoice-container-cell .invoice-container-gauge{
-  --invoice-gauge-row-height:var(--invoice-measured-row-height,var(--invoice-row-height));
+  /* Use the configured height because the gauge contributes to the rendered row height. */
+  --invoice-gauge-row-height:var(--invoice-row-height,var(--form-table-row-height,33px));
   box-sizing:border-box;min-height:0;height:calc(var(--invoice-gauge-row-height) - 4px);padding:0 6px;line-height:1;border-radius:999px
 }
 .laboratory-entry-invoice td[rowspan] .invoice-container-cell .invoice-container-gauge{height:calc(var(--invoice-gauge-row-height) * 1.5)}
-.laboratory-entry-invoice .invoice-container-gauge bdi{font-size:min(1em,calc((var(--invoice-gauge-row-height) - 4px) * .54));white-space:nowrap}
+.laboratory-entry-invoice td[rowspan="2"] .invoice-container-cell .invoice-container-gauge{height:calc(var(--invoice-gauge-row-height) * 1.3)}
+.laboratory-entry-invoice .invoice-container-gauge bdi{line-height:1.28;font-size:min(1em,calc((var(--invoice-gauge-row-height) - 6px) * .45));white-space:nowrap}
 .laboratory-entry-invoice .invoice-container-gauge small{font-size:min(.82em,calc((var(--invoice-gauge-row-height) - 4px) * .43));white-space:nowrap}
+[data-compact-documents] .invoice-container-gauge bdi {display:block;max-width:100%;overflow-x:clip;overflow-y:visible}
+.system-lookup:has(.lookup-code-error){position:relative}
+.lookup-code-error{position:absolute;inset-block-start:100%;inset-inline-start:0;z-index:3;white-space:nowrap;padding:3px 6px;background:#fff2ef;color:#902e23;border:1px solid #d98578;border-radius:4px}
+[data-invoice-row-editor="yarnColorCode"] textarea[aria-invalid="true"] {outline:2px solid #b42424;outline-offset:-2px}

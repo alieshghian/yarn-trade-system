@@ -3,7 +3,7 @@ import { api, apiFile, currentUserKey } from '../api'
 import { BaseFormGridBoundary, type GridColumn } from '../components/base-form/BaseFormGridBoundary'
 import { FormDocumentDialog } from '../components/base-form/FormDocumentDialog'
 import { assertYarnPurchaseIsolated } from './yarnPurchaseIsolation'
-import { downloadPartnerFile, downloadPartnerPdf, type PartnerPrintData } from './yarnPartnerPdf'
+import { downloadPartnerFile, type PartnerPrintData } from './yarnPartnerPdf'
 import './yarnPartnerReport.css'
 
 const endpoint = '/api/yarn-purchase-phase1/partner/containers'
@@ -40,8 +40,6 @@ const operational = { allowColumnReordering: true, protectExportSnapshot: true, 
 function ReportGrid({ id, title, columns, rows }: { id: string; title: string; columns: GridColumn<ReportRow>[]; rows: ReportRow[] }) {
   const root = useRef<HTMLElement>(null)
   const [print, setPrint] = useState<PartnerPrintData>()
-  const [exporting, setExporting] = useState(false)
-  const [error, setError] = useState('')
   const snapshot = () => {
     const table = root.current?.querySelector('table')
     const headings = Array.from(table?.querySelectorAll('thead .column-title') ?? [], node => node.textContent?.trim() ?? '')
@@ -49,18 +47,7 @@ function ReportGrid({ id, title, columns, rows }: { id: string; title: string; c
       Array.from(row.querySelectorAll('td[data-column]'), cell => cell.textContent?.trim() ?? ''))
     return { title, headings, rows: visibleRows }
   }
-  async function pdf() {
-    const data = snapshot()
-    if (exporting || !data.headings.length) return
-    setError('')
-    setExporting(true)
-    try { await downloadPartnerPdf(data) }
-    catch { setError('无法导出 PDF。') }
-    finally { setExporting(false) }
-  }
   return <section ref={root} aria-label={title}>
-    <button type="button" onClick={() => void pdf()} disabled={exporting} aria-label={title + ' PDF'}>下载 PDF</button>
-    {error && <p role="alert">{error}</p>}
     <BaseFormGridBoundary gridId={id} title={title} language="zh" rows={rows} columns={columns} operational={operational}
       columnPreferencesStorageKey={'yarn-partner:' + currentUserKey() + ':' + id}
       onPrintDocument={() => setPrint(snapshot())}/>

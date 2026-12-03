@@ -1,3 +1,4 @@
+import { invoiceAttachmentsComponentId } from './documentAttachmentContract.ts'
 import type {ListSettingsPatch} from './componentListSettings.ts'
 import type {SystemLookupSettings} from './systemLookupSources'
 import {addLibraryComponent,readComponentLibrary,writeComponentLibrary,componentLibraryKey,type ListCapabilities} from './componentBehavior.ts'
@@ -40,14 +41,24 @@ export function saveFieldBlueprint(storage: FormStorage | null | undefined, user
   } catch { return null }
 }
 
+const fieldLabelKey = (label:string) => label.normalize('NFKC').trim().toLowerCase()
+  .replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim()
+
+export function findDocumentFieldByLabel(schema:FormSchemaDraft, sectionId:string, label:string) {
+  const key = fieldLabelKey(label)
+  return key ? schema.fields.find(field => field.sectionId === sectionId && Object.values(field.label).some(value => fieldLabelKey(value) === key)) : undefined
+}
+
 /** New instances have unique IDs and no business binding or handler. */
 export function addDocumentField(schema: FormSchemaDraft, sectionId: string, id: string, label: string, blueprint: Omit<FieldBlueprint, 'id' | 'name'>): FormSchemaDraft {
-  if (!label.trim() || schema.fields.some(field => field.id === id) || !schema.sections.some(section => section.id === sectionId && section.kind === 'editor')) return schema
+  if (!fieldLabelKey(label) || schema.fields.some(field => field.id === id) || findDocumentFieldByLabel(schema, sectionId, label)
+    || !schema.sections.some(section => section.id === sectionId && section.kind === 'editor')) return schema
   const siblings = schema.fields.filter(field => field.sectionId === sectionId)
   const rows = siblings.map(field => Number((field.settings?.layout as { grid?: { rowStart?: number } } | undefined)?.grid?.rowStart) || 1)
   const columns = schema.sections.find(section => section.id === sectionId)?.layout?.columns ?? 20
   const fullWidth = blueprint.componentId === 'base-form.cascading-tree-panels'
-  const field: FormSchemaField = { id, sectionId, minTracks: 1, span: fullWidth ? columns : Math.min(5, columns), label: { fa: label.trim(), en: label.trim(), zh: label.trim() }, kind: ['base-form.code-input','base-form.incremental-code','base-form.derived-display'].includes(blueprint.componentId)?'text':blueprint.kind, componentId: blueprint.componentId, valueType: ['base-form.code-input','base-form.incremental-code','base-form.derived-display'].includes(blueprint.componentId)?'text':blueprint.valueType, labelPolicy: 'editable', ...(blueprint.componentId==='base-form.derived-display'?{readOnly:true}:{}),...(blueprint.componentId==='base-form.code-input'||blueprint.componentId==='base-form.incremental-code'?{required:blueprint.componentSettings?.required??true,validation:blueprint.componentSettings?.unique===false?undefined:[{type:'unique' as const}]}:{}), settings: { ...(blueprint.componentDefinitionId?{componentDefinitionId:blueprint.componentDefinitionId}:{}), ...(blueprint.listSettings?{listSettings:structuredClone(blueprint.listSettings)}:{}),...(blueprint.lookupSettings?{lookupSettings:structuredClone(blueprint.lookupSettings)}:{}),...(blueprint.packagingVolumeSettings?{packagingVolumeSettings:structuredClone(blueprint.packagingVolumeSettings)}:{}),...(blueprint.multiline ? { multiline: true } : {}), ...(blueprint.componentSettings?{componentSettings:blueprint.componentSettings}:{}), ...(blueprint.derivedSettings?{derivedSettings:blueprint.derivedSettings}:{}), ...(blueprint.suggestToday?{suggestToday:true}:{}), layout: { grid: { columns, columnStart: 1, columnSpan: fullWidth ? columns : Math.min(5, columns), rowStart: Math.max(0, ...rows) + 1 } } } }
+  const attachment = blueprint.componentId === invoiceAttachmentsComponentId
+  const field: FormSchemaField = { id, sectionId, minTracks: 1, span: fullWidth ? columns : Math.min(5, columns), label: { fa: label.trim(), en: label.trim(), zh: label.trim() }, kind: ['base-form.code-input','base-form.incremental-code','base-form.derived-display'].includes(blueprint.componentId)?'text':blueprint.kind, componentId: blueprint.componentId, valueType: ['base-form.code-input','base-form.incremental-code','base-form.derived-display'].includes(blueprint.componentId)?'text':blueprint.valueType, labelPolicy: 'editable', ...(attachment?{kind:'custom' as const,valueType:'text' as const,enterEnabled:false}:{}), ...(['base-form.derived-display','base-form.invoice-container-indicator'].includes(blueprint.componentId)?{readOnly:true}:{}),...(blueprint.componentId==='base-form.code-input'||blueprint.componentId==='base-form.incremental-code'?{required:blueprint.componentSettings?.required??true,validation:blueprint.componentSettings?.unique===false?undefined:[{type:'unique' as const}]}:{}), settings: { ...(blueprint.componentDefinitionId?{componentDefinitionId:blueprint.componentDefinitionId}:{}), ...(blueprint.listSettings?{listSettings:structuredClone(blueprint.listSettings)}:{}),...(blueprint.lookupSettings?{lookupSettings:structuredClone(blueprint.lookupSettings)}:{}),...(blueprint.packagingVolumeSettings?{packagingVolumeSettings:structuredClone(blueprint.packagingVolumeSettings)}:{}),...(blueprint.multiline ? { multiline: true } : {}), ...(blueprint.componentSettings?{componentSettings:blueprint.componentSettings}:{}), ...(blueprint.derivedSettings?{derivedSettings:blueprint.derivedSettings}:{}), ...(blueprint.suggestToday?{suggestToday:true}:{}), layout: { grid: { columns, columnStart: 1, columnSpan: fullWidth ? columns : Math.min(5, columns), rowStart: Math.max(0, ...rows) + 1 } } } }
   return { ...schema, fields: [...schema.fields, field] }
 }
 
@@ -112,15 +123,17 @@ export function convertDocumentFieldToComponent(schema: FormSchemaDraft, fieldId
     currentSettings.derivedSettings = blueprint.derivedSettings
   }
 
-  const kind: FormSchemaField['kind'] = isCode || isDerived ? 'text' : blueprint.kind
-  const valueType: FormSchemaField['valueType'] = isCode || isDerived ? 'text' : blueprint.valueType
+  const attachment = blueprint.componentId === invoiceAttachmentsComponentId
+  const kind: FormSchemaField['kind'] = attachment ? 'custom' : isCode || isDerived ? 'text' : blueprint.kind
+  const valueType: FormSchemaField['valueType'] = attachment || isCode || isDerived ? 'text' : blueprint.valueType
   const previousReadOnly = current.componentId === 'base-form.derived-display' ? derivedOriginal?.readOnly : current.readOnly
   const nextField: FormSchemaField = {
     ...current,
     componentId: blueprint.componentId,
     kind,
     valueType,
-    readOnly: isDerived ? true : previousReadOnly,
+    ...(attachment?{enterEnabled:false}:{}),
+    readOnly: isDerived || blueprint.componentId==='base-form.invoice-container-indicator' ? true : previousReadOnly,
     settings: currentSettings,
     ...(isCode ? {
       required: (currentSettings.componentSettings as CodeComponentSettings).required,

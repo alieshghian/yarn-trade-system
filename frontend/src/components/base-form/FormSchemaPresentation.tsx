@@ -69,8 +69,9 @@ export type FormSchemaPresentationProps<Row> = {
   onSectionExpandedChange?: (sectionId: string, expanded: boolean) => void
   onTableDemoChange?: (tableId: string, demo: DemoGridSettings) => void
   editableDemoTables?: boolean
+  invoiceProductLookup?: Parameters<typeof LaboratoryEntryGrid>[0]['productLookup']
   shipmentContext?: Parameters<typeof LaboratoryEntryGrid>[0]['shipmentContext']
-  invoiceLoading?: {onOpen:(number:string)=>void;openNumber:string; invoiceId?:string; cargoSelection?: {rowId:string}}
+  invoiceLoading?: {onOpen:(number:string)=>void;openNumber:string; invoiceId?:string; cargoSelection?: {rowId:string}; truckPreview?:boolean}
   invoiceTabDesign?: InvoiceTabDesign
   invoicePrintDocument?: {title:string;fields:PrintedField[]}
   onInvoiceContainerHover?: (tableId:string,row:Record<string,string|number>)=>void
@@ -83,7 +84,7 @@ export type FormSchemaPresentationProps<Row> = {
  * Shared frame only: schema owns structure, DesignerDraft owns visuals, and
  * callers supply behavior adapters for editor fields and footer actions.
  */
-export function FormSchemaPresentation<Row>({ schema, designerDraft, language, editor, footer, grid, grids, layoutPreview = false, laboratoryColumnVisibilityUser, renderEditor, renderFooter, onGridActivate, onSectionExpandedChange, onTableDemoChange, editableDemoTables = false, shipmentContext, invoiceLoading, invoicePrintDocument, invoiceTabDesign, onInvoiceContainerHover, columnReview, onTableStructure, onToolbarChange, toolbarSelection, onToolbarSelect, onToolbarContextMenu, initialHeaderRef, initialEditorHeight, readOnly = false, presentationMode = 'operational', validationMode }: FormSchemaPresentationProps<Row>) {
+export function FormSchemaPresentation<Row>({ schema, designerDraft, language, editor, footer, grid, grids, layoutPreview = false, laboratoryColumnVisibilityUser, renderEditor, renderFooter, onGridActivate, onSectionExpandedChange, onTableDemoChange, editableDemoTables = false, invoiceProductLookup, shipmentContext, invoiceLoading, invoicePrintDocument, invoiceTabDesign, onInvoiceContainerHover, columnReview, onTableStructure, onToolbarChange, toolbarSelection, onToolbarSelect, onToolbarContextMenu, initialHeaderRef, initialEditorHeight, readOnly = false, presentationMode = 'operational', validationMode }: FormSchemaPresentationProps<Row>) {
   const gridReadOnly = readOnly && presentationMode === 'design'
   const validationRoot = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -140,7 +141,28 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
     const demo = table?.settings?.demoEntries as DemoGridSettings | undefined
     if (table && demo) {
       const adapter = (tableId && grids?.[tableId]) || grid
-      return <LaboratoryEntryGrid key={table.id} {...adapter as unknown as BaseFormGridBoundaryProps<Record<string,string|number>>} table={table}
+      const equipment = demo.transportModes ? table.columns.find(column=>column.id==='containerNumber') : undefined
+      const displayedColumns = table.id === 'demo.items' && shipmentContext?.findEquipment
+        ? table.columns.filter(column=>!['cbm','cbmPerTon'].includes(column.id)) : table.columns
+      const transportColumns = equipment && displayedColumns.some(column=>column.id==='orderReference')
+        ? displayedColumns.filter(column=>column!==equipment).flatMap(column=>column.id==='orderReference' ? [
+            {...equipment,id:'transportMode',label:{fa:'روش حمل',en:'Transport mode',zh:'运输方式'},width:115},
+            {...equipment,label:{fa:'شماره کانتینر / تراک',en:'Container / truck number',zh:'集装箱号 / 卡车号'}},
+            column,
+          ] : [column])
+        : displayedColumns
+      const productLookup = table.id === 'demo.items' ? invoiceProductLookup : undefined
+      // The isolated operational adapter projects the requested column without rewriting the registered design.
+      const gridColumns = productLookup
+        ? transportColumns.flatMap(column => column.id === 'yarn' ? [
+          ...(!transportColumns.some(item=>item.id==='yarnCode')?[{ ...column, id: 'yarnCode', width: 120, label: { fa: 'کد کالا', en: 'Product code', zh: '商品编码' } }]:[]), column,
+          ...(productLookup.colorVariants&&!transportColumns.some(item=>item.id==='yarnColorCode')?[{
+            ...column, id:'yarnColorCode',width:100,label:{fa:'کد رنگ',en:'Color code',zh:'色号'},
+            binding:{kind:'dataField' as const,dataFieldId:'yarnColorCode'},
+          }]:[]),
+        ] : [column])
+        : transportColumns
+      return <LaboratoryEntryGrid productLookup={productLookup} key={table.id} {...adapter as unknown as BaseFormGridBoundaryProps<Record<string,string|number>>} table={table}
         demo={demo} shipmentContext={table.id==='demo.items'?shipmentContext:undefined} editable={editableDemoTables} language={language} gridId={table.id} columnVisibilityStorageKey={visibilityKey}
         invoiceLoading={table.id==='demo.items'?invoiceLoading:undefined}
         summaryDraft={designerDraft} summaryDesign={presentationMode==='design'&&adapter.designerMode&&!layoutPreview?invoiceTabDesign:undefined}
@@ -151,7 +173,7 @@ export function FormSchemaPresentation<Row>({ schema, designerDraft, language, e
         onDesignerToolbarSelect={(part,toggle)=>{onGridActivate?.(table.id);onToolbarSelect?.(table.id,part,toggle)}}
         onDesignerToolbarContextMenu={(part,left,top)=>onToolbarContextMenu?.(table.id,part,left,top)}
         onDesignerToolbarChange={(part,patch,related)=>onToolbarChange?.(table.id,part,patch,related)}
-        columns={table.columns.map(column=>({id:column.id,filterable:column.id!=='lineNumber'&&column.filterable!==false,minWidth:column.id==='lineNumber'?36:undefined,label:column.label[language],width:column.width??120,type:column.valueType==='number'||(demo.invoiceSummary&&invoiceNumericColumns.has(column.id))?'number':'text',value:row=>row[column.id]}))}
+        columns={gridColumns.map(column=>({id:column.id,filterable:column.id!=='lineNumber'&&column.filterable!==false,minWidth:column.id==='lineNumber'?36:undefined,label:column.label[language],width:column.width??120,type:column.valueType==='number'||(demo.invoiceSummary&&invoiceNumericColumns.has(column.id))?'number':'text',value:row=>row[column.id]}))}
         onChange={value=>onTableDemoChange?.(table.id,value)}/>
     }
     const panelIds=toolbarPanels((table?.settings?.toolbar??{}) as GridToolbarSettings)

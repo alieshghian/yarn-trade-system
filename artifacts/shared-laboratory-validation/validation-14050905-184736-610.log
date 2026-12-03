@@ -1,0 +1,652 @@
+
+> yarn-trade-web@1.0.0 validate:form-designer
+> npm run test:form-designer && node --test src/components/base-form/designerSession.test.mjs src/components/base-form/formLaboratoryDesigner.test.mjs && tsc --noEmit -p tsconfig.app.json && npm run test:form-designer:browser
+
+
+> yarn-trade-web@1.0.0 test:form-designer
+> node --test src/components/base-form/packagingVolume.test.mjs src/components/base-form/batchValueRecords.test.mjs src/components/base-form/numericDerived.test.mjs src/components/base-form/batchValuePattern.test.mjs src/components/base-form/operationalAcceptance.test.mjs src/components/base-form/labelTranslationQueue.test.mjs src/components/base-form/formDesignExport.test.mjs src/components/base-form/serialCode.test.mjs src/components/base-form/formSchemaPresentation.test.mjs src/components/base-form/laboratoryFormDraftState.test.mjs src/components/base-form/formDocumentStructure.test.mjs src/components/base-form/formSchemaPresentation.behavior.test.mjs src/components/base-form/formDocumentRecovery.test.mjs src/components/base-form/formCatalogAndTheme.test.mjs src/components/base-form/headerDesignerRegression.test.mjs src/components/base-form/componentBehavior.test.mjs src/components/base-form/formBehavior.test.mjs src/components/base-form/appearanceCommands.test.mjs src/components/base-form/fieldFocusOrder.test.mjs src/components/base-form/fieldTypingLanguage.test.mjs src/components/base-form/componentListSettings.test.mjs src/components/base-form/formDesignLifecycle.test.mjs
+
+✔ appearance commands are shared across native fields and toolbar targets (8.6942ms)
+✔ field and toolbar numeric appearance editors use the same component and color/font tools (15.2945ms)
+✔ numeric and alphanumeric patterns need three consistent samples (8.9604ms)
+✔ identities survive editing; duplicate spellings rejected before commit (0.8473ms)
+✔ one business master, twenty stable color details and twenty report rows with the same public code (5.7622ms)
+✔ empty color list still has one master row and collections do not leak between masters (0.3859ms)
+✔ date, configurable code and incremental code are reusable library targets (2.304ms)
+✔ derived display and incremental code are built-in reusable library components (0.8763ms)
+✔ derived display composes ordered values, skips blanks and safely breaks cycles (1.9773ms)
+✔ derived display source order is explicit, reversible, persists and isolates mixed-direction values (0.903ms)
+✔ new derived fields are saved as read-only text with per-form source settings (1.0061ms)
+✔ Title aliases and renamed components inherit one stable behavior reference (2.2531ms)
+✔ rollback creates an immutable new revision and invalid/cyclic storage is never overwritten (1.1685ms)
+✔ older component libraries gain built-in date and code choices in memory without rewriting saved bytes (0.4105ms)
+✔ saved components retain library identity after label changes and across users without sharing fields (1.3871ms)
+✔ code component settings survive reusable-library save and field installation (3.6175ms)
+✔ code settings persist in immutable library revisions, schema history, saved documents and independent copies (5.9599ms)
+✔ old numeric code blueprints remain string-valued on installation without rewriting stored settings (0.8693ms)
+✔ search matches mixed-order tokens across code/name, Arabic variants and both numeral systems (2.3726ms)
+✔ role restrictions fail closed and capability layers merge individual permissions (0.7315ms)
+✔ destination copies only selected settings, independently preserving bindings, identity and layout (1.9648ms)
+✔ library revisions preserve permissions, inherited differences and new lookup sources across JSON/blueprints (4.8998ms)
+✔ component selector follows the actual field, preset and saved library definition after conversion (0.8252ms)
+✔ legacy component identity matches effective list rendering without guessing from field labels (0.481ms)
+✔ default order follows visual rows in the current reading direction (3.5803ms)
+✔ manual positions are unique and moving one shifts the remaining positions (1.4816ms)
+✔ read-only and derived fields are excluded from Enter order (0.5474ms)
+✔ invalid or duplicate positions fall back to visual order without altering stored data (0.6115ms)
+✔ arrow directions choose physical neighbors without moving fields (0.7776ms)
+✔ fractional validation offsets keep controls in the same visual row (0.3897ms)
+✔ Enter participation defaults on and skips unchecked/readonly fields without losing saved ranks (2.8062ms)
+✔ horizontal navigation preserves editing caret until the physical RTL/LTR text edge (0.4103ms)
+✔ Persian and English physical keys, shift, caps, digits and ZWNJ (1.4125ms)
+✔ approved yarn correction permits shared material but retains identity, tuple rules and later owner edits (5.8135ms)
+✔ spacing defaults inherit from the Laboratory while child overrides and integration contracts persist (4.8198ms)
+✔ composite uniqueness compares normalized tuples, scopes records and excludes the edited record (0.6278ms)
+✔ rules remain structured through label changes and enforce independent uniqueness and dependencies (3.8164ms)
+✔ runtime binds the existing designed action by stable identity without replacing its presentation (0.7091ms)
+✔ runtime footer uses the design renderer and its exact action and text styles (3.3934ms)
+✔ form behavior has one Laboratory root, reusable child differences and immutable rollback (1.1502ms)
+✔ behavior storage rejects corruption and cycles without overwriting previous definitions (0.9278ms)
+✔ shared runtime creates edits saves cancels and resets synthetic records without changing schema (1.0527ms)
+✔ preview validates built-in rules and blocks unimplemented custom validators honestly (0.62ms)
+✔ the Laboratory exports the shared dual calendar rules for forms that enable them (16.2731ms)
+✔ final design freezes behavior references policies and instructions for integration review (8.3594ms)
+✔ editing an old sample keeps registration order for incremental-code suggestions (0.5717ms)
+✔ all footer renderers share mode visibility regardless of translated labels or action identifiers (0.5021ms)
+✔ design rule diagnostics locate broken references without validating empty record data (0.9936ms)
+✔ redesigns pin the original route and contracts while new template-derived forms are independent (11.0729ms)
+✔ automatic content fitting retains the horizontal bounds and positions of centered rows (0.9433ms)
+✔ catalog includes every navigation route, distinguishes unimplemented routes, and has unique stable field/table IDs (2.2504ms)
+✔ all registered forms create independent design documents with shared appearance and no mother business geometry (22.086ms)
+✔ brand redesign inherits the current Laboratory controls and settings without copying unrelated field geometry (8.4354ms)
+✔ master publication selects source defaults and drafts independently without importing Persons schema or replacing overrides (4.1139ms)
+✔ visual edits and structural edits are classified from bindings, independent of order or labels (29.0072ms)
+✔ finalized design versions are immutable, reloadable and cannot activate or overwrite the operational original (28.8666ms)
+✔ theme definitions and user overrides remain separate; forbidden overrides cannot change effective appearance (1.1531ms)
+✔ handoff requires the exact saved permissions-approved version and ignores unverified activation (114.7639ms)
+✔ renaming a Laboratory form synchronizes its primary report without touching columns or geometry (5.6788ms)
+✔ content fitting removes empty extents, preserves relative field geometry and persists through unified Undo (4.55ms)
+✔ toolbar controls keep independent positions and sizes, clamp invalid values and Undo atomically with structure (1.8234ms)
+✔ changed field-column relations and query behavior require integration review (4.0524ms)
+✔ master conflict preview identifies and preserves form-specific decisions (2.7624ms)
+✔ handoff retains custom design and referenced inherited behavior without mutating the form (17.8747ms)
+✔ save/export captures current unified schema, component identities and section geometry instead of a stale form copy (2.25ms)
+✔ route designs reuse the newest document; only explicit forks advance editions and preserve customization (37.205ms)
+✔ archive/remove/restore affect only the exact owner and design ID, preserving source records (1.0841ms)
+✔ invalid storage and write failure cannot grant integration or erase lifecycle data (0.5402ms)
+✔ last edit and revision advance only when document content changes (41.7303ms)
+✔ automatic recovery retains earlier layouts per form across saves and reloads (11.7983ms)
+✔ unsaved schema, geometry, typography and native Undo/Redo survive reload independently of explicit saves (4.67ms)
+✔ versions are immutable, independent forms are retained and close clears only the resume pointer (6.49ms)
+✔ recovery refuses malformed data and quota failures without replacing an existing journal (2.1336ms)
+✔ removed fields recover their exact identity, metadata, geometry and appearance without reverting other fields (2.1322ms)
+✔ legacy and explicit column links require review after field deletion; independent purpose is explicit and reversible (18.9675ms)
+✔ equal dimensions use the chosen reference or explicit numbers; automatic arrangement never shrinks inputs (1.9077ms)
+✔ seven fields wrap with explicit horizontal and vertical distances without changing any input size (0.8325ms)
+✔ alignment changes real Canvas coordinates and collision blocking preserves the original (1.3403ms)
+✔ structural grid reconciliation adds/removes columns immediately while preserving personal visibility and widths (0.4386ms)
+✔ one native Undo/Redo timeline restores fields, columns, links, decisions and visuals in chronological order (1.6481ms)
+✔ links are bidirectional and independent fields/columns are explicit; role removal flags only its column (1.24ms)
+✔ restoring a field recovers its removed table at the original position; restoring individual columns is reversible (1.858ms)
+✔ joined legacy histories and unified transactions survive a journal reload without dropping either stack (1.4915ms)
+✔ recovery retains the latest three backups and losslessly packs current Undo histories within quota (182.0045ms)
+✔ failure reports distinguish quota, damaged journal and inconsistent snapshot and retain old bytes (2.6248ms)
+✔ saving prunes legacy backups across forms atomically without touching current histories or handoff records (15.9571ms)
+✔ one field cannot feed duplicate columns; deleting a legacy duplicate keeps the surviving binding valid (1.1395ms)
+✔ drag-reordering a table column preserves its identity and settings while saving its new order (4.4359ms)
+✔ one confirmation renames the owned column and repairs only an unconfirmed legacy extra source (4.6517ms)
+✔ repair an accidental code/notes link without renaming or disconnecting independent fields (1.1753ms)
+✔ label suggestions synchronize both directions in one immutable schema and preserve composite sources (1.6648ms)
+✔ field or column rename preserves the relation and marks both labels for explicit review (0.5644ms)
+✔ composite table columns join two or more fields with the selected separator (0.3632ms)
+✔ one table column can retain multiple bidirectional source-field links (0.6106ms)
+✔ explicitly reconnecting a column replaces stale sources and supports read-only derived fields (0.8009ms)
+✔ composite column label changes flag its source fields and can explicitly follow a chosen primary field (1.1908ms)
+✔ one editor can have two tables, and one table can have three more below it, before the action bar (1.879ms)
+✔ nested horizontal and vertical groups move and hide without deleting field or table data (1.3532ms)
+✔ the existing structure history and persistence retain whole documents, section IDs and decisions (10.3409ms)
+✔ Canvas coordinates are applied as absolute positions and split editors retain their own geometry (1.0766ms)
+✔ formatting one table does not change another table or its inherited global defaults (1.5411ms)
+✔ registering the master asks for explicit targets, preserves overrides and retains prior revisions (3.6313ms)
+✔ legacy full designer snapshots do not prevent inherited updates, while legacy structure is preserved (1.103ms)
+✔ twenty computed tracks alone cannot pass when inherited rules have created unequal implicit columns (1.0041ms)
+✔ choosing the grid layout preserves a saved manual Canvas and persists the choice independently (1.364ms)
+✔ field instances and header report rows have independent stable IDs, no bindings, and reversible saved structure (1.8361ms)
+✔ Master–Detail is a declarative relation, rejects cycles and keeps behavior instructions (0.625ms)
+✔ group removal deletes selected optional footer actions and preserves required actions (0.3347ms)
+✔ group removal deletes only selected structural fields and table columns in one immutable schema (0.6316ms)
+✔ reusable definitions persist per user and instantiate without sharing field identity (2.9908ms)
+✔ frame dimensions accept complete manual Persian numbers, incomplete typing and exact size reuse (0.6102ms)
+✔ adding and removing fields projects Canvas without changing saved rectangles or discarding the source (0.744ms)
+✔ layout observer uses each committed renderer contract, including empty panels and Canvas, instead of a stale page Schema (1.2163ms)
+✔ registered layout checks still report genuine missing fields and ignore detached or other-frame roots (0.5669ms)
+✔ the shared settings entry remains available and hierarchy configuration preserves saved data and presentation (7.6343ms)
+✔ the unchanged three-section template uses the original shared frame and splitter (14.0526ms)
+✔ chrome-only layout preview keeps the standard grids, settings and source rows (13.4864ms)
+✔ the real shared React tree renders one input panel and two or four independent grid components (32.2904ms)
+✔ nested horizontal groups render section-specific editors and hide only the selected branch (9.9591ms)
+✔ scoped table typography is emitted on exactly that shared grid boundary (8.7508ms)
+✔ report field rows render above only their own table using the shared editor (5.334ms)
+✔ review highlighting is a temporary view projection and structural table deletion removes the actual grid (10.2303ms)
+✔ a presentation-only schema with linked columns renders without requiring editor fields (4.5844ms)
+✔ a composed multiline value uses the shared grid cell with preserved line breaks (4.6692ms)
+✔ shared presentation uses one existing shell and one grid component implementation for all tables (2.4245ms)
+✔ design read-only presentation excludes operational adapters and contains no API implementation (0.5773ms)
+✔ Laboratory and independent forms share the current document, renderer and real controller (1.3446ms)
+✔ independent identity, inheritance differences and persistence use the existing storage path (0.6162ms)
+✔ structural edits reuse the existing history and Designer panel without a second form editor (1.1502ms)
+✔ one collapsible sidebar preserves both tabs and the toolbar confines flexible controls (76.5297ms)
+✔ Canvas rendering positions the real label and input from validated geometry (1.1531ms)
+✔ development guard inspects each visible editor and reports without writing saved documents (1.2809ms)
+✔ independent structure controls share the panel and context callbacks, while sidebar gestures cannot resize the canvas (1.2862ms)
+✔ recovery is separate from explicit saves, restores native history and flushes before reload or hot replacement (1.4004ms)
+✔ document mode stays explicit while every form exposes the shared settings entry (1.0095ms)
+✔ menu destinations reveal their existing sidebar tab and hovering other items clears the flyout (1.011ms)
+✔ save and close capture the latest document and expose recovery failures outside hidden tabs (0.7594ms)
+✔ only explicit table-header sections render report rows, never ordinary sections with an undefined table ID (0.2046ms)
+✔ toolbar content recovers outside offsets within its own header, including a short header (2.822ms)
+✔ own label tracks horizontal input resize and selection chrome cannot block it (1.4452ms)
+✔ new fields join the visible source region, including an empty imported Canvas (3.4191ms)
+✔ a stable view origin keeps unselected fields fixed during drag and Undo (2.5291ms)
+✔ adding either header preserves all previous panel and child geometry atomically (1.9519ms)
+✔ legacy independent Canvas crops empty extents without moving fields or modifying stored geometry (4.2511ms)
+✔ automatic horizontal projection removes empty leading space and preserves source coordinates (1.9732ms)
+✔ toolbar corner resize uses field Canvas geometry; a group moves once without double-moving descendants (1.9006ms)
+✔ toolbar alignment accepts its existing four-pixel row gap without weakening field defaults (2.1312ms)
+✔ header panels and search children retain independent styles and stable host identities after reload (0.8187ms)
+✔ nominal frame width does not force scrollbar width; an explicit developer minimum is respected (0.432ms)
+✔ toolbar font and box settings are sanitized and preserve independent controls (0.4081ms)
+✔ header alignment survives designer serialization (1.8989ms)
+✔ additional header field rows retain their host without changing legacy rows or their source schema (0.6159ms)
+✔ report rows never replace the original outer editor grid footer layout or splitter (0.5734ms)
+✔ scroll extent ignores obsolete selection and validation rectangles but follows manual field movement (0.5534ms)
+✔ group dictionary works in all three directions and manual corrections survive validation (8.5218ms)
+✔ typing is debounced, cached and older in-flight responses never apply (127.1395ms)
+✔ unconfigured provider is explicit and cancellation never writes labels (30.1494ms)
+✔ laboratory copy has independent schema and designer identity while retaining the pinned template (4.7635ms)
+✔ same-version template styles inherit; version changes keep the pinned baseline and form overrides (0.5731ms)
+✔ managed laboratory form save and reload preserve its independent identity and settings (3.292ms)
+✔ Laboratory schema stores the approved 20-column positions for every editor field (1.2378ms)
+✔ independent form keeps its Designer canvas while rendering the approved first-row schema placement (1.2187ms)
+✔ existing valid per-form field placement is retained when template defaults are applied (0.8014ms)
+✔ custom schema row placement is preserved and does not claim the default first row (2.55ms)
+✔ legacy saved forms without grid metadata reopen and receive only missing template positions (1.9877ms)
+✔ developer field edits rename and remove independently, undo/redo, and persist across reopen (3.1797ms)
+✔ one layout contract resolves default Schema grids and explicit device projections (1.6778ms)
+✔ valid Designer Canvas has the same layout precedence for Laboratory and copied forms (3.0727ms)
+✔ rendered-layout guard checks actual computed grid columns, first-row geometry, missing fields and overlap (2.8707ms)
+✔ rendered-layout guard accounts for responsive view translation but still catches real geometry drift (1.0137ms)
+✔ saved old Canvas draft keeps its layout through reopen and ten Designer open/close cycles (11.0107ms)
+✔ mobile and tablet project a saved desktop Canvas without changing source geometry or persistence (2.5561ms)
+✔ generic renderer keeps text fields eligible for language switching and numeric fields numeric (2.0217ms)
+✔ decimals default unrestricted, configurable precision rejects without rounding (1.7104ms)
+✔ derived labels and custom units persist; live and saved name agree without changing legacy text (2.4947ms)
+✔ partial labels retain numeric values and original field captions across JSON (0.544ms)
+✔ every table and hierarchy must have exact release-bound passing evidence (5.7953ms)
+✔ one successful table cannot hide missing server querying or lazy tree integration (0.5303ms)
+✔ unreferenced pass claims and unrelated table evidence do not authorize activation (0.43ms)
+✔ shared packaging reference rejects normalized duplicate names and corrupt data (1.9621ms)
+✔ one coefficient per packaging per product; positive decimals and one default (0.4305ms)
+✔ product detail JSON retains packaging ids, coefficients and default independently of color variants (0.4614ms)
+✔ optional paired entry validates the entire batch without changing ordinary text and phone resolution (1.3861ms)
+✔ whole-form save validates structured CBM coefficients, never the formatted display as a number (1.1617ms)
+✔ fixed shared packaging rows may omit unused coefficients without deleting reference types (0.2171ms)
+✔ incremental codes preserve digit width and carry into the alphabetic prefix (2.7005ms)
+✔ code rules enforce required, format and uniqueness against sample values (0.5584ms)
+✔ shared suggestion: number starts padded (0.2012ms)
+✔ shared suggestion: last registration not maximum (0.1563ms)
+✔ shared suggestion: number unicode (0.1771ms)
+✔ shared suggestion: numeric capacity (0.246ms)
+✔ shared suggestion: letters initial (0.1507ms)
+✔ shared suggestion: letters increment (0.2089ms)
+✔ shared suggestion: letters capacity (0.2057ms)
+✔ shared suggestion: AB8 (0.318ms)
+✔ shared suggestion: AB9 carry (0.1346ms)
+✔ shared suggestion: letters unicode (0.3599ms)
+✔ shared suggestion: 11A (0.1515ms)
+✔ shared suggestion: 11Z carry (0.1519ms)
+✔ shared suggestion: explicit number fastest (0.2934ms)
+✔ shared suggestion: explicit reverse carry (0.1797ms)
+✔ shared suggestion: three parts (0.1422ms)
+✔ shared suggestion: combined capacity (0.1399ms)
+✔ shared suggestion: zero rollover (0.1216ms)
+✔ shared suggestion: collision asks manual (0.1125ms)
+✔ shared suggestion: invalid newest ignored (0.114ms)
+✔ shared suggestion: legacy prefix (0.142ms)
+✔ shared suggestion: legacy letters carry (0.0913ms)
+✔ shared suggestion: fixed number capacity (0.1322ms)
+✔ shared suggestion: fixed letters capacity (0.1026ms)
+✔ shared suggestion: max length exhausted (0.1067ms)
+✔ shared suggestion: bad order (0.0968ms)
+✔ shared suggestion: mode incompatible (0.0937ms)
+✔ shared suggestion: fixed legacy prefix width (0.1109ms)
+✔ shared validation: canonical duplicate (0.2148ms)
+✔ shared validation: arabic digits (1.0377ms)
+✔ shared validation: leading zero (0.2181ms)
+✔ shared validation: short fixed (0.2868ms)
+✔ shared validation: long max (0.2356ms)
+✔ shared validation: Persian letters (0.2889ms)
+✔ shared validation: non Latin (0.1761ms)
+✔ shared validation: uppercase expansion (0.1744ms)
+✔ shared validation: emoji (0.1722ms)
+✔ shared validation: internal space (0.1411ms)
+✔ shared validation: letters only (0.1495ms)
+✔ shared validation: letters reject digits (0.1413ms)
+✔ shared validation: numeric rejects Latin (0.1124ms)
+✔ shared validation: legacy separators (0.0914ms)
+✔ shared validation: new template rejects separators (0.1861ms)
+✔ shared validation: zero under minimum (0.2136ms)
+✔ shared validation: template order (0.1247ms)
+✔ shared validation: scoped duplicate disabled (0.1742ms)
+✔ shared validation: invalid config length (0.2013ms)
+✔ canonical storage and fieldRules uniqueness share code comparison, including composite scopes (4.4342ms)
+✔ input rejects invalid paste/composition and maps only a focused physical Latin letter (0.9973ms)
+✔ case is preserved for new codes, comparisons ignore case and digits are normalized (0.8919ms)
+ℹ tests 236
+ℹ suites 0
+ℹ pass 236
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2350.9199
+(node:10536) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ batched transactions expose the latest draft, preview never persists, undo/redo keep one history step (7.5271ms)
+✔ saved geometry and appearance reopen independently for different forms and users (1.4251ms)
+✔ legacy loader retains the editing baseline across renders and reloads only for identity changes (2.4923ms)
+✔ blocked storage, missing users and corrupt drafts do not prevent session use (2.7994ms)
+(node:24672) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ manual geometry can leave a centered saved layout without crossing the visible editor inset (3.07ms)
+✔ registered surfaces share physical move/resize calculations and preserve unrelated overrides (0.97ms)
+✔ field alignment changes only the relevant axis for each of the six edges and centers (0.6817ms)
+✔ the shared row command normalizes sizes and measured gaps without changing unselected controls (1.408ms)
+✔ explicit gaps keep the pinned reference fixed and preserve side-by-side columns (0.391ms)
+✔ registered pinned full-width surfaces retain their constraints through common geometry commands (0.221ms)
+✔ adjacent selected inputs do not block one-pixel group resizing (0.207ms)
+✔ manual nudges near an inset never jump or reverse direction (0.2ms)
+✔ flow layout baselines survive validation and save/reopen without changing the schema (1.1332ms)
+✔ viewport growth preserves saved field geometry and dragging moves only its selected field (0.3256ms)
+✔ responsive Canvas uses a 5mm enter and 8mm release threshold without moving stored fields (0.4573ms)
+✔ persistent row centering keeps input widths and gaps and survives resize validation and Undo (1.217ms)
+✔ paired resize keeps selection buttons anchored to their own input rather than its label edge (0.2273ms)
+✔ ordinary input resize keeps a width-matched label, selection control and error overlay attached (0.1789ms)
+✔ resizing a persistently centered field keeps the opposite edge fixed while peers and canvas bounds stay fixed (0.1342ms)
+✔ resizing any field snaps only its dragged edge to a nearby stationary edge (0.491ms)
+✔ a moved field snaps exactly to nearby stationary rows and columns without moving its references (1.8209ms)
+✔ new fields inherit shared label typography from the form defaults (0.3573ms)
+✔ coupled physical resizing preserves horizontal and vertical gaps, outer span, limits and unrelated fields (1.2155ms)
+✔ moving a canvas field ignores stale selection-chrome bounds and preserves every other field (0.1467ms)
+✔ single-field drag keeps a half-centimeter edge inset and uses canvas edges only when the input cannot fit both insets (0.2128ms)
+✔ background recovery waits for a visual gesture and superseded snapshots cancel every retry (1.0912ms)
+✔ field palette restoration removes old fills once, preserves other settings and backs up the original (1.41ms)
+✔ designer suspends entry without losing unsaved data and restores it when closed (1.1474ms)
+✔ field validation is inactive during design and display but remains active during entry (1.0797ms)
+✔ table header height persists and its designer controls render live font styles without the blank color modal (1.1257ms)
+✔ picker has one navigation state: each Back moves one stage and More always starts Standard (0.2786ms)
+✔ all appearance presets share rendering while preserving colors, typography, size and defaults (1.2761ms)
+✔ appearance batches undo atomically and persist all validated effect properties (1.1524ms)
+✔ appearance rejects unsafe values and context menu opens the same eligible panel controls (0.7971ms)
+✔ context targeting preserves included parts, groups and stable action IDs without mutating selection (0.2447ms)
+✔ context actions use existing panel controls and exclude incompatible color or sizing targets (1.4106ms)
+✔ bottom bar represents reference actions once and retains required save metadata (0.2559ms)
+✔ optional action visibility preserves styles through undo, redo, restore and draft reload (0.4334ms)
+✔ shortcuts respect optional visibility; mandatory visibility is independent of mode guards (2.0426ms)
+✔ action numeric and pointer dimensions share limits without touching other action styles (0.6283ms)
+✔ footer action multi-select supports group appearance and deletion but keeps text editing singular (1.4005ms)
+✔ color scopes resolve compatible selections independently for inputs and labels (0.2249ms)
+✔ palette hover and confirmed colors remain visible on disabled laboratory preview fields (0.8217ms)
+✔ shared picker resets repeated confirmations and removes the compact palette behind More Colors (0.2499ms)
+✔ background palette exposes solid and gradient modes, colors, direction and live preview (0.2009ms)
+✔ Standard honeycomb has 217 distinct hexagonal colors across all hue families (1.4395ms)
+✔ HSV picker round-trips RGB, covers all primaries and retains achromatic pointer positions (23.8979ms)
+✔ global color defaults stay sparse and preserve selected overrides and legacy drafts (0.5268ms)
+✔ selected color batches are atomic and persist separately from global defaults (0.3003ms)
+✔ action identities keep color, dimensions and typography independent through history and reload (0.3464ms)
+✔ fixed-edge resize clamps to visible obstacles without moving unrelated fields (0.1763ms)
+✔ alignment uses a fixed reference and is atomic when an obstacle blocks it (0.1495ms)
+✔ captured canvas geometry survives draft validation and reload (0.2651ms)
+✔ individual, group and all-field changes stay sparse per-field and per-property (0.2797ms)
+✔ label and input can be selected, styled, reset and persisted independently (0.1561ms)
+✔ element dimensions and grid-relative position are validated, styled and preserved (0.1669ms)
+✔ moving an input group preserves label spacing and leaves both element sizes unchanged (0.1827ms)
+✔ mouse width resizing follows the visual handle edge and clamps dimensions (0.0821ms)
+✔ four-edge resizing follows physical pointer movement and keeps the opposite edge fixed (0.2277ms)
+✔ direct input selection replaces a parent selection, supports Ctrl selection and never selects a label (0.1556ms)
+✔ pointer completion distinguishes a released click from cancellation and cleanup (0.3617ms)
+✔ resize handle owns capture, ignores other pointers, releases once and blocks parent click selection (0.1886ms)
+✔ pointer cancellation, lost capture and component cleanup each finish a gesture once (0.145ms)
+✔ all four edges resize rendered inputs only, retain labels and anchor the opposite edge after RTL reflow (0.9114ms)
+✔ bottom action editing exposes per-button bilingual text and separate locale formatting (0.5103ms)
+✔ local drop alignment keeps intentional placement for size differences, exceptions and invalid candidates (0.5737ms)
+✔ manual field drags commit the selected placement without a second layout pass (0.3427ms)
+✔ multi-input pointer resize remains one undo/redo operation and never changes label dimensions (0.3775ms)
+✔ moving inputs retains inherited offsets and preserves both elements sizes (0.1203ms)
+✔ horizontal layout arranges RTL field groups without resizing inputs, with chosen gaps and independent labels (0.6665ms)
+✔ vertical layout aligns field groups and distributes exact non-overlapping gaps (0.2774ms)
+✔ large RTL rows retain non-overlapping gaps beyond the normal drag offset range (0.6938ms)
+✔ each batch layout is one undo and redo step and persists through draft save and load (0.3394ms)
+✔ draft validation rejects arbitrary CSS and invalid values while retaining known overrides (0.1297ms)
+✔ all typography and visual-state overrides map to immediate safe field styles and inherit on reset (0.3165ms)
+✔ Ctrl+L levels labels with fields, uses the densest row as its size unit, and centers each row (2.0624ms)
+✔ automatic alignment snaps a newly added field to the nearby input row without merging the next row (0.5022ms)
+✔ wide fields that share a column edge cannot undo horizontal row alignment during vertical spacing (0.5216ms)
+✔ Ctrl+L caps an oversized Canvas and grows only to content plus half-centimeter side insets (0.4688ms)
+✔ responsive editor fitting consumes side whitespace to half-centimeter margins without changing saved geometry (0.2686ms)
+✔ responsive centering recalculates equal real margins at every width and after geometry changes (2.1709ms)
+✔ Ctrl+L keeps side labels beside their inputs with one measured gap (0.386ms)
+✔ Ctrl+L averages widths for labels that stay beside their inputs (0.3106ms)
+✔ Ctrl+L contains an oversized notes and checkbox row within the regular grid in RTL and LTR (1.5375ms)
+✔ Ctrl+L centers the dense row and anchors later incomplete rows, including a newly added single field, at the reading edge (0.7324ms)
+✔ edge alignment translates only the selection with a half-centimeter margin and releases persistent centering (0.9363ms)
+✔ form-lab appearance colors are scoped, validated and persisted as one undoable draft (0.3703ms)
+✔ undo and redo keep 30-plus steps; continuous color changes form one undo step (0.4095ms)
+✔ local drafts reload only for their authenticated user and form ID (0.1915ms)
+✔ laboratory UI protects editable keyboard behavior, RTL, cancellation and immutable Golden source (1.5109ms)
+✔ device previews use real viewport widths and keep desktop canvas editing isolated (2.362ms)
+✔ Form Laboratory preview and operational forms share the 12px left, right and bottom content inset (3.7672ms)
+✔ fixed Laboratory frames keep their size, align to language direction, and stay put when a field is selected (4.4601ms)
+✔ neighbour compensation is opt-in and isolated fields remain resizable on every physical edge (1.6954ms)
+✔ partial row leveling averages input sizes and gaps and leaves unselected fields untouched (0.3448ms)
+✔ explicit none effects never create underline or subscript in field and action rendering (0.1569ms)
+ℹ tests 96
+ℹ suites 0
+ℹ pass 96
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 354.9495
+
+> yarn-trade-web@1.0.0 test:form-designer:browser
+> node tests/component-role-runtime.browser.mjs && node tests/session-continuity.browser.mjs && node tests/runtime-typing-focused.browser.mjs && node tests/packaging-volume.browser.mjs && node tests/editor-content-scroll.browser.mjs && node tests/component-identity.browser.mjs && node tests/batch-master-runtime.browser.mjs && node tests/numeric-derived.browser.mjs && node tests/lookup-geometry.browser.mjs && node tests/batch-values.browser.mjs && node tests/grid-reset-validation.browser.mjs && node tests/yarn-uniqueness.browser.mjs && node tests/design-handoff.browser.mjs && node tests/form-designer.browser.mjs && node tests/form-runtime.browser.mjs && node tests/focus-navigation.browser.mjs && node tests/component-settings.browser.mjs && node tests/tree-geometry.browser.mjs && node tests/tree-geometry.browser.mjs --canvas && node tests/tree-geometry.browser.mjs --registered && node tests/tree-geometry.browser.mjs --edge-keyboard && node tests/tree-report.browser.mjs && node tests/layout-preview.browser.mjs && node tests/shared-interaction.browser.mjs
+
+PASS actual Laboratory role selector; admin-only creation/F3; user search/default without add/edit/delete or editable definition inputs
+PASS concurrent 401 refresh, token rotation, one write, no unsafe network retry, one expiry notification
+PASS pending requests and refreshes stay with their original sign-in
+PASS real App: no timed logout, confirmation on signout/Escape, expired session preserves unsaved form and resumes same user
+PASS application-language default per field, short Alt local only, bare held Alt changes subsequent-field default
+PASS derived source parts remain inline with inherited centered alignment
+PASS Laboratory sample-entry typing button, English typing and Alt Persian switching
+PASS actual parent/detail persistence; packaging uses the actual title/list popup, two entry slots, matching field background, shared actions/F3/Escape, per-product coefficients and common packaging reference
+PASS actual editor overflow follows visible field bounds, ignores stale chrome, returns to no scroll without rewriting stored geometry
+PASS actual structural selector identifies legacy list, mobile preset, number list and ordinary conversion without changing field identity
+PASS actual Laboratory: 20 colors, one master code, group count/F3, visible grid variants, row-to-color binding, view-only browsing, no code suggestion button, placeholder overlap, lost report on design return or cross-master leakage
+PASS decimal entry, configurable two-place validation, live custom units and JSON settings
+PASS actual visible lookup/list/native borders match Designer dimensions within 0.1px in flow and fixed canvas
+PASS registered batch colors, plus keyboard, selected pattern, override, atomic F3, hidden stable IDs, duplicate rejection, cancel and failed-save retry
+PASS F8 local/portal/remote/modal isolation; validation tooltip no reflow, retained focus and clear on typing
+PASS actual Laboratory approved repair; repeated material saves; duplicate identity/tuple blocked; named diagnostics, focus and draft preserved
+PASS form rename immediately updates the actual tree heading and standard report title
+PASS menu registration remains hidden until the exact design is saved
+PASS unsaved/unapproved form cannot enter integration queue
+PASS successful save prepares complete verified JSON before menu registration
+PASS legacy queue entry without approval and verified handoff remains hidden even after saving
+PASS save and menu registration share the same action row
+PASS menu displays only form name with nonvisual handoff metadata
+PASS registration reuses prepared JSON and hides its button
+PASS pending form name is yellow in the actual sidebar
+PASS nonvisual address retrieves verified complete JSON with permissions and behavior
+PASS editing a finalized form immediately turns its menu red and removes usable handoff address
+PASS integration context command is disabled for changed release
+PASS menu registration remains hidden until the exact design is saved
+PASS reverting changes does not silently restore integration approval
+PASS reapproval publishes a yellow release of the latest form
+PASS context confirmation records the exact handoff request without falsely activating the form
+PASS saved names and handoff survive reopen in isolated storage
+PASS deployed exact release disappears from queue and empty waiting heading is removed
+PASS redesign context menu targets replacement rather than a new form connection
+PASS replacement request pins original route, baseline digest and rollback requirement without activating it
+{
+  "passed": 20,
+  "results": [
+    "form rename immediately updates the actual tree heading and standard report title",
+    "menu registration remains hidden until the exact design is saved",
+    "unsaved/unapproved form cannot enter integration queue",
+    "successful save prepares complete verified JSON before menu registration",
+    "legacy queue entry without approval and verified handoff remains hidden even after saving",
+    "save and menu registration share the same action row",
+    "menu displays only form name with nonvisual handoff metadata",
+    "registration reuses prepared JSON and hides its button",
+    "pending form name is yellow in the actual sidebar",
+    "nonvisual address retrieves verified complete JSON with permissions and behavior",
+    "editing a finalized form immediately turns its menu red and removes usable handoff address",
+    "integration context command is disabled for changed release",
+    "menu registration remains hidden until the exact design is saved",
+    "reverting changes does not silently restore integration approval",
+    "reapproval publishes a yellow release of the latest form",
+    "context confirmation records the exact handoff request without falsely activating the form",
+    "saved names and handoff survive reopen in isolated storage",
+    "deployed exact release disappears from queue and empty waiting heading is removed",
+    "redesign context menu targets replacement rather than a new form connection",
+    "replacement request pins original route, baseline digest and rollback requirement without activating it"
+  ]
+}
+PASS fa Ctrl+L automatically lays out the panel without selecting fields
+PASS fa Ctrl+A selects the complete canvas without selecting page text
+PASS fa Ctrl+L aligns the notes row, checkbox and labels inside the regular grid
+PASS fa Ctrl+arrows repeatedly align in physical directions while plain arrows nudge
+PASS fa Ctrl+arrow moves only the selected field
+PASS en Ctrl+L automatically lays out the panel without selecting fields
+PASS en Ctrl+A selects the complete canvas without selecting page text
+PASS en Ctrl+L aligns the notes row, checkbox and labels inside the regular grid
+PASS en Ctrl+arrows repeatedly align in physical directions while plain arrows nudge
+PASS en Ctrl+arrow moves only the selected field
+PASS pointer drops match nearby rows and columns while distant drops remain free
+PASS RTL textarea Move and left resize handles work independently near the inline edge
+PASS upper Canvas consumes side whitespace before scrolling and keeps table width independent
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa top-edge resizing reserves space before the table and keeps content visible
+PASS fa header content remains inside its border during live resizing
+PASS fa header content stays visible above the table after release
+PASS fa toolbar pins controls left and search right while options stay below the input
+PASS fa clicking search selects only the actual input
+PASS fa Ctrl or Command adds each search part independently without selecting wrapper groups
+PASS fa multiselection frame matches the exact union of selected search parts
+PASS fa dragging one selected search part moves every Ctrl-selected part by the same offset
+PASS fa a plain click narrows a multi-selection to the clicked search component
+PASS fa the shared toolbar retains pinned zones outside the Laboratory page wrapper
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en top-edge resizing reserves space before the table and keeps content visible
+PASS en header content remains inside its border during live resizing
+PASS en header content stays visible above the table after release
+PASS en toolbar pins controls left and search right while options stay below the input
+PASS en clicking search selects only the actual input
+PASS en Ctrl or Command adds each search part independently without selecting wrapper groups
+PASS en multiselection frame matches the exact union of selected search parts
+PASS en dragging one selected search part moves every Ctrl-selected part by the same offset
+PASS en a plain click narrows a multi-selection to the clicked search component
+PASS en the shared toolbar retains pinned zones outside the Laboratory page wrapper
+PASS display mode hides the Save action until data entry begins
+PASS data-entry mode shows the Save action
+PASS table scroll appears only when the column widths exceed the viewport
+PASS column resize handles stay inside their headers
+PASS horizontal scroll starts at the exact table overflow boundary
+PASS Persian resize shrinks only the selected column and leaves unused table space
+PASS expanding the selected column restores horizontal scrolling when it exceeds the viewport
+PASS column width returns to the saved compact layout after the drag
+PASS column resize stays independent at the outer frame edge
+PASS column header shows grab cursor on hover and grabbing cursor on mouse press
+PASS column drag preview is visible before release and commits only on release
+PASS mouse dragging a Persian table header reorders its column in the Laboratory
+PASS column drag order is stored in the Laboratory template and inherited by newly created forms
+PASS column resizing is stored in the Laboratory template and inherited by newly created forms
+PASS new independent identity and full shared Designer
+PASS mode banner preserves readable Save and Close controls
+PASS sidebar open keeps five first-row fields aligned
+PASS field selection control stays beside its label row
+PASS empty recycle bin is an icon-only disabled toolbar control with an empty tooltip
+PASS right-click field deletion marks related column for review
+PASS recycle bin activates and reports the deleted-field count
+PASS recycle list is opaque and contains the removed field
+PASS restored empty recycle bin is disabled and closed
+PASS restoring a field from the recycle bin restores its linked table column
+PASS Ctrl-click selects two field inputs as one Designer selection
+PASS right-click on a selected field keeps the selected field group
+PASS individual rules do not duplicate whole-form Enter settings
+PASS existing field can be made read-only in its own rules editor
+PASS read-only setting can be reversed without changing other field rules
+PASS long derived source and order sections start collapsed
+PASS existing field composes sources in a selected order and excludes itself
+PASS structure dialogs move by dragging their title bar
+PASS a field already linked to a column cannot acquire a duplicate column link
+PASS discarding the temporary column restores the original table structure
+PASS column deletion leaves Name field present and flagged
+PASS Ctrl-click selects two table columns together
+PASS right-click on a selected header keeps the selected column group
+PASS deleted table column is counted separately from fields
+PASS column restores from the top-toolbar recycle bin
+PASS table deletion marks surviving source fields
+PASS deleted table is listed once with its header fields
+PASS whole table and related header fields restore from the recycle bin
+PASS table structure destination uses the settings tab
+PASS structure menu reveals visible settings tab
+PASS appearance menu reveals existing full Designer
+PASS more settings focus the existing font control
+PASS Ctrl-click selects six optional footer actions together
+PASS Delete removes the complete selected action group and keeps required actions
+PASS right-click on a selected footer action preserves all six selections
+PASS group context deletion leaves every required footer action intact
+PASS final approval detects intentional label differences before saving
+PASS Laboratory yellow and shared Designer remains open
+PASS refresh restores form and blue document identity
+PASS mobile uses one computed column without editor overflow
+PASS desktop layout returns after mobile projection
+PASS default table title and search do not overlap
+PASS label edit opens a separate dialog without inserting controls into the table
+PASS rename proposes the exact new text for the linked column before committing
+PASS independent fields are not included in code rename suggestions
+PASS dialog choices have visible borders backgrounds and usable click targets
+PASS field label changes mark its linked field and header for review
+PASS label edit dialog does not reflow the table
+PASS header label uses the separate editor and shared font dialog, retaining red mismatch state
+PASS one confirmation synchronizes the proposed field and column labels
+PASS one Undo restores both synchronized labels
+PASS top close offers save discard and continue for an unsaved label
+PASS Escape and top close share the discard contract and preserve saved labels
+PASS composite rule selects exactly the two intended fields
+PASS composite uniqueness uses the form-level rules editor and marks both source labels
+PASS legacy extra links produce one owned-column question without checkboxes or manual deletions
+PASS one confirmation renames Notes and repairs the extra source while preserving Brand Code
+PASS one Undo restores both the rename and repaired relationship
+PASS renamed field text and linked header remain readable above the input despite an old fifteen-pixel label box
+PASS the old wrapping behavior reproduces hidden label lines
+PASS complete renamed label and matching header survive reload without vertical wrapping
+PASS one Undo restores both field and header names after the long-label rename
+PASS three field inputs can be selected together
+PASS clicking a selected field again clears the whole selection without moving fields
+PASS blank panel space outside the short Canvas clears all field selections
+PASS both intended fields remain selected after scrolling
+PASS field context exposes its text, appearance, layout and additional option groups
+PASS Persian flyout and chevron point left and stay within the viewport
+PASS context spacing toggles share the sidebar state on both axes
+PASS main old displaced selection button follows the visible field label without changing saved geometry
+PASS main numeric width preserves the physical gap and outer span
+PASS main actual nested inputs match the paired widths
+PASS main pointer height preserves the vertical gap and bottom outer edge
+PASS main actual nested inputs match the paired heights
+PASS main shrinking neighbour keeps its selection button on the label row without horizontal overflow
+PASS header old displaced selection button follows the visible field label without changing saved geometry
+PASS header numeric width preserves the physical gap and outer span
+PASS header actual nested inputs match the paired widths
+PASS header pointer height preserves the vertical gap and bottom outer edge
+PASS header actual nested inputs match the paired heights
+PASS header shrinking neighbour keeps its selection button on the label row without horizontal overflow
+PASS both axis preferences and paired rectangles survive reload across main and header hosts
+PASS center command equalizes physical panel margins without resizing inputs
+PASS paired resizing preserves centered row margins
+PASS centering is retained after reload
+PASS centered rows remain centered when available editor width changes
+PASS English menu chevron points right and flyout prefers the right side
+PASS focusing and blurring the shared numeric editor without edits commits nothing
+PASS live numeric edits commit once without an extra blur history operation
+PASS clicking a header selects it and reveals its shared sidebar controls
+PASS header uses the same real font dialog and applies its chosen size
+PASS header flyout opens from the table surface without a column identifier
+PASS repeated header height changes keep their flyout open and within the viewport
+PASS header numeric height stays visible for live edits
+PASS native mouse resize changes the real header height by the dragged distance
+PASS fullscreen is visible and usable in a read-only design document
+PASS column visibility opens in an overlay with uniform checks without resizing the toolbar
+PASS Ctrl-selected search input button and three options move together without selecting wrappers
+PASS Ctrl-selected search input and each option share the chosen font size
+PASS selected search exposes and applies its border width in the same sidebar
+PASS right-click border color applies directly to the selected search input
+PASS search input border color undo restores the previous computed color
+PASS right-click opens the real border thickness control and updates search input
+PASS the field panel confirms insertion and blocks multiple add clicks
+PASS a field added to the table header row is selectable in the same Designer
+PASS header-row fields open the same font dialog as main input fields
+PASS empty table-header report row does not leave a blank horizontal scroller
+PASS header field deletion is undone through the shared history
+PASS field deletion keeps editor scrolling bounded to the fitted canvas without stale vertical overflow
+PASS content mode crops the editor for three surviving fields
+PASS content sizing survives sidebar collapse without clipping the remaining canvas
+PASS table title and record counter have independent computed font sizes
+PASS toolbar arrow movement commits to the shared document
+PASS toolbar movement is undoable without losing typography
+PASS real pointer drag moves a toolbar part without a second designer
+PASS three-field viewport and separate toolbar typography survive refresh
+PASS search font and border survive save and refresh
+PASS old oversized saved Canvas has no scrollbars when surviving fields fit
+PASS cropping the displayed Canvas never rewrites its saved editing bounds
+PASS old Canvas also fits with the Designer collapsed
+PASS reopening the Designer selects search without moving surviving fields
+PASS fixed-height legacy Canvas removes empty leading horizontal space without rewriting saved positions
+PASS the same horizontal projection fits with the sidebar closed
+PASS horizontal projection survives refresh with the sidebar open
+PASS color hover previews the actual fullscreen button before commit
+PASS fullscreen button uses its actual width height color and corner settings
+PASS reselecting the same context destination reveals the selected box controls
+PASS only selected toolbar elements expose move and eight resize handles
+PASS Ctrl click selects multiple toolbar parts
+PASS multiselection alignment uses the shared Canvas operation
+PASS dragging inside a selected title moves the whole multiselection atomically
+PASS one Undo restores both selected toolbar boxes
+PASS a live size indicator is visible while dragging
+PASS dragging an unselected component selects it and reveals its own settings immediately
+PASS search box changes font color border and corners independently of its options
+PASS search resizes from its corner through the existing field Canvas rules
+PASS Ctrl-selected search options share formatting while the input remains independent
+PASS each search-mode option is individually selectable and styled
+PASS the reverse-search button is selectable even in the synthetic read-only preview
+PASS the complete header selects and resizes with a real mouse
+PASS shrinking the header follows the mouse before release
+PASS header release keeps the exact live size without a jump
+PASS the header height stops at visible content during a large upward drag
+PASS short headers keep title counter controls and the complete search group above the table
+PASS a legacy title offset outside the header is recovered visibly inside its own header
+PASS another header uses the same renderer and can be placed beside the original
+PASS the extra header can also be stacked below
+PASS existing header elements move to another header without copying controls
+PASS new fields use the existing field renderer inside their selected extra header
+PASS adding header content recalculates the height floor before that content can cross the header border
+PASS header rows preserve the outer splitter and bounded editor viewport after refresh
+PASS header fields keep the same real twenty-column field layout without warnings
+PASS extra header fields retain their section and host after refresh
+PASS search keeps a usable input width after narrowing the header and reloading
+PASS multiple headers and independent box settings survive save and refresh
+AssertionError [ERR_ASSERTION]: manual placement keeps the exact released coordinates without moving Code {"nameBefore":{"left":769,"top":197,"width":220,"height":36,"right":989,"bottom":233},"nameAfterDrag":{"left":789,"top":197,"width":220,"height":36,"right":1009,"bottom":233},"dragStages":{"before":{"width":"492","shift":"468","code":509,"name":769},"during":{"width":"492","shift":"468","code":509,"name":789},"after":{"width":"2200","shift":"-920","code":509,"name":789}}}
+    at file:///C:/Users/TechnoDarvish/.codex/worktrees/laboratory-purchase-splitter/yarn-trade-system/frontend/tests/form-designer.browser.mjs:1864:10 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}

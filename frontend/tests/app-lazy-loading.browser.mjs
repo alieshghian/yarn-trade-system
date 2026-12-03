@@ -66,6 +66,8 @@ try {
   ` })
   await send('Page.navigate', { url: base + '/?demo=1' })
   await until("document.querySelector('.form-tabs > button.active')?.textContent.includes('داشبورد')", 'restored dashboard')
+  await until("document.querySelector('[data-grid-id=dashboard-recent-purchases] tbody tr[data-record-id]')?.textContent.includes('PUR-2024-003')", 'dashboard sample purchases use the shared grid')
+  assert.ok(await evaluate("['clearFilters','pdf','print','export'].every(id=>document.querySelector('[data-grid-id=dashboard-recent-purchases] [data-grid-tool='+id+'] button'))"),'dashboard shows the shared toolbar')
   assert.equal(await evaluate("document.querySelectorAll('.form-tabs > button').length"), 11, 'restored tabs remain visible')
   const resources = () => evaluate("performance.getEntriesByType('resource').map(entry => entry.name)")
   let loaded = await resources()

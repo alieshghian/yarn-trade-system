@@ -1,7 +1,11 @@
 export const systemDateInputContract = {
-  version: 2,
+  version: 4,
   componentId: 'base-form.date-input',
   popupSurface: 'component-overlay',
+  numberingSystems: { persian: 'arabext', gregorian: 'latn' },
+  dateDigitsMinimumWeight: 700,
+  dateDigitsColor: '#000',
+  pickerIcon: 'shared-calendar-icon-18px',
   yearJumps: [-10, -1, 1, 10],
   monthJumps: [-6, -1, 1, 6],
   shortYearEntry: 'expand-and-select-in-place-before-confirmation',

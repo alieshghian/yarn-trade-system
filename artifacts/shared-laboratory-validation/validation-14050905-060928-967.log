@@ -1,0 +1,526 @@
+
+> yarn-trade-web@1.0.0 validate:form-designer
+> npm run test:form-designer && node --test src/components/base-form/designerSession.test.mjs src/components/base-form/formLaboratoryDesigner.test.mjs && tsc --noEmit -p tsconfig.app.json && npm run test:form-designer:browser
+
+
+> yarn-trade-web@1.0.0 test:form-designer
+> node --test src/components/base-form/packagingVolume.test.mjs src/components/base-form/batchValueRecords.test.mjs src/components/base-form/numericDerived.test.mjs src/components/base-form/batchValuePattern.test.mjs src/components/base-form/operationalAcceptance.test.mjs src/components/base-form/labelTranslationQueue.test.mjs src/components/base-form/formDesignExport.test.mjs src/components/base-form/serialCode.test.mjs src/components/base-form/formSchemaPresentation.test.mjs src/components/base-form/laboratoryFormDraftState.test.mjs src/components/base-form/formDocumentStructure.test.mjs src/components/base-form/formSchemaPresentation.behavior.test.mjs src/components/base-form/formDocumentRecovery.test.mjs src/components/base-form/formCatalogAndTheme.test.mjs src/components/base-form/headerDesignerRegression.test.mjs src/components/base-form/componentBehavior.test.mjs src/components/base-form/formBehavior.test.mjs src/components/base-form/appearanceCommands.test.mjs src/components/base-form/fieldFocusOrder.test.mjs src/components/base-form/fieldTypingLanguage.test.mjs src/components/base-form/componentListSettings.test.mjs src/components/base-form/formDesignLifecycle.test.mjs
+
+✔ appearance commands are shared across native fields and toolbar targets (13.5229ms)
+✔ field and toolbar numeric appearance editors use the same component and color/font tools (13.3183ms)
+✔ numeric and alphanumeric patterns need three consistent samples (4.661ms)
+✔ identities survive editing; duplicate spellings rejected before commit (1.4683ms)
+✔ one business master, twenty stable color details and twenty report rows with the same public code (9.6921ms)
+✔ empty color list still has one master row and collections do not leak between masters (0.6188ms)
+✔ date, configurable code and incremental code are reusable library targets (3.8611ms)
+✔ derived display and incremental code are built-in reusable library components (1.5411ms)
+✔ derived display composes ordered values, skips blanks and safely breaks cycles (19.7394ms)
+✔ derived display source order is explicit, reversible, persists and isolates mixed-direction values (17.9123ms)
+✔ new derived fields are saved as read-only text with per-form source settings (2.0024ms)
+✔ Title aliases and renamed components inherit one stable behavior reference (4.7443ms)
+✔ rollback creates an immutable new revision and invalid/cyclic storage is never overwritten (2.6366ms)
+✔ older component libraries gain built-in date and code choices in memory without rewriting saved bytes (0.9159ms)
+✔ saved components retain library identity after label changes and across users without sharing fields (2.6583ms)
+✔ code component settings survive reusable-library save and field installation (4.3244ms)
+✔ code settings persist in immutable library revisions, schema history, saved documents and independent copies (10.5479ms)
+✔ old numeric code blueprints remain string-valued on installation without rewriting stored settings (1.5545ms)
+✔ search matches mixed-order tokens across code/name, Arabic variants and both numeral systems (3.0178ms)
+✔ role restrictions fail closed and capability layers merge individual permissions (1.1444ms)
+✔ destination copies only selected settings, independently preserving bindings, identity and layout (3.3891ms)
+✔ library revisions preserve permissions, inherited differences and new lookup sources across JSON/blueprints (6.6956ms)
+✔ component selector follows the actual field, preset and saved library definition after conversion (1.2412ms)
+✔ legacy component identity matches effective list rendering without guessing from field labels (0.7102ms)
+✔ default order follows visual rows in the current reading direction (7.5861ms)
+✔ manual positions are unique and moving one shifts the remaining positions (2.4935ms)
+✔ read-only and derived fields are excluded from Enter order (1.0704ms)
+✔ invalid or duplicate positions fall back to visual order without altering stored data (0.9961ms)
+✔ arrow directions choose physical neighbors without moving fields (1.2311ms)
+✔ fractional validation offsets keep controls in the same visual row (0.561ms)
+✔ Enter participation defaults on and skips unchecked/readonly fields without losing saved ranks (3.8065ms)
+✔ horizontal navigation preserves editing caret until the physical RTL/LTR text edge (0.606ms)
+✔ Persian and English physical keys, shift, caps, digits and ZWNJ (4.6402ms)
+✔ approved yarn correction permits shared material but retains identity, tuple rules and later owner edits (13.2188ms)
+✔ spacing defaults inherit from the Laboratory while child overrides and integration contracts persist (9.8334ms)
+✔ composite uniqueness compares normalized tuples, scopes records and excludes the edited record (0.9113ms)
+✔ rules remain structured through label changes and enforce independent uniqueness and dependencies (11.4954ms)
+✔ runtime binds the existing designed action by stable identity without replacing its presentation (1.3102ms)
+✔ runtime footer uses the design renderer and its exact action and text styles (6.6299ms)
+✔ form behavior has one Laboratory root, reusable child differences and immutable rollback (2.2241ms)
+✔ behavior storage rejects corruption and cycles without overwriting previous definitions (1.5505ms)
+✔ shared runtime creates edits saves cancels and resets synthetic records without changing schema (1.7924ms)
+✔ preview validates built-in rules and blocks unimplemented custom validators honestly (0.9972ms)
+✔ the Laboratory exports the shared dual calendar rules for forms that enable them (2.4294ms)
+✔ final design freezes behavior references policies and instructions for integration review (9.0932ms)
+✔ editing an old sample keeps registration order for incremental-code suggestions (0.9511ms)
+✔ all footer renderers share mode visibility regardless of translated labels or action identifiers (0.7145ms)
+✔ design rule diagnostics locate broken references without validating empty record data (1.3148ms)
+✔ redesigns pin the original route and contracts while new template-derived forms are independent (44.6856ms)
+✔ automatic content fitting retains the horizontal bounds and positions of centered rows (7.7872ms)
+✔ catalog includes every navigation route, distinguishes unimplemented routes, and has unique stable field/table IDs (3.5272ms)
+✔ all registered forms create independent design documents with shared appearance and no mother business geometry (20.3562ms)
+✔ brand redesign inherits the current Laboratory controls and settings without copying unrelated field geometry (5.841ms)
+✔ master publication selects source defaults and drafts independently without importing Persons schema or replacing overrides (9.2408ms)
+✔ visual edits and structural edits are classified from bindings, independent of order or labels (42.6393ms)
+✔ finalized design versions are immutable, reloadable and cannot activate or overwrite the operational original (100.9917ms)
+✔ theme definitions and user overrides remain separate; forbidden overrides cannot change effective appearance (1.9309ms)
+✔ handoff requires the exact saved permissions-approved version and ignores unverified activation (170.4766ms)
+✔ renaming a Laboratory form synchronizes its primary report without touching columns or geometry (3.9628ms)
+✔ content fitting removes empty extents, preserves relative field geometry and persists through unified Undo (5.1506ms)
+✔ toolbar controls keep independent positions and sizes, clamp invalid values and Undo atomically with structure (3.6781ms)
+✔ changed field-column relations and query behavior require integration review (6.1104ms)
+✔ master conflict preview identifies and preserves form-specific decisions (5.1463ms)
+✔ handoff retains custom design and referenced inherited behavior without mutating the form (35.2399ms)
+✔ save/export captures current unified schema, component identities and section geometry instead of a stale form copy (11.1378ms)
+✔ route designs reuse the newest document; only explicit forks advance editions and preserve customization (26.5276ms)
+✔ archive/remove/restore affect only the exact owner and design ID, preserving source records (1.6425ms)
+✔ invalid storage and write failure cannot grant integration or erase lifecycle data (0.8676ms)
+✔ last edit and revision advance only when document content changes (22.6276ms)
+✔ automatic recovery retains earlier layouts per form across saves and reloads (16.7871ms)
+✔ unsaved schema, geometry, typography and native Undo/Redo survive reload independently of explicit saves (7.1391ms)
+✔ versions are immutable, independent forms are retained and close clears only the resume pointer (6.733ms)
+✔ recovery refuses malformed data and quota failures without replacing an existing journal (2.5415ms)
+✔ removed fields recover their exact identity, metadata, geometry and appearance without reverting other fields (8.0438ms)
+✔ legacy and explicit column links require review after field deletion; independent purpose is explicit and reversible (23.1551ms)
+✔ equal dimensions use the chosen reference or explicit numbers; automatic arrangement never shrinks inputs (4.2139ms)
+✔ seven fields wrap with explicit horizontal and vertical distances without changing any input size (2.1017ms)
+✔ alignment changes real Canvas coordinates and collision blocking preserves the original (2.8026ms)
+✔ structural grid reconciliation adds/removes columns immediately while preserving personal visibility and widths (0.8027ms)
+✔ one native Undo/Redo timeline restores fields, columns, links, decisions and visuals in chronological order (2.7585ms)
+✔ links are bidirectional and independent fields/columns are explicit; role removal flags only its column (4.2615ms)
+✔ restoring a field recovers its removed table at the original position; restoring individual columns is reversible (3.0272ms)
+✔ joined legacy histories and unified transactions survive a journal reload without dropping either stack (31.3891ms)
+✔ recovery retains the latest three backups and losslessly packs current Undo histories within quota (250.3146ms)
+✔ failure reports distinguish quota, damaged journal and inconsistent snapshot and retain old bytes (3.3318ms)
+✔ saving prunes legacy backups across forms atomically without touching current histories or handoff records (28.0445ms)
+✔ one field cannot feed duplicate columns; deleting a legacy duplicate keeps the surviving binding valid (2.4766ms)
+✔ drag-reordering a table column preserves its identity and settings while saving its new order (7.1077ms)
+✔ one confirmation renames the owned column and repairs only an unconfirmed legacy extra source (5.5024ms)
+✔ repair an accidental code/notes link without renaming or disconnecting independent fields (1.882ms)
+✔ label suggestions synchronize both directions in one immutable schema and preserve composite sources (2.9892ms)
+✔ field or column rename preserves the relation and marks both labels for explicit review (1.0997ms)
+✔ composite table columns join two or more fields with the selected separator (0.7377ms)
+✔ one table column can retain multiple bidirectional source-field links (1.1798ms)
+✔ explicitly reconnecting a column replaces stale sources and supports read-only derived fields (1.3077ms)
+✔ composite column label changes flag its source fields and can explicitly follow a chosen primary field (1.2157ms)
+✔ one editor can have two tables, and one table can have three more below it, before the action bar (2.9949ms)
+✔ nested horizontal and vertical groups move and hide without deleting field or table data (3.431ms)
+✔ the existing structure history and persistence retain whole documents, section IDs and decisions (13.9142ms)
+✔ Canvas coordinates are applied as absolute positions and split editors retain their own geometry (1.8834ms)
+✔ formatting one table does not change another table or its inherited global defaults (3.0785ms)
+✔ registering the master asks for explicit targets, preserves overrides and retains prior revisions (4.7704ms)
+✔ legacy full designer snapshots do not prevent inherited updates, while legacy structure is preserved (20.4495ms)
+✔ twenty computed tracks alone cannot pass when inherited rules have created unequal implicit columns (1.9619ms)
+✔ choosing the grid layout preserves a saved manual Canvas and persists the choice independently (5.5708ms)
+✔ field instances and header report rows have independent stable IDs, no bindings, and reversible saved structure (6.2907ms)
+✔ Master–Detail is a declarative relation, rejects cycles and keeps behavior instructions (1.3013ms)
+✔ group removal deletes selected optional footer actions and preserves required actions (0.6915ms)
+✔ group removal deletes only selected structural fields and table columns in one immutable schema (1.3523ms)
+✔ reusable definitions persist per user and instantiate without sharing field identity (5.9302ms)
+✔ frame dimensions accept complete manual Persian numbers, incomplete typing and exact size reuse (1.0417ms)
+✔ adding and removing fields projects Canvas without changing saved rectangles or discarding the source (1.4901ms)
+✔ layout observer uses each committed renderer contract, including empty panels and Canvas, instead of a stale page Schema (2.356ms)
+✔ registered layout checks still report genuine missing fields and ignore detached or other-frame roots (1.1338ms)
+✔ the shared settings entry remains available and hierarchy configuration preserves saved data and presentation (13.4197ms)
+✔ the unchanged three-section template uses the original shared frame and splitter (23.9024ms)
+✔ chrome-only layout preview keeps the standard grids, settings and source rows (25.1707ms)
+✔ the real shared React tree renders one input panel and two or four independent grid components (60.7964ms)
+✔ nested horizontal groups render section-specific editors and hide only the selected branch (17.6743ms)
+✔ scoped table typography is emitted on exactly that shared grid boundary (14.9098ms)
+✔ report field rows render above only their own table using the shared editor (7.3657ms)
+✔ review highlighting is a temporary view projection and structural table deletion removes the actual grid (16.3349ms)
+✔ a presentation-only schema with linked columns renders without requiring editor fields (8.1166ms)
+✔ a composed multiline value uses the shared grid cell with preserved line breaks (7.4066ms)
+✔ shared presentation uses one existing shell and one grid component implementation for all tables (3.5057ms)
+✔ design read-only presentation excludes operational adapters and contains no API implementation (1.6874ms)
+✔ Laboratory and independent forms share the current document, renderer and real controller (2.3745ms)
+✔ independent identity, inheritance differences and persistence use the existing storage path (1.5242ms)
+✔ structural edits reuse the existing history and Designer panel without a second form editor (2.0155ms)
+✔ one collapsible sidebar preserves both tabs and the toolbar confines flexible controls (109.6472ms)
+✔ Canvas rendering positions the real label and input from validated geometry (1.7451ms)
+✔ development guard inspects each visible editor and reports without writing saved documents (1.959ms)
+✔ independent structure controls share the panel and context callbacks, while sidebar gestures cannot resize the canvas (2.0191ms)
+✔ recovery is separate from explicit saves, restores native history and flushes before reload or hot replacement (2.1551ms)
+✔ document mode stays explicit while every form exposes the shared settings entry (1.6296ms)
+✔ menu destinations reveal their existing sidebar tab and hovering other items clears the flyout (1.5555ms)
+✔ save and close capture the latest document and expose recovery failures outside hidden tabs (1.1022ms)
+✔ only explicit table-header sections render report rows, never ordinary sections with an undefined table ID (0.3376ms)
+✔ toolbar content recovers outside offsets within its own header, including a short header (5.1168ms)
+✔ own label tracks horizontal input resize and selection chrome cannot block it (3.8601ms)
+✔ new fields join the visible source region, including an empty imported Canvas (2.4943ms)
+✔ a stable view origin keeps unselected fields fixed during drag and Undo (3.3729ms)
+✔ adding either header preserves all previous panel and child geometry atomically (2.2513ms)
+✔ legacy independent Canvas crops empty extents without moving fields or modifying stored geometry (1.9202ms)
+✔ automatic horizontal projection removes empty leading space and preserves source coordinates (1.0362ms)
+✔ toolbar corner resize uses field Canvas geometry; a group moves once without double-moving descendants (2.2268ms)
+✔ toolbar alignment accepts its existing four-pixel row gap without weakening field defaults (2.183ms)
+✔ header panels and search children retain independent styles and stable host identities after reload (3.2646ms)
+✔ nominal frame width does not force scrollbar width; an explicit developer minimum is respected (1.0454ms)
+✔ toolbar font and box settings are sanitized and preserve independent controls (0.7517ms)
+✔ header alignment survives designer serialization (2.8967ms)
+✔ additional header field rows retain their host without changing legacy rows or their source schema (0.9034ms)
+✔ report rows never replace the original outer editor grid footer layout or splitter (0.765ms)
+✔ scroll extent ignores obsolete selection and validation rectangles but follows manual field movement (0.7662ms)
+✔ group dictionary works in all three directions and manual corrections survive validation (18.7037ms)
+✔ typing is debounced, cached and older in-flight responses never apply (91.3849ms)
+✔ unconfigured provider is explicit and cancellation never writes labels (35.5359ms)
+✔ laboratory copy has independent schema and designer identity while retaining the pinned template (7.123ms)
+✔ same-version template styles inherit; version changes keep the pinned baseline and form overrides (1.0631ms)
+✔ managed laboratory form save and reload preserve its independent identity and settings (4.6993ms)
+✔ Laboratory schema stores the approved 20-column positions for every editor field (2.3622ms)
+✔ independent form keeps its Designer canvas while rendering the approved first-row schema placement (2.5282ms)
+✔ existing valid per-form field placement is retained when template defaults are applied (1.8866ms)
+✔ custom schema row placement is preserved and does not claim the default first row (3.9082ms)
+✔ legacy saved forms without grid metadata reopen and receive only missing template positions (3.6902ms)
+✔ developer field edits rename and remove independently, undo/redo, and persist across reopen (3.0944ms)
+✔ one layout contract resolves default Schema grids and explicit device projections (3.1315ms)
+✔ valid Designer Canvas has the same layout precedence for Laboratory and copied forms (2.7919ms)
+✔ rendered-layout guard checks actual computed grid columns, first-row geometry, missing fields and overlap (5.8426ms)
+✔ rendered-layout guard accounts for responsive view translation but still catches real geometry drift (1.5189ms)
+✔ saved old Canvas draft keeps its layout through reopen and ten Designer open/close cycles (24.9952ms)
+✔ mobile and tablet project a saved desktop Canvas without changing source geometry or persistence (3.9426ms)
+✔ generic renderer keeps text fields eligible for language switching and numeric fields numeric (2.4107ms)
+✔ decimals default unrestricted, configurable precision rejects without rounding (2.8989ms)
+✔ derived labels and custom units persist; live and saved name agree without changing legacy text (4.9805ms)
+✔ partial labels retain numeric values and original field captions across JSON (0.9422ms)
+✔ every table and hierarchy must have exact release-bound passing evidence (7.0702ms)
+✔ one successful table cannot hide missing server querying or lazy tree integration (1.0148ms)
+✔ unreferenced pass claims and unrelated table evidence do not authorize activation (0.8193ms)
+✔ shared packaging reference rejects normalized duplicate names and corrupt data (4.7795ms)
+✔ one coefficient per packaging per product; positive decimals and one default (1.5748ms)
+✔ product detail JSON retains packaging ids, coefficients and default independently of color variants (1.4415ms)
+✔ optional paired entry validates the entire batch without changing ordinary text and phone resolution (2.0788ms)
+✔ whole-form save validates structured CBM coefficients, never the formatted display as a number (3.7115ms)
+✔ fixed shared packaging rows may omit unused coefficients without deleting reference types (0.7496ms)
+✔ incremental codes preserve digit width and carry into the alphabetic prefix (9.2536ms)
+✔ code rules enforce required, format and uniqueness against sample values (1.5955ms)
+✔ shared suggestion: number starts padded (0.7538ms)
+✔ shared suggestion: last registration not maximum (0.3909ms)
+✔ shared suggestion: number unicode (0.3516ms)
+✔ shared suggestion: numeric capacity (0.5953ms)
+✔ shared suggestion: letters initial (0.3017ms)
+✔ shared suggestion: letters increment (0.3533ms)
+✔ shared suggestion: letters capacity (0.5835ms)
+✔ shared suggestion: AB8 (0.6385ms)
+✔ shared suggestion: AB9 carry (0.2427ms)
+✔ shared suggestion: letters unicode (0.3144ms)
+✔ shared suggestion: 11A (0.1509ms)
+✔ shared suggestion: 11Z carry (0.1071ms)
+✔ shared suggestion: explicit number fastest (0.3319ms)
+✔ shared suggestion: explicit reverse carry (0.2176ms)
+✔ shared suggestion: three parts (0.1606ms)
+✔ shared suggestion: combined capacity (0.1043ms)
+✔ shared suggestion: zero rollover (0.0735ms)
+✔ shared suggestion: collision asks manual (0.0975ms)
+✔ shared suggestion: invalid newest ignored (0.0855ms)
+✔ shared suggestion: legacy prefix (0.1273ms)
+✔ shared suggestion: legacy letters carry (0.0801ms)
+✔ shared suggestion: fixed number capacity (0.1515ms)
+✔ shared suggestion: fixed letters capacity (0.1176ms)
+✔ shared suggestion: max length exhausted (0.0999ms)
+✔ shared suggestion: bad order (0.0921ms)
+✔ shared suggestion: mode incompatible (0.0882ms)
+✔ shared suggestion: fixed legacy prefix width (0.1594ms)
+✔ shared validation: canonical duplicate (0.448ms)
+✔ shared validation: arabic digits (0.3699ms)
+✔ shared validation: leading zero (0.2043ms)
+✔ shared validation: short fixed (0.1863ms)
+✔ shared validation: long max (0.3109ms)
+✔ shared validation: Persian letters (0.3086ms)
+✔ shared validation: non Latin (0.2095ms)
+✔ shared validation: uppercase expansion (0.2725ms)
+✔ shared validation: emoji (0.1716ms)
+✔ shared validation: internal space (0.1734ms)
+✔ shared validation: letters only (0.1904ms)
+✔ shared validation: letters reject digits (0.1707ms)
+✔ shared validation: numeric rejects Latin (0.1951ms)
+✔ shared validation: legacy separators (0.1653ms)
+✔ shared validation: new template rejects separators (0.357ms)
+✔ shared validation: zero under minimum (0.2337ms)
+✔ shared validation: template order (0.0934ms)
+✔ shared validation: scoped duplicate disabled (0.1109ms)
+✔ shared validation: invalid config length (1.3258ms)
+✔ canonical storage and fieldRules uniqueness share code comparison, including composite scopes (2.5584ms)
+✔ input rejects invalid paste/composition and maps only a focused physical Latin letter (0.7851ms)
+✔ case is preserved for new codes, comparisons ignore case and digits are normalized (0.6257ms)
+ℹ tests 236
+ℹ suites 0
+ℹ pass 236
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3886.055
+(node:33772) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ batched transactions expose the latest draft, preview never persists, undo/redo keep one history step (7.4156ms)
+✔ saved geometry and appearance reopen independently for different forms and users (2ms)
+✔ legacy loader retains the editing baseline across renders and reloads only for identity changes (4.1361ms)
+✔ blocked storage, missing users and corrupt drafts do not prevent session use (3.208ms)
+(node:20748) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ manual geometry can leave a centered saved layout without crossing the visible editor inset (5.1701ms)
+✔ registered surfaces share physical move/resize calculations and preserve unrelated overrides (1.4299ms)
+✔ field alignment changes only the relevant axis for each of the six edges and centers (1.0523ms)
+✔ the shared row command normalizes sizes and measured gaps without changing unselected controls (1.9677ms)
+✔ explicit gaps keep the pinned reference fixed and preserve side-by-side columns (0.5584ms)
+✔ registered pinned full-width surfaces retain their constraints through common geometry commands (0.309ms)
+✔ adjacent selected inputs do not block one-pixel group resizing (0.3274ms)
+✔ manual nudges near an inset never jump or reverse direction (0.2694ms)
+✔ flow layout baselines survive validation and save/reopen without changing the schema (1.6397ms)
+✔ viewport growth preserves saved field geometry and dragging moves only its selected field (0.4549ms)
+✔ responsive Canvas uses a 5mm enter and 8mm release threshold without moving stored fields (0.6322ms)
+✔ persistent row centering keeps input widths and gaps and survives resize validation and Undo (1.7233ms)
+✔ paired resize keeps selection buttons anchored to their own input rather than its label edge (0.3367ms)
+✔ ordinary input resize keeps a width-matched label, selection control and error overlay attached (0.2372ms)
+✔ resizing a persistently centered field keeps the opposite edge fixed while peers and canvas bounds stay fixed (0.1824ms)
+✔ resizing any field snaps only its dragged edge to a nearby stationary edge (0.693ms)
+✔ a moved field snaps exactly to nearby stationary rows and columns without moving its references (2.5743ms)
+✔ new fields inherit shared label typography from the form defaults (0.5024ms)
+✔ coupled physical resizing preserves horizontal and vertical gaps, outer span, limits and unrelated fields (1.8422ms)
+✔ moving a canvas field ignores stale selection-chrome bounds and preserves every other field (0.2218ms)
+✔ single-field drag keeps a half-centimeter edge inset and uses canvas edges only when the input cannot fit both insets (0.3184ms)
+✔ background recovery waits for a visual gesture and superseded snapshots cancel every retry (1.7879ms)
+✔ field palette restoration removes old fills once, preserves other settings and backs up the original (2.2376ms)
+✔ designer suspends entry without losing unsaved data and restores it when closed (1.7244ms)
+✔ field validation is inactive during design and display but remains active during entry (2.6746ms)
+✔ table header height persists and its designer controls render live font styles without the blank color modal (1.7188ms)
+✔ picker has one navigation state: each Back moves one stage and More always starts Standard (0.4014ms)
+✔ all appearance presets share rendering while preserving colors, typography, size and defaults (2.6367ms)
+✔ appearance batches undo atomically and persist all validated effect properties (2.4056ms)
+✔ appearance rejects unsafe values and context menu opens the same eligible panel controls (1.2531ms)
+✔ context targeting preserves included parts, groups and stable action IDs without mutating selection (0.515ms)
+✔ context actions use existing panel controls and exclude incompatible color or sizing targets (2.0808ms)
+✔ bottom bar represents reference actions once and retains required save metadata (0.4232ms)
+✔ optional action visibility preserves styles through undo, redo, restore and draft reload (2.2349ms)
+✔ shortcuts respect optional visibility; mandatory visibility is independent of mode guards (2.0561ms)
+✔ action numeric and pointer dimensions share limits without touching other action styles (0.963ms)
+✔ footer action multi-select supports group appearance and deletion but keeps text editing singular (2.2386ms)
+✔ color scopes resolve compatible selections independently for inputs and labels (0.3418ms)
+✖ palette hover and confirmed colors remain visible on disabled laboratory preview fields (3.345ms)
+✔ shared picker resets repeated confirmations and removes the compact palette behind More Colors (0.3905ms)
+✔ background palette exposes solid and gradient modes, colors, direction and live preview (0.3569ms)
+✔ Standard honeycomb has 217 distinct hexagonal colors across all hue families (3.0973ms)
+✔ HSV picker round-trips RGB, covers all primaries and retains achromatic pointer positions (38.2387ms)
+✔ global color defaults stay sparse and preserve selected overrides and legacy drafts (1.2399ms)
+✔ selected color batches are atomic and persist separately from global defaults (3.286ms)
+✔ action identities keep color, dimensions and typography independent through history and reload (0.8108ms)
+✔ fixed-edge resize clamps to visible obstacles without moving unrelated fields (0.2748ms)
+✔ alignment uses a fixed reference and is atomic when an obstacle blocks it (0.2423ms)
+✔ captured canvas geometry survives draft validation and reload (0.9852ms)
+✔ individual, group and all-field changes stay sparse per-field and per-property (0.6585ms)
+✔ label and input can be selected, styled, reset and persisted independently (0.4144ms)
+✔ element dimensions and grid-relative position are validated, styled and preserved (0.3493ms)
+✔ moving an input group preserves label spacing and leaves both element sizes unchanged (0.3794ms)
+✔ mouse width resizing follows the visual handle edge and clamps dimensions (0.181ms)
+✔ four-edge resizing follows physical pointer movement and keeps the opposite edge fixed (0.4762ms)
+✔ direct input selection replaces a parent selection, supports Ctrl selection and never selects a label (0.4112ms)
+✔ pointer completion distinguishes a released click from cancellation and cleanup (0.608ms)
+✔ resize handle owns capture, ignores other pointers, releases once and blocks parent click selection (0.2996ms)
+✔ pointer cancellation, lost capture and component cleanup each finish a gesture once (0.2142ms)
+✔ all four edges resize rendered inputs only, retain labels and anchor the opposite edge after RTL reflow (1.5475ms)
+✔ bottom action editing exposes per-button bilingual text and separate locale formatting (1.05ms)
+✔ manual field drags commit the selected placement without a second layout pass (0.5414ms)
+✔ multi-input pointer resize remains one undo/redo operation and never changes label dimensions (0.5978ms)
+✔ moving inputs retains inherited offsets and preserves both elements sizes (0.2845ms)
+✔ horizontal layout arranges RTL field groups without resizing inputs, with chosen gaps and independent labels (1.0445ms)
+✔ vertical layout aligns field groups and distributes exact non-overlapping gaps (0.4155ms)
+✔ large RTL rows retain non-overlapping gaps beyond the normal drag offset range (1.0054ms)
+✔ each batch layout is one undo and redo step and persists through draft save and load (0.4747ms)
+✔ draft validation rejects arbitrary CSS and invalid values while retaining known overrides (0.1708ms)
+✔ all typography and visual-state overrides map to immediate safe field styles and inherit on reset (0.5445ms)
+✔ Ctrl+L levels labels with fields, uses the densest row as its size unit, and centers each row (3.1498ms)
+✔ automatic alignment snaps a newly added field to the nearby input row without merging the next row (1.5684ms)
+✔ wide fields that share a column edge cannot undo horizontal row alignment during vertical spacing (1.3965ms)
+✔ Ctrl+L caps an oversized Canvas and grows only to content plus half-centimeter side insets (0.9217ms)
+✔ responsive editor fitting consumes side whitespace to half-centimeter margins without changing saved geometry (0.5084ms)
+✔ responsive centering recalculates equal real margins at every width and after geometry changes (3.6747ms)
+✔ Ctrl+L keeps side labels beside their inputs with one measured gap (0.677ms)
+✔ Ctrl+L averages widths for labels that stay beside their inputs (0.4472ms)
+✔ Ctrl+L contains an oversized notes and checkbox row within the regular grid in RTL and LTR (1.4031ms)
+✔ Ctrl+L centers the dense row and anchors later incomplete rows, including a newly added single field, at the reading edge (1.0764ms)
+✔ edge alignment translates only the selection with a half-centimeter margin and releases persistent centering (1.7736ms)
+✔ form-lab appearance colors are scoped, validated and persisted as one undoable draft (0.5857ms)
+✔ undo and redo keep 30-plus steps; continuous color changes form one undo step (0.6688ms)
+✔ local drafts reload only for their authenticated user and form ID (0.3305ms)
+✔ laboratory UI protects editable keyboard behavior, RTL, cancellation and immutable Golden source (2.3641ms)
+✔ device previews use real viewport widths and keep desktop canvas editing isolated (4.5916ms)
+✔ Form Laboratory preview and operational forms share the 12px left, right and bottom content inset (5.5318ms)
+✔ fixed Laboratory frames keep their size, align to language direction, and stay put when a field is selected (7.5675ms)
+✔ neighbour compensation is opt-in and isolated fields remain resizable on every physical edge (5.2923ms)
+✔ partial row leveling averages input sizes and gaps and leaves unselected fields untouched (0.7872ms)
+✔ explicit none effects never create underline or subscript in field and action rendering (0.2818ms)
+ℹ tests 95
+ℹ suites 0
+ℹ pass 94
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 596.3267
+
+✖ failing tests:
+
+test at src\components\base-form\formLaboratoryDesigner.test.mjs:680:1
+✖ palette hover and confirmed colors remain visible on disabled laboratory preview fields (3.345ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /#root \.form-laboratory-page:not\(\[data-entry-active\]\) \.laboratory-designer-field:not\(\.laboratory-shared-contact\) \.designer-input-part>:is\(input,select,textarea\) \{\s*background-color:var\(--lab-bg,/. Input:
+  
+  '/* Shared visual defaults, taken from the Persons form. Designer values override\r\n' +
+    '   these tokens on individual laboratory controls. */\r\n' +
+    ':root {\r\n' +
+    '  --form-frame-content-inset-inline:12px;\r\n' +
+    '  --form-frame-content-inset-bottom:12px;\r\n' +
+    '  --form-label-size:var(--field-label-size,13px);\r\n' +
+    '  --form-control-size:14px;\r\n' +
+    '  --form-table-size:13px;\r\n' +
+    '  --form-table-header-size:14px;\r\n' +
+    '  --form-table-row-height:33px;\r\n' +
+    '  --form-panel-title-size:14px;\r\n' +
+    '  --form-control-height:34px;\r\n' +
+    '  --form-action-min-width:82px;\r\n' +
+    '  --form-action-label-size:14px;\r\n' +
+    '  --form-action-key-size:12px;\r\n' +
+    '  --form-label-color:var(--ink);\r\n' +
+    '  --form-control-color:#193330;\r\n' +
+    '  --form-control-border:#d9e3df;\r\n' +
+    '  --form-disabled-fill:#f4f6f5;\r\n' +
+    '  --form-disabled-color:#51635f;\r\n' +
+    '}\r\n' +
+    '.person-form-grid label>span {font-size:var(--form-label-size)}\r\n' +
+    '.person-form-grid :is(input,select,textarea) {font-size:var(--form-control-size)}\r\n' +
+    '.person-table {font-size:var(--form-table-size)}\r\n' +
+    '.person-table td {height:var(--form-table-row-height)}\r\n' +
+    '.excel-grid .column-title {font-size:var(--form-table-header-size)}\r\n' +
+    '.shortcut-bar button {min-width:var(--form-action-min-width)}\r\n' +
+    '.shortcut-bar kbd {font-size:var(--form-action-key-size)}\r\n' +
+    '.shortcut-bar span {font-size:var(--form-action-label-size)}\r\n' +
+    '\r\n' +
+    '.form-laboratory-page .laboratory-editor {padding:0}\r\n' +
+    '.form-laboratory-page .base-form-shell>.base-form-editor,\r\n' +
+    '.form-laboratory-page .base-form-shell>.base-form-grid {\r\n' +
+    '  box-sizing:border-box;\r\n' +
+    '  padding:0 var(--form-frame-content-inset-inline,12px) var(--form-frame-content-inset-bottom,12px);\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .form-laboratory-banner {padding:13px 18px 10px}\r\n' +
+    '.form-laboratory-page .laboratory-banner-title>strong {font-size:var(--form-panel-title-size);font-weight:700}\r\n' +
+    '.form-laboratory-page .laboratory-banner-title>span {font-size:10px;font-weight:400}\r\n' +
+    '.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) {\r\n' +
+    '  padding:13px 18px 16px;gap:8px 12px;align-content:start;align-items:end;\r\n' +
+    '  grid-template-rows:auto minmax(calc(var(--form-label-size) * 1.65 + 3px + 56px),auto) auto auto;\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry)>.laboratory-designer-field {\r\n' +
+    '  padding:0;border:0;align-self:end;\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-workspace.has-designer .laboratory-form-grid:not(.has-fixed-geometry)>.laboratory-designer-field {\r\n' +
+    '  padding-top:0;\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-workspace.has-designer .laboratory-field-select {inset-block-start:0}\r\n' +
+    '.form-laboratory-page .laboratory-designer-field>label {gap:3px;font-weight:400}\r\n' +
+    '.form-laboratory-page .laboratory-designer-field>label>.designer-input-part {margin:0}\r\n' +
+    '.form-laboratory-page .laboratory-designer-field>label>span[id],\r\n' +
+    '.form-laboratory-page .laboratory-designer-field :is(.designer-label-part,.laboratory-calendar-label) {\r\n' +
+    '  margin:0;color:var(--lab-label,var(--lab-text,var(--form-label-color)));\r\n' +
+    '  font-family:var(--lab-font,var(--user-font-family));\r\n' +
+    '  font-size:var(--lab-font-size,var(--form-label-size));\r\n' +
+    '  font-weight:var(--lab-bold,var(--lab-font-weight,var(--field-label-weight,600)));\r\n' +
+    '  font-style:var(--lab-font-style,normal);line-height:var(--lab-line-height,var(--field-label-line-height,1.65));\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-designer-field:not(.laboratory-shared-contact) :is(input,select,textarea),\r\n' +
+    '[data-form-field-surface="single"] {\r\n' +
+    '  height:var(--lab-height,var(--form-control-height));padding:var(--lab-padding-y,6px) var(--lab-padding-x,9px);\r\n' +
+    '  border:var(--lab-border-width,1px) var(--lab-border-style,solid) var(--lab-border,var(--form-control-border));border-radius:var(--lab-radius,7px);\r\n' +
+    '  background:var(--lab-bg,#fff);color:var(--lab-text,var(--form-control-color));\r\n' +
+    '  font-family:var(--lab-font,var(--user-font-family));\r\n' +
+    '  font-size:var(--lab-font-size,var(--form-control-size));\r\n' +
+    '  font-weight:var(--lab-bold,var(--lab-font-weight,400));\r\n' +
+    '}\r\n' +
+    '[data-form-field-surface="single"]{\r\n' +
+    '  inline-size:100%;min-inline-size:0;box-sizing:border-box;\r\n' +
+    '  font-style:var(--lab-font-style,normal);line-height:var(--lab-line-height,normal);\r\n' +
+    '  text-align:var(--lab-text-align,start);text-decoration-line:var(--lab-text-decoration,none);\r\n' +
+    '  background-image:var(--lab-gradient,none);box-shadow:var(--lab-shadow,none)\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-designer-field:not(.laboratory-shared-contact) :is(input,select,textarea):disabled {\r\n' +
+    '  background:var(--lab-disabled,var(--lab-bg,var(--form-disabled-fill)));\r\n' +
+    '  color:var(--lab-disabled-text,var(--lab-text,var(--form-disabled-color)));\r\n' +
+    '  border-color:var(--lab-disabled-border,var(--lab-border,#e4e9e7));opacity:1;\r\n' +
+    '}\r\n' +
+    '/* Composite controls (title/number lists) paint their own background rather than\r\n' +
+    '   the nested disabled input; use inherited Designer tokens on that surface. */\r\n' +
+    '.form-laboratory-page .laboratory-shared-contact .designer-input-part .person-number-control {\r\n' +
+    '  background:var(--lab-bg,var(--form-disabled-fill));\r\n' +
+    '  color:var(--lab-text,var(--form-disabled-color));\r\n' +
+    '  border-color:var(--lab-border,var(--form-control-border));\r\n' +
+    '}\r\n' +
+    '#root .form-laboratory-page:not([data-entry-active]) .laboratory-designer-field:not(.laboratory-shared-contact) .designer-input-part>:is(input,select,textarea),\r\n' +
+    '#root .form-laboratory-page:not([data-entry-active]) .laboratory-designer-field .designer-input-part [data-form-field-surface="single"] {\r\n' +
+    '  background-color:var(--lab-bg,var(--lab-disabled,var(--form-disabled-fill)))!important;\r\n' +
+    '  color:var(--lab-text,var(--form-disabled-color));\r\n' +
+    '  border-color:var(--lab-border,#e4e9e7);\r\n' +
+    '  opacity:.8;\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-designer-field textarea {height:var(--lab-height,var(--form-control-height))}\r\n' +
+    '.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) .designer-input-part>:is(input,select) {height:var(--lab-height,var(--form-control-height))!important}\r\n' +
+    '.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) .designer-input-part>textarea {height:var(--lab-height,var(--form-control-height))!important}\r\n' +
+    '.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) .lab-title .designer-input-part>select {height:var(--lab-height,36px)!important}\r\n' +
+    '.form-laboratory-page .laboratory-designer-field.lab-notes>label {gap:5px}\r\n' +
+    '.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) .lab-notes .designer-input-part>textarea {height:var(--lab-height,36px)!important}\r\n' +
+    '.form-laboratory-page .laboratory-grid {padding:0}\r\n' +
+    '.form-laboratory-page .base-grid-table {font-family:var(--lab-table-font-family,var(--user-font-family,inherit));font-size:var(--lab-table-font-size,var(--form-table-size))}\r\n' +
+    '.form-laboratory-page .base-form-shell {border:0;box-shadow:none}\r\n' +
+    '.form-laboratory-page .base-grid-boundary:not(.is-expanded) {border:0;border-radius:0;gap:0}\r\n' +
+    '.form-laboratory-page .base-grid-table .column-title {font-family:var(--lab-table-font-family,var(--user-font-family,inherit));font-size:var(--lab-table-font-size,var(--form-table-header-size));font-weight:500}\r\n' +
+    '.form-laboratory-page .base-grid-table td.is-designer-bold {font-weight:700!important}\r\n' +
+    '.form-laboratory-page .base-grid-virtual-wrap .base-grid-virtual-row td {\r\n' +
+    '  font-size:var(--form-table-size);font-weight:400;padding:6px 9px;\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-footer {\r\n' +
+    '  position:relative;box-sizing:border-box;min-height:var(--lab-action-bar-height,54px);\r\n' +
+    '  display:flex;flex-direction:row;justify-content:center;align-items:center;\r\n' +
+    '  flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;\r\n' +
+    '  padding:0 10px;gap:7px;\r\n' +
+    '  background:var(--lab-action-bar-bg,var(--form-frame-fill));border-top:1px solid #c6d9d4;color:#172727;\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-footer>.designer-footer-resize-handle{position:absolute;z-index:8;top:0;left:50%;width:40px;height:14px;min-width:0;min-height:0;transform:translateX(-50%);cursor:ns-resize;touch-action:none;border:0;border-radius:5px;padding:0;background:transparent;box-shadow:none}\r\n' +
+    '.form-laboratory-page .laboratory-footer>.designer-footer-resize-handle::after{content:"";display:block;width:22px;height:4px;margin:auto;border-radius:4px;background:var(--teal,#217c73);pointer-events:none}\r\n' +
+    '.form-laboratory-page .laboratory-footer>.laboratory-action-button {display:contents}\r\n' +
+    '.form-laboratory-page .laboratory-workspace.has-designer .laboratory-footer>.laboratory-action-button {\r\n' +
+    '  display:inline-flex;flex:0 0 auto;align-items:center;align-self:var(--lab-action-align,center);\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-footer .laboratory-action-button>button:not(.designer-edge-handle) {\r\n' +
+    '  flex:0 0 auto;align-self:var(--lab-action-align,center);width:var(--lab-width,var(--form-action-min-width));height:var(--lab-height,44.6px);\r\n' +
+    '  min-width:var(--lab-width,var(--form-action-min-width));min-height:0;max-width:none;\r\n' +
+    '  padding:var(--lab-padding-y,5px) var(--lab-padding-x,8px);gap:1px;\r\n' +
+    '  border-radius:var(--lab-radius,7px);box-shadow:var(--lab-shadow,none);\r\n' +
+    '  border:var(--lab-border-width,1px) var(--lab-border-style,solid) var(--lab-action-border,#cbd8d4);\r\n' +
+    '  background:var(--lab-action-bg,#fff);color:var(--lab-action-text,#314a47);opacity:1;\r\n' +
+    '  font-family:var(--lab-font,var(--user-font-family));\r\n' +
+    '  font-size:var(--lab-font-size,16px);\r\n' +
+    '  font-weight:var(--lab-bold,var(--lab-font-weight,400));\r\n' +
+    '  line-height:var(--lab-line-height,normal);\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-footer .laboratory-action-button>button.primary:not(.designer-edge-handle) {\r\n' +
+    '  width:var(--lab-width,100px);min-width:var(--lab-width,100px);\r\n' +
+    '  background:var(--lab-action-bg,#347d70);color:var(--lab-action-text,#fff);border-color:var(--lab-action-border,#347d70);\r\n' +
+    '  font-size:var(--lab-font-size,12px);\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-footer .laboratory-action-button>button:not(.designer-edge-handle)>kbd {\r\n' +
+    '  font-family:var(--lab-font,Consolas);\r\n' +
+    '  font-size:var(--lab-font-size,var(--form-action-key-size));\r\n' +
+    '  font-weight:var(--lab-bold,var(--lab-font-weight,600));line-height:var(--lab-line-height,1.2);\r\n' +
+    '}\r\n' +
+    '.form-laboratory-page .laboratory-footer .laboratory-action-'... 3670 more characters
+  
+      at TestContext.<anonymous> (file:///C:/Users/TechnoDarvish/.codex/worktrees/laboratory-purchase-splitter/yarn-trade-system/frontend/src/components/base-form/formLaboratoryDesigner.test.mjs:689:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '/* Shared visual defaults, taken from the Persons form. Designer values override\r\n   these tokens on individual laboratory controls. */\r\n:root {\r\n  --form-frame-content-inset-inline:12px;\r\n  --form-frame-content-inset-bottom:12px;\r\n  --form-label-size:var(--field-label-size,13px);\r\n  --form-control-size:14px;\r\n  --form-table-size:13px;\r\n  --form-table-header-size:14px;\r\n  --form-table-row-height:33px;\r\n  --form-panel-title-size:14px;\r\n  --form-control-height:34px;\r\n  --form-action-min-width:82px;\r\n  --form-action-label-size:14px;\r\n  --form-action-key-size:12px;\r\n  --form-label-color:var(--ink);\r\n  --form-control-color:#193330;\r\n  --form-control-border:#d9e3df;\r\n  --form-disabled-fill:#f4f6f5;\r\n  --form-disabled-color:#51635f;\r\n}\r\n.person-form-grid label>span {font-size:var(--form-label-size)}\r\n.person-form-grid :is(input,select,textarea) {font-size:var(--form-control-size)}\r\n.person-table {font-size:var(--form-table-size)}\r\n.person-table td {height:var(--form-table-row-height)}\r\n.excel-grid .column-title {font-size:var(--form-table-header-size)}\r\n.shortcut-bar button {min-width:var(--form-action-min-width)}\r\n.shortcut-bar kbd {font-size:var(--form-action-key-size)}\r\n.shortcut-bar span {font-size:var(--form-action-label-size)}\r\n\r\n.form-laboratory-page .laboratory-editor {padding:0}\r\n.form-laboratory-page .base-form-shell>.base-form-editor,\r\n.form-laboratory-page .base-form-shell>.base-form-grid {\r\n  box-sizing:border-box;\r\n  padding:0 var(--form-frame-content-inset-inline,12px) var(--form-frame-content-inset-bottom,12px);\r\n}\r\n.form-laboratory-page .form-laboratory-banner {padding:13px 18px 10px}\r\n.form-laboratory-page .laboratory-banner-title>strong {font-size:var(--form-panel-title-size);font-weight:700}\r\n.form-laboratory-page .laboratory-banner-title>span {font-size:10px;font-weight:400}\r\n.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) {\r\n  padding:13px 18px 16px;gap:8px 12px;align-content:start;align-items:end;\r\n  grid-template-rows:auto minmax(calc(var(--form-label-size) * 1.65 + 3px + 56px),auto) auto auto;\r\n}\r\n.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry)>.laboratory-designer-field {\r\n  padding:0;border:0;align-self:end;\r\n}\r\n.form-laboratory-page .laboratory-workspace.has-designer .laboratory-form-grid:not(.has-fixed-geometry)>.laboratory-designer-field {\r\n  padding-top:0;\r\n}\r\n.form-laboratory-page .laboratory-workspace.has-designer .laboratory-field-select {inset-block-start:0}\r\n.form-laboratory-page .laboratory-designer-field>label {gap:3px;font-weight:400}\r\n.form-laboratory-page .laboratory-designer-field>label>.designer-input-part {margin:0}\r\n.form-laboratory-page .laboratory-designer-field>label>span[id],\r\n.form-laboratory-page .laboratory-designer-field :is(.designer-label-part,.laboratory-calendar-label) {\r\n  margin:0;color:var(--lab-label,var(--lab-text,var(--form-label-color)));\r\n  font-family:var(--lab-font,var(--user-font-family));\r\n  font-size:var(--lab-font-size,var(--form-label-size));\r\n  font-weight:var(--lab-bold,var(--lab-font-weight,var(--field-label-weight,600)));\r\n  font-style:var(--lab-font-style,normal);line-height:var(--lab-line-height,var(--field-label-line-height,1.65));\r\n}\r\n.form-laboratory-page .laboratory-designer-field:not(.laboratory-shared-contact) :is(input,select,textarea),\r\n[data-form-field-surface="single"] {\r\n  height:var(--lab-height,var(--form-control-height));padding:var(--lab-padding-y,6px) var(--lab-padding-x,9px);\r\n  border:var(--lab-border-width,1px) var(--lab-border-style,solid) var(--lab-border,var(--form-control-border));border-radius:var(--lab-radius,7px);\r\n  background:var(--lab-bg,#fff);color:var(--lab-text,var(--form-control-color));\r\n  font-family:var(--lab-font,var(--user-font-family));\r\n  font-size:var(--lab-font-size,var(--form-control-size));\r\n  font-weight:var(--lab-bold,var(--lab-font-weight,400));\r\n}\r\n[data-form-field-surface="single"]{\r\n  inline-size:100%;min-inline-size:0;box-sizing:border-box;\r\n  font-style:var(--lab-font-style,normal);line-height:var(--lab-line-height,normal);\r\n  text-align:var(--lab-text-align,start);text-decoration-line:var(--lab-text-decoration,none);\r\n  background-image:var(--lab-gradient,none);box-shadow:var(--lab-shadow,none)\r\n}\r\n.form-laboratory-page .laboratory-designer-field:not(.laboratory-shared-contact) :is(input,select,textarea):disabled {\r\n  background:var(--lab-disabled,var(--lab-bg,var(--form-disabled-fill)));\r\n  color:var(--lab-disabled-text,var(--lab-text,var(--form-disabled-color)));\r\n  border-color:var(--lab-disabled-border,var(--lab-border,#e4e9e7));opacity:1;\r\n}\r\n/* Composite controls (title/number lists) paint their own background rather than\r\n   the nested disabled input; use inherited Designer tokens on that surface. */\r\n.form-laboratory-page .laboratory-shared-contact .designer-input-part .person-number-control {\r\n  background:var(--lab-bg,var(--form-disabled-fill));\r\n  color:var(--lab-text,var(--form-disabled-color));\r\n  border-color:var(--lab-border,var(--form-control-border));\r\n}\r\n#root .form-laboratory-page:not([data-entry-active]) .laboratory-designer-field:not(.laboratory-shared-contact) .designer-input-part>:is(input,select,textarea),\r\n#root .form-laboratory-page:not([data-entry-active]) .laboratory-designer-field .designer-input-part [data-form-field-surface="single"] {\r\n  background-color:var(--lab-bg,var(--lab-disabled,var(--form-disabled-fill)))!important;\r\n  color:var(--lab-text,var(--form-disabled-color));\r\n  border-color:var(--lab-border,#e4e9e7);\r\n  opacity:.8;\r\n}\r\n.form-laboratory-page .laboratory-designer-field textarea {height:var(--lab-height,var(--form-control-height))}\r\n.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) .designer-input-part>:is(input,select) {height:var(--lab-height,var(--form-control-height))!important}\r\n.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) .designer-input-part>textarea {height:var(--lab-height,var(--form-control-height))!important}\r\n.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) .lab-title .designer-input-part>select {height:var(--lab-height,36px)!important}\r\n.form-laboratory-page .laboratory-designer-field.lab-notes>label {gap:5px}\r\n.form-laboratory-page .laboratory-form-grid:not(.has-fixed-geometry) .lab-notes .designer-input-part>textarea {height:var(--lab-height,36px)!important}\r\n.form-laboratory-page .laboratory-grid {padding:0}\r\n.form-laboratory-page .base-grid-table {font-family:var(--lab-table-font-family,var(--user-font-family,inherit));font-size:var(--lab-table-font-size,var(--form-table-size))}\r\n.form-laboratory-page .base-form-shell {border:0;box-shadow:none}\r\n.form-laboratory-page .base-grid-boundary:not(.is-expanded) {border:0;border-radius:0;gap:0}\r\n.form-laboratory-page .base-grid-table .column-title {font-family:var(--lab-table-font-family,var(--user-font-family,inherit));font-size:var(--lab-table-font-size,var(--form-table-header-size));font-weight:500}\r\n.form-laboratory-page .base-grid-table td.is-designer-bold {font-weight:700!important}\r\n.form-laboratory-page .base-grid-virtual-wrap .base-grid-virtual-row td {\r\n  font-size:var(--form-table-size);font-weight:400;padding:6px 9px;\r\n}\r\n.form-laboratory-page .laboratory-footer {\r\n  position:relative;box-sizing:border-box;min-height:var(--lab-action-bar-height,54px);\r\n  display:flex;flex-direction:row;justify-content:center;align-items:center;\r\n  flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;\r\n  padding:0 10px;gap:7px;\r\n  background:var(--lab-action-bar-bg,var(--form-frame-fill));border-top:1px solid #c6d9d4;color:#172727;\r\n}\r\n.form-laboratory-page .laboratory-footer>.designer-footer-resize-handle{position:absolute;z-index:8;top:0;left:50%;width:40px;height:14px;min-width:0;min-height:0;transform:translateX(-50%);cursor:ns-resize;touch-action:none;border:0;border-radius:5px;padding:0;background:transparent;box-shadow:none}\r\n.form-laboratory-page .laboratory-footer>.designer-footer-resize-handle::after{content:"";display:block;width:22px;height:4px;margin:auto;border-radius:4px;background:var(--teal,#217c73);pointer-events:none}\r\n.form-laboratory-page .laboratory-footer>.laboratory-action-button {display:contents}\r\n.form-laboratory-page .laboratory-workspace.has-designer .laboratory-footer>.laboratory-action-button {\r\n  display:inline-flex;flex:0 0 auto;align-items:center;align-self:var(--lab-action-align,center);\r\n}\r\n.form-laboratory-page .laboratory-footer .laboratory-action-button>button:not(.designer-edge-handle) {\r\n  flex:0 0 auto;align-self:var(--lab-action-align,center);width:var(--lab-width,var(--form-action-min-width));height:var(--lab-height,44.6px);\r\n  min-width:var(--lab-width,var(--form-action-min-width));min-height:0;max-width:none;\r\n  padding:var(--lab-padding-y,5px) var(--lab-padding-x,8px);gap:1px;\r\n  border-radius:var(--lab-radius,7px);box-shadow:var(--lab-shadow,none);\r\n  border:var(--lab-border-width,1px) var(--lab-border-style,solid) var(--lab-action-border,#cbd8d4);\r\n  background:var(--lab-action-bg,#fff);color:var(--lab-action-text,#314a47);opacity:1;\r\n  font-family:var(--lab-font,var(--user-font-family));\r\n  font-size:var(--lab-font-size,16px);\r\n  font-weight:var(--lab-bold,var(--lab-font-weight,400));\r\n  line-height:var(--lab-line-height,normal);\r\n}\r\n.form-laboratory-page .laboratory-footer .laboratory-action-button>button.primary:not(.designer-edge-handle) {\r\n  width:var(--lab-width,100px);min-width:var(--lab-width,100px);\r\n  background:var(--lab-action-bg,#347d70);color:var(--lab-action-text,#fff);border-color:var(--lab-action-border,#347d70);\r\n  font-size:var(--lab-font-size,12px);\r\n}\r\n.form-laboratory-page .laboratory-footer .laboratory-action-button>button:not(.designer-edge-handle)>kbd {\r\n  font-family:var(--lab-font,Consolas);\r\n  font-size:var(--lab-font-size,var(--form-action-key-size));\r\n  font-weight:var(--lab-bold,var(--lab-font-weight,600));line-height:var(--lab-line-height,1.2);\r\n}\r\n.form-laboratory-page .laboratory-footer .laboratory-action-'... 3670 more characters,
+    expected: /#root \.form-laboratory-page:not\(\[data-entry-active\]\) \.laboratory-designer-field:not\(\.laboratory-shared-contact\) \.designer-input-part>:is\(input,select,textarea\) \{\s*background-color:var\(--lab-bg,/,
+    operator: 'match',
+    diff: 'simple'
+  }

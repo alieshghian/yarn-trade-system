@@ -198,7 +198,7 @@
 /* Moving the action strip changes the real shell height. The workspace scrolls
    the expanded form, while the report's 1fr track grows with the shell. */
 :is(#root,.form-document-dialog) .laboratory-workspace:has(>.base-form-shell .laboratory-footer-stack){overflow:auto}
-:is(#root,.form-document-dialog) .laboratory-workspace:has(>.base-form-shell .laboratory-footer-stack)>.base-form-shell{height:calc(100% + var(--lab-action-bar-offset-y,0px));min-height:max(320px,calc(100% + var(--lab-action-bar-offset-y,0px)));flex:none}
+:is(#root,.form-document-dialog) .laboratory-workspace:has(>.base-form-shell .laboratory-footer-stack)>.base-form-shell{height:100%;min-height:320px;flex:none}
 
 /* A tree editor has one title row and one input surface. The input surface
    fills the remaining editor pane, including the space below its columns. */

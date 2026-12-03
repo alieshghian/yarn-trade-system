@@ -1,12 +1,13 @@
 import {deleteSelectedDefinitionRows} from './components/base-form/useDefinitionRowSelection'
 import {useCallback,useEffect,useMemo,useRef,useState,type CSSProperties} from 'react'
-import {apiRequest,hasPermission,withRowVersion} from './api'
+import {apiRequest,currentUserKey,hasPermission,withRowVersion} from './api'
 import type {Language} from './i18n'
 import {Field,Shortcut} from './DefinitionControls'
 import {ownsFormShortcut} from './formInteraction'
 import {FormSchemaPresentation} from './components/base-form/FormSchemaPresentation'
 import {OperationalFormFrame} from './components/base-form/OperationalFormFrame'
 import {FormDocumentDialog} from './components/base-form/FormDocumentDialog'
+import {BaseFormGridBoundary,type GridColumn} from './components/base-form/BaseFormGridBoundary'
 import {FormValueList} from './components/base-form/FormValueList'
 import {SystemLookup} from './components/base-form/SystemLookup'
 import {formActionVisible} from './components/base-form/formBehavior'
@@ -95,8 +96,31 @@ function WarehouseContent(p:{restoreReady:boolean;bulkDeleteRows:(rows:Report[])
 
 function WarehouseDetails({language,warehouse,kind,canEdit,onClose}:{language:Language;warehouse:WarehouseRecord;kind:'zones'|'history';canEdit:boolean;onClose:()=>void}){
  const [periods,setPeriods]=useState<Period[]>([]),[error,setError]=useState('');const fa=language==='fa'
- useEffect(()=>{if(kind==='history')void apiRequest<Period[]>(endpoint+'/'+warehouse.id+'/custodians').then(setPeriods).catch(e=>setError(e.message))},[kind,warehouse.id])
+ useEffect(()=>{
+  if(kind!=='history')return
+  const controller=new AbortController()
+  setPeriods([]);setError('')
+  void apiRequest<Period[]>(endpoint+'/'+warehouse.id+'/custodians',{signal:controller.signal})
+   .then(rows=>{if(!controller.signal.aborted)setPeriods(rows)})
+   .catch(e=>{if(!controller.signal.aborted)setError(e.message)})
+  return ()=>controller.abort()
+ },[kind,warehouse.id])
+ const formatDate=(value:string)=>new Date(value).toLocaleString(fa?'fa-IR':language)
+ const columns:GridColumn<Period>[]=[
+  {id:'custodian',label:fa?'انباردار':'Custodian',width:145,type:'text',value:row=>row.displayName},
+  {id:'started',label:fa?'شروع':'Start',width:145,type:'date',value:row=>new Date(row.startedAtUtc)},
+  {id:'ended',label:fa?'پایان':'End',width:145,type:'date',value:row=>row.endedAtUtc?new Date(row.endedAtUtc):null},
+  {id:'reason',label:fa?'توضیح':'Reason',width:165,type:'text',value:row=>row.reason},
+ ]
+ const title=fa?'سوابق انباردار':'Custodian history'
  if(kind==='zones')return <WarehouseZones language={language} warehouse={warehouse} canEdit={canEdit} onClose={onClose}/>
- return <FormDocumentDialog language={language} title={(fa?'سوابق انباردار':'Custodian history')+' — '+warehouse.nameFa} onClose={onClose} panelClassName="warehouse-details">
- {error&&<p role="alert">{error}</p>}<table><thead><tr><th>انباردار</th><th>شروع</th><th>پایان</th><th>توضیح</th></tr></thead><tbody>{periods.map(p=><tr key={p.id}><td>{p.displayName}</td><td>{new Date(p.startedAtUtc).toLocaleString(fa?'fa-IR':'en')}</td><td>{p.endedAtUtc?new Date(p.endedAtUtc).toLocaleString(fa?'fa-IR':'en'):'جاری'}</td><td>{p.reason??'—'}</td></tr>)}</tbody></table></FormDocumentDialog>
+ return <FormDocumentDialog language={language} title={title+' — '+warehouse.nameFa} onClose={onClose} panelClassName="warehouse-details">
+  {error&&<p role="alert">{error}</p>}
+  <div className="warehouse-history-grid">
+   <BaseFormGridBoundary gridId="warehouse-custodian-history" title={title} language={language} rows={periods} columns={columns}
+    columnPreferencesStorageKey={'warehouse-custodian-history:'+currentUserKey()}
+    operational={{allowColumnReordering:true,clearColumnFilters:true,intrinsicToolbarHeight:true}}
+    renderCell={(row,column)=>column==='started'?formatDate(row.startedAtUtc):column==='ended'?(row.endedAtUtc?formatDate(row.endedAtUtc):(fa?'جاری':'Current')):column==='custodian'?row.displayName:row.reason??'—'}/>
+  </div>
+ </FormDocumentDialog>
 }

@@ -1,11 +1,11 @@
-import { orderedEntryControls } from '../../formInteraction'
+import { advanceEntryFocus, entryNavigationScope, nextOrderedEntryControl } from '../../formInteraction'
 import './componentSettings.css'
 import {useComponentListContext} from './ComponentListContext'
 import {resolveListSettings,componentAccessAllowed,choiceMatches,normalizeChoiceSearch,type ListSettingsPatch} from './componentListSettings'
 import {createPortal} from 'react-dom'
 import {useComponentBehavior} from './useComponentBehavior'
 import type {ListCapabilities} from './componentBehavior'
-import { useEffect, useRef, useState, useId } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useId } from 'react'
 import { functionKeyFromEvent } from './functionKeys'
 import { resolveFormValueEntries, type PairEntryAdapter, type FormValueEntry } from './formValueListEntries'
 import { componentPopupLeft, estimateComponentPopupWidth } from './componentPopupLayout'
@@ -64,7 +64,7 @@ function updateFormattedPhoneInput(
   })
 }
 
-export function NumberControl({ field, label, primary, numbers, disabled, fa, onChange, suggestedCode = '', multiline = false, className = '', listPrimary, required = false, minListWidth = 0, getItemKey, addLabel, listLabel, protectedMode = false, designerMode = false, keyboardPrimarySelection = false, onSelectValue, canRemove, canEdit, canAdd: suppliedCanAdd=true,componentDefinitionId,behaviorPreview,listSettings,actorRole,formatValue,formatSelectedValue,getSearchValues,onSearchChange,onPopupChange,onCreateRequested,searchFooter,searchPending=false,emptyChoiceLabel,suggestNextEntry,normalizeEntry,browseOnly=false,pairEntry }: {pairEntry?:PairEntryAdapter;browseOnly?:boolean; suggestNextEntry?:(values:readonly string[])=>string;normalizeEntry?:(value:string)=>string; emptyChoiceLabel?:string;listSettings?:ListSettingsPatch;actorRole?:'admin'|'user';formatValue?:(value:string)=>string;formatSelectedValue?:(value:string)=>string;getSearchValues?:(value:string,fields:readonly string[])=>string[];onSearchChange?:(query:string)=>void;onPopupChange?:(open:boolean)=>void;onCreateRequested?:()=>void;searchFooter?:React.ReactNode;searchPending?:boolean;componentDefinitionId?:string;behaviorPreview?:ListCapabilities;canAdd?:boolean;field: string, label: string, primary: string, numbers: string[], disabled: boolean, fa: boolean, suggestedCode?: string, multiline?: boolean, className?: string, listPrimary?: string, required?: boolean, minListWidth?: number, addLabel?: string, listLabel?: string, getItemKey?: (original: string) => string, protectedMode?: boolean, designerMode?: boolean, keyboardPrimarySelection?: boolean, onSelectValue?: (value: string) => void, canRemove?: (original: string) => boolean, canEdit?: (original: string) => boolean, onChange: (primary: string, numbers: string[], origins: ReadonlyMap<string, string>) => boolean | void | Promise<boolean|void> }) {
+export function NumberControl({ field, label, primary, numbers, disabled, fa, onChange, suggestedCode = '', multiline = false, className = '', listPrimary, required = false, minListWidth = 0, getItemKey, addLabel, listLabel, protectedMode = false, designerMode = false, keyboardPrimarySelection = false, onSelectValue, canRemove, canEdit, canAdd: suppliedCanAdd=true,componentDefinitionId,behaviorPreview,listSettings,actorRole,formatValue,formatSelectedValue,selectedValueOverlay,getSearchValues,onSearchChange,onPopupChange,onCreateRequested,searchFooter,searchPending=false,emptyChoiceLabel,suggestNextEntry,normalizeEntry,browseOnly=false,readOnlySummary=false,entryInputMode,removeButtonClassName,fitResults=false,pairEntry,isOptionDisabled,entryFocus,codeEntry }: {entryFocus?:boolean;codeEntry?:{draft:string|null;error:string;change:(text:string)=>void;commit:(code:string)=>void;reset:()=>void};isOptionDisabled?:(value:string)=>boolean;pairEntry?:PairEntryAdapter;entryInputMode?: "numeric" | "decimal";removeButtonClassName?:string;fitResults?:boolean;browseOnly?:boolean;readOnlySummary?:boolean; suggestNextEntry?:(values:readonly string[])=>string;normalizeEntry?:(value:string)=>string; emptyChoiceLabel?:string;listSettings?:ListSettingsPatch;actorRole?:'admin'|'user';formatValue?:(value:string)=>string;formatSelectedValue?:(value:string)=>string;selectedValueOverlay?:React.ReactNode;getSearchValues?:(value:string,fields:readonly string[])=>string[];onSearchChange?:(query:string)=>void;onPopupChange?:(open:boolean)=>void;onCreateRequested?:()=>void;searchFooter?:React.ReactNode;searchPending?:boolean;componentDefinitionId?:string;behaviorPreview?:ListCapabilities;canAdd?:boolean;field: string, label: string, primary: string, numbers: string[], disabled: boolean, fa: boolean, suggestedCode?: string, multiline?: boolean, className?: string, listPrimary?: string, required?: boolean, minListWidth?: number, addLabel?: string, listLabel?: string, getItemKey?: (original: string) => string, protectedMode?: boolean, designerMode?: boolean, keyboardPrimarySelection?: boolean, onSelectValue?: (value: string) => void, canRemove?: (original: string) => boolean, canEdit?: (original: string) => boolean, onChange: (primary: string, numbers: string[], origins: ReadonlyMap<string, string>) => boolean | void | Promise<boolean|void> }) {
   const context=useComponentListContext()
   const behavior=useComponentBehavior(componentDefinitionId??'base-form.value-list',behaviorPreview,context.behaviorOverrides)
   const settings=resolveListSettings({searchEnabled:behavior.searchChoices},behavior.listSettings,context.settings,listSettings)
@@ -106,12 +106,13 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
   const [pendingPrimary, setPendingPrimary] = useState(primary)
   const [activeNumber, setActiveNumber] = useState(primary)
   const lookupListId = useId()
-  const searchResultKey = visibleNumbers.join('\u0000')
+  const selectableNumbers = visibleNumbers.filter(value => !isOptionDisabled?.(value))
+  const searchResultKey = selectableNumbers.join('\u0000')
   useEffect(() => {
-    if (open && onSearchChange && !managing) setActiveNumber(current => !choiceSearch.trim() && settings.allowEmpty ? '' : visibleNumbers.includes(current) ? current : visibleNumbers[0] ?? '')
+    if (open && onSearchChange && !managing) setActiveNumber(current => !choiceSearch.trim() && settings.allowEmpty ? '' : selectableNumbers.includes(current) ? current : selectableNumbers[0] ?? '')
   }, [open, onSearchChange, managing, searchResultKey])
   useEffect(() => {
-    if (open && onSearchChange && !managing) setActiveNumber(!choiceSearch.trim() && settings.allowEmpty ? '' : visibleNumbers[0] ?? '')
+    if (open && onSearchChange && !managing) setActiveNumber(!choiceSearch.trim() && settings.allowEmpty ? '' : selectableNumbers[0] ?? '')
   }, [choiceSearch])
   const input = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
   const wrapper = useRef<HTMLDivElement>(null)
@@ -136,14 +137,19 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
   }
   function focusNextControl() {
     requestAnimationFrame(() => {
-      const form = wrapper.current?.closest('.person-form-grid,form,[data-form-fields]')
+      const form = wrapper.current && (entryNavigationScope(wrapper.current) ?? wrapper.current.closest<HTMLElement>('form,[data-form-fields]'))
       const current = wrapper.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>('.person-number-control [data-field]')
       if (!form || !current) return
-      // All value lists follow the same saved Enter sequence as ordinary inputs.
-      const controls = orderedEntryControls(form as HTMLElement, true).map(item=>item.value)
-      const index = controls.indexOf(current)
-      const next = controls.slice(index + 1).find(control=>!control.closest('[data-enter-enabled="false"]')) ?? (keyboardPrimarySelection ? current : undefined)
-      if (next === current) skipEmptyFocus.current = true
+      const next = nextOrderedEntryControl(form, current)
+      if (!next && form.querySelector('[data-invoice-inline-entry]')) {
+        advanceEntryFocus(form, current)
+        return
+      }
+      if (!next && keyboardPrimarySelection) {
+        skipEmptyFocus.current = true
+        current.focus({ preventScroll: true })
+        return
+      }
       next?.focus({ preventScroll: true })
     })
   }
@@ -165,10 +171,10 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     const buttonGap = 6
     const horizontalPadding = 40
     const actionLabels = [fa ? 'ثبت (F3)' : 'Save (F3)', fa ? 'انصراف (Esc)' : 'Cancel (Esc)', fa ? 'افزودن (Insert)' : 'Add (Insert)']
-    const width = estimateComponentPopupWidth({
+    const width = readOnlySummary ? Math.min(rect.width, Math.max(0, viewportWidth - 24)) : estimateComponentPopupWidth({
       fieldWidth: rect.width,
       minListWidth,
-      configuredWidth:pairEntry?Math.max(240,popupSize.current?.fieldWidth?popupSize.current.width*rect.width/popupSize.current.fieldWidth:rect.width*1.2):(popupSize.current?.width??configuredWidth),
+      configuredWidth:pairEntry?.columnLabels?Math.min(minListWidth+64,Math.max(minListWidth,popupSize.current?.width??0)):pairEntry?Math.max(240,popupSize.current?.fieldWidth?popupSize.current.width*rect.width/popupSize.current.fieldWidth:rect.width*1.2):(popupSize.current?.width??configuredWidth),
       viewportWidth,
       measureText,
       content: onSearchChange ? actionLabels : [...visibleNumbers.map(displayValue), ...entryRows.flatMap(row => [row.code, row.text]), text, choiceSearch, ...actionLabels],
@@ -178,9 +184,10 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     const left = componentPopupLeft({ language: fa ? 'fa' : 'en', fieldLeft: rect.left, fieldRight: rect.right, width, viewportWidth })
     const below = Math.max(0, viewportHeight - rect.bottom - 12)
     const above = Math.max(0, rect.top - 12)
-    const placeAbove = below < 112 && above > below
+    const tableMinHeight=pairEntry?.columnLabels || fitResults ? 240 : 112
+    const placeAbove = below < tableMinHeight && above > below
     const available = placeAbove ? above : below
-    const cap = popupSize.current?.height??(onCreateRequested ? 360 : 180)
+    const cap = readOnlySummary ? 180 : pairEntry?.columnLabels?292:popupSize.current?.height??(onCreateRequested ? 360 : 180)
     const constrainedToViewportEdge = available < 64
     const maxHeight = constrainedToViewportEdge ? Math.max(64, viewportHeight - 16) : Math.max(64, Math.min(cap, available))
     return {
@@ -189,7 +196,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
       left,
       right: 'auto',
       width,
-      ...(popupSize.current||onSearchChange?{height:Math.min(popupSize.current?.height??360,maxHeight)}:{}),
+      height: !readOnlySummary&&!pairEntry?.columnLabels&&(popupSize.current||onSearchChange&&!fitResults) ? Math.min(popupSize.current?.height??360,maxHeight) : undefined,
       maxHeight
     } as React.CSSProperties
   }
@@ -198,7 +205,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     if (designerMode) return
     if(startAdding&&onCreateRequested){if(canAdd&&!disabled){setOpen(false);onCreateRequested()}return}
     if (canAdd && !onCreateRequested && protectedMode && !numbers.length && !disabled) startAdding = true
-    if(!open){try{const size=JSON.parse(localStorage.getItem(popupSizeKey())??'null');popupSize.current=size&&Number.isFinite(size.width)&&Number.isFinite(size.height)&&size.width>=160&&size.height>=100?size:null}catch{popupSize.current=null}}
+    if(!open&&!readOnlySummary){try{const size=JSON.parse(localStorage.getItem(popupSizeKey())??'null');popupSize.current=size&&Number.isFinite(size.width)&&Number.isFinite(size.height)&&size.width>=160&&size.height>=100?size:null}catch{popupSize.current=null}}
     setListPosition(calculateListPosition())
     if (!open) {
       setPopupError('');setChoiceSearch('');onSearchChange?.('');setRemoveCandidate(null)
@@ -213,7 +220,8 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     if(!open&&referenceEntries?.length){
       const rows=referenceEntries.map(row=>({...row,id:++nextEntryId.current}))
       setPendingNumbers([]);setEntryRows(rows)
-      const chosen=rows.find(row=>row.code.trim()&&pairEntry!.serialize(row.text,row.code)===(listPrimary??primary))
+      const savedPrimary=listPrimary??primary
+      const chosen=pairEntry?.columnLabels?rows.find(row=>row.text===pairEntry.parse(savedPrimary).text):rows.find(row=>(row.code.trim()?pairEntry!.serialize(row.text,row.code):row.existingValue)===savedPrimary)
       setDefaultEntryId(chosen?.id??null)
       startAdding=true
     }
@@ -237,10 +245,11 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     const observer=new ResizeObserver(reposition),display=wrapper.current?.querySelector('.person-number-control')
     if(display)observer.observe(display)
     return () => {observer.disconnect(); window.removeEventListener('resize', reposition); window.removeEventListener('scroll', reposition, true) }
-  }, [open, entryRows, text, choiceSearch, pendingNumbers, numbers, fa, minListWidth, onCreateRequested, visibleNumbers.map(displayValue).join('\u0000')])
+  }, [open, entryRows, text, choiceSearch, pendingNumbers, numbers, fa, minListWidth, onCreateRequested, readOnlySummary, visibleNumbers.map(displayValue).join('\u0000')])
   useEffect(() => {
     if (open && adding && !disabled) {
-      const first=pairEntry?entryRows.find(row=>!row.code.trim())??entryRows[0]:entryRows.at(-1)
+      const last=entryRows.at(-1)
+      const first=pairEntry?.columnLabels?(last&&!last.fixedName?last:entryRows[0]):pairEntry?entryRows.find(row=>!row.code.trim())??entryRows[0]:last
       const entry = (first?.fixedName?entryCodes:entryInputs).current.get(first?.id ?? -1)
       entry?.focus({ preventScroll: true }); if(suggestNextEntry&&entry?.value)entry.select()
       if (keyboardPrimarySelection) {
@@ -250,12 +259,13 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     }
   }, [open, adding, disabled, entryRows.length, keyboardPrimarySelection])
   useEffect(() => {
+    if (open && readOnlySummary) { popupRef.current?.focus({preventScroll:true}); return }
     if (open && protectedMode && !managing && !adding && !onSearchChange) {
       const rows = Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>('.person-number-row:not(.new-number-row)>.person-primary') ?? [])
       const activeIndex = visibleNumbers.indexOf(activeNumber)
       ;(rows[activeIndex] ?? rows.find(row => row.classList.contains('selected')) ?? rows[0])?.focus()
     }
-  }, [open, protectedMode, managing, adding, activeNumber, pendingNumbers])
+  }, [open, readOnlySummary, protectedMode, managing, adding, activeNumber, pendingNumbers])
   useEffect(()=>{if(open&&onSearchChange)requestAnimationFrame(()=>popupRef.current?.querySelector<HTMLInputElement>('.component-choice-search')?.focus({preventScroll:true}))},[open,onSearchChange])
   function add(code: string) {
     if (disabled||!canAdd||savingRef.current) return
@@ -267,12 +277,25 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     if (canSetDefault && !pendingNumbers.length && !entryRows.length) setDefaultEntryId(id)
     setAdding(true)
   }
+  function advancePairColumns(event: React.KeyboardEvent<HTMLDivElement>, row: FormValueEntry) {
+    if(event.key!=='Enter'||event.nativeEvent.isComposing||!(event.target instanceof HTMLInputElement)||!event.target.hasAttribute('data-pair-weight'))return
+    event.preventDefault()
+    event.stopPropagation()
+    const weights=Array.from(event.currentTarget.querySelectorAll<HTMLInputElement>('[data-pair-enter]'))
+    const current=weights.indexOf(event.target)
+    const next=(current>=0?weights[current+1]:undefined)??event.currentTarget.nextElementSibling?.querySelector<HTMLInputElement>('[data-pair-enter]')
+    if(next)next.focus()
+    else if(row.text.trim()&&(!row.fixedName||pairEntry?.appendAfterFixedRows))add('')
+  }
   useEffect(()=>{if(open)cancel(false)},[role])
   function changeEntry(id: number, key: 'code' | 'text', value: string) {
     entryInputs.current.get(id)?.setCustomValidity('')
     entryCodes.current.get(id)?.setCustomValidity('')
-    setPopupError('')
-    setEntryRows(current => current.map(row => row.id === id ? { ...row, [key]: value } : row))
+    setPopupError(key==='code'?pairEntry?.codeError?.(value)??'':'')
+    setEntryRows(current => current.map(row => row.id === id ? {
+      ...row, ...(key==='text'&&!row.text.trim()&&value.trim()&&!row.code.trim()&&pairEntry?.defaultCode?{code:pairEntry.defaultCode}:{}), [key]: value,
+      ...(key==='code'?{codeEdited:true}:{})
+    } : row))
   }
   const removalAllowed = (value: string) => allowed('remove') && canRemove?.(valueOrigins.current.get(value) ?? value) !== false
   const editingAllowed = (value: string) => allowed('edit') && canEdit?.(valueOrigins.current.get(value) ?? value) !== false
@@ -287,7 +310,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     setPendingNumbers(current => current.map(item => item === value ? edited : item))
     if (pendingPrimary === value) setPendingPrimary(edited)
   }
-  const editedValue=()=>pairEntry?pairEntry.serialize(text,pairEditCode):text.trim()
+  const editedValue=()=>pairEntry?pairEntry.serialize(text,pairEditCode,true):text.trim()
   function applyEdit() {
     if (editingNumber === null || !text.trim() || !editingAllowed(editingNumber)) return
     let edited:string;try{edited=editedValue()}catch(error){setPopupError((error as Error).message);return}
@@ -334,7 +357,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     }
     finalNumbers = resolved.items
     finalPrimary = canSetDefault||pairEntry?resolved.defaultValue:((listPrimary??primary)||resolved.defaultValue)
-    if(pairEntry)for(const row of entryRows.filter(row=>row.fixedName&&row.code.trim())){const original=numbers.find(value=>pairEntry.parse(value).text===row.text);if(original)valueOrigins.current.set(pairEntry.serialize(row.text,row.code),original)}
+    if(pairEntry)for(const row of entryRows.filter(row=>row.fixedName&&row.code.trim())){const original=numbers.find(value=>pairEntry.parse(value).text===row.text);if(original)valueOrigins.current.set(pairEntry.serialize(row.text,row.code,row.codeEdited),original)}
     if (required && !finalPrimary.trim()) {
       if (!entryRows.length) add(suggestedCode)
       else reject(entryInputs.current.get(entryRows[0].id) ?? null)
@@ -375,7 +398,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     document.addEventListener('click', dismissOutside)
     return () => document.removeEventListener('click', dismissOutside)
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!protectedMode || designerMode) return
     const browseKey = (event: KeyboardEvent) => {
       if (!(event.target instanceof Element) || !ownsTarget(event.target) || event.ctrlKey || event.altKey || event.metaKey) return
@@ -386,6 +409,13 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
         return
       }
       const display = event.target.closest('.person-number-control')
+      if (readOnlySummary) {
+        if (display && !open && !disabled && ['Enter','ArrowUp','ArrowDown'].includes(event.key)) {
+          event.preventDefault(); event.stopImmediatePropagation()
+          showList()
+        }
+        return
+      }
       const rowButton = event.target.closest('.person-number-row:not(.new-number-row)')?.querySelector<HTMLButtonElement>('.person-primary')
       const rowNavigation = Boolean(rowButton) && event.target.matches('.person-primary,textarea[readonly],.number-row-value')
       const plus = event.key === '+' || event.key === 'Add' || event.code === 'NumpadAdd'
@@ -400,7 +430,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
       if (open && onSearchChange && !managing && keyboardPrimarySelection && event.target.matches('.component-choice-search') && ['ArrowUp','ArrowDown','Enter'].includes(event.key)) {
         event.preventDefault(); event.stopImmediatePropagation()
         if (event.isComposing || disabled) return
-        const choices = settings.allowEmpty ? ['', ...visibleNumbers] : visibleNumbers
+        const choices = settings.allowEmpty && !choiceSearch.trim() ? ['', ...selectableNumbers] : selectableNumbers
         if (!choices.length) return
         const index = choices.indexOf(activeNumber)
         if (event.key === 'Enter') {
@@ -419,14 +449,15 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
         if (!disabled && numbers.length) {
           const index = numbers.indexOf(primary)
           const nextIndex = index < 0 ? (event.key === 'ArrowDown' ? 0 : numbers.length - 1) : (index + (event.key === 'ArrowDown' ? 1 : -1) + numbers.length) % numbers.length
-          onSelectValue?.(numbers[nextIndex])
+          if (!isOptionDisabled?.(numbers[nextIndex])) onSelectValue?.(numbers[nextIndex])
         }
         return
       }
       if (display && event.key === 'Enter' && event.target.matches('[data-field]')) {
         event.preventDefault(); event.stopImmediatePropagation()
+        if (!open && !disabled && codeEntry?.draft?.trim()) { if (!event.isComposing && !event.repeat) codeEntry.commit(codeEntry.draft.trim()); return }
         if(!open&&!disabled&&(numbers.length>1||onSearchChange)){showList(undefined,false);return}
-        if(!open&&!disabled&&numbers.length===1&&!primary.trim()){onSelectValue?.(numbers[0]);focusNextControl();return}
+        if(!open&&!disabled&&numbers.length===1&&!primary.trim()&&!isOptionDisabled?.(numbers[0])){onSelectValue?.(numbers[0]);focusNextControl();return}
         if (primary.trim()) {
           if (open) cancel()
           else focusNextControl()
@@ -454,7 +485,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
         event.preventDefault(); event.stopImmediatePropagation()
         const index = Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>('.person-number-row:not(.new-number-row)>.person-primary') ?? []).indexOf(rowButton as HTMLButtonElement)
         const selectedNumber = visibleNumbers[index]
-        if (selectedNumber !== undefined) {
+        if (selectedNumber !== undefined && !isOptionDisabled?.(selectedNumber)) {
           setActiveNumber(selectedNumber)
           if (managing && canSetDefault) { setPendingPrimary(selectedNumber); setDefaultEntryId(null) }
           else {
@@ -501,7 +532,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
       // Run before the shared document capture handler that owns the main F3 save.
       event.preventDefault(); event.stopImmediatePropagation()
       handledF3Keydown.current = true
-      if (!event.repeat) confirm()
+      if (!event.repeat && !readOnlySummary) confirm()
     }
     window.addEventListener('keydown', cancelKey, true)
     window.addEventListener('keydown', confirmKey, true)
@@ -512,11 +543,15 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     if (!open) return
     const controls = () => [...(popupRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled),textarea:not(:disabled),button:not(:disabled),select:not(:disabled)') ?? [])].filter(el=>el.tabIndex>=0&&el.getClientRects().length)
     const refocus = () => {
-      const target=controls().find(el=>el.matches('input,textarea,select'))??controls()[0]
+      const items = controls()
+      const target = items.find(el=>el.matches('input,textarea,select')) ?? items[0] ?? (readOnlySummary ? popupRef.current : null)
       target?.focus({preventScroll:true})
     }
     const pointer = (event: Event) => {
-      if (!recoveryActive()&&event.target instanceof Node && !popupRef.current?.contains(event.target)) {event.preventDefault();event.stopImmediatePropagation()}
+      if (!recoveryActive()&&event.target instanceof Node && !popupRef.current?.contains(event.target)) {
+        event.preventDefault();event.stopImmediatePropagation()
+        if (readOnlySummary && event.type === 'click') cancel()
+      }
     }
     const focus = (event: FocusEvent) => {if(!recoveryActive()&&event.target instanceof Node&&!popupRef.current?.contains(event.target))queueMicrotask(()=>{if(!recoveryActive()&&popupRef.current&&!popupRef.current.contains(document.activeElement))refocus()})}
     const key = (event: KeyboardEvent) => {
@@ -526,6 +561,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
         if(event.key==='Escape'&&!event.repeat)cancel();else refocus()
       } else if(event.key==='Tab') {
         const items=controls(),index=items.indexOf(document.activeElement as HTMLElement)
+        if(readOnlySummary&&!items.length){event.preventDefault();event.stopImmediatePropagation();return}
         if(index<0||event.shiftKey&&index===0||!event.shiftKey&&index===items.length-1){event.preventDefault();event.stopImmediatePropagation();items[event.shiftKey?items.length-1:0]?.focus()}
       }
     }
@@ -550,25 +586,32 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     handle.onpointerup=()=>finish(false);handle.onpointercancel=()=>finish(true)
   }
   const popupBackground=/^#[0-9a-f]{6}$/i.test(popupTokens['--component-popup-bg']??'')?popupTokens['--component-popup-bg']:'#ffffff'
-  const popup=open ? <div ref={popupRef} data-component-popup aria-busy={searchPending||undefined} data-component-role={role} data-typing-owner={lookupListId} data-manual-width={Number.parseFloat(popupTokens['--component-popup-width']) > 0 || undefined} data-component-definition={componentDefinitionId??'base-form.value-list'} role="dialog" aria-modal="true" aria-label={label} className={`person-number-list ${pairEntry?'paired-entry-list':''} ${multiline ? 'address-list' : 'phone-list'} ${adding ? 'adding' : ''}`} style={{...listPosition,paddingBottom:14,position:'fixed',zIndex:2147483000,backgroundColor:popupBackground,backgroundImage:'none',opacity:1,backdropFilter:'none',isolation:'isolate',...popupTokens} as React.CSSProperties} dir={multiline ? 'rtl' : 'ltr'}>
-      {settings.searchEnabled&&<input role={onSearchChange?"combobox":undefined} aria-expanded={onSearchChange?open:undefined} aria-controls={onSearchChange?lookupListId:undefined} aria-activedescendant={onSearchChange&&visibleNumbers.includes(activeNumber)?`${lookupListId}-${visibleNumbers.indexOf(activeNumber)}`:undefined} className="component-choice-search" aria-label={fa?'جست‌وجو در '+label:'Search '+label} value={choiceSearch} onChange={event=>{setChoiceSearch(event.target.value);onSearchChange?.(event.target.value)}}/>}
+  const selectedText = formatSelectedValue?.(primary) ?? displayValue(primary)
+  const popup=open ? <div ref={popupRef} data-component-popup data-fit-results={fitResults||undefined} aria-busy={searchPending||undefined} data-component-role={role} data-typing-owner={lookupListId} data-manual-width={Number.parseFloat(popupTokens['--component-popup-width']) > 0 || undefined} data-component-definition={componentDefinitionId??'base-form.value-list'} role="dialog" aria-modal="true" tabIndex={readOnlySummary?0:undefined} aria-label={label} className={`person-number-list ${pairEntry?.columnLabels?'paired-entry-list columnar-entry-list':pairEntry?'paired-entry-list':''} ${multiline ? 'address-list' : 'phone-list'} ${adding ? 'adding' : ''}`} style={{...listPosition,paddingBottom:14,position:'fixed',zIndex:2147483000,backgroundColor:popupBackground,backgroundImage:'none',opacity:1,backdropFilter:'none',isolation:'isolate',...popupTokens} as React.CSSProperties} dir={multiline ? 'rtl' : 'ltr'}>
+      {readOnlySummary ? (
+       numbers.length ? <ul className="number-list-items number-read-only-summary">{numbers.map(number=><li key={getItemKey?.(number)??number}><bdi>{displayValue(number)}</bdi></li>)}</ul>
+        : <p className="number-read-only-summary">{fa?'هیچ مقداری ثبت نشده است.':'No saved values.'}</p>
+      ) : <>
+      {settings.searchEnabled&&<input type="search" role={onSearchChange?"combobox":undefined} aria-expanded={onSearchChange?open:undefined} aria-controls={onSearchChange?lookupListId:undefined} aria-activedescendant={onSearchChange&&visibleNumbers.includes(activeNumber)?`${lookupListId}-${visibleNumbers.indexOf(activeNumber)}`:undefined} className="component-choice-search" aria-label={fa?'جست‌وجو در '+label:'Search '+label} value={choiceSearch} onChange={event=>{setChoiceSearch(event.target.value);onSearchChange?.(event.target.value)}}/>}
       {pairEntry?.firstSuggestions&&<datalist id={lookupListId+'-pair-types'}>{pairEntry.firstSuggestions.map(name=><option key={name} value={name}/>)}</datalist>}
       {settings.allowEmpty&&!managing&&<button type="button" className={`component-clear-choice${activeNumber===''?' is-active-row':''}`} aria-pressed={activeNumber===''} style={{display:'block',flex:'0 0 32px',width:'100%',minHeight:32,margin:'4px 0',background:activeNumber===''?'#edf4f2':'#fff',border:'1px solid #d7e3e1',borderRadius:4}} aria-label={fa?'بدون انتخاب':'No selection'} disabled={disabled} onClick={()=>{onSelectValue?.('');cancel()}}>{emptyChoiceLabel??(fa?'بدون انتخاب':'No selection')}</button>}
-      <div className="number-list-items" id={onSearchChange?lookupListId:undefined} role={onSearchChange?"listbox":undefined}>
-      {visibleNumbers.map((number,index) => <div id={onSearchChange?`${lookupListId}-${index}`:undefined} role={onSearchChange?"option":undefined} aria-selected={onSearchChange?activeNumber===number:undefined} className={`person-number-row${keyboardPrimarySelection && activeNumber === number ? ' is-active-row' : ''}`} key={getItemKey?.(valueOrigins.current.get(number) ?? number) ?? number} onFocusCapture={() => { if (keyboardPrimarySelection) setActiveNumber(number) }} onClick={() => { if (keyboardPrimarySelection && !managing && !disabled && !searchPending) { onSelectValue?.(number); cancel() } }}><button type="button" className={`person-primary ${defaultEntryId === null && pendingPrimary === number ? 'selected' : ''}`} aria-disabled={protectedMode && !editable || undefined} onClick={event => {event.stopPropagation(); if (!browseOnly&&canSetDefault&&!disabled) { setManaging(true);setPendingPrimary(number); setDefaultEntryId(null); setActiveNumber(number) } }} aria-label={fa ? 'انتخاب مورد اصلی' : 'Set primary'}>{defaultEntryId === null && pendingPrimary === number ? '✓' : '○'}</button>{pairEntry&&editingNumber===number?<span className="number-pair-inputs"><input ref={el=>{input.current=el}} aria-label={pairEntry.firstLabel} value={text} list={lookupListId+'-pair-types'} onChange={e=>{setText(e.target.value);setPopupError('')}}/><input aria-label={pairEntry.secondLabel} inputMode="decimal" value={pairEditCode} onChange={e=>{setPairEditCode(e.target.value);setPopupError('')}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();applyEdit()}}}/></span>:multiline ? <textarea ref={el => { if (editingNumber === number) input.current = el }} disabled={disabled} readOnly={!editingAllowed(number)||protectedMode && editingNumber !== number} rows={2} value={editingNumber === number ? text : displayValue(number)} onChange={e => editingNumber === number ? setText(e.target.value) : edit(number, e.target.value)} /> : editingNumber === number ? <input ref={el => { input.current = el }} className="number-edit-input" dir="ltr" value={formatEditableNumber(text)} onChange={event => updateFormattedPhoneInput(event, formatEditableNumber, value => { const compact = value.replace(/[^\d+]/g, ''); return compact.startsWith('+') ? `+${compact.slice(1).replace(/\+/g, '')}` : compact.replace(/\+/g, '') }, setText)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyEdit() } }} /> : <span className="number-row-value" dir="ltr">{formatValue?displayValue(number):formatInternationalNumber(number)}</span>}{!disabled&&!browseOnly&&!onCreateRequested && <>{editingAllowed(number) && <button type="button" className="number-row-edit" onClick={event => { event.stopPropagation(); setManaging(true); setEditingNumber(number); setAdding(false); setActiveNumber(number); setText(pairEntry?pairEntry.parse(number).text:formatValue?displayValue(number):number);setPairEditCode(pairEntry?.parse(number).code??''); requestAnimationFrame(() => input.current?.focus()) }} aria-label={fa ? 'ویرایش' : 'Edit'}>✎</button>}{removalAllowed(number) && <button type="button" disabled={!removalAllowed(number)} title={!removalAllowed(number) ? (fa ? 'این عنوان استفاده شده و قابل حذف نیست.' : 'This title is in use and cannot be removed.') : undefined} data-remove-candidate={removeCandidate===number||undefined} onClick={event => { event.stopPropagation(); remove(number) }} aria-label={fa ? 'حذف' : 'Remove'}>{removeCandidate===number?(fa?'تأیید حذف':'Confirm'):'×'}</button>}</>}</div>)}
-      {editable && (canAdd||pairEntry) && entryRows.map(row => <div key={row.id} className="person-number-row new-number-row" dir={multiline ? 'rtl' : 'ltr'}>{canSetDefault && <button type="button" className={`person-primary ${defaultEntryId === row.id ? 'selected' : ''}`} disabled={!canSetDefault} aria-pressed={defaultEntryId === row.id} aria-label={fa ? 'انتخاب پیش‌فرض' : 'Set default'} onClick={() => setDefaultEntryId(row.id)}>{defaultEntryId === row.id ? '✓' : '○'}</button>}{!multiline && !pairEntry && <input ref={el => { if (el) entryCodes.current.set(row.id, el); else entryCodes.current.delete(row.id) }} className="dial-code-input" dir="ltr" aria-label={fa ? 'کد کشور' : 'Country code'} value={row.code} onChange={e => changeEntry(row.id, 'code', e.target.value)} placeholder={suggestedCode || '+98'} />}{pairEntry?<span className="number-pair-inputs"><input ref={el=>{if(el)entryInputs.current.set(row.id,el);else entryInputs.current.delete(row.id)}} readOnly={row.fixedName} aria-label={pairEntry.firstLabel} placeholder={pairEntry.firstLabel} list={lookupListId+'-pair-types'} value={row.text} onChange={e=>{changeEntry(row.id,'text',e.target.value);setPopupError('')}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();entryCodes.current.get(row.id)?.focus()}}}/><input ref={el=>{if(el)entryCodes.current.set(row.id,el);else entryCodes.current.delete(row.id)}} aria-label={pairEntry.secondLabel} placeholder={pairEntry.secondLabel} inputMode="decimal" value={row.code} onChange={e=>{changeEntry(row.id,'code',e.target.value);setPopupError('')}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();const next=entryRows[entryRows.findIndex(item=>item.id===row.id)+1];if(row.fixedName&&next)entryCodes.current.get(next.id)?.focus();else if(!row.fixedName)add('')}}}/></span>:multiline ? <textarea ref={el => { if (el) entryInputs.current.set(row.id, el); else entryInputs.current.delete(row.id) }} value={row.text} maxLength={behavior.maxEntryLength} placeholder={fa?label+' جدید':'New '+label} onChange={e => changeEntry(row.id, 'text', e.target.value)} aria-label={label} onKeyDown={e => { if (e.key === 'Enter'||Boolean(suggestNextEntry&&(e.key==='+'||e.code==='NumpadAdd'))) { e.preventDefault(); e.stopPropagation(); add(row.code) } }} /> : <input ref={el => { if (el) entryInputs.current.set(row.id, el); else entryInputs.current.delete(row.id) }} className="number-edit-input" dir="ltr" type="tel" value={formatPhoneDigits(row.text, row.code)} onChange={event => updateFormattedPhoneInput(event, value => formatPhoneDigits(value, row.code), value => value.replace(/\D/g, ''), value => changeEntry(row.id, 'text', value))} aria-label={label} placeholder={fa ? 'شماره جدید' : 'New number'} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add(row.code) } }} />}{canAdd&&!row.fixedName&&<button type="button" className="number-row-add" aria-label={fa ? 'افزودن مورد' : 'Add entry'} onClick={() => add(row.code)}>+</button>}{!row.fixedName&&allowed('remove') && <button type="button" className="number-row-remove" aria-label={fa?'حذف شماره جدید':'Remove new number'} onClick={()=>{setEntryRows(current=>current.filter(item=>item.id!==row.id));if(defaultEntryId===row.id)setDefaultEntryId(null)}}>×</button>}</div>)}
+      <div className="number-list-items" id={onSearchChange?lookupListId:undefined} role={onSearchChange?"listbox":undefined}>{pairEntry?.columnLabels&&<div className="number-column-labels">{pairEntry.columnLabels.map((label,index)=><span key={label}><bdi>{label}</bdi>{pairEntry.columnCaptions?.[index]&&<small dir="ltr">{pairEntry.columnCaptions[index]}</small>}</span>)}</div>}
+      {visibleNumbers.map((number,index) => <div id={onSearchChange?`${lookupListId}-${index}`:undefined} role={onSearchChange?"option":undefined} aria-disabled={isOptionDisabled?.(number)||undefined} aria-selected={onSearchChange?activeNumber===number:undefined} className={`person-number-row${keyboardPrimarySelection && activeNumber === number ? ' is-active-row' : ''}`} key={getItemKey?.(valueOrigins.current.get(number) ?? number) ?? number} onFocusCapture={() => { if (keyboardPrimarySelection && !isOptionDisabled?.(number)) setActiveNumber(number) }} onClick={() => { if (keyboardPrimarySelection && !managing && !disabled && !searchPending && !isOptionDisabled?.(number)) { onSelectValue?.(number); cancel() } }}><button type="button" className={`person-primary ${defaultEntryId === null && pendingPrimary === number ? 'selected' : ''}`} aria-disabled={protectedMode && !editable || undefined} onClick={event => {event.stopPropagation(); if (!browseOnly&&canSetDefault&&!disabled) { setManaging(true);setPendingPrimary(number); setDefaultEntryId(null); setActiveNumber(number) } }} aria-label={fa ? 'انتخاب مورد اصلی' : 'Set primary'}>{defaultEntryId === null && pendingPrimary === number ? '✓' : '○'}</button>{pairEntry&&editingNumber===number?<span className="number-pair-inputs"><input ref={el=>{input.current=el}} aria-label={pairEntry.firstLabel} value={text} list={lookupListId+'-pair-types'} onChange={e=>{setText(e.target.value);setPopupError('')}}/><input aria-label={pairEntry.secondLabel} inputMode="decimal" value={pairEditCode} onChange={e=>{setPairEditCode(e.target.value);setPopupError('')}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();applyEdit()}}}/></span>:fitResults ? <bdi className="number-row-value lookup-result-text">{displayValue(number)}</bdi> : multiline ? <textarea ref={el => { if (editingNumber === number) input.current = el }} disabled={disabled} readOnly={!editingAllowed(number)||protectedMode && editingNumber !== number} inputMode={entryInputMode} rows={2} value={editingNumber === number ? text : displayValue(number)} onChange={e => editingNumber === number ? setText(e.target.value) : edit(number, e.target.value)} /> : editingNumber === number ? <input ref={el => { input.current = el }} className="number-edit-input" dir="ltr" value={formatEditableNumber(text)} onChange={event => updateFormattedPhoneInput(event, formatEditableNumber, value => { const compact = value.replace(/[^\d+]/g, ''); return compact.startsWith('+') ? `+${compact.slice(1).replace(/\+/g, '')}` : compact.replace(/\+/g, '') }, setText)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyEdit() } }} /> : <span className="number-row-value" dir="ltr">{formatValue?displayValue(number):formatInternationalNumber(number)}</span>}{!disabled&&!browseOnly&&!onCreateRequested && <>{editingAllowed(number) && <button type="button" className="number-row-edit" onClick={event => { event.stopPropagation(); setManaging(true); setEditingNumber(number); setAdding(false); setActiveNumber(number); setText(pairEntry?pairEntry.parse(number).text:formatValue?displayValue(number):number);setPairEditCode(pairEntry?.parse(number).code??''); requestAnimationFrame(() => input.current?.focus()) }} aria-label={fa ? 'ویرایش' : 'Edit'}>✎</button>}{removalAllowed(number) && <button type="button" className={removeButtonClassName} disabled={!removalAllowed(number)} title={!removalAllowed(number) ? (fa ? 'این عنوان استفاده شده و قابل حذف نیست.' : 'This title is in use and cannot be removed.') : undefined} data-remove-candidate={removeCandidate===number||undefined} onClick={event => { event.stopPropagation(); remove(number) }} aria-label={fa ? 'حذف' : 'Remove'}>{removeCandidate===number?(fa?'تأیید حذف':'Confirm'):'×'}</button>}</>}</div>)}
+      {editable && (canAdd||pairEntry) && entryRows.map(row => <div key={row.id} className="person-number-row new-number-row" onKeyDown={pairEntry?.columnLabels?event=>advancePairColumns(event,row):undefined} dir={multiline ? 'rtl' : 'ltr'}>{canSetDefault && <button type="button" className={`person-primary ${defaultEntryId === row.id ? 'selected' : ''}`} disabled={!canSetDefault} aria-pressed={defaultEntryId === row.id} aria-label={fa ? 'انتخاب پیش‌فرض' : 'Set default'} onClick={() => setDefaultEntryId(row.id)}>{defaultEntryId === row.id ? '✓' : '○'}</button>}{!multiline && !pairEntry && <input ref={el => { if (el) entryCodes.current.set(row.id, el); else entryCodes.current.delete(row.id) }} className="dial-code-input" dir="ltr" aria-label={fa ? 'کد کشور' : 'Country code'} value={row.code} onChange={e => changeEntry(row.id, 'code', e.target.value)} placeholder={suggestedCode || '+98'} />}{pairEntry?<span className="number-pair-inputs"><input ref={el=>{if(el)entryInputs.current.set(row.id,el);else entryInputs.current.delete(row.id)}} readOnly={row.fixedName} onClick={row.fixedName&&pairEntry.columnLabels?()=>entryCodes.current.get(row.id)?.focus():undefined} aria-label={pairEntry.firstLabel} placeholder={pairEntry.firstLabel} list={lookupListId+'-pair-types'} value={row.text} onChange={e=>{changeEntry(row.id,'text',e.target.value);setPopupError('')}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();entryCodes.current.get(row.id)?.focus()}}}/><input ref={el=>{if(el)entryCodes.current.set(row.id,el);else entryCodes.current.delete(row.id)}} aria-label={pairEntry.secondLabel} placeholder={pairEntry.columnLabels?pairEntry.defaultCode:pairEntry.secondLabel} data-pair-weight={Boolean(pairEntry.columnLabels)||undefined} data-pair-enter={Boolean(pairEntry.columnLabels)||undefined} inputMode={pairEntry.defaultCode?"numeric":"decimal"} value={row.code} title={pairEntry.codeTitle?.(row.code,row.text)} aria-invalid={Boolean(pairEntry.codeError?.(row.code))||undefined} onFocus={pairEntry.columnLabels?event=>event.currentTarget.select():undefined} onClick={pairEntry.columnLabels?event=>event.currentTarget.select():undefined} onInput={pairEntry.columnLabels&&!row.codeEdited?event=>{if(event.currentTarget.value===row.code)setEntryRows(current=>current.map(item=>item.id===row.id?{...item,codeEdited:true}:item))}:undefined} onChange={e=>changeEntry(row.id,'code',e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!pairEntry.columnLabels){e.preventDefault();e.stopPropagation();const next=entryRows[entryRows.findIndex(item=>item.id===row.id)+1];if(row.fixedName&&next)(pairEntry.appendAfterFixedRows&&!next.fixedName?entryInputs:entryCodes).current.get(next.id)?.focus();else if(!row.fixedName||pairEntry.appendAfterFixedRows&&row.code.trim())add('')}}}/></span>:multiline ? <textarea ref={el => { if (el) entryInputs.current.set(row.id, el); else entryInputs.current.delete(row.id) }} value={row.text} maxLength={behavior.maxEntryLength} inputMode={entryInputMode} placeholder={fa?label+' جدید':'New '+label} onChange={e => changeEntry(row.id, 'text', e.target.value)} aria-label={label} onKeyDown={e => { if (e.key === 'Enter'||Boolean(suggestNextEntry&&(e.key==='+'||e.code==='NumpadAdd'))) { e.preventDefault(); e.stopPropagation(); add(row.code) } }} /> : <input ref={el => { if (el) entryInputs.current.set(row.id, el); else entryInputs.current.delete(row.id) }} className="number-edit-input" dir="ltr" type="tel" value={formatPhoneDigits(row.text, row.code)} onChange={event => updateFormattedPhoneInput(event, value => formatPhoneDigits(value, row.code), value => value.replace(/\D/g, ''), value => changeEntry(row.id, 'text', value))} aria-label={label} placeholder={fa ? 'شماره جدید' : 'New number'} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add(row.code) } }} />}{pairEntry?.preview?.(row.code,row.text)}{canAdd&&!row.fixedName&&<button type="button" className="number-row-add" aria-label={fa ? 'افزودن مورد' : 'Add entry'} onClick={() => add(row.code)}>+</button>}{!row.fixedName&&allowed('remove') && <button type="button" className={removeButtonClassName ? 'number-row-remove ' + removeButtonClassName : 'number-row-remove'} aria-label={fa?'حذف شماره جدید':'Remove new number'} onClick={()=>{setEntryRows(current=>current.filter(item=>item.id!==row.id));if(defaultEntryId===row.id)setDefaultEntryId(null)}}>×</button>}</div>)}
       </div>
       {suggestNextEntry&&<small role="status" data-batch-count>{fa?'تعداد موارد: ':'Items: '}{pendingNumbers.length+entryRows.filter(row=>row.text.trim()).length}</small>}
       {searchFooter}
       {!disabled && onCreateRequested && <div className="number-actions lookup-create-actions">{canAdd && settings.addPlacement!=='hidden' && <button type="button" className="number-row-add lookup-add-action" aria-label={fa?'افزودن مورد':'Add entry'} onClick={()=>add(suggestedCode)}>{addLabel??(fa?'ایجاد (Insert)':'Create (Insert)')}</button>}<button type="button" className="number-cancel" onClick={()=>cancel()}>{fa?'انصراف':'Cancel'} (Esc)</button></div>}
-      {!disabled && !onCreateRequested && !browseOnly && <div className="number-actions" dir={keyboardPrimarySelection ? (fa ? 'rtl' : 'ltr') : undefined}><button type="button" className="number-confirm" disabled={saving} onClick={confirm}>{suggestNextEntry?(fa?'ثبت گروهی':'Save batch'):(fa ? 'ثبت' : 'Save')} (F3)</button><button type="button" className="number-cancel" disabled={saving} onClick={() => cancel()}>{fa ? 'انصراف' : 'Cancel'} (Esc)</button>{protectedMode && canAdd && settings.addPlacement!=='hidden' && <button type="button" className={onCreateRequested?"number-row-add lookup-add-action":"number-row-add"} aria-label={fa ? 'افزودن مورد' : 'Add entry'} onClick={() => add(suggestedCode)}>{onCreateRequested?(fa?'＋ افزودن (Insert)':'＋ Add (Insert)'):'+'}</button>}</div>}
+      {!disabled && !onCreateRequested && !browseOnly && <div className="number-actions" dir={keyboardPrimarySelection ? (fa ? 'rtl' : 'ltr') : undefined}><button type="button" className="number-confirm" disabled={saving} onClick={confirm}>{suggestNextEntry?(fa?'ثبت گروهی':'Save batch'):(fa ? 'ثبت' : 'Save')} (F3)</button><button type="button" className="number-cancel" disabled={saving} onClick={() => cancel()}>{fa ? 'انصراف' : 'Cancel'} (Esc)</button>{protectedMode && canAdd && settings.addPlacement!=='hidden' && <button type="button" className={onCreateRequested?"number-row-add lookup-add-action":"number-row-add"} aria-label={fa ? 'افزودن مورد' : 'Add entry'} onClick={() => add(suggestedCode)}>{onCreateRequested?(fa?'＋ افزودن (Insert)':'＋ Add (Insert)'):pairEntry?.columnLabels?(fa?'＋ افزودن بسته‌بندی':'＋ Add packaging'):'+'}</button>}</div>}
     {popupError&&<p role="alert">{popupError}</p>}
     {(['left','right'] as const).map(edge=><button key={edge} type="button" tabIndex={-1} data-popup-resize={edge} aria-label={fa?'تغییر اندازه پنجره از '+(edge==='left'?'چپ':'راست'):'Resize popup '+edge} onPointerDown={event=>resizePopup(event,edge)} style={{position:'absolute',bottom:0,[edge]:0,width:14,height:14,minWidth:14,padding:0,border:0,background:'transparent',color:'#78908b',lineHeight:1,cursor:edge==='right'?'nwse-resize':'nesw-resize',touchAction:'none',zIndex:3}}>⌟</button>)}
+    </>}
     </div>:null
   return <div className={`person-number-wrap${className ? ` ${className}` : ''}`} data-component-definition={componentDefinitionId??'base-form.value-list'} data-typing-owner-id={lookupListId} data-protected-list={protectedMode || undefined} data-standard-list={keyboardPrimarySelection || undefined} data-designer-mode={designerMode || undefined} inert={designerMode || undefined} ref={wrapper} onInput={event => { if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) event.target.setCustomValidity('') }}>
     <div className={`person-number-control ${multiline ? 'address-control' : ''}`}>
       {canAdd&&(!onCreateRequested&&settings.addPlacement==='beside'||settings.addPlacement==='inside')&&<button ref={addButton} type="button" className={onCreateRequested?"component-inline-add lookup-inline-add":"number-add-button component-inline-add"} disabled={disabled||(onCreateRequested?!canAdd:!managementAllowed)} aria-label={addLabel ?? `${fa ? 'افزودن شماره' : 'Add number'} ${label}`} aria-expanded={open && adding} onClick={event => disabled ? undefined : showList(event, true)}>+</button>}
-      {multiline ? <textarea data-field={field} aria-label={label} disabled={disabled} value={formatSelectedValue?.(primary)??displayValue(primary)} readOnly rows={1} onFocus={openEmptyControl} onClick={clickDisplay} /> : <input data-field={field} className="ltr-input number-display" aria-label={label} disabled={disabled} value={formatSelectedValue?.(primary)??(formatValue?displayValue(primary):formatInternationalNumber(primary))} readOnly dir="ltr" onFocus={openEmptyControl} onClick={clickDisplay} />}
+      {multiline ? <textarea data-field={field} data-enter-control={entryFocus||undefined} aria-label={label} disabled={disabled} value={codeEntry?.draft??selectedText} title={codeEntry?.error||(selectedValueOverlay ? selectedText : undefined)} aria-invalid={Boolean(codeEntry?.error)||undefined} readOnly={!codeEntry} rows={1} onFocus={codeEntry?event=>event.currentTarget.select():openEmptyControl} onBlur={codeEntry?.reset} onChange={codeEntry?event=>codeEntry.change(event.target.value):undefined} onClick={codeEntry?event=>event.stopPropagation():clickDisplay} /> : <input data-field={field} data-enter-control={entryFocus||undefined} className="ltr-input number-display" aria-label={label} disabled={disabled} value={formatSelectedValue?.(primary)??(formatValue?displayValue(primary):formatInternationalNumber(primary))} readOnly dir="ltr" onFocus={openEmptyControl} onClick={clickDisplay} />}
+      {selectedValueOverlay}
       <button type="button" className="number-chevron" aria-label={listLabel ?? (fa ? (multiline ? 'نمایش نشانی‌ها' : 'نمایش شماره‌ها') : 'Show list')} aria-expanded={open} onClick={event => open ? setOpen(false) : showList(event)} />
     </div>
     {popup&&createPortal(<><div data-component-backdrop style={{position:'fixed',inset:0,zIndex:2147482999,background:'transparent'}}/><div className="person-number-wrap component-popup-host" data-standard-list={keyboardPrimarySelection||undefined}>{popup}</div></>,document.getElementById('root')??document.body)}

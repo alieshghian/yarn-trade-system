@@ -30,22 +30,42 @@ public sealed class InvestorsController(AppDbContext db) : ControllerBase
                 while (await db.Persons.AnyAsync(x => x.PersonCode == code, ct) || await db.Investors.AnyAsync(x => x.InvestorCode == code, ct))
                     code = SerialCode.Increment(code, "INV-0001");
             }
-            if (await db.Persons.AnyAsync(x => x.PersonCode == code, ct) || await db.Investors.AnyAsync(x => x.InvestorCode == code, ct))
+            var existingPerson = await db.Persons.SingleOrDefaultAsync(x => x.PersonCode == code, ct);
+            var reuse = existingPerson is not null && input.ReuseContractPartner
+                && await AvailableContractPartners(db).AnyAsync(x => x.Id == existingPerson.Id, ct)
+                && MatchesIdentity(existingPerson, input.LegalName, input.PersonType);
+            if ((existingPerson is not null && !reuse) || await db.Investors.AnyAsync(x => x.InvestorCode == code, ct))
                 return Conflict(new { code = "INVESTOR_CODE_EXISTS" });
-            var investor = new Investor { InvestorCode = code, LegalName = input.LegalName.Trim(), PersonType = input.PersonType, Phone = input.Phone?.Trim(), Address = input.Address?.Trim() };
+            var investor = new Investor { InvestorCode = code, LegalName = input.LegalName.Trim(), PersonType = input.PersonType,
+                Phone = existingPerson?.Phone ?? input.Phone?.Trim(), Address = existingPerson?.Address ?? input.Address?.Trim() };
             db.Investors.Add(investor);
-            var identity = new Person { PersonCode = code, DisplayName = investor.LegalName, CompanyName = input.PersonType == PersonType.Company ? investor.LegalName : null,
+            var identity = existingPerson ?? new Person { PersonCode = code, DisplayName = investor.LegalName, CompanyName = input.PersonType == PersonType.Company ? investor.LegalName : null,
                 LastName = investor.LegalName, PersonType = input.PersonType, Phone = investor.Phone, Address = investor.Address, CapitalInvestorId = investor.Id, IsActive = false };
-            db.Persons.Add(identity);
+            identity.CapitalInvestorId = investor.Id;
+            if (existingPerson is null)
+            {
+                identity.AccountingCode = code;
+                ApplyContacts(identity, input.Contacts);
+                db.Persons.Add(identity);
+            }
             try { await db.SaveChangesAsync(ct); if (transaction is not null) await transaction.CommitAsync(ct); }
             catch (DbUpdateException) { db.Entry(investor).State = EntityState.Detached; db.Entry(identity).State = EntityState.Detached; return Conflict(new { code = "INVESTOR_CODE_EXISTS" }); }
             return StatusCode(201, investor);
         });
     }
 
+    internal static IQueryable<Person> AvailableContractPartners(AppDbContext db) => db.Persons.Where(x =>
+        x.IsActive && x.CapitalInvestorId == null
+        && (x.Job != null && x.Job.Code == "PARTNER" || x.Roles.Any(role => role.Role == "Partner")));
+
+    private static bool MatchesIdentity(Person person, string name, PersonType type) =>
+        person.PersonType == type && PersianTextNormalizer.NormalizeName(person.DisplayName) == PersianTextNormalizer.NormalizeName(name);
+
     internal static bool Valid(InvestorInput input) => !string.IsNullOrWhiteSpace(input.LegalName) && input.LegalName.Trim().Length <= 200
         && Enum.IsDefined(input.PersonType)
         && (input.Phone?.Length ?? 0) <= 50 && (input.Address?.Length ?? 0) <= 500
+        && ValidList(input.Contacts?.PhoneNumbers, 50) && ValidList(input.Contacts?.MobileNumbers, 50)
+        && ValidList(input.Contacts?.Addresses, 500) && (input.Contacts?.Mobile?.Length ?? 0) <= 50
         && (input.InvestorCode is null || !string.IsNullOrWhiteSpace(input.InvestorCode) && input.InvestorCode.Trim().Length <= 30);
 
     [HttpPut("{id:guid}"), RequirePermission("settings.edit")]
@@ -71,32 +91,51 @@ public sealed class InvestorsController(AppDbContext db) : ControllerBase
             var identity = await db.Persons.SingleOrDefaultAsync(x => x.CapitalInvestorId == id && x.PersonCode == investor.InvestorCode, ct);
             if (delete)
             {
-                if (referenced || await db.Persons.AnyAsync(x => x.CapitalInvestorId == id && (identity == null || x.Id != identity.Id), ct) || await db.InvestorBalances.AnyAsync(x => x.InvestorId == id, ct))
+                if (referenced || identity?.IsActive == true || await db.Persons.AnyAsync(x => x.CapitalInvestorId == id && (identity == null || x.Id != identity.Id), ct) || await db.InvestorBalances.AnyAsync(x => x.InvestorId == id, ct))
                     return Conflict(new { code = "INVESTOR_REFERENCED" });
                 if (identity is not null) db.Persons.Remove(identity);
                 db.Investors.Remove(investor);
             }
             else
             {
-                if (input is null || !Valid(new(input.LegalName, input.PersonType, input.Phone, input.Address))
+                if (input is null || !Valid(new(input.LegalName, input.PersonType, input.Phone, input.Address, Contacts: input.Contacts))
                     || string.IsNullOrWhiteSpace(input.InvestorCode) || input.InvestorCode.Trim().Length > 30)
                     return BadRequest(new { code = "INVESTOR_VALIDATION_FAILED" });
                 var code = input.InvestorCode.Trim().ToUpperInvariant();
+                if (identity?.IsActive == true && (identity.PersonCode != code || !MatchesIdentity(identity, input.LegalName, input.PersonType)))
+                    return Conflict(new { code = "INVESTOR_IDENTITY_LOCKED" });
                 if (await db.Investors.AnyAsync(x => x.Id != id && x.InvestorCode == code, ct)
                     || await db.Persons.AnyAsync(x => x.PersonCode == code && (identity == null || x.Id != identity.Id), ct)) return Conflict(new { code = "INVESTOR_CODE_EXISTS" });
                 investor.InvestorCode = code; investor.LegalName = input.LegalName.Trim(); investor.PersonType = input.PersonType;
                 investor.Phone = input.Phone?.Trim(); investor.Address = input.Address?.Trim();
                 if (identity is null) { identity = new Person { PersonCode = code, DisplayName = investor.LegalName, CapitalInvestorId = id, IsActive = false }; db.Persons.Add(identity); }
-                identity.PersonCode = code; identity.DisplayName = investor.LegalName; identity.LastName = investor.LegalName;
-                identity.CompanyName = input.PersonType == PersonType.Company ? investor.LegalName : null;
+                if (identity.AccountingCode is null || identity.AccountingCode == identity.PersonCode) identity.AccountingCode = code;
+                if (!identity.IsActive)
+                {
+                    identity.PersonCode = code; identity.DisplayName = investor.LegalName; identity.LastName = investor.LegalName;
+                    identity.CompanyName = input.PersonType == PersonType.Company ? investor.LegalName : null;
+                }
                 identity.PersonType = input.PersonType; identity.Phone = investor.Phone; identity.Address = investor.Address;
+                ApplyContacts(identity, input.Contacts);
             }
             try { await db.SaveChangesAsync(ct); if (transaction is not null) await transaction.CommitAsync(ct); }
             catch (DbUpdateConcurrencyException) { return AggregateConcurrency.Conflict(); }
             catch (DbUpdateException) { return Conflict(new { code = "INVESTOR_REFERENCED_OR_CODE_EXISTS" }); }
             return delete ? NoContent() : Ok(investor);
         });
+    private static bool ValidList(string[]? values, int length) =>
+        values is null || values.Length <= 100 && values.All(x => !string.IsNullOrWhiteSpace(x) && x.Length <= length);
+
+    private static void ApplyContacts(Person identity, InvestorContacts? contacts)
+    {
+        if (contacts is null) return;
+        if (contacts.PhoneNumbers is not null) identity.PhoneNumbersJson = System.Text.Json.JsonSerializer.Serialize(contacts.PhoneNumbers);
+        identity.Mobile = string.IsNullOrWhiteSpace(contacts.Mobile) ? null : contacts.Mobile.Trim();
+        if (contacts.MobileNumbers is not null) identity.MobileNumbersJson = System.Text.Json.JsonSerializer.Serialize(contacts.MobileNumbers);
+        if (contacts.Addresses is not null) identity.AddressesJson = System.Text.Json.JsonSerializer.Serialize(contacts.Addresses);
+    }
 }
 
-public sealed record InvestorInput(string LegalName, PersonType PersonType, string? Phone = null, string? Address = null, string? InvestorCode = null);
-public sealed record InvestorEditInput(string InvestorCode, string LegalName, PersonType PersonType, string? Phone = null, string? Address = null);
+public sealed record InvestorContacts(string[]? PhoneNumbers, string? Mobile, string[]? MobileNumbers, string[]? Addresses);
+public sealed record InvestorInput(string LegalName, PersonType PersonType, string? Phone = null, string? Address = null, string? InvestorCode = null, InvestorContacts? Contacts = null, bool ReuseContractPartner = false);
+public sealed record InvestorEditInput(string InvestorCode, string LegalName, PersonType PersonType, string? Phone = null, string? Address = null, InvestorContacts? Contacts = null);

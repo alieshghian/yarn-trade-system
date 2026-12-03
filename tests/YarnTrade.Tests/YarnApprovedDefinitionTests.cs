@@ -36,7 +36,8 @@ public sealed partial class SecurityBaselineTests
         db.YarnItems.AddRange(Enumerable.Range(0,1000).Select(i=>new YarnItem{YarnTypeId=type.Id,Code="B"+i.ToString("000"),NameFa="آزمون حجم "+i,NameEn="Volume "+i,ComprehensiveName="گزارش حجم "+i,CountValue=i%100,UnitOfMeasure="KG"}));await db.SaveChangesAsync();
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO YarnColors (Id,YarnId,Value,NormalizedValue,IsDefault)
-            SELECT NEWID(),y.Id,CONVERT(nvarchar(120),n.n),CONVERT(nvarchar(240),n.n),0
+            SELECT NEWID(),y.Id,CASE WHEN n.n=99 AND y.Code='B999' THEN N'۲۳۷۰' ELSE CONVERT(nvarchar(120),n.n) END,
+                   CASE WHEN n.n=99 AND y.Code='B999' THEN N'2370' ELSE CONVERT(nvarchar(240),n.n) END,0
             FROM YarnItems y CROSS JOIN (SELECT TOP (100) ROW_NUMBER() OVER (ORDER BY object_id)-1 n FROM sys.all_objects) n
             WHERE y.Code LIKE 'B[0-9][0-9][0-9]'
             """);
@@ -52,6 +53,18 @@ public sealed partial class SecurityBaselineTests
         var average=await Query(new(Filters:new(){["CountValue"]=new(ValueRule:new("aboveAverage"))}));Assert.Equal(50000,average.Total);
         var options=await Query(new(OptionsColumn:"CountValue"));Assert.Equal(100,options.FilterValues!.Count);
         Assert.Equal(9m,((System.Text.Json.JsonElement)options.FilterValues[9]!).GetDecimal());
+        foreach (var query in new[] { "2370 B۹۹۹ حجم", "B999 ٢٣٧٠", "۲۳۷۰" })
+            Assert.Equal("۲۳۷۰", Assert.Single((await Query(new(Search:query))).Items).Color);
+        Assert.Empty((await Query(new(Search:"B998 2370"))).Items);
+        var exactColor = Assert.Single((await Query(new(Search:"2370"))).Items);
+        var otherYarn = await db.YarnItems.Where(y=>y.Code=="B998").Select(y=>y.Id).SingleAsync();
+        foreach (var spelling in new[]{"2370","۲۳۷۰","٢٣٧٠"}) {
+            var match = await host.Client.GetFromJsonAsync<SystemLookupsController.Item>($"/api/system-lookups/yarnVariants/{exactColor.YarnId}/by-color?color={spelling}");
+            Assert.Equal(exactColor.ColorId, match!.ColorId);
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await host.Client.GetAsync($"/api/system-lookups/yarnVariants/{otherYarn}/by-color?color=2370")).StatusCode);
+        var colorOptions = await Query(new(Search:"B999", OptionsColumn:"Color", OptionsSearch:"2370"));
+        Assert.Equal("۲۳۷۰", Assert.Single(colorOptions.FilterValues!)!.ToString());
         var search=await Query(new(Search:"B999",SearchMode:"exact"));Assert.Equal(100,search.Total);
         Assert.Equal(500,(await Query(new(PageSize:100000))).Items.Count);
         Assert.Equal(100000,await db.Set<YarnColor>().CountAsync());
@@ -91,13 +104,66 @@ public sealed partial class SecurityBaselineTests
         Assert.Contains("2 لا",created.ComprehensiveName);
         var loaded=(await host.Client.GetFromJsonAsync<YarnView>("/api/yarns/"+created.Id))!;
         Assert.Equal(created.Definition.Colors,loaded.Definition!.Colors); Assert.Equal(2.74m,loaded.Definition.Packaging[0].CbmPerTon);
+        Assert.Null(loaded.Definition.Packaging[0].ReferenceTons40Hq);
         var edit=Draft("001","نخ یک");
-        edit.Definition=edit.Definition! with {Colors=loaded.Definition.Colors.Select(c=>new YarnColorInput(c.Id,c.Value,!c.IsDefault)).ToArray()};
+        edit.Definition=edit.Definition! with {
+            Colors=loaded.Definition.Colors.Select(c=>new YarnColorInput(c.Id,c.Value,!c.IsDefault)).ToArray(),
+            Packaging=[new(loaded.Definition.Packaging[0].Id,types[0].Id,2.74m,true,24m)]
+        };
         var update=await host.Client.PutAsJsonAsync($"/api/yarns/{created.Id}?rowVersion={Uri.EscapeDataString(Convert.ToBase64String(loaded.RowVersion))}",edit);
         Assert.Equal(HttpStatusCode.OK,update.StatusCode);
         var updated=(await update.Content.ReadFromJsonAsync<YarnView>())!;
         Assert.Equal("120",updated.Definition!.Colors.Single(c=>c.IsDefault).Value);
+        var reference=(await host.Client.GetFromJsonAsync<YarnView>("/api/yarns/"+created.Id))!.Definition!.Packaging.Single();
+        Assert.Equal(24m,reference.ReferenceTons40Hq);
+        Assert.Equal(2.833m,reference.CbmPerTon);
         Assert.Equal(HttpStatusCode.Conflict,(await host.Client.PutAsJsonAsync($"/api/yarns/{created.Id}?rowVersion={Uri.EscapeDataString(Convert.ToBase64String(loaded.RowVersion))}",edit)).StatusCode);
+        edit.CountValue=300.000m;
+        edit.Definition=edit.Definition! with {Packaging=[new(reference.Id,types[0].Id,2.74m,true,null,new(27m,new(){{"TRUCK",22m},{"20GP",10m}},68m))]};
+        var grossUpdate=await host.Client.PutAsJsonAsync($"/api/yarns/{created.Id}?rowVersion={Uri.EscapeDataString(Convert.ToBase64String(updated.RowVersion))}",edit);
+        Assert.Equal(HttpStatusCode.OK,grossUpdate.StatusCode);
+        updated=(await host.Client.GetFromJsonAsync<YarnView>("/api/yarns/"+created.Id))!;
+        Assert.Equal("120",updated.Definition!.Colors.Single(c=>c.IsDefault).Value);
+        Assert.Equal(created.ComprehensiveName,updated.ComprehensiveName);
+        var gross=updated.Definition!.Packaging.Single();
+        Assert.Equal("gross",gross.CbmPerTonBasis);
+        Assert.Equal("40HQ",gross.DefaultVehicle);
+        Assert.Equal(27m,gross.LoadReference!.GrossTons40Hq);
+        Assert.Equal(68m,gross.LoadReference.ReferenceCbm40Hq);
+        Assert.Equal(2.519m,gross.CbmPerTon);
+        Assert.Equal(new[]{"40HQ","40GP","20GP","TRUCK"},gross.VehicleLoads!.Select(x=>x.Vehicle));
+        Assert.Equal(55.407m,gross.VehicleLoads!.Single(x=>x.Vehicle=="TRUCK").OccupiedCbm);
+        Assert.Equal(22000m,gross.VehicleLoads!.Single(x=>x.Vehicle=="TRUCK").GrossKg);
+        Assert.All(gross.VehicleLoads!.Where(x=>x.Vehicle!="TRUCK"),x=>Assert.Equal(27000m,x.GrossLimitKg));
+        Assert.Equal(24m,gross.VehicleLoads!.Single(x=>x.Vehicle=="40GP").GrossTons);
+        Assert.Equal(10m,gross.VehicleLoads!.Single(x=>x.Vehicle=="20GP").GrossTons);
+        var colorReport=await host.Client.PostAsJsonAsync("/api/yarns/definition-grid",new WarehouseGridRequest(PageSize:10,Search:"001",SearchMode:"exact"));
+        Assert.Equal(HttpStatusCode.OK,colorReport.StatusCode);
+        var colorRows=(await colorReport.Content.ReadFromJsonAsync<ServerGridPage<YarnDefinitionRow>>())!.Items;
+        Assert.Equal(2,colorRows.Count);
+        Assert.Equal(2,colorRows.Select(row=>row.ColorId).Distinct().Count());
+        foreach(var row in colorRows){
+            Assert.Equal(created.Id,row.YarnId);
+            var product=(await host.Client.GetFromJsonAsync<YarnView>("/api/yarns/"+row.YarnId))!;
+            Assert.Equal(2.519m,product.Definition!.Packaging.Single(x=>x.IsDefault).CbmPerTon);
+        }
+        var historical=new YarnGrossLoadReference(27.5m,new(){{"TRUCK",21.5m}},68m);
+        var savedState=await db.Set<YarnDefinitionState>().SingleAsync(x=>x.YarnId==created.Id);
+        var savedValues=System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(savedState.ValuesJson)!;
+        savedValues["__packagingGrossLoadReferences"]=System.Text.Json.JsonSerializer.Serialize(new Dictionary<Guid,YarnGrossLoadReference>{{types[0].Id,historical}});
+        savedState.ValuesJson=System.Text.Json.JsonSerializer.Serialize(savedValues);
+        var savedCoefficient=await db.Set<YarnPackagingCoefficient>().SingleAsync(x=>x.YarnId==created.Id);
+        savedCoefficient.CbmPerTon=2.473m;
+        await db.SaveChangesAsync();
+        var historicalUpdate=$"/api/yarns/{created.Id}?rowVersion={Uri.EscapeDataString(Convert.ToBase64String(updated.RowVersion))}";
+        edit.Definition=edit.Definition! with {Packaging=[new(gross.Id,types[0].Id,2.473m,true,null,historical with {GrossTons40Hq=27.25m})]};
+        Assert.Equal(HttpStatusCode.BadRequest,(await host.Client.PutAsJsonAsync(historicalUpdate,edit)).StatusCode);
+        edit.Definition=edit.Definition! with {Packaging=[new(gross.Id,types[0].Id,2.473m,true,null,historical)]};
+        var retained=await host.Client.PutAsJsonAsync(historicalUpdate,edit);
+        Assert.Equal(HttpStatusCode.OK,retained.StatusCode);
+        updated=(await retained.Content.ReadFromJsonAsync<YarnView>())!;
+        Assert.Equal(27.5m,updated.Definition!.Packaging.Single().LoadReference!.GrossTons40Hq);
+        Assert.Equal(21.5m,updated.Definition.Packaging.Single().VehicleLoads!.Single(x=>x.Vehicle=="TRUCK").GrossTons);
         var different=await Task.WhenAll(new[]{host.Client.PostAsJsonAsync("/api/yarns",Draft("002","نخ دو")),host.Client.PostAsJsonAsync("/api/yarns",Draft("003","نخ سه"))});
         Assert.All(different,r=>Assert.Equal(HttpStatusCode.Created,r.StatusCode));
         Assert.Equal(3,await db.Set<YarnDefinitionState>().CountAsync());
@@ -109,6 +175,11 @@ public sealed partial class SecurityBaselineTests
         Assert.False(await db.Set<YarnColor>().AnyAsync(c=>!db.YarnItems.Any(y=>y.Id==c.YarnId)));
         var duplicate=Draft("004","نخ چهار"); duplicate.Definition=duplicate.Definition! with {Colors=[new(null,"۱۲",true),new(null,"12",false)]};
         Assert.Equal(HttpStatusCode.BadRequest,(await host.Client.PostAsJsonAsync("/api/yarns",duplicate)).StatusCode);
+        var overweight=Draft("004","نخ چهار");
+        overweight.Definition=overweight.Definition! with {Packaging=[new(null,types[0].Id,2.74m,true,26.001m)]};
+        Assert.Equal(HttpStatusCode.BadRequest,(await host.Client.PostAsJsonAsync("/api/yarns",overweight)).StatusCode);
+        overweight.Definition=overweight.Definition! with {Packaging=[new(null,types[0].Id,2.74m,true,null,new(24m,new(){{"TRUCK",22.001m}}))]};
+        Assert.Equal(HttpStatusCode.BadRequest,(await host.Client.PostAsJsonAsync("/api/yarns",overweight)).StatusCode);
         Assert.Equal(3,await db.Set<YarnDefinitionState>().CountAsync());
         Assert.Equal(HttpStatusCode.BadRequest,(await host.Client.PostAsJsonAsync("/api/yarns",Draft("10000","کد طولانی"))).StatusCode);
         var usedUnit=await db.Set<YarnDefinitionReference>().SingleAsync(x=>x.FieldId=="unitOfMeasure");

@@ -109,7 +109,7 @@ public sealed class SystemBackupController(IConfiguration configuration, IWebHos
             var database = new SqlConnectionStringBuilder(GetConnectionString()).InitialCatalog;
             if (!string.Equals(manifest.Database, database, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("نام دیتابیس فایل پشتیبان با دیتابیس جاری سازگار نیست.");
             await VerifyDatabaseBackup(bakPath, ct);
-            CopyDesignBackups(Path.Combine(extracted, "form-design-backups"), Path.Combine(environment.ContentRootPath, "App_Data", "form-design-backups"));
+            CopyDesignBackups(Path.Combine(extracted, "form-design-backups"), Path.Combine(environment.ContentRootPath, "App_Data", "form-design-backups"), restoring: true);
             var attachmentSwap = SwapAttachments(Path.Combine(extracted, "attachments"), Path.Combine(environment.ContentRootPath, "App_Data", "attachments"));
             try { await RestoreDatabase(bakPath, ct); attachmentSwap.Commit(); }
             catch { attachmentSwap.Rollback(); throw; }
@@ -156,7 +156,7 @@ public sealed class SystemBackupController(IConfiguration configuration, IWebHos
     private static async Task<string> Sha256(string path, CancellationToken ct) { await using var input = System.IO.File.OpenRead(path); return Convert.ToHexString(await SHA256.HashDataAsync(input, ct)); }
     private static void ValidateArchive(ZipArchive archive) { long total = 0; foreach (var entry in archive.Entries) { total += entry.Length; if (total > MaxRestoreBytes || entry.FullName.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(entry.FullName) || !(entry.FullName is "manifest.json" or "database.bak" || entry.FullName.StartsWith("attachments/", StringComparison.Ordinal) || entry.FullName.StartsWith("form-design-backups/", StringComparison.Ordinal))) throw new InvalidDataException("ساختار یا حجم فایل ZIP معتبر نیست."); } }
     private static void CopyAttachments(string source, string target) { if (!Directory.Exists(source)) return; Directory.CreateDirectory(target); foreach (var file in Directory.EnumerateFiles(source)) System.IO.File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true); }
-    private static void CopyDesignBackups(string source, string target)
+    private static void CopyDesignBackups(string source, string target, bool restoring = false)
     {
         if (!Directory.Exists(source)) return;
         foreach (var folder in Directory.EnumerateDirectories(source))
@@ -164,14 +164,32 @@ public sealed class SystemBackupController(IConfiguration configuration, IWebHos
             if (!Guid.TryParseExact(Path.GetFileName(folder), "N", out _)) throw new InvalidDataException("Invalid form backup owner.");
             var destination = Path.Combine(target, Path.GetFileName(folder));
             Directory.CreateDirectory(destination);
-            foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+            var sourceArchive = Path.Combine(folder, FormDesignBackupsController.ArchiveFolder);
+            var targetArchive = Path.Combine(destination, FormDesignBackupsController.ArchiveFolder);
+            var gate = FormDesignBackupsController.BackupGate(restoring ? destination : folder);
+            gate.Wait();
+            try
             {
-                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out _)) throw new InvalidDataException("Invalid form backup name.");
-                using var document = JsonDocument.Parse(System.IO.File.ReadAllBytes(file));
-                if (document.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid form backup JSON.");
-                var output = Path.Combine(destination, Path.GetFileName(file));
-                if (!System.IO.File.Exists(output)) System.IO.File.Copy(file, output, false);
+                CopyVersions(folder, destination, targetArchive);
+                CopyVersions(sourceArchive, targetArchive, destination);
             }
+            finally { gate.Release(); }
+        }
+    }
+    private static void CopyVersions(string source, string destination, string alternateDestination)
+    {
+        if (!Directory.Exists(source)) return;
+        foreach (var file in Directory.EnumerateFiles(source, "*.json"))
+        {
+            var name = Path.GetFileName(file);
+            if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(name), "N", out _)) throw new InvalidDataException("Invalid form backup name.");
+            var output = Path.Combine(destination, name);
+            if (System.IO.File.Exists(output) || System.IO.File.Exists(Path.Combine(alternateDestination, name))) continue;
+            using var input = System.IO.File.OpenRead(file);
+            using var document = JsonDocument.Parse(input);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid form backup JSON.");
+            Directory.CreateDirectory(destination);
+            System.IO.File.Copy(file, output, false);
         }
     }
     private static AttachmentDirectorySwap SwapAttachments(string source, string target) => new(source, target);

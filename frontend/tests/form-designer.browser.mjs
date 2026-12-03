@@ -96,7 +96,1122 @@ try {
   const menu = text => text === 'تنظیم فونت' ? `(${node(text,'[role="menu"] button')})||Array.from(document.querySelectorAll('[role="menu"] button')).find(e=>e.getClientRects().length&&/^قلم (متن داخل فیلد|برچسب)…$/.test(e.textContent.trim()))` : text === 'حذف از این فرم'
     ? `Array.from(document.querySelectorAll('[role="menu"] button')).find(e=>e.getClientRects().length&&(e.textContent.trim()==="حذف از این فرم"||/^حذف \\d+ فیلد انتخاب‌شده$/.test(e.textContent.trim())))`
     : node(text, '[role="menu"] button')
-  if(process.env.FORM_TEST_GROUP_DRAG_ONLY||process.env.FORM_TEST_NEIGHBOR_ONLY||process.env.FORM_TEST_LEGACY_DRAG_ONLY){
+  const checkInvoiceHeaderMovement = async () => {
+    await navigatePage({url:base+'/tests/form-designer.html'})
+    await click('فرم‌های مستقل','.form-laboratory-banner button')
+    await click('ثبت خرید نخ — دموی جدید')
+    if(await evaluate(`!document.querySelector('[data-managed-form-id]')`))await clickExpression(`[...document.querySelectorAll('[role="dialog"] article')].find(element=>element.querySelector('strong')?.textContent==='ثبت خرید نخ')?.querySelector('button')`)
+    await mode('independent')
+    const header = `document.querySelector('.laboratory-form-grid[data-section-id="demo.header"]')`
+    const headerFields = `(()=>{const grid=${header};if(!grid)return null;const origin=grid.getBoundingClientRect();return Object.fromEntries([...grid.querySelectorAll('[data-field-id]')].map(e=>[e.dataset.fieldId,Object.fromEntries(['input','label'].map(part=>{const r=e.querySelector('.designer-'+part+'-part').getBoundingClientRect();return [part,[r.x-origin.x,r.y-origin.y,r.width,r.height]]}))]))})()`
+    await evaluate('document.fonts.ready.then(()=>true)')
+    const originalGeometry = await evaluate(headerFields)
+    await click('اعمال ظاهر فاکتور تأییدشده')
+    const input = `${field('payer')}.querySelector('.designer-input-part')`
+    const position = `(()=>{const grid=${header}, field=(${input}).getBoundingClientRect(), origin=grid.getBoundingClientRect(), panel=grid.closest('.laboratory-editor'); return {top:field.top-origin.top,bottom:field.bottom-origin.top,height:origin.height,panelHeight:panel.clientHeight}})()`
+    await until(`(${header})?.classList.contains('has-fixed-geometry')`)
+    assert.deepEqual(await evaluate(headerFields),originalGeometry,'applying invoice appearance preserves every existing field and label rectangle')
+    await check('applying invoice appearance retains the attachment and payment fields without an overlap warning',
+      `!!(${header}).querySelector('[data-field-id="demo.invoiceAttachments"]')&&!document.querySelector('.form-document-layout-warning')`)
+    const font = await evaluate(`(async()=>{const faces=await document.fonts.load('400 16px Vazirmatn','وزیرمتن Global Trade');return faces.length>=2&&faces.every(face=>face.status==='loaded')})()`)
+    assert.ok(font,'bundled Vazirmatn Arabic and Latin fonts load in a fresh browser profile')
+    await send('DOM.enable')
+    await send('CSS.enable')
+    const {root}=await send('DOM.getDocument')
+    const {nodeId}=await send('DOM.querySelector',{nodeId:root.nodeId,selector:'[data-field-id="paymentTerms"] .designer-label-part'})
+    const {fonts}=await send('CSS.getPlatformFontsForNode',{nodeId})
+    assert.ok(fonts.some(font=>font.isCustomFont&&font.glyphCount>0&&/vazirmatn/i.test(font.familyName)),JSON.stringify(fonts))
+    const splitter = `(${header}).closest('.form-composition-split').querySelector('.base-form-splitter')`
+    await evaluate(`(${splitter}).scrollIntoView({block:'nearest'})`)
+    const beforeResize = await evaluate(position)
+    await dragRaw(splitter,0,70)
+    await until(`(${position}).panelHeight>${beforeResize.panelHeight+45}`)
+    await clickExpression(input)
+    const initial = await evaluate(position)
+    await dragRaw(input,0,initial.height-initial.bottom+35)
+    const dragged = await evaluate(position)
+    assert.ok(Math.abs(dragged.bottom-initial.height-35)<1,'mouse drag reaches below the old Canvas boundary: '+JSON.stringify({initial,dragged}))
+    await evaluate(`(${input}).focus({preventScroll:true})`)
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown',windowsVirtualKeyCode:40})
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowDown',code:'ArrowDown',windowsVirtualKeyCode:40})
+    await check('invoice header fields move by mouse and arrow into newly available panel space',`Math.abs((${position}).top-${dragged.top+1})<0.1`)
+
+    const wrap = "document.querySelector('.laboratory-entry-invoice .base-grid-table-wrap')"
+    const widthMetrics = `(()=>{const w=${wrap},panel=w.closest('.form-document-grid'),bounds=panel.getBoundingClientRect(),box=w.getBoundingClientRect(),style=getComputedStyle(panel),table=w.querySelector('table');return {left:box.left-bounds.left-parseFloat(style.borderLeftWidth),right:bounds.right-box.right-parseFloat(style.borderRightWidth),client:w.clientWidth,scroll:w.scrollWidth,table:table.getBoundingClientRect().width,sectionOverflow:panel.scrollWidth-panel.clientWidth}})()`
+    await check('the invoice table viewport reaches both inside edges of its styled frame',`(()=>{const w=${widthMetrics};return Math.abs(w.left)<.5&&Math.abs(w.right)<.5})()`)
+    const beforeWidth = await evaluate(widthMetrics)
+    const column = `(${wrap}).querySelector('th[data-column]:nth-child(2) .base-grid-resizer')`
+    const delta = Math.round(beforeWidth.table) - beforeWidth.client + 1
+    await dragRaw(column,delta)
+    const justFits = await evaluate(widthMetrics)
+    assert.ok(justFits.scroll===justFits.client && Math.abs(justFits.client-justFits.table)<=2,JSON.stringify({beforeWidth,justFits,delta}))
+    await dragRaw(column,-4)
+    const overflow = await evaluate(widthMetrics)
+    assert.ok(overflow.scroll>overflow.client && overflow.sectionOverflow===0,JSON.stringify({justFits,overflow}))
+    await dragRaw(column,4)
+    const fitsAgain = await evaluate(widthMetrics)
+    assert.equal(fitsAgain.scroll,fitsAgain.client)
+    results.push('resizing a real invoice column uses the last pixels of the frame and scrolls only inside the table when exceeded')
+  }
+  const checkColumnKeyboard = async () => {
+    const headers = "document.querySelector('.laboratory-entry-invoice .base-grid-table thead')"
+    const target = `(${headers}).querySelector('th[data-column]:nth-child(2)')`
+    const measure = (rtl) => evaluate(`(()=>{const all=[...(${headers}).querySelectorAll('th[data-column]')],r=(${target}).getBoundingClientRect();return {edge:r[${rtl?"'left'":"'right'"}],widths:all.map(th=>th.getBoundingClientRect().width)}})()`)
+    const arrow = async (key) => {
+      const windowsVirtualKeyCode = key === 'ArrowLeft' ? 37 : 39
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode})
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode})
+      await pause(150)
+    }
+    for (const language of ['fa','en']) {
+      await navigatePage({url:base+'/tests/form-designer.html?columnKeyboard='+language+'&language='+language})
+      await mode('independent')
+      await until(`!!(${target})`)
+      await clickExpression(`(${target}).querySelector('.column-title')`)
+      await check(language+' clicking a header keeps keyboard focus on its title while selecting the column',`document.activeElement===(${target}).querySelector('.column-title')&&(${target}).classList.contains('is-designer-column-selected')`)
+      const rtl = language === 'fa'
+      const before = await measure(rtl)
+      await arrow('ArrowLeft')
+      const left = await measure(rtl)
+      assert.ok(Math.abs(left.edge-before.edge+8)<.2 && Math.abs(left.widths[1]-before.widths[1]-(rtl?8:-8))<.2,JSON.stringify({language,before,left}))
+      assert.deepEqual(left.widths.filter((_,i)=>i!==1),before.widths.filter((_,i)=>i!==1))
+      await arrow('ArrowRight')
+      assert.deepEqual(await measure(rtl),before)
+      await clickExpression(`(${target}).querySelector('.base-grid-resizer')`)
+      await check(language+' clicking a resize grip leaves it focused for the arrow keys',`document.activeElement===(${target}).querySelector('.base-grid-resizer')`)
+      await arrow('ArrowRight')
+      const right = await measure(rtl)
+      assert.ok(Math.abs(right.edge-before.edge-8)<.2 && Math.abs(right.widths[1]-before.widths[1]-(rtl?-8:8))<.2,JSON.stringify({language,before,right}))
+      assert.deepEqual(right.widths.filter((_,i)=>i!==1),before.widths.filter((_,i)=>i!==1))
+      await click(language==='fa'?'واگرد':'Undo','.form-laboratory-banner button')
+      assert.deepEqual(await measure(rtl),before)
+      await click(language==='fa'?'ازنو':'Redo','.form-laboratory-banner button')
+      assert.deepEqual(await measure(rtl),right)
+      await reloadPage()
+      await mode('independent')
+      await until(`!!(${target})`)
+      assert.deepEqual((await measure(rtl)).widths,right.widths)
+      results.push(language+' column keyboard resizing moves the physical edge and persists a single undoable width')
+    }
+  }
+  const checkInvoiceBatchPreview = async () => {
+    await navigatePage({url:base+'/tests/form-designer.html?invoiceBatch=1'})
+    await mode('independent')
+    const ids = ['internalNumber','externalInvoiceNumber','demo.invoiceAttachments','demo.containerLoadIndicator']
+    const input = id => `(${field(id)}).querySelector('.designer-input-part')`
+    const rects = () => evaluate(`[${ids.map(input).join(',')}].map(node=>{const origin=node.closest('.laboratory-form-grid').getBoundingClientRect(),box=node.getBoundingClientRect();return [box.left-origin.left,box.top-origin.top,box.width,box.height]})`)
+    for (const [index,id] of ids.slice(0,3).entries()) await clickExpression(`(${field(id)}).querySelector('.laboratory-field-select')`,'left',index?2:0)
+    await clickExpression(input(ids[0]),'right')
+    await clickExpression("document.querySelector('[data-set-field-reference]')")
+    const before = await rects()
+    const layoutMenu = "document.querySelector('[data-grid-submenu=layout]')"
+    const match = dimension => "document.querySelector('[data-match-field-reference="+dimension+"]')"
+    await clickExpression(input(ids[1]),'right')
+    await clickExpression(layoutMenu)
+    await clickExpression(match('width'))
+    const widthMatched = await rects()
+    assert.ok(widthMatched.slice(1,3).every((box,index)=>Math.abs(box[2]-before[0][2])<.3&&box[3]===before[index+1][3]))
+    await clickExpression(match('height'))
+    const bothMatched = await rects()
+    assert.ok(bothMatched.slice(1,3).every((box,index)=>Math.abs(box[3]-before[0][3])<.3&&box[2]===widthMatched[index+1][2]))
+    assert.deepEqual(bothMatched[0],before[0])
+    assert.deepEqual(bothMatched[3],before[3])
+    await clickExpression("document.querySelector('.designer-context-close')")
+    await click('واگرد','.form-laboratory-banner button')
+    assert.deepEqual(await rects(),widthMatched)
+    await click('واگرد','.form-laboratory-banner button')
+    assert.deepEqual(await rects(),before)
+    results.push('context menu matches only the requested reference dimension with independent undo steps')
+    await clickExpression(input(ids[1]),'right')
+    await clickExpression(layoutMenu)
+    await clickExpression(menu('یکسان‌سازی اندازه و فاصلهٔ انتخاب‌شده‌ها (Ctrl+L)'))
+    const leveledColumn = await rects()
+    assert.ok(leveledColumn.slice(0,3).every(box=>Math.abs(box[0]-leveledColumn[0][0])<.3&&Math.abs(box[2]-leveledColumn[0][2])<.3&&Math.abs(box[3]-leveledColumn[0][3])<.3))
+    const [first, second, third] = leveledColumn
+    assert.ok(Math.abs((second[1]-first[1]-first[3])-(third[1]-second[1]-second[3]))<.3)
+    assert.deepEqual(leveledColumn[3],before[3])
+    await click('واگرد','.form-laboratory-banner button')
+    assert.deepEqual(await rects(),before)
+    results.push('smart layout levels stacked fields vertically and leaves peers fixed')
+    await clickExpression(input('supplierId'),'right')
+    await clickExpression("document.querySelector('[data-set-field-reference]')")
+    await clickExpression(input(ids[1]),'right')
+    await clickExpression(layoutMenu)
+    await clickExpression(match('width'))
+    await check('a blocked reference resize explains the conflict in the same menu',`Boolean(document.querySelector('[data-context-group="layout"] [role="alert"]')?.textContent)`)
+    assert.deepEqual(await rects(),before)
+    await clickExpression("document.querySelector('.designer-context-close')")
+    for (const [index,id] of ids.slice(0,3).entries()) await clickExpression(`(${field(id)}).querySelector('.laboratory-field-select')`,'left',index?2:0)
+    await clickExpression(input(ids[0]),'right')
+    await clickExpression("document.querySelector('[data-set-field-reference]')")
+    const setValue = (selector, value) => evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)});input.focus({preventScroll:true});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+    const vertical = '[data-batch-gap="vertical"]'
+    await setValue(vertical,'35')
+    const preview = await rects()
+    assert.ok(Math.abs(preview[1][1]-preview[0][1]-preview[0][3]-35)<.3 && Math.abs(preview[2][1]-preview[1][1]-preview[1][3]-35)<.3,JSON.stringify({before,preview}))
+    assert.deepEqual(preview[0],before[0])
+    assert.deepEqual(preview[3],before[3])
+    await click('اعمال فاصلهٔ عمودی','.designer-layout-tools button')
+    assert.deepEqual(await rects(),preview,await evaluate("document.querySelector('.designer-layout-tools [role=alert]')?.textContent ?? 'apply reverted the preview'"))
+    await click('واگرد','.form-laboratory-banner button')
+    assert.deepEqual(await rects(),before)
+    await click('اندازه برابر','.designer-layout-tools button')
+    const matched = await rects()
+    assert.ok(matched.slice(1,3).every(box=>Math.abs(box[2]-before[0][2])<.3 && Math.abs(box[3]-before[0][3])<.3),JSON.stringify({before,matched}))
+    assert.ok(matched.slice(1,3).every((box,index)=>Math.abs(box[0]-before[index+1][0])<.3),JSON.stringify({before,matched}))
+    await check('equal size resizes the visible attachment launcher as well as its field box',`(()=>{const box=(${input(ids[2])}).getBoundingClientRect(),button=(${input(ids[2])}).querySelector('[data-attachment-action="open"]').getBoundingClientRect();return Math.abs(button.width-box.width)<.3&&Math.abs(button.height-box.height)<.3})()`)
+    assert.deepEqual(matched[0],before[0])
+    assert.deepEqual(matched[3],before[3])
+    await click('تراز چپ و عرض برابر','.designer-layout-tools button')
+    const aligned = await rects()
+    assert.ok(aligned.slice(0,3).every(box=>Math.abs(box[0]-aligned[0][0])<.3&&Math.abs(box[2]-aligned[0][2])<.3),JSON.stringify(aligned))
+    const fieldTheme = `(()=>{const nodes=[${ids.slice(0,3).map(input).join(',')}];const shapes=nodes.map(node=>node.querySelector('input,[data-form-field-surface]'));const frames=shapes.map(node=>{const s=getComputedStyle(node);return [s.backgroundColor,s.borderTopColor,s.borderTopWidth,s.borderTopLeftRadius,s.fontSize,s.fontWeight,node.getBoundingClientRect().height]});const gaps=nodes.map(node=>node.getBoundingClientRect().top-node.closest('[data-field-id]').querySelector('.designer-label-part').getBoundingClientRect().bottom);return {frames,gaps,selected:shapes[2] && getComputedStyle(shapes[2]).outlineColor}})()`
+    const theme = await evaluate(fieldTheme)
+    assert.deepEqual(theme.frames[2],theme.frames[1])
+    assert.ok(Math.abs(theme.gaps[2]-theme.gaps[1])<.3,JSON.stringify(theme.gaps))
+    assert.equal(theme.selected,'rgb(22, 163, 74)')
+    await check('the handoff check catches a visible composite control shrinking inside its field box',`(async()=>{const {mismatchedSingleLineSurfaces}=await import('/src/components/base-form/formLayoutContract.ts');const box=${input(ids[2])},button=box.querySelector('[data-form-field-surface]'),root=box.closest('.laboratory-form-frame');button.style.setProperty('block-size','18px','important');try{return mismatchedSingleLineSurfaces(root).includes(${JSON.stringify(ids[2])})}finally{button.style.removeProperty('block-size')}})()`);
+    await click('نمای عملیاتی','.laboratory-operational-preview-toggle')
+    const operationalTheme = await evaluate(fieldTheme)
+    assert.deepEqual(operationalTheme.frames[2],operationalTheme.frames[1])
+    assert.notEqual(operationalTheme.selected,'rgb(22, 163, 74)')
+    await click('بازگشت به طراحی','.laboratory-operational-preview-toggle')
+    results.push('combined left alignment and shared attachment styling match the peer in design and operational preview')
+    await evaluate("(()=>{const select=document.querySelector('[data-batch-size-source]');select.value='custom';select.dispatchEvent(new Event('change',{bubbles:true}))})()")
+    await setValue('.designer-layout-tools input[inputmode=decimal]','190')
+    const widthPreview = await rects()
+    assert.ok(widthPreview.slice(1,3).every(box=>Math.abs(box[2]-190)<.3),JSON.stringify(widthPreview))
+    assert.deepEqual(widthPreview[0],before[0])
+    await click('عرض برابر','.designer-layout-tools button')
+    assert.deepEqual(await rects(),widthPreview)
+    results.push('the saved invoice with a stale canvas previews and applies the selected three-field layout')
+    const workspace = `(()=>{const env=document.querySelector('.laboratory-independent-environment'),area=env.querySelector('.laboratory-form-frame-area'),button=env.querySelector('.managed-form-sidebar-toggle');const bounds=env.getBoundingClientRect(),form=area.getBoundingClientRect(),toggle=button.getBoundingClientRect();return {width:form.width,space:bounds.width,edge:bounds.right-toggle.right,available:document.elementFromPoint(toggle.x+toggle.width/2,toggle.y+toggle.height/2)?.closest('button')===button,hit:document.elementFromPoint(toggle.x+toggle.width/2,toggle.y+toggle.height/2)?.outerHTML.slice(0,160),toggle:[toggle.x,toggle.y,toggle.width,toggle.height],viewport:[innerWidth,innerHeight]}})()`
+    const expanded = await evaluate(workspace)
+    await click('جمع‌کردن پنل Designer')
+    const collapsed = await evaluate(workspace)
+    assert.ok(collapsed.width > expanded.width && Math.abs(collapsed.width-collapsed.space)<1 && Math.abs(collapsed.edge)<1 && collapsed.available,JSON.stringify({expanded,collapsed}))
+    await click('بازکردن پنل Designer')
+    await until(`Math.abs((${workspace}).width-${expanded.width})<1`)
+    results.push('collapsed Designer uses the full workspace and reopens from the floating right-edge button')
+    const columnMenu = "document.querySelector('.laboratory-entry-invoice .grid-columns-slot summary')"
+    const visibility = "document.querySelector('.grid-column-visibility-list')"
+    const choice = label => `[...(${visibility}).querySelectorAll('label')].find(row=>row.textContent.trim()===${JSON.stringify(label)}).querySelector('input')`
+    const weightColumn = "document.querySelector('.laboratory-entry-invoice th[data-column=netWeight]')"
+    const weightLabel = await evaluate(`(${weightColumn}).querySelector('.column-label').textContent.trim()`)
+    await clickExpression(columnMenu)
+    await clickExpression(choice(weightLabel))
+    await until(`!(${weightColumn})`)
+    await reloadPage()
+    await mode('independent')
+    await until("!!document.querySelector('.laboratory-entry-invoice .base-grid-table th')")
+    await check('a hidden Laboratory column remains hidden after reload',`!(${weightColumn})`)
+    await clickExpression(columnMenu)
+    await check('the visibility list restores the unchecked state',`!(${choice(weightLabel)}).checked`)
+    await clickExpression(choice(weightLabel))
+    await until(`!!(${weightColumn})`)
+    await reloadPage()
+    await mode('independent')
+    await until(`!!(${weightColumn})`)
+    results.push('explicitly showing the column persists across another reload')
+  }
+  const checkInvoiceCalendarOrder = async () => {
+    const date = `${field('invoiceDate')}.querySelector('.designer-input-part')`
+    const active = `(${date}).querySelector('[data-calendar-entry="active"]')`
+    const activeDay = `(${active}).querySelector('input.day')`
+    const caption = `(${active}).querySelector('.laboratory-calendar-label')`
+    const gregorianWeights = weight => `(()=>{const slot=(${date}).querySelector('[data-calendar-kind=gregorian]');return getComputedStyle(slot.querySelector('.laboratory-calendar-label')).fontWeight==='400'&&[...slot.querySelectorAll('.system-date-segment')].every(segment=>getComputedStyle(segment).fontWeight==='${weight}')})()`
+    await clickExpression(`${field('invoiceDate')}.querySelector('.laboratory-field-select')`)
+    const swap = `(${date}).querySelector('.laboratory-date-conversion')`
+    await check('the invoice shows the Persian editor and Gregorian equivalent with a shared switch', `!!(${active}).querySelector('.calendar-persian input.day')&&!!(${date}).querySelector('[data-calendar-entry="equivalent"] .calendar-gregorian output')&&!!(${swap})`)
+    await check('calendar switch uses the same opposing arrows and button geometry as the column filter', `(()=>{const button=${swap};const icon=button.querySelector('svg');return button.classList.contains('opposing-arrows-button')&&icon.getAttribute('viewBox')==='0 0 24 24'&&icon.querySelector('path').getAttribute('d')==='M4 7h14m0 0-3-3m3 3-3 3M20 17H6m0 0 3 3m-3-3 3-3'&&getComputedStyle(icon).width==='18px'&&getComputedStyle(button).width==='32px'&&getComputedStyle(button).height==='32px'})()`)
+    const ordinaryCaptions = `(()=>{const peer=getComputedStyle(${field('supplierId')}.querySelector('.designer-label-part'));return [...(${date}).querySelectorAll('.laboratory-calendar-label')].every(label=>{const style=getComputedStyle(label);const expectedWeight=label.parentElement.dataset.calendarKind==='gregorian'?'400':peer.fontWeight;return style.fontWeight===expectedWeight&&['fontSize','color','opacity'].every(property=>style[property]===peer[property])})})()`
+    await click('آزمایش فرم کامل')
+    await until(`!!document.querySelector('[data-runtime-mode="view"]')`)
+    await check('view-mode date captions match the other invoice fields before entry',ordinaryCaptions)
+    await check('view-mode Gregorian digits and caption use regular weight',gregorianWeights(400))
+    const runtimeKey = async (key,code,windowsVirtualKeyCode) => {
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode})
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode})
+    }
+    const focusRuntime = () => evaluate(`(()=>{const form=document.querySelector('[data-runtime-mode]');form.tabIndex=-1;form.focus({preventScroll:true})})()`)
+    await focusRuntime()
+    await runtimeKey(' ','Space',32)
+    const selectedSegment = part => `(()=>{const input=(${active}).querySelector('input.${part}');return input&&document.activeElement===input&&input.value.length>0&&input.selectionStart===0&&input.selectionEnd===input.value.length})()`
+    await until(selectedSegment('day'))
+    const dateFocusAppearance = part => `(()=>{const segment=(${active}).querySelector('input.${part}');const style=getComputedStyle(segment);return style.outlineStyle==='none'&&style.borderTopWidth==='0px'&&style.boxShadow==='none'})()`;
+    await check('a new invoice starts with its day digits selected',selectedSegment('day'))
+    await check('Persian day stays selected without a segment outline',dateFocusAppearance('day'))
+    await check('Gregorian equivalent stays regular during Jalali entry',gregorianWeights(400))
+    const activeDigitSize = `(()=>{const day=(${activeDay});return parseFloat(getComputedStyle(day).fontSize)===parseFloat(getComputedStyle(day.parentElement).fontSize)+2})()`
+    await check('active Jalali digits are two pixels larger during entry',activeDigitSize)
+    await clickExpression(swap)
+    await until(`!!(${active}).querySelector('.calendar-gregorian input.day') && document.activeElement===${activeDay}`)
+    await check('switch keeps the other calendar display-only and moves entry focus to the new day', `!!(${date}).querySelector('[data-calendar-entry="equivalent"] .calendar-persian output')&&!(${date}).querySelector('[data-calendar-entry="equivalent"] input')`)
+    await check('Gregorian day stays selected without a segment outline',dateFocusAppearance('day'))
+    await check('Gregorian entry bolds the digits only',gregorianWeights(700))
+    await check('active Gregorian digits are two pixels larger during entry',activeDigitSize)
+    await clickExpression(swap)
+    await until(`!!(${active}).querySelector('.calendar-persian input.day') && (${selectedSegment('day')})`)
+    const currentDay = await evaluate(`(${activeDay}).value`)
+    for (const digit of currentDay) await send('Input.insertText',{text:digit})
+    await check('typing two digits keeps the day focused until Enter',`document.activeElement===${activeDay}`)
+    await runtimeKey('Enter','Enter',13)
+    await check('Enter selects the month',selectedSegment('month'))
+    await check('Month retains the segment focus style',dateFocusAppearance('month'))
+    await runtimeKey('Enter','Enter',13)
+    await check('Enter selects the year even if the month was unchanged',selectedSegment('year'))
+    await runtimeKey('Enter','Enter',13)
+    await check('confirming a valid year advances to the next field',`!(${active}).contains(document.activeElement)`)
+    await evaluate(`(${active}).querySelector('input.year').focus()`)
+    for (const digit of '1490') await send('Input.insertText',{text:digit})
+    await evaluate('window.testStandardFormKeyboard(false)')
+    try { await runtimeKey('F3','F3',114) }
+    finally { await evaluate('window.testStandardFormKeyboard(true)') }
+    await check('the form cannot save a typed future date',`!!document.querySelector('[data-runtime-mode="create"]')&&(${active}).textContent.includes('تاریخ آینده مجاز نیست.')`)
+    await check('entry date caption uses the active style', `getComputedStyle(${caption}).fontWeight==='700'`)
+    await clickExpression(`(${active}).querySelector('button.system-date-toggle')`)
+    await clickExpression(`document.querySelector('.system-calendar .calendar-today')`)
+    await focusRuntime()
+    await evaluate('window.testStandardFormKeyboard(false)')
+    try { await runtimeKey('F3','F3',114) }
+    finally { await evaluate('window.testStandardFormKeyboard(true)') }
+    await until(`!!document.querySelector('[data-runtime-mode="view"]')`)
+    await check('saving a populated invoice restores the date caption to the same presentation as the other fields',`Boolean((${activeDay}).value)&&(${ordinaryCaptions})`)
+    await check('Gregorian remains regular after save',gregorianWeights(400))
+    await click('پایان آزمایش عملکرد')
+    const setDateFontSize = async (target, size) => {
+      await clickExpression(target,'right')
+      await clickExpression(menu('تنظیم فونت'))
+      const fontSize = `document.querySelector('.designer-font-current-size')`
+      await until(`!!(${fontSize})`)
+      await evaluate(`(()=>{const input=${fontSize};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'${size}');input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+      await click('تأیید','.designer-grid-format-dialog button')
+    }
+    await setDateFontSize(caption,18)
+    await check('Designer label size applies independently to the date caption',`[...(${date}).querySelectorAll('.laboratory-calendar-label')].every(label=>getComputedStyle(label).fontSize==='18px')&&getComputedStyle(${activeDay}).fontSize!=='18px'`)
+    await setDateFontSize(activeDay,16)
+    await check('Designer input size applies to the editor independently of the captions',`[...(${date}).querySelectorAll('.system-date-segment')].every(segment=>getComputedStyle(segment).fontSize==='16px')&&getComputedStyle(${caption}).fontSize==='18px'`)
+    await click('آزمایش کامپوننت‌ها','.form-laboratory-banner button')
+    await clickExpression(`(${active}).querySelector('.system-date-toggle')`)
+    const calendar = `document.querySelector('.system-calendar[data-component-overlay]')`
+    await until(`!!(${calendar})`)
+    await check('the calendar popup uses Persian digits', `/^[۰-۹]+$/.test((${calendar}).querySelector('.calendar-grid.days button').textContent)`)
+    await clickExpression(`(${calendar}).querySelector('.calendar-today')`)
+    await check('choosing today displays Persian digits in the date field', `/^[۰-۹]{2}$/.test((${activeDay}).value)`)
+  }
+  const checkFieldAddition = async (label) => {
+    const button = `document.querySelector('[role="dialog"] [data-add-document-field]')`
+    const sameNameFields = `[...document.querySelectorAll('.laboratory-form-frame [data-field-id] .designer-label-part')].filter(element=>element.textContent.trim()===${JSON.stringify(label)}).length`
+    await until(`(${button}) && !(${button}).disabled`)
+    await evaluate(`(()=>{const add=${button};add.click();add.click();add.click()})()`)
+    await until(`(${button}).disabled&&(${sameNameFields})===1`)
+    await check('the field panel confirms insertion and blocks multiple add clicks',`(${button}).textContent.trim()==='اضافه شد'&&(${button}).parentElement.querySelector('[role="status"]').textContent.includes('فیلد اضافه شد')&&(${sameNameFields})===1`)
+  }
+  const checkInvoiceDock = async () => {
+    await navigatePage({url:base+'/tests/form-designer.html?invoiceDock=1'})
+    const grid = "document.querySelector('.laboratory-entry-invoice')"
+    const viewport = `(${grid}).querySelector('.base-grid-table-wrap')`
+    await until(`!!(${grid}) && !!document.querySelector('.base-form-footer .designer-action-bar-select')`)
+    const footer = "document.querySelector('.base-form-footer .laboratory-footer')"
+    const measureDock = () => evaluate(`(()=>{const bar=${footer},shell=bar.closest('.base-form-shell'),section=bar.closest('.form-document-footer'),table=${viewport},card=(${grid}).querySelector('.invoice-summary-card'),style=getComputedStyle(section);return {gap:shell.getBoundingClientRect().bottom-bar.getBoundingClientRect().bottom,rim:parseFloat(style.paddingBottom)+parseFloat(style.borderBottomWidth),height:bar.offsetHeight,table:table.clientHeight,card:card.getBoundingClientRect().top,shellHeight:shell.clientHeight}})()`)
+    const docked = await measureDock()
+    assert.ok(Math.abs(docked.gap) <= 1 && docked.rim === 0, JSON.stringify(docked))
+    await clickExpression(`(${footer}).querySelector('.designer-action-bar-select')`)
+    const barGrip = `(${footer}).querySelector('.designer-footer-resize-handle')`
+    await dragRaw(barGrip, 0, -24)
+    const taller = await measureDock()
+    assert.ok(taller.height >= docked.height + 22 && taller.table <= docked.table - 20 && taller.shellHeight === docked.shellHeight && Math.abs(taller.gap) <= 1, JSON.stringify({ docked, taller }))
+    await click('واگرد','.form-laboratory-banner button')
+    const restored = await measureDock()
+    assert.ok(Math.abs(restored.height - docked.height) <= 2 && Math.abs(restored.table - docked.table) <= 2, JSON.stringify({ docked, restored }))
+    await evaluate(`(${barGrip}).focus()`)
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowUp',code:'ArrowUp',modifiers:8})
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowUp',code:'ArrowUp'})
+    const keyboard = await measureDock()
+    assert.ok(keyboard.height >= restored.height + 9 && keyboard.table <= restored.table - 9, JSON.stringify({ restored, keyboard }))
+    await click('واگرد','.form-laboratory-banner button')
+    const cards = `(${grid}).querySelectorAll('.invoice-summary-card')`
+    for (let i = 0; i < 7; i++) await clickExpression(`(${cards})[${i}].querySelector('[data-summary-label]')`, 'left', i ? 2 : 0)
+    const summaryGrip = `(${grid}).querySelector('.invoice-summary-move')`
+    await check('selecting all summary cards shows the group move grip', `!!(${summaryGrip})`)
+    await dragRaw(summaryGrip, 0, -18)
+    const lifted = await measureDock()
+    assert.ok(lifted.card <= restored.card - 16 && lifted.table <= restored.table - 16 && Math.abs(lifted.gap) <= 1, JSON.stringify({ restored, lifted }))
+    await dragRaw(summaryGrip, 0, 18)
+    const lowered = await measureDock()
+    assert.ok(Math.abs(lowered.card - restored.card) <= 2 && Math.abs(lowered.table - restored.table) <= 2, JSON.stringify({ restored, lowered }))
+    results.push('the bottom action bar stays flush and both height and summary gestures reflow the real table')
+    const first = `(${footer}).querySelector('[data-action-id="new-person"]')`
+    const second = `(${footer}).querySelector('[data-action-id="reset-sample"]')`
+    await clickExpression(`(${first}).querySelector('button')`)
+    await clickExpression(`(${first}).querySelector('.designer-action-move-handle')`)
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowLeft',code:'ArrowLeft'})
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowLeft',code:'ArrowLeft'})
+    await check('the footer move handle changes the real RTL order with ArrowLeft',`Boolean((${first}).compareDocumentPosition(${second}) & Node.DOCUMENT_POSITION_PRECEDING)`)
+    await click('واگرد','.form-laboratory-banner button')
+    await check('Undo restores the original footer order',`Boolean((${first}).compareDocumentPosition(${second}) & Node.DOCUMENT_POSITION_FOLLOWING)`)
+  }
+  const checkLegacyCopyDeletion = async () => {
+    await navigatePage({url:base+'/tests/form-designer.html?invoiceCopyDelete=1'})
+    await mode('independent')
+    const footer = "document.querySelector('.base-form-footer .laboratory-footer')"
+    const lastCopy = `(${footer}).querySelector('[data-action-id="copy-last"]')`
+    const selectedCopy = `(${footer}).querySelector('[data-action-id="copy-selected"]')`
+    const reconciled = `(async()=>{
+      const {readFormRecovery}=await import('/src/components/base-form/formDocumentRecovery.ts')
+      const snapshot=readFormRecovery(localStorage,'isolated-invoice-copy')?.documents['form.invoice-dock']?.current
+      const document=snapshot?.designerHistory.document
+      return Boolean(document?.past.length===1&&document.future.length===1
+        && [snapshot.form.schema,document.present,...document.past,...document.future].every(schema=>
+          ['copy-last','copy-selected'].every(id=>schema.actions.find(action=>action.id===id)?.required===false))
+        && JSON.stringify(snapshot.form.schema)===JSON.stringify(document.present)
+        && JSON.stringify(snapshot.structureHistory)===JSON.stringify(document))
+    })()`
+    await until(reconciled)
+    await reloadPage()
+    await mode('independent')
+    await check('copy action migration saves matching recovery and preserves both history directions after reload',`(async()=>await (${reconciled})&&!document.querySelector('.laboratory-document-notice'))()`)
+    await clickExpression(lastCopy,'right')
+    await clickExpression(menu('حذف کلید از این فرم'))
+    await check('a legacy required copy action can be removed on its own',`!(${lastCopy})&&!!(${selectedCopy})`)
+    await click('واگرد','.form-laboratory-banner button')
+    await until(`!!(${lastCopy})`)
+    await clickExpression(lastCopy)
+    await clickExpression(selectedCopy,'left',2)
+    await clickExpression(selectedCopy,'right')
+    await clickExpression(menu('حذف 2 کلید انتخاب‌شده'))
+    await check('both legacy copy actions can be removed together',`!(${lastCopy})&&!(${selectedCopy})`)
+    await evaluate(`(()=>{const original=URL.createObjectURL;URL.createObjectURL=function(blob){blob.text().then(text=>window.copyDeletionExport=JSON.parse(text));return original.call(this,blob)}})()`)
+    await evaluate(`(${node('خروجی JSON همین فرم')}).click()`)
+    await until('!!window.copyDeletionExport')
+    await check('the export omits both removed shortcuts from the form and its current recovery schema',`(()=>{const e=window.copyDeletionExport;return [e.form.schema,e.recoverySnapshot.designerHistory.document.present].every(schema=>schema.actions.every(action=>!['copy-last','copy-selected'].includes(action.id)))})()`)
+  }
+  const checkInvoiceSaveVisibility = async () => {
+    await navigatePage({url:base+'/tests/form-designer.html?invoiceSaveVisibility=1'})
+    await mode('independent')
+    const footerSave = `document.querySelector('.laboratory-footer [data-action-operation="save"]')`
+    await check('the customized record Save action is visible in Designer',`(${footerSave})?.querySelector('kbd')?.textContent==='F10'`)
+    await click('نمای عملیاتی','.laboratory-operational-preview-toggle')
+    await check('read-only operational preview removes record Save from the footer',`!!document.querySelector('[data-operational-preview] .laboratory-footer')&&!(${footerSave})`)
+    await click('بازگشت به طراحی','.laboratory-operational-preview-toggle')
+    await check('returning to Designer restores the customization target',`!!(${footerSave})`)
+    await click('ورود اطلاعات آزمایشی','.laboratory-form-access button')
+    await check('runtime view omits the record Save action',`!!document.querySelector('[data-runtime-mode="view"]')&&!(${footerSave})`)
+    await clickExpression(`document.querySelector('[data-runtime-action="create"]')`)
+    await check('creating a record renders Save',`!!document.querySelector('[data-runtime-mode="create"]')&&!!(${footerSave})`)
+    await clickExpression(`document.querySelector('[data-runtime-action="close"]')`)
+    await check('cancelling record entry removes Save again',`!!document.querySelector('[data-runtime-mode="view"]')&&!(${footerSave})`)
+    await click('پایان آزمایش عملکرد')
+  }
+  const checkInvoiceItems = async () => {
+    const grid = `document.querySelector('.laboratory-entry-invoice')`
+    const record = id => `(${grid}).querySelector('tr[data-record-id="${id}"]')`
+    const header = `(${grid}).querySelector('.grid-toolbar[data-toolbar-part="header"]')`
+    const search = `(${header}).querySelector('.grid-search-control input')`
+    await check('invoice search and filter modes stay above the table with the reverse button on the right',`(()=>{const grid=${grid},header=${header},field=${search},reverse=header.querySelector('.grid-search-reverse'),options=header.querySelector('.grid-search-options'),rect=e=>e.getBoundingClientRect(),input=rect(field),bar=rect(header);return getComputedStyle(header).display==='grid'&&input.top>=bar.top&&rect(options).top>=input.bottom-0.1&&options.querySelectorAll('input[type=radio]').length===3&&rect(reverse).left>=input.right-0.1&&rect(options).bottom<=rect(grid.querySelector('table')).top+1})()`)
+    await clickExpression(search)
+    const move = `(${header}).querySelector('[data-toolbar-part="searchInput"] > .grid-tool-move-handle')`
+    await check('invoice search participates in the shared Designer move controls',`!!(${move})`)
+    const left = await evaluate(`(${search}).getBoundingClientRect().left`)
+    await dragRaw(move,-12)
+    await check('the invoice search can be moved in the Designer without falling into the table',`(${search}).getBoundingClientRect().left<${left}-5&&(${search}).getBoundingClientRect().bottom<=(${grid}).querySelector('table').getBoundingClientRect().top`)
+    await click('واگرد','.form-laboratory-banner button')
+    await check('published invoice items omit barcode and removal columns and have no editable cells',`(()=>{const grid=${grid};return !grid.querySelector('[data-column="barcode"],[data-column="remove"]')&&!grid.querySelector('tbody input,tbody select')})()`)
+    await check('row numbers have no filter and placeholders are left unnumbered',`(()=>{const grid=${grid},numbers=[...grid.querySelectorAll('tbody td[data-column="lineNumber"]')];return !!grid.querySelector('th[data-column="lineNumber"]')&&!grid.querySelector('th[data-column="lineNumber"] .excel-filter-trigger')&&numbers.length>2&&numbers[0].textContent.trim()==='1'&&numbers[1].textContent.trim()==='2'&&numbers.slice(2).every(cell=>!cell.textContent.trim())})()`)
+    const viewport=`(${grid}).querySelector('.base-grid-table-wrap')`
+    await check('placeholders fill the viewport without causing vertical scroll',`(()=>{const wrap=${viewport};return !!wrap.querySelector('[data-grid-blank-rows]')&&wrap.scrollHeight===wrap.clientHeight})()`)
+    await evaluate(`(${viewport}).style.maxHeight='40px'`)
+    await until(`!(${viewport}).querySelector('[data-grid-blank-rows]')&&(${viewport}).scrollHeight>(${viewport}).clientHeight`)
+    await evaluate(`(${viewport}).style.removeProperty('max-height')`)
+    await until(`(${viewport}).scrollHeight===(${viewport}).clientHeight`)
+    const card=`(${grid}).querySelector('[data-invoice-summary-card="reference"]')`
+    const cardLabel=`(${card}).querySelector('[data-summary-label]')`
+    const cardValue=`(${card}).querySelector('[data-summary-value]')`
+    const originalSummaryValue=await evaluate(`(${cardValue}).textContent`)
+    const changeControl=(expression,value)=>evaluate(`(()=>{const control=${expression};const proto=control instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(control,${JSON.stringify(value)});control.dispatchEvent(new Event(control instanceof HTMLSelectElement?'change':'input',{bubbles:true}))})()`)
+    await clickExpression(card,'right')
+    await check('summary cards open the shared Designer menu',`['متن کادر خلاصه','ظاهر و حاشیه','اندازه و چیدمان'].every(label=>[...document.querySelectorAll('.designer-context-menu button')].some(button=>button.textContent.trim()===label))`)
+    await clickExpression(node('تغییر اندازه','[role="menu"] button'))
+    await changeControl("document.querySelector('#designer-width')",'176')
+    await changeControl("document.querySelector('#designer-height')",'84')
+    await check('the shared size controls resize the actual card',`(${card}).offsetWidth===176&&(${card}).offsetHeight===84`)
+    await check('the selected summary has all eight shared resize handles',`(${card}).querySelectorAll('.designer-edge-handle').length===8`)
+    const summaryWeight = `(${grid}).querySelector('[data-invoice-summary-card="weight"]')`
+    const summaryVolume = `(${grid}).querySelector('[data-invoice-summary-card="volume"]')`
+    await clickExpression(`(${summaryWeight}).querySelector('[data-summary-label]')`)
+    await clickExpression(`(${summaryVolume}).querySelector('[data-summary-label]')`,'left',2)
+    await clickExpression(summaryWeight,'right')
+    await clickExpression(node('تراز کادر از پایین','[role="menu"] button'))
+    await check('selected summary cards share row alignment',`[ ${summaryWeight}, ${summaryVolume} ].every(card=>getComputedStyle(card).alignSelf==='end')`)
+    await click('واگرد','.form-laboratory-banner button')
+    await clickExpression(summaryWeight,'right')
+    await clickExpression(node('حذف کادرهای خلاصهٔ انتخاب‌شده','[role="menu"] button'))
+    await check('context removal hides the selected summary cards and preserves invoice rows and rate',`!(${summaryWeight})&&!(${summaryVolume})&&!!(${record('demo.1')})&&(${cardValue}).textContent===${JSON.stringify(originalSummaryValue)}`)
+    await click('واگرد','.form-laboratory-banner button')
+    await check('one Undo restores both selected summary cards',`!!(${summaryWeight})&&!!(${summaryVolume})`)
+    await clickExpression(`(${summaryWeight}).querySelector('[data-summary-label]')`)
+    const weightHandle = `(${summaryWeight}).querySelector('.designer-action-move-handle')`
+    const volumeBefore = `Boolean((${summaryWeight}).compareDocumentPosition(${summaryVolume}) & Node.DOCUMENT_POSITION_PRECEDING)`
+    const moveDistance = await evaluate(`(()=>{const handle=(${weightHandle}).getBoundingClientRect(),target=(${summaryVolume}).getBoundingClientRect();return target.left+target.width/4-handle.left-handle.width/2})()`)
+    await dragRaw(weightHandle,moveDistance)
+    await check('dragging a summary move handle changes its real place in the row',volumeBefore)
+    await click('واگرد','.form-laboratory-banner button')
+    await check('Undo restores the order and the summaries have no data-entry inputs',`!(${volumeBefore})&&!document.querySelector('.laboratory-invoice-summary input')`)
+    await clickExpression(card)
+    const textPart="document.querySelector('.designer-action-text-part select')"
+    await changeControl(textPart,'value')
+    await changeControl("document.querySelector('#designer-font-size')",'23')
+    await changeControl(textPart,'fa')
+    await changeControl("document.querySelector('#designer-font-size')",'15')
+    await check('summary label and value font sizes are independent on the actual controls',`getComputedStyle(${cardLabel}).fontSize==='15px'&&getComputedStyle(${cardValue}).fontSize==='23px'`)
+    await clickExpression(card,'right')
+    await clickExpression(node('تغییر رنگ پس‌زمینه','[role="menu"] button'))
+    await clickExpression(`document.querySelector('.excel-color-popover .excel-primary-palette button[aria-label="#ff0000"]')`)
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:8,y:8})
+    const summaryColor=await evaluate(`(()=>{const card=${card},style=getComputedStyle(card);return {background:style.backgroundColor,inline:card.getAttribute('style'),hover:style.getPropertyValue('--lab-action-hover-bg'),hit:card.matches(':hover')}})()`)
+    assert.equal(summaryColor.background,'rgb(255, 0, 0)',JSON.stringify(summaryColor))
+    await clickExpression(card,'right')
+    await clickExpression(node('ویرایش عنوان فارسی و انگلیسی…','[role="menu"] button'))
+    const persianTitle="document.querySelector('#designer-action-text-editor [data-action-label=fa]')"
+    const englishTitle="document.querySelector('#designer-action-text-editor [data-action-label=en]')"
+    await until(`!!(${persianTitle})`)
+    await changeControl(persianTitle,'نرخ مرجع خرید')
+    await changeControl(englishTitle,'Purchase reference rate')
+    await check('localized title changes do not change the stored rate',`(${cardLabel}).textContent==='نرخ مرجع خرید'&&(${englishTitle}).value==='Purchase reference rate'&&(${cardValue}).textContent===${JSON.stringify(originalSummaryValue)}`)
+    await reloadPage()
+    await until(`!!(${card})&&(${card}).offsetWidth===176&&(${card}).offsetHeight===84&&(${cardLabel}).textContent==='نرخ مرجع خرید'&&getComputedStyle(${cardValue}).fontSize==='23px'&&getComputedStyle(${card}).backgroundColor==='rgb(255, 0, 0)'`)
+    const attachmentActions=`document.querySelector('.form-document-editor [data-invoice-attachments]')`
+    await check('one attachment launcher lives in the top editor',`!!(${attachmentActions})&&!document.querySelector('.invoice-details-tabbar')&&(${attachmentActions}).querySelectorAll('button').length===1`)
+    const attachmentField=`(${attachmentActions}).closest('[data-field-id]')`
+    const inputPart=`(${attachmentField}).querySelector('.designer-input-part')`
+    const labelPart=`(${attachmentField}).querySelector('.designer-label-part')`
+    const launcher=`(${attachmentActions}).querySelector('[data-attachment-action="open"]')`
+    const joined=`(()=>{const field=${inputPart},label=${labelPart},launcher=${launcher};const l=label.getBoundingClientRect(),i=field.getBoundingClientRect(),b=launcher.getBoundingClientRect();return label.textContent.includes('ضمائم')&&Math.abs(l.left-i.left)<.2&&Math.abs(l.width-i.width)<.2&&l.bottom<=i.top&&b.left>=i.left&&b.right<=i.right})()`
+    await check('the existing purchase attachment label stays above one launcher',joined)
+    await clickExpression(launcher)
+    await check('the attachment launcher selects the one field in Designer',`(${inputPart}).classList.contains('designer-part-selected')&&(${inputPart}).querySelectorAll('.designer-edge-handle').length===8&&!document.querySelector('.attachment-manager')`)
+    const measureParts=()=>evaluate(`[${labelPart},${launcher}].map(node=>{const r=node.getBoundingClientRect();return [r.left,r.top]})`)
+    const beforeMove=await measureParts()
+    await dragRaw(launcher,18,0)
+    const afterMove=await measureParts()
+    const [dx,dy]=afterMove[0].map((value,index)=>value-beforeMove[0][index])
+    assert.ok(dx>10,'dragging the launcher moves the attachment field')
+    assert.ok(afterMove.every(([left,top],index)=>Math.abs(left-beforeMove[index][0]-dx)<.2&&Math.abs(top-beforeMove[index][1]-dy)<.2),'the launcher and the caption move together')
+    await evaluate(`(${inputPart}).focus({preventScroll:true})`)
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39})
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39})
+    const keyed=await measureParts()
+    assert.ok(keyed.every(([left],index)=>Math.abs(left-afterMove[index][0]-1)<.2),'keyboard moves the attachment launcher and its label')
+    const localX=`(${inputPart}).getBoundingClientRect().left-(${attachmentField}).parentElement.getBoundingClientRect().left`
+    const savedX=await evaluate(localX)
+    await reloadPage()
+    await until(joined)
+    await check('the grouped attachment geometry is preserved after reopening',`(${joined})&&Math.abs((${localX})-${savedX})<.2`)
+    const numberHeader=`(${grid}).querySelector('th[data-column="lineNumber"]')`
+    const initialNumberWidth=await evaluate(`(${numberHeader}).getBoundingClientRect().width`)
+    await check('populated row numbers are centered',`getComputedStyle((${record('demo.1')}).querySelector('td[data-column="lineNumber"]')).textAlign==='center'`)
+    await dragRaw(`(${numberHeader}).querySelector('.base-grid-resizer')`,120,0)
+    await check('the row number column can narrow past the ordinary column minimum',`(${numberHeader}).getBoundingClientRect().width<Math.min(80,${initialNumberWidth})`)
+    await click('واگرد','.form-laboratory-banner button')
+    const firstRow=`(${record('demo.1')}).querySelector('td[data-column="yarn"]')`
+    const originalHeight=await evaluate(`(${firstRow}).offsetHeight`)
+    const heightInput=`document.querySelector('.table-row-height-dialog input[type="number"]')`
+    const openHeight=async()=>{
+      await clickExpression(firstRow,'right')
+      await clickExpression(node('ارتفاع ردیف‌ها…','[role="menu"] button'))
+      await until(`!!(${heightInput})`)
+    }
+    const enterHeight=value=>evaluate(`(()=>{const input=${heightInput};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+    await openHeight()
+    await enterHeight('64')
+    await check('the actual table previews row height while the dialog is still open',`!!(${heightInput})&&(${firstRow}).offsetHeight>=64&&(${firstRow}).offsetHeight>${originalHeight}`)
+    await enterHeight('')
+    await check('incomplete height input keeps the last preview',`(${firstRow}).offsetHeight>=64&&document.querySelector('.table-row-height-dialog button[type=submit]').disabled`)
+    await click('بستن پنجره','.table-row-height-dialog button')
+    await check('closing the row-height dialog restores the saved height',`(${firstRow}).offsetHeight===${originalHeight}`)
+    await openHeight()
+    await enterHeight('54')
+    await click('اعمال ارتفاع','[role="dialog"] button')
+    await check('row-height context action changes the actual table cells',`(${firstRow}).offsetHeight>=54`)
+    await click('واگرد','.form-laboratory-banner button')
+    await check('one Undo restores the height from before the preview',`(${firstRow}).offsetHeight===${originalHeight}`)
+    const container = `(${grid}).querySelector('[data-invoice-container]')`
+    const hoverPoint=await evaluate(`(()=>{const element=${container};element.scrollIntoView({block:'nearest',inline:'nearest'});const rect=element.getBoundingClientRect();return{x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()`)
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...hoverPoint})
+    await until(`document.querySelector('[data-container-load-indicator]')?.dataset.containerLoadIndicator===(${container}).dataset.invoiceContainer`)
+    await check('hover still drives the upper field and missing commercial volume leaves the gauge empty',`(()=>{const button=${container},fill=button.querySelector('span'),indicator=document.querySelector('[data-container-load-indicator]'),rect=element=>element.getBoundingClientRect();return Math.abs(rect(fill).right-rect(button).right)<3&&rect(fill).width===0&&!!indicator.querySelector('[data-container-door="left"]')})()`)
+    await clickExpression(container)
+    await check('empty compact and full 40HQ views show the left door without estimating missing CBM',`(()=>{const compact=document.querySelector('.invoice-compact-container'),preview=document.querySelector('[role="dialog"] [data-40hq-invoice-preview]');return preview?.dataset['40hqInvoicePreview']=== (${container}).dataset.invoiceContainer&&preview.textContent.includes('entered commercial CBM is missing')&&[compact,preview].every(view=>view.querySelector('[data-container-door="left"]')&&!view.querySelector('[data-cargo-placement]'))})()`)
+    await click('بستن پنجره','[role="dialog"] button')
+    await click('ورود اطلاعات آزمایشی','.laboratory-form-access button')
+    const invoiceEdit = `document.querySelector('[data-runtime-action="edit"]')`
+    const invoiceSave = `document.querySelector('[data-runtime-action="save"]')`
+    await clickExpression(invoiceEdit)
+    const rateEditor = 'document.querySelector("[data-invoice-reference-rate-editor]")'
+    await changeControl(rateEditor,'6.82')
+    await check('the rate is edited above the table and the summary remains display-only',`(${rateEditor}).getBoundingClientRect().bottom<(${viewport}).getBoundingClientRect().top&&(${cardValue}).textContent==='6.82'&&!document.querySelector('.laboratory-invoice-summary input')`)
+    const editMenu = async id => {
+      await clickExpression(`(${record(id)}).querySelector('td[data-column="yarn"]')`,'right')
+      await clickExpression(node('اصلاح ردیف','[role="menu"] button'))
+    }
+    const editCell = async (id,column,value) => {
+      const input = `(${record(id)}).querySelector('td[data-column="${column}"] input')`
+      await until(`!!(${input})`)
+      await evaluate(`(()=>{const input=${input};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+    }
+    await editMenu('demo.1')
+    await editCell('demo.1','netWeight','3123')
+    const billDialog = '[role="dialog"]:has(.invoice-shipment-form)'
+    const editBill = async (id, count) => {
+      await clickExpression(`(${record(id)}).querySelector('.invoice-bill-edit')`)
+      const input = `document.querySelector('${billDialog} input')`
+      if (!await evaluate(`(${input}).readOnly`)) {
+        await changeControl(input,'BOL-78')
+        await click('ادامه',billDialog+' button')
+      }
+      if(count) await changeControl(`document.querySelector('${billDialog} input[type="number"]')`,count)
+      await click('ثبت بارنامه',billDialog+' button')
+    }
+    await clickExpression(invoiceSave)
+    await check('save rejects cargo without gross weight',`document.querySelector('.form-runtime-validation').textContent.includes('وزن ناخالص')&&!!document.querySelector('[data-runtime-mode="edit"]')`)
+    await editCell('demo.1','grossWeight','3123')
+    await clickExpression(invoiceSave)
+    await check('save rejects gross weight equal to net weight',`document.querySelector('.form-runtime-validation').textContent.includes('وزن ناخالص باید بیشتر از وزن خالص باشد')&&!!document.querySelector('[data-runtime-mode="edit"]')`)
+    await editCell('demo.1','grossWeight','3200')
+    await editCell('demo.1','cbm','20')
+    await editBill('demo.1','4')
+    await editMenu('demo.2')
+    await editCell('demo.2','grossWeight','2100')
+    await click('پایان اصلاح ردیف')
+    await click('افزودن ردیف')
+    const addedId=await evaluate(`[...(${grid}).querySelectorAll('tbody tr')].find(row=>row.querySelector('td[data-column="containerNumber"] input')).dataset.recordId`)
+    await editCell(addedId,'containerNumber','CNU 000002-2')
+    await editCell(addedId,'netWeight','21')
+    await editCell(addedId,'grossWeight','24')
+    await editBill(addedId)
+    await click('پایان اصلاح ردیف')
+    await clickExpression(invoiceSave)
+    await until(`!!document.querySelector('[data-runtime-mode="view"]')`)
+    await check('saving an edited invoice removes the record Save action',`!(${invoiceSave})&&!document.querySelector('.laboratory-footer [data-action-operation="save"]')`)
+    await check('the saved rate remains visible with its editor closed',`!(${rateEditor})&&(${cardValue}).textContent==='6.82'`)
+    await check('saved rows share a vertically centered container and share a bill across two containers',`(()=>{const grid=${grid},container=grid.querySelector('td[data-column="containerNumber"][rowspan="2"]'),bill=grid.querySelector('td[data-column="billOfLading"][rowspan="3"]');return !!container&&!!bill&&getComputedStyle(container).verticalAlign==='middle'&&getComputedStyle(bill).verticalAlign==='middle'&&bill.querySelector('bdi').textContent.trim()==='BOL-78'&&bill.querySelectorAll('.invoice-bill-containers button').length===4&&(${record('demo.1')}).querySelector('td[data-column="netWeight"]').textContent.trim()==='3,123'&&!grid.querySelector('tbody input,tbody select')})()`)
+    await check('the divider ends each container group, including its merged cell',`(()=>{const first=(${record('demo.1')}),second=(${record('demo.2')}),last=(${record(addedId)});return !first.querySelector('td[data-column="yarn"]').hasAttribute('data-group-end')&&second.querySelector('td[data-column="yarn"]').hasAttribute('data-group-end')&&last.querySelector('td[data-column="yarn"]').hasAttribute('data-group-end')&&first.querySelector('td[data-column="containerNumber"]').hasAttribute('data-group-end')})()`)
+    const reset=`(${header}).querySelector('[data-toolbar-part="reset"] button')`
+    await clickExpression(`(${record('demo.1')}).querySelector('td[data-column="netWeight"]')`,'right')
+    await click('فقط همین مقدار','[role="menu"] button')
+    await check('one toolbar action clears column filters',`!(${reset}).disabled&&! (${record('demo.2')})`)
+    await clickExpression(reset)
+    await check('clearing restores the hidden row',`(${reset}).disabled&&!!(${record('demo.2')})`)
+    await evaluate(`(()=>{const observer=new MutationObserver(()=>{const frame=document.querySelector('iframe[aria-hidden="true"][title="ثبت خرید نخ"]');if(!frame)return;observer.disconnect();frame.contentWindow.print=()=>{window.invoicePrintProbe=frame.contentDocument.body.textContent;frame.contentWindow.dispatchEvent(new Event('afterprint'))}});observer.observe(document.body,{childList:true});(${header}).querySelector('[data-grid-tool="print"] button').click()})()`)
+    await until(`typeof window.invoicePrintProbe==='string'`)
+    await check('Print and Excel occupy separate toolbar positions',`(()=>{const a=(${header}).querySelector('[data-grid-tool="print"] button').getBoundingClientRect(),b=(${header}).querySelector('[data-grid-tool="export"] button').getBoundingClientRect();return a.right<=b.left||b.right<=a.left})()`)
+    await check('printing includes the purchase header, grouped values and summary',`window.invoicePrintProbe.includes('ثبت خرید نخ')&&window.invoicePrintProbe.includes('3,123')&&window.invoicePrintProbe.includes('جمع فاکتور')`)
+    await clickExpression(`(${record(addedId)}).querySelector('td[data-column="yarn"]')`,'right')
+    await check('view mode does not offer row deletion or edit',`!Array.from(document.querySelectorAll('[role="menu"] button')).some(button=>['اصلاح ردیف','حذف ردیف'].includes(button.textContent.trim()))`)
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'})
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'})
+    if(!await evaluate(`!!(${invoiceEdit})`))await click('ورود اطلاعات آزمایشی','.laboratory-form-access button')
+    await clickExpression(invoiceEdit)
+    await clickExpression(`(${record(addedId)}).querySelector('td[data-column="yarn"]')`)
+    await click('حذف ردیف انتخاب‌شده')
+    await check('the lower Delete button affects only the selected invoice row',`!(${record(addedId)})&&!!(${record('demo.1')})&&!!(${record('demo.2')})`)
+    await clickExpression(`(${record('demo.2')}).querySelector('td[data-column="yarn"]')`,'right')
+    await clickExpression(node('حذف ردیف','[role="menu"] button'))
+    await check('right-click delete affects the targeted invoice item only in edit mode',`!(${record('demo.2')})&&!!(${record('demo.1')})`)
+    const shipmentDialog = '[role="dialog"]:has(.invoice-shipment-details)'
+    const docs = id => `(${record(id)}).querySelector('.invoice-container-documents-trigger')`
+    const shipmentManager = '[role="dialog"]:has(.attachment-manager)'
+    await clickExpression(docs('demo.1'))
+    await clickExpression(`document.querySelector('${shipmentDialog} button[aria-label^="پکینگ لیست"]')`)
+    await loadAttachmentFile(shipmentManager,'packing-first.txt','Packing list for the first invoice')
+    await until(`!!document.querySelector('${shipmentManager} [data-attachment-file]')`)
+    await click('بستن پنجره',shipmentManager+' button')
+    await click('بستن پنجره',shipmentDialog+' button')
+    await clickExpression(invoiceSave)
+    await until(`!!document.querySelector('[data-runtime-mode="view"]')`)
+    await clickExpression(`document.querySelector('[data-runtime-action="create"]')`)
+    await click('افزودن ردیف')
+    const secondInvoiceItem=await evaluate(`[...(${grid}).querySelectorAll('tbody tr')].find(row=>row.querySelector('td[data-column="containerNumber"] input')).dataset.recordId`)
+    await changeControl("document.querySelector('[data-field-id=supplierId] select')",'نمونهٔ دو')
+    await editCell(secondInvoiceItem,'containerNumber','CNU 482193-4')
+    await editCell(secondInvoiceItem,'grossWeight','1200')
+    await editCell(secondInvoiceItem,'netWeight','1000')
+    await editCell(secondInvoiceItem,'cbm','9')
+    await editBill(secondInvoiceItem)
+    await clickExpression(invoiceSave)
+    await until(`!!document.querySelector('[data-runtime-mode="view"]')`)
+    await check('another invoice keeps its own items and may reuse the bill reference',`!!(${record(secondInvoiceItem)})&&(${record(secondInvoiceItem)}).querySelector('td[data-column="billOfLading"] bdi').textContent.trim()==='BOL-78'&&!(${record('demo.1')})`)
+    await clickExpression(docs(secondInvoiceItem))
+    const sharedTotals = await evaluate(`(()=>{const d=document.querySelector('${shipmentDialog}');return {text:d.textContent,allocations:d.querySelectorAll('.invoice-shipment-details > section').length}})()`)
+    assert.equal(sharedTotals.allocations,2,sharedTotals.text)
+    for(const value of ['4,400 kg','29.00','39.00','نمونهٔ دو']) assert.ok(sharedTotals.text.includes(value),`Expected ${value} in ${sharedTotals.text}`)
+    await clickExpression(`document.querySelector('${shipmentDialog} section:first-of-type button[aria-label^="پکینگ لیست"]')`)
+    await check('other invoices packing lists remain read-only',`!!document.querySelector('${shipmentManager} [data-attachment-file]')&&document.querySelector('${shipmentManager} [data-attachment-action="add"]').disabled`)
+    await click('بستن پنجره',shipmentManager+' button')
+    await click('بستن پنجره',shipmentDialog+' button')
+    await evaluate(`(()=>{const page=document.querySelector('[data-runtime-mode]');page.tabIndex=-1;page.focus({preventScroll:true})})()`)
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Home',code:'Home',windowsVirtualKeyCode:36})
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Home',code:'Home',windowsVirtualKeyCode:36})
+    await check('switching back restores the first invoice items with the shared bill reference',`!!(${record('demo.1')})&&(${record('demo.1')}).querySelector('td[data-column="billOfLading"] bdi').textContent.trim()==='BOL-78'&&!(${record(secondInvoiceItem)})`)
+    await click('پایان آزمایش عملکرد')
+  }
+  const checkRecovered40HQ = async () => {
+    const formId='form.new.yarn-purchase-demo-20261115-9f36c2'
+    const owner='isolated-40hq-recovery'
+    const originalContainer='CNU 482193-4', otherContainer='DEMO 40HQ-REOPEN'
+    const seed=await evaluate(`(async()=>{const src=JSON.parse(localStorage.getItem('yarn-trade:form-laboratory-managed-forms:v1:isolated-browser-regression'));let form=src.forms.find(form=>form.id===${JSON.stringify(formId)});if(!form)return false;
+      const original=form.schema.tables.find(table=>table.id==='demo.items').settings.demoEntries.rows[0];
+      const mixed=[['پالت',16],['گونی',17],['کارتن',20]].map(([packaging,cbm],index)=>({...original,id:String(index+1),packaging,cbm,billOfLading:'BOL-40HQ',containerNumber:${JSON.stringify(originalContainer)}}));
+      form.schema.tables=form.schema.tables.map(table=>table.id==='demo.items'?{...table,settings:{...table.settings,demoEntries:{...table.settings.demoEntries,rows:mixed}}}:table);
+      form.schema.sections=form.schema.sections.map(section=>['demo.containers','demo.payments','demo.documents'].includes(section.id)?{...section,settings:{...section.settings,detailsGroup:'invoice-lower'}}:section);
+      const {managedFormWithDesigner,resolveManagedLaboratoryDesigner}=await import('/src/components/base-form/laboratoryFormDraftState.ts');
+      const {readFormRecovery}=await import('/src/components/base-form/formDocumentRecovery.ts');
+      const draft=readFormRecovery(localStorage,'isolated-browser-regression')?.documents[form.id]?.current.designerHistory.present??resolveManagedLaboratoryDesigner(form);
+      const canvas=draft.sectionCanvases?.['demo.header']??draft.canvas;
+      const indicator=form.schema.fields.find(field=>field.componentId==='base-form.invoice-container-indicator');
+      if(canvas&&indicator){
+        const top=Math.max(85,...Object.entries(canvas.fields).filter(([id])=>id!==indicator.id).map(([,field])=>field.input.top+field.input.height))+8;
+        const left=120,width=408,height=156;
+        const nextCanvas={...canvas,height:Math.max(canvas.height,top+height+38),fields:{...canvas.fields,[indicator.id]:{label:{left,top,width,height:24},input:{left,top:top+26,width,height}}}};
+        form=managedFormWithDesigner(form,{...draft,sectionCanvases:{...draft.sectionCanvases,'demo.header':nextCanvas}});
+        form.schema.sections=form.schema.sections.map(section=>section.id==='demo.header'?{...section,settings:{...section.settings,viewport:{...section.settings?.viewport,heightMode:'content'}}}:section);
+      }
+      localStorage.setItem('yarn-trade:form-laboratory-managed-forms:v1:'+${JSON.stringify(owner)},JSON.stringify({version:1,activeFormId:null,forms:[form]}));
+      sessionStorage.setItem('accessToken','isolated-40hq-test');return true})()`)
+    assert.equal(seed,true,'reopen the actual persisted Laboratory form under a disposable account')
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.fetch=async(input,init)=>{
+      const url=String(input instanceof Request?input.url:input),respond=value=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}});
+      if(url.includes('/api/user-access'))return respond({id:${JSON.stringify(owner)},email:'40hq@test.invalid',displayName:'40HQ regression',preferredLanguage:'fa',sessionTimeoutMinutes:30,theme:'system',compactMode:false,fontFamily:'vazirmatn',fontSize:'normal',roles:['Administrator'],permissions:['formLaboratory.view','dashboard.view','settings.edit']});
+      if(url.includes('/api/navigation')){const m=await import('/src/navigation.ts');return respond({nodes:m.defaultNavigation(),preferences:m.defaultPreferences(),rowVersion:''})}
+      if(url.includes('/api/design-system/themes')){const m=await import('/src/components/base-form/themeDesignSystem.ts');return respond({rowVersion:'',library:{version:1,themes:[m.defaultDesignTheme],previous:[]},preferences:null})}
+      if(url.includes('/api/form-design-backups'))return respond(init?.method==='POST'?{id:crypto.randomUUID().replaceAll('-','')}:[]);
+      if(url.includes('/api/form-laboratory/synthetic-grid'))return respond({items:[],total:0,page:1,pageSize:50});
+      if(url.includes('/api/purchases'))return respond({items:[],total:0});
+      if(url.includes('/api/work-items'))return respond([]);
+      if(url.includes('/api/presence/notice'))return respond(null);
+      if(url.includes('/api/presence/heartbeat'))return respond({});
+      throw Error('Unexpected API request in isolated 40HQ regression: '+url)
+    }`})
+    await navigatePage({url:base+'/?formDesign='+encodeURIComponent(formId)})
+    const matchingForm=`document.querySelector('[data-managed-form-id]')?.dataset.managedFormId===${JSON.stringify(formId)}`
+    const gauge=number=>`document.querySelector(${JSON.stringify('[data-invoice-container="'+number+'"]')})`
+    const dialog='[role="dialog"] [data-40hq-invoice-preview]'
+    const pane=`document.querySelector(${JSON.stringify(dialog)})`
+    const allocation=`JSON.stringify([...(${pane}).querySelectorAll('table tbody tr')].map(row=>row.textContent))`
+    const totals=`(${pane}).querySelector('.cargo-orthographic [role="status"]').textContent`
+    const scene=name=>`document.querySelector(${JSON.stringify(dialog+' svg[aria-label^="'+name+'"]')})`
+    const direct=scene('نمای جانبی')
+    const compact='document.querySelector(".invoice-compact-40hq")'
+    const artwork='document.querySelector(".invoice-compact-container")'
+    const compactScene=`(${artwork}).querySelector('svg[role="img"]')`
+    const input='document.querySelector("[data-compact-container-field] .designer-input-part")'
+    const peer='document.querySelector(\'[data-field-id="externalInvoiceNumber"] .designer-input-part\')'
+    const placements=svg=>`[...(${svg}).querySelectorAll('[data-cargo-placement]')].map(block=>[block.dataset.cargoPlacement,block.dataset.placementGeometry])`
+    const doorAtLeft=svg=>`(()=>{const scene=${svg},doors=scene.querySelectorAll('[data-container-door="left"]');return doors.length===1&&doors[0].getBBox().x<scene.querySelector('rect').getBBox().x&&doors[0].getBBox().width>0&&getComputedStyle(doors[0]).pointerEvents==='none'})()`
+    const press=async(key,code=key)=>{
+      const windowsVirtualKeyCode={Tab:9,Enter:13,Space:32}[code]
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode})
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode})
+    }
+    const close=()=>click('بستن پنجره','.container-loading-dialog button')
+    const screenshot=async(name,element)=>{
+      if(!process.env.FORM_TEST_40HQ_SCREENSHOTS)return
+      await evaluate(`document.fonts.ready.then(()=>true)`)
+      const clip=element?await evaluate(`(async()=>{const e=${element};e.scrollIntoView({block:'center',inline:'nearest'});await new Promise(requestAnimationFrame);const r=e.getBoundingClientRect();return{x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1}})()`):undefined
+      const shot=await send('Page.captureScreenshot',{format:'png',...(clip?{clip,captureBeyondViewport:true}:{})})
+      await writeFile(join(process.env.FORM_TEST_40HQ_SCREENSHOTS,name),Buffer.from(shot.data,'base64'))
+    }
+    const focusGauge=async number=>{
+      const point=await evaluate(`(()=>{const e=${gauge(number)};e.scrollIntoView({block:'nearest',inline:'nearest'});const rect=e.getBoundingClientRect();return{x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()`)
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point})
+    }
+    await until(matchingForm,'the running App finishes opening the saved Laboratory purchase document')
+    await check('the running App reopens the exact saved Laboratory purchase document',matchingForm)
+    await reloadPage()
+    await until(`(${matchingForm})&&!!(${gauge(originalContainer)})`)
+    await focusGauge(originalContainer)
+    await until(`!!(${artwork})`)
+    await check('the saved grouped container retains its green gauge and blue compact preview',`(${gauge(originalContainer)}).closest('td').rowSpan===3&&Number.parseFloat((${gauge(originalContainer)}).querySelector('span').style.width)>0&&(${placements(compactScene)}).length===19&&${doorAtLeft(compactScene)}`)
+    const gaugeGeometry=await evaluate(`(()=>{const gauge=${gauge(originalContainer)},cell=gauge.closest('td'),row=cell.parentElement.getBoundingClientRect();return {height:gauge.getBoundingClientRect().height,row:row.height,divider:cell.hasAttribute('data-group-end'),radius:getComputedStyle(gauge).borderRadius}})()`)
+    assert.ok(Math.abs(gaugeGeometry.height/gaugeGeometry.row-1.5)<.24&&gaugeGeometry.divider&&parseFloat(gaugeGeometry.radius)>100,JSON.stringify(gaugeGeometry))
+    await check('the saved purchase form puts attachments in the header and leaves the table without lower tabs',`!!document.querySelector('[data-document-section-id="demo.header"] [data-invoice-attachments]')&&!document.querySelector('.invoice-details-tabbar,.invoice-details-overlay,[data-document-section-id="demo.payments"],[data-document-section-id="demo.containers"]')`)
+    const originalPlacements=await evaluate(placements(compactScene))
+    const tightBounds=`(()=>{const svg=${compactScene},input=${input},box=svg.getBoundingClientRect(),wrapper=input.getBoundingClientRect(),view=svg.viewBox.baseVal,bounds=svg.getBBox();return Math.abs(wrapper.width-box.width)<1&&Math.abs(wrapper.height-box.height)<1&&Math.abs(box.width/box.height-view.width/view.height)<.02&&view.width-bounds.width<4&&view.height-bounds.height<4})()`
+    await check('the design footprint tightly matches the artwork and has no internal summary',`${tightBounds}&&!(${artwork}).querySelector('span,small,bdi')&&(${compact}).tabIndex===-1`)
+    await screenshot('A-compact.png')
+    await clickExpression(input)
+    await check('clicking the artwork selects the input and shows its resize handles',`(${input}).classList.contains('designer-part-selected')&&(${input}).querySelector('[data-field-resize-edge="right"]')&&!document.querySelector(${JSON.stringify(dialog)})`)
+    await screenshot('B-selected.png')
+    const blank=await evaluate(`(()=>{const r=(${input}).getBoundingClientRect();return{x:r.left+r.width/2,y:r.bottom+20}})()`)
+    await check('the old padded footprint is no longer a hit target',`!document.elementFromPoint(${blank.x},${blank.y})?.closest('[data-compact-container-field]')`)
+    const dragFrom=`(${input}).querySelector('[aria-label="Move input"]')`
+    const localRect=target=>`(()=>{const node=${target},r=node.getBoundingClientRect(),canvas=node.closest('.laboratory-form-grid').getBoundingClientRect();return {left:r.left-canvas.left,top:r.top-canvas.top,width:r.width,height:r.height}})()`
+    const beforeMove=await evaluate(localRect(input)), peerBefore=await evaluate(localRect(peer))
+    await dragRaw(dragFrom,120,0)
+    const moved=await evaluate(localRect(input))
+    assert.ok(moved.left>beforeMove.left+100)
+    assert.deepEqual(await evaluate(localRect(peer)),peerBefore)
+    await screenshot('C-moved.png')
+    await dragRaw(`(${input}).querySelector('[data-field-resize-edge="right"]')`,-55,0)
+    await check('resizing changes the real artwork rectangle and preserves its ratio',`(${input}).getBoundingClientRect().width<${moved.width}-40&&${tightBounds}`)
+    await clickExpression(peer)
+    await check('adjacent fields are still independently selectable',`(${peer}).classList.contains('designer-part-selected')&&!((${input}).classList.contains('designer-part-selected'))`)
+    await click('نمای عملیاتی','.laboratory-operational-preview-toggle')
+    await until(`(${compact}).tabIndex===0`)
+    const compactPoint=await evaluate(`(()=>{const r=(${compact}).getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...compactPoint})
+    await check('the compact preview highlights on hover and keeps its artwork and pointer cursor',`(${compact}).matches(':hover')&&getComputedStyle(${compact}).cursor==='pointer'&&getComputedStyle(${compact}).filter!=='none'&&(${compactScene}).getAttribute('preserveAspectRatio')==='xMidYMid meet'`)
+    const cargoPoint=await evaluate(`(()=>{const scene=${compactScene};for(const g of scene.querySelectorAll('[data-invoice-cargo-row]')){const r=g.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,target=document.elementFromPoint(x,y)?.closest('[data-invoice-cargo-row]');if(target?.querySelector('.compact-cargo-measure'))return{x,y,row:target.dataset.invoiceCargoRow}}})()`)
+    assert.ok(cargoPoint,JSON.stringify(await evaluate(`(()=>{const block=(${compactScene}).querySelector('[data-invoice-cargo-row]'),r=block?.getBoundingClientRect();return {count:(${compactScene}).querySelectorAll('[data-invoice-cargo-row]').length,points:r&&[r.x,r.y,r.width,r.height],pointerEvents:block&&getComputedStyle(block).pointerEvents,target:r&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.outerHTML.slice(0,200)}})()`)))
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:cargoPoint.x,y:cargoPoint.y})
+    await check('the hovered cargo reports its allocated CBM, container percentage and length marker',`(()=>{const cargo=document.querySelector('[data-invoice-cargo-row]:hover');return cargo?.querySelector('title').textContent.includes('CBM')&&cargo.querySelector('title').textContent.includes('ظرفیت')&&getComputedStyle(cargo.querySelector('.compact-cargo-measure')).visibility==='visible'})()`)
+    await screenshot('G-cargo-hover.png')
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:cargoPoint.x,y:cargoPoint.y,button:'left',clickCount:1})
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:cargoPoint.x,y:cargoPoint.y,button:'left',clickCount:1})
+    await check('a cargo click selects only its invoice row and keeps the modal closed',`document.querySelector('tr[data-record-id="${cargoPoint.row}"]').getAttribute('aria-selected')==='true'&&!document.querySelector(${JSON.stringify(dialog)})`)
+    const doorPoint=await evaluate(`(()=>{const r=(${compactScene}).getBoundingClientRect();return{x:r.left+r.width*.025,y:r.top+r.height/2}})()`)
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',...doorPoint,button:'left',clickCount:1})
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',...doorPoint,button:'left',clickCount:1})
+    await check('the compact preview opens the approved 40HQ direct scene with all three artwork types',`!!(${direct})&&['CARTON_BLOCK_9_40HQ_SEAMS_TUNED.png','SACK_APPROVED_SINGLE_13_LAYERS.png','PALLET_YARN_DOUBLE_BLOCK_260CM.png'].every(name=>[...(${direct}).querySelectorAll('image')].some(image=>image.getAttribute('href').includes(name)))&&(${totals}).includes('53.00')`)
+    const originalAllocation=await evaluate(allocation),originalTotals=await evaluate(totals)
+    assert.deepEqual(await evaluate(placements(direct)),originalPlacements)
+    await check('the direct-only dialog has one decorative left door and preserves the historical allocation',`${doorAtLeft(direct)}&&!(${pane}).querySelector('[role="group"]')&&(${totals}).includes('52.98')&&(${pane}).textContent.includes('265 cm')`)
+    await screenshot('D-full-dialog.png')
+    await close()
+    await evaluate(`(()=>{const previous=document.createElement('button');previous.type='button';(${compact}).before(previous);previous.focus();window.compactTabProbe=previous})()`)
+    await press('Tab')
+    await check('Tab reaches the compact preview and shows the focus outline',`document.activeElement===(${compact})&&(${compact}).matches(':focus-visible')&&getComputedStyle(${compact}).outlineStyle==='solid'`)
+    await evaluate('window.compactTabProbe.remove()')
+    for(const [key,code] of [['Enter','Enter'],[' ','Space']]){
+      await evaluate(`(${compact}).focus()`)
+      await press(key,code)
+      await until(`!!(${direct})`)
+      await check(code+' opens the same loading dialog for the compact container',`(${pane}).getAttribute('data-40hq-invoice-preview')===${JSON.stringify(originalContainer)}&&${allocation}===${JSON.stringify(originalAllocation)}`)
+      await close()
+    }
+    await click('بازگشت به طراحی','.laboratory-operational-preview-toggle')
+    await clickExpression(gauge(originalContainer))
+    await check('closing and reopening restores the same placement in the direct view',`!!(${direct})&&${allocation}===${JSON.stringify(originalAllocation)}`)
+    await close()
+    await click('ورود اطلاعات آزمایشی','.laboratory-form-access button')
+    await clickExpression(`document.querySelector('[data-runtime-action="create"]')`)
+    const launcher=`document.querySelector('[data-invoice-attachments] [data-attachment-action="open"]')`
+    const manager='[role="dialog"]:has(.attachment-manager)'
+    await clickExpression(launcher)
+    await loadAttachmentFile(manager,'invoice-attachment.txt','Synthetic invoice attachment')
+    await until(`!!document.querySelector('${manager} [data-attachment-file]')`)
+    await clickExpression(`document.querySelector('[role="dialog"] [data-attachment-file]')`)
+    await check('the upper attachment field reads the added file',`!!document.querySelector('${manager} a[download="invoice-attachment.txt"]')`)
+    await click('بستن پنجره',manager+' button')
+    const setter=async(column,value)=>{
+      const input=`document.querySelector('.laboratory-entry-invoice tbody td[data-column="${column}"] :is(input,select)')`
+      await until(`!!(${input})`)
+      await evaluate(`(()=>{const input=${input},proto=input instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event(input instanceof HTMLSelectElement?'change':'input',{bubbles:true}))})()`)
+    }
+    for(const [number,cbm] of [[originalContainer,'11'],[otherContainer,'8']]){
+      await click('افزودن ردیف')
+      await setter('containerNumber',number)
+      await setter('packaging','پالت')
+      await check('pallet can be selected in the current invoice editor',`document.querySelector('.laboratory-entry-invoice tbody td[data-column="packaging"] select').value==='پالت'`)
+      await setter('packaging','گونی')
+      await setter('cbm',cbm)
+      await setter('netWeight','90')
+      await setter('grossWeight','100')
+      await click('پایان اصلاح ردیف')
+    }
+    await clickExpression(`document.querySelector('[data-runtime-action="save"]')`)
+    await until(`!!document.querySelector('[data-runtime-mode="view"]')`)
+    await clickExpression(launcher)
+    await clickExpression(`document.querySelector('${manager} [data-attachment-file]')`)
+    await check('a saved invoice attachment is available in view mode',`document.querySelector('${manager} a[download="invoice-attachment.txt"]')?.href.startsWith('data:')`)
+    await click('بستن پنجره',manager+' button')
+    for(const [number,cbm] of [[originalContainer,'11.00'],[otherContainer,'8.00']]){
+      await focusGauge(number)
+      await until(`(${artwork}).dataset.containerLoadIndicator===${JSON.stringify(number)}`)
+      const miniPlacements=await evaluate(placements(compactScene))
+      await clickExpression(gauge(number))
+      await check('another invoice or container shows only its entered CBM and cargo',`(${totals}).includes('CBM درخواستی: ${cbm}')&&[...(${direct}).querySelectorAll('g[role="button"]')].every(g=>g.getAttribute('aria-label').includes(' SACK '))`)
+      assert.deepEqual(await evaluate(placements(direct)),miniPlacements)
+      await close()
+    }
+    await evaluate(`(()=>{const page=document.querySelector('[data-runtime-mode]');page.tabIndex=-1;page.focus({preventScroll:true})})()`)
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Home',code:'Home',windowsVirtualKeyCode:36})
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Home',code:'Home',windowsVirtualKeyCode:36})
+    await until(`!(${gauge(otherContainer)})&&!!(${gauge(originalContainer)})`)
+    await clickExpression(gauge(originalContainer))
+    await check('returning to the original invoice restores its original placement and totals',`${allocation}===${JSON.stringify(originalAllocation)}&&${totals}===${JSON.stringify(originalTotals)}`)
+    await close()
+    await click('پایان آزمایش عملکرد')
+    await evaluate(`(()=>{const frame=document.createElement('iframe');frame.id='historic-40hq-viewer';frame.hidden=true;frame.src='/tests/40hq-viewer.html?case=mixed&view=oblique';document.body.append(frame)})()`)
+    const historic=`document.querySelector('#historic-40hq-viewer').contentDocument?.documentElement.dataset.result`
+    await until(`Boolean(${historic})`)
+    await check('the preserved historical fixture still switches both views without changing placement or totals',`(()=>{const result=JSON.parse(${historic});return result.front===19&&result.oblique===72})()`)
+    await evaluate(`document.querySelector('#historic-40hq-viewer').remove()`)
+  }
+  const checkLegacyInvoiceRecovery = async () => {
+    await navigatePage({url:base+'/tests/form-designer.html?legacyInvoiceRecovery=1'})
+    await mode('independent')
+    const reconciled = `(async()=>{
+      const {readFormRecovery}=await import('/src/components/base-form/formDocumentRecovery.ts')
+      const recovery=readFormRecovery(localStorage,'isolated-browser-regression'),snapshot=recovery?.documents[recovery.activeFormId]?.current
+      const table=snapshot?.form.schema.tables?.find(table=>table.id==='demo.items')
+      return Boolean(table?.columns.some(column=>column.id==='billOfLading')&&!table.columns.some(column=>column.id==='barcode')&&table.settings.demoEntries.rows[0].netWeight===123&&table.settings.demoEntries.rows[0].barcode==='00009'
+        &&JSON.stringify(snapshot.form.schema)===JSON.stringify(snapshot.designerHistory.document.present)&&JSON.stringify(snapshot.form.schema)===JSON.stringify(snapshot.structureHistory.present))
+    })()`
+    await until(reconciled)
+    await reloadPage()
+    await until(`!!document.querySelector('tr[data-record-id="legacy.invoice.item"]')`)
+    await check('a legacy invoice reload preserves the data and saves one matching recovery document without a banner',`(async()=>await (${reconciled})&&!document.querySelector('.laboratory-document-notice,[data-column="barcode"]'))()`)
+    await click('تنظیمات فرم','#managed-settings-tab')
+    await check('purchase design settings expose only the current server release as a recovery target',`(()=>{const controls=[...document.querySelectorAll('.form-recovery-controls')];return controls.some(panel=>panel.querySelector('button')?.textContent==='بازخوانی نسخهٔ جاری از سرور')&&controls.every(panel=>!panel.querySelector('select'))&&!document.querySelector('.form-release-settings details button')})()`)
+  }
+  const loadAttachmentFile = async (selector,name,content) => {
+    const path=join(profile,name)
+    await writeFile(path,content)
+    await send('DOM.enable')
+    const {root}=await send('DOM.getDocument',{})
+    const {nodeId}=await send('DOM.querySelector',{nodeId:root.nodeId,selector:selector+' input[type="file"]'})
+    assert.ok(nodeId,'the actual attachment file input exists')
+    await send('DOM.setFileInputFiles',{nodeId,files:[path]})
+  }
+  const checkSharedAttachments = async () => {
+    await navigatePage({url:base+'/tests/form-designer.html?smartLayout=1&emptyFields=1&footerMode=1&attachments=1'})
+    await mode('independent')
+    if(await evaluate("!document.querySelector('#managed-designer-panel')"))await clickExpression("document.querySelector('.laboratory-designer-toggle')")
+    await click('کتابخانه و آزمایش کامپوننت‌ها','#managed-designer-panel button')
+    await evaluate(`(()=>{const input=document.querySelector('[aria-label="کامپوننت کتابخانه"]');input.value='base-form.invoice-attachments';input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    const preview='.component-library-preview [data-invoice-attachments]'
+    const attachments='.laboratory-form-frame [data-invoice-attachments]'
+    const manager='[role="dialog"]:has(.attachment-manager)'
+    const trigger=selector=>`document.querySelector(${JSON.stringify(selector+' [data-attachment-action="open"]')})`
+    const fileButton=index=>`document.querySelectorAll('${manager} [data-attachment-file]')[${index}]`
+    const canAdd=`document.querySelector('${manager} [data-attachment-action="add"]')?.disabled===false`
+    const openManager=async selector=>{await clickExpression(trigger(selector));await until(`!!document.querySelector('${manager}')`)}
+    const closeManager=()=>click('بستن پنجره',manager+' button')
+    await until(`!!(${trigger(preview)})`)
+    await check('the library preview has one launcher and keeps the file input inside its manager',`document.querySelectorAll('${preview} button').length===1&&!document.querySelector('${preview} input')&&!document.querySelector('${manager}')`)
+    await openManager(preview)
+    await check('the attachment manager opens empty with Add enabled',`(${canAdd})&&document.querySelector('${manager}').textContent.includes('بدون ضمیمه')`)
+    await loadAttachmentFile(manager,'library-preview.txt','Temporary library content')
+    await until(`!!(${fileButton(0)})`)
+    await check('the same manager keeps Add enabled when files exist',canAdd)
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/X2QAAAAASUVORK5CYII=','base64')
+    await loadAttachmentFile(manager,'library-preview.png',png)
+    await until(`!!(${fileButton(1)})`)
+    await clickExpression(fileButton(0))
+    await until(`document.querySelector('.attachment-preview-text')?.textContent==='Temporary library content'`)
+    await check('opening a file previews it inside the same manager with Add still available',`document.querySelectorAll('${manager}').length===1&&!!document.querySelector('${manager} a[download="library-preview.txt"]')&&(${canAdd})`)
+    await clickExpression(fileButton(1))
+    await until(`document.querySelector('.attachment-preview-image')?.naturalWidth===1`)
+    await check('the attachment manager can switch to a second file in place',`!!document.querySelector('${manager} a[download="library-preview.png"]')`)
+    await closeManager()
+    await click('افزودن کامپوننت ضمائم به این فرم','.component-library-editor button')
+    await check('the library opens the actual insertion form with the attachment component preselected',`[...document.querySelectorAll('[role="dialog"] select')].some(e=>e.value==='base-form.invoice-attachments')&&[...document.querySelectorAll('[role="dialog"] input')].some(e=>e.value==='ضمائم')`)
+    await click('افزودن فیلد به فرم','[data-add-document-field]')
+    await until(`document.querySelector('[data-add-document-field]')?.disabled`)
+    await click('بستن پنجره','[role="dialog"] button')
+    await click('ثبت و بستن','[role="alertdialog"] button')
+    await until(`!document.querySelector('[role="alertdialog"]')&&document.querySelectorAll('${attachments}').length===1`)
+    await check('the installed component shows its saved label and only one launcher',`(()=>{const root=document.querySelector('${attachments}'),field=root.closest('[data-field-id]'),caption=field.querySelector('.designer-label-part');return caption.textContent.trim()==='ضمائم'&&caption.getBoundingClientRect().bottom<=root.getBoundingClientRect().top&&root.querySelectorAll('button').length===1})()`)
+    await clickExpression(trigger(attachments))
+    await check('the launcher selects its whole field in Designer',`document.querySelector('${attachments}').closest('.designer-input-part').classList.contains('designer-part-selected')&&!document.querySelector('${manager}')`)
+    await click('آزمایش فرم کامل','#managed-designer-panel button')
+    const action = name => `document.querySelector('[data-runtime-action="${name}"]')`
+    await clickExpression(action('create'))
+    await until(`!!document.querySelector('[data-runtime-mode="create"]')`)
+    await openManager(attachments)
+    await check('a new form document has its own empty manager with Add enabled',`(${canAdd})&&!(${fileButton(0)})`)
+    await loadAttachmentFile(manager,'document-attachment.txt','This file belongs to the document')
+    await until(`!!(${fileButton(0)})`)
+    await closeManager()
+    await clickExpression(action('save'))
+    await until(`!!document.querySelector('[data-runtime-mode="view"]')`)
+    await openManager(attachments)
+    await check('document view keeps the saved file accessible and the manager Add disabled',`!(${canAdd})&&(${fileButton(0)}).textContent==='document-attachment.txt'`)
+    await clickExpression(fileButton(0))
+    await until(`document.querySelector('.attachment-preview-text')?.textContent==='This file belongs to the document'`)
+    await closeManager()
+    await clickExpression(action('create'))
+    await openManager(attachments)
+    await check('the next document starts with its own empty attachment list',`(${canAdd})&&!(${fileButton(0)})`)
+    await closeManager()
+
+  }
+  const checkFieldAlignment = async () => {
+    await navigatePage({url:base+'/tests/form-designer.html?smartLayout=1&rowAlignment=1&language=fa'})
+    await mode('independent')
+    const rects=`['code','twist','active','name'].map(id=>{const f=document.querySelector('.laboratory-form-frame [data-field-id="'+id+'"]'),root=f.closest('.laboratory-form-grid').getBoundingClientRect(),input=f.querySelector('.designer-input-part').getBoundingClientRect(),label=f.querySelector('.designer-label-part').getBoundingClientRect();return {left:input.left-root.left,top:input.top-root.top,width:input.width,height:input.height,labelTop:label.top-root.top,labelLeft:label.left-root.left}})`
+    const targetIds=['code','twist','active']
+    for(const [index,id] of targetIds.entries())await clickExpression(`(${field(id)}).querySelector('.laboratory-field-select')`,'left',index?2:0)
+    const initial=await evaluate(rects)
+    const near=(a,b,detail)=>assert.ok(Math.abs(a-b)<.25,`${detail}: ${a} versus ${b}`)
+    const verify=(result,axis,factor,line)=>{
+      const horizontal=axis==='horizontal', position=horizontal?'top':'left', size=horizontal?'height':'width', other=horizontal?'left':'top'
+      const coordinate=rect=>rect[position]+rect[size]*factor
+      for(const [i,after] of result.slice(0,3).entries()){
+        const before=initial[i]
+        near(after.width,before.width,'width')
+        near(after.height,before.height,'height')
+        near(after[other],before[other],'other axis')
+        near(coordinate(after),line??coordinate(result[0]),'alignment line')
+        near(after.top-after.labelTop,before.top-before.labelTop,'label vertical offset')
+        near(after.left-after.labelLeft,before.left-before.labelLeft,'label horizontal offset')
+      }
+      for(const part of Object.keys(initial[3]))near(result[3][part],initial[3][part],'unselected '+part)
+    }
+    const undo=async()=>{await click('واگرد','.form-laboratory-banner button');assert.deepEqual(await evaluate(rects),initial)}
+    const layout=`document.querySelector('[data-context-group="layout"]')`
+    const alignments={horizontal:[['top',0],['verticalCenter',.5],['bottom',1]],vertical:[['right',1],['horizontalCenter',.5],['left',0]]}
+    for(const [axis,choices] of Object.entries(alignments))for(const [edge,factor] of choices){
+      await clickExpression(`(${field('code')}).querySelector('.designer-input-part')`,'right')
+      await clickExpression(`document.querySelector('[data-grid-submenu="layout"]')`)
+      await clickExpression(`(${layout}).querySelector('[data-field-align-axis="${axis}"]')`)
+      await clickExpression(`(${layout}).querySelector('[data-field-align="${edge}"]')`)
+      verify(await evaluate(rects),axis,factor)
+      const name='Size and layout aligns the '+edge+' of differently sized fields'
+      results.push(name);console.log('PASS '+name)
+      await undo()
+    }
+    for(const [axis,position,property,edge,factor] of [['horizontal',205,'top','bottom',1],['vertical',510,'left','horizontalCenter',.5]]){
+      await clickExpression(`document.querySelector('[data-add-${axis}-guide]')`)
+      const line=`document.querySelector('[data-designer-guide-line][data-guide-axis="${axis}"]')`
+      await until(`!!(${line})`)
+      await evaluate(`(()=>{const input=document.querySelector('[data-guide-position="${axis}"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'${position}');input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+      await check('the sidebar draws a visible editable '+axis+' guide',`(${line}).dataset.active==='true'&&(${line}).style.${property}==='${position}px'&&(${line}).getClientRects().length>0`)
+      const handle=`(${line}).querySelector('[data-designer-guide-handle]')`
+      await clickExpression(handle)
+      await dragRaw(handle,axis==='vertical'?24:0,axis==='horizontal'?20:0)
+      const moved=await evaluate(`Number(document.querySelector('[data-guide-position="${axis}"]').value)`)
+      near(moved-position,axis==='horizontal'?20:24,'guide drag delta')
+      await check('dragging the '+axis+' guide updates its position without moving fields',`(${line}).style.${property}==='${moved}px'&&JSON.stringify(${rects})===${JSON.stringify(JSON.stringify(initial))}`)
+      await clickExpression(`document.querySelector('.designer-guide-tools [data-field-align="${edge}"]')`)
+      verify(await evaluate(rects),axis,factor,moved)
+      await undo()
+    }
+    await check('both guides can be displayed in the same panel',`document.querySelectorAll('[data-designer-guide-line]').length===2`)
+    await clickExpression(`document.querySelector('[data-remove-guide]')`)
+    await check('removing the horizontal guide leaves the vertical guide in place',`!!document.querySelector('[data-guide-axis="vertical"]')&&!document.querySelector('[data-guide-axis="horizontal"]')`)
+    await clickExpression(`document.querySelector('[data-remove-guide]')`)
+    await check('undo restores the original field geometry and guides are independently removable',`!document.querySelector('[data-designer-guide-line]')&&JSON.stringify(${rects})===${JSON.stringify(JSON.stringify(initial))}`)
+    for(const axis of ['horizontal','vertical','horizontal','vertical'])await clickExpression(`document.querySelector('[data-add-${axis}-guide]')`)
+    await check('each guide axis can have multiple independent handles',`['horizontal','vertical'].every(axis=>document.querySelectorAll('[data-guide-axis="'+axis+'"] [data-designer-guide-handle]').length===2)`)
+    const firstVertical=`document.querySelector('[data-guide-axis="vertical"] [data-designer-guide-handle]')`
+    await clickExpression(firstVertical)
+    await check('clicking a guide handle selects that specific line',`(${firstVertical}).getAttribute('aria-pressed')==='true'&&[...document.querySelectorAll('[data-guide-axis="vertical"] [data-designer-guide-handle]')].at(-1).getAttribute('aria-pressed')==='false'`)
+    for(let i=0;i<4;i++)await clickExpression(`document.querySelector('[data-remove-guide]')`)
+    const input=id=>`(${field(id)}).querySelector('.designer-input-part')`
+    await clickExpression(input('twist'),'right')
+    await clickExpression(`document.querySelector('[data-set-field-reference]')`)
+    await check('right-click pins and visibly marks the reference field',`(${field('twist')}).dataset.designerReference==='true'&&(${input('twist')}).querySelector('.designer-reference-badge').textContent==='مرجع'&&getComputedStyle(${input('twist')}).outlineColor==='rgb(29, 99, 165)'`)
+    await clickExpression(`(${field('name')}).querySelector('.laboratory-field-select')`)
+    await clickExpression(`(${field('code')}).querySelector('.laboratory-field-select')`,'left',2)
+    await check('a pinned reference remains visible and available after selecting other targets',`(${field('twist')}).dataset.designerReference==='true'&&document.querySelector('.designer-layout-tools select[aria-label="فیلد مرجع"]').value==='twist'`)
+    await clickExpression(`document.querySelector('.designer-guide-tools [data-field-align="left"]')`)
+    const aligned=await evaluate(rects)
+    near(aligned[0].left,initial[1].left,'code aligned to reference')
+    near(aligned[3].left,initial[1].left,'name aligned to reference')
+    assert.deepEqual(aligned[1],initial[1],'alignment leaves the pinned reference fixed')
+    await undo()
+    await click('اندازه برابر','.designer-layout-tools button')
+    const sized=await evaluate(rects)
+    for(const index of [0,3]){near(sized[index].width,initial[1].width,'width from reference');near(sized[index].height,initial[1].height,'height from reference')}
+    assert.deepEqual(sized[1],initial[1],'size matching leaves the pinned reference fixed')
+    await undo()
+    const batchRects = ids => evaluate(`Object.fromEntries(${JSON.stringify(ids)}.map(id=>{const field=document.querySelector('.laboratory-form-frame [data-field-id="'+id+'"]'),origin=field.closest('.laboratory-form-grid').getBoundingClientRect(),input=field.querySelector('.designer-input-part').getBoundingClientRect(),label=field.querySelector('.designer-label-part').getBoundingClientRect();return [id,{left:input.left-origin.left,top:input.top-origin.top,width:input.width,height:input.height,labelTop:label.top-origin.top}]}))`)
+    const selectBatch = async ids => {
+      for (const [index,id] of ids.entries()) await clickExpression(`(${field(id)}).querySelector('.laboratory-field-select')`,'left',index?2:0)
+    }
+    const setBatchNumber = (label,value) => evaluate(`(()=>{const host=[...document.querySelectorAll('.designer-layout-tools label')].find(e=>e.textContent.trim()===${JSON.stringify(label)});const input=host.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+    const verticalIds = ['luster','twist','notes','code']
+    await selectBatch(verticalIds.slice(0,3))
+    const beforeVertical = await batchRects(verticalIds)
+    await clickExpression(input('twist'),'right')
+    await click('فاصلهٔ عمودی گروه…','[role="menuitem"]')
+    await check('the context menu focuses the actual vertical number field', `document.activeElement?.dataset.batchGap==='vertical'`)
+    await setBatchNumber('فاصلهٔ عمودی','46')
+    const live = await batchRects(verticalIds)
+    near(live.twist.top-live.luster.top-live.luster.height,46,'preview fits before applying')
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'})
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'})
+    assert.deepEqual(await batchRects(verticalIds),beforeVertical,'Escape cancels the uncommitted preview')
+    await setBatchNumber('فاصلهٔ عمودی','47')
+    await click('اعمال فاصلهٔ عمودی','.designer-layout-tools button')
+    const vertical = await batchRects(verticalIds)
+    near(vertical.twist.top-vertical.luster.top-vertical.luster.height,47,'vertical gap above reference')
+    near(vertical.notes.top-vertical.twist.top-vertical.twist.height,47,'vertical gap below reference')
+    near(vertical.luster.labelTop-beforeVertical.luster.labelTop,vertical.luster.top-beforeVertical.luster.top,'label follows the input')
+    assert.deepEqual(vertical.twist,beforeVertical.twist)
+    assert.deepEqual(vertical.code,beforeVertical.code)
+    await undo()
+    assert.deepEqual(await batchRects(verticalIds),beforeVertical,'one Undo restores both vertical moves')
+    const horizontalIds = ['amount','twist','unit','code']
+    await selectBatch(horizontalIds.slice(0,3))
+    const beforeHorizontal = await batchRects(horizontalIds)
+    await setBatchNumber('فاصلهٔ افقی','25')
+    await click('اعمال فاصلهٔ افقی','.designer-layout-tools button')
+    const horizontal = await batchRects(horizontalIds)
+    near(horizontal.twist.left-horizontal.amount.left-horizontal.amount.width,25,'gap to left of reference')
+    near(horizontal.unit.left-horizontal.twist.left-horizontal.twist.width,25,'gap to right of reference')
+    assert.deepEqual(horizontal.twist,beforeHorizontal.twist)
+    assert.deepEqual(horizontal.code,beforeHorizontal.code)
+    await undo()
+    assert.deepEqual(await batchRects(horizontalIds),beforeHorizontal)
+    await evaluate(`(()=>{const s=[...document.querySelectorAll('.designer-layout-tools select')].find(s=>[...s.options].some(o=>o.value==='custom'));s.value='custom';s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    await setBatchNumber('عرض معیار','138')
+    await setBatchNumber('ارتفاع معیار','30')
+    await click('اندازه برابر','.designer-layout-tools button')
+    const numeric = await batchRects(horizontalIds)
+    for (const id of ['amount','unit']) {
+      near(numeric[id].width,138,'explicit width')
+      near(numeric[id].height,30,'explicit height')
+    }
+    assert.deepEqual(numeric.twist,beforeHorizontal.twist,'numeric sizing preserves the selected reference')
+    assert.deepEqual(numeric.code,beforeHorizontal.code)
+    await undo()
+    assert.deepEqual(await batchRects(horizontalIds),beforeHorizontal)
+    results.push('numeric vertical and horizontal gaps and dimensions apply atomically around the fixed reference')
+    await clickExpression(input('twist'),'right')
+    await clickExpression(`document.querySelector('[data-set-field-reference]')`)
+    await check('the reference can be cleared from the same context menu',`!document.querySelector('[data-designer-reference]')`)
+  }
+  if(process.env.FORM_TEST_FIELD_ROW_ALIGNMENT_ONLY){
+    await checkFieldAlignment()
+  }else if(process.env.FORM_TEST_ATTACHMENTS_ONLY){
+    await checkSharedAttachments()
+  }else if(process.env.FORM_TEST_COLUMN_KEYBOARD_ONLY){
+    await checkColumnKeyboard()
+  }else if(process.env.FORM_TEST_INVOICE_HEADER_MOVEMENT_ONLY){
+    if(process.env.FORM_TEST_INVOICE_SAVE_VISIBILITY)await checkInvoiceSaveVisibility()
+    await checkInvoiceHeaderMovement()
+    if(process.env.FORM_TEST_INVOICE_RECOVERY)await checkLegacyInvoiceRecovery()
+    if(process.env.FORM_TEST_INVOICE_ITEMS)await checkInvoiceItems()
+    if(process.env.FORM_TEST_INVOICE_DOCK)await checkInvoiceDock()
+    if(process.env.FORM_TEST_COPY_DELETE)await checkLegacyCopyDeletion()
+    if(process.env.FORM_TEST_40HQ_RESTORATION)await checkRecovered40HQ()
+    if(process.env.FORM_TEST_INVOICE_CALENDAR_ORDER)await checkInvoiceCalendarOrder()
+    if(process.env.FORM_TEST_INVOICE_BATCH)await checkInvoiceBatchPreview()
+    if(process.env.FORM_TEST_INVOICE_FIELD_ADDITION){
+      const labelInput = `(${node('برچسب فیلد جدید','[role="dialog"] label')}).querySelector('input')`
+      const fillLabel = async label => {
+        await until(`!!(${labelInput})`)
+        await evaluate(`(()=>{const input=${labelInput};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(label)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+      }
+      const openAddition = async () => { await clickExpression(field('payer'),'right');await clickExpression(menu('افزودن فیلد یا کامپوننت…')) }
+      await openAddition()
+      await fillLabel('شماره حواله تامین کننده')
+      await checkFieldAddition('شماره حواله تامین کننده')
+      await click('بستن','[role="dialog"] button')
+      await click('ثبت و بستن','[role="alertdialog"] button')
+      await openAddition()
+      await fillLabel(' شماره  حواله تامين كننده ')
+      const addButton = `document.querySelector('[role="dialog"] [data-add-document-field]')`
+      const addStatus = `document.querySelector('[role="dialog"] [data-field-add-status]').textContent`
+      await until(`(${addStatus}).includes('قبلاً')`)
+      await check('a previously inserted field stays unavailable after reopening the panel',`(${addButton}).disabled&&(${addStatus}).includes('قبلاً')`)
+      await fillLabel('شناسهٔ جدید حواله')
+      await check('a genuinely different field can still be added to the same panel',`!(${addButton}).disabled&&!(${addStatus})`)
+    }
+  }else if(process.env.FORM_TEST_GROUP_DRAG_ONLY||process.env.FORM_TEST_NEIGHBOR_ONLY||process.env.FORM_TEST_LEGACY_DRAG_ONLY){
     await navigatePage({url:base+'/tests/form-designer.html'})
     await until(`!!document.querySelector('[data-form-design-mode]')`)
     await click('ایجاد فرم از قالب آزمایشگاه','.form-laboratory-banner button');await mode('independent')
@@ -390,19 +1505,19 @@ try {
   await clickExpression(`${field('firstName')}.querySelector('.designer-input-part')`,'right'); await clickExpression(menu('گزینه‌های بیشتر')); await clickExpression(menu('تنظیمات بیشتر'))
   await check('more settings focus the existing font control', "document.activeElement?.id==='designer-font-family'")
   const action = id => `document.querySelector('.laboratory-footer [data-action-id="${id}"]')`
-  const optionalActionIds = ['first-record','previous-page','next-page','last-record']
+  const optionalActionIds = ['first-record','previous-page','next-page','last-record','copy-last','copy-selected']
   for (let index=0;index<optionalActionIds.length;index++) await clickExpression(action(optionalActionIds[index]),'left',index===0?0:2)
-  await check('Ctrl-click selects four optional footer actions together', optionalActionIds.map(id=>`${action(id)}.classList.contains('designer-part-selected')`).join('&&'))
+  await check('Ctrl-click selects six optional footer actions together', optionalActionIds.map(id=>`${action(id)}.classList.contains('designer-part-selected')`).join('&&'))
   await evaluate(`document.querySelector('[data-form-laboratory]').dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}))`)
   await until(optionalActionIds.map(id=>`!(${action(id)})`).join('&&'))
   await check('Delete removes the complete selected action group and keeps required actions', `!!(${action('new-person')})&&!!(${action('delete-person')})`)
   await click('واگرد','.form-laboratory-banner button'); await until(optionalActionIds.map(id=>`!!(${action(id)})`).join('&&'))
   for (let index=0;index<optionalActionIds.length;index++) await clickExpression(action(optionalActionIds[index]),'left',index===0?0:2)
   await clickExpression(action(optionalActionIds[0]),'right')
-  await check('right-click on a selected footer action preserves all four selections', optionalActionIds.map(id=>`${action(id)}.classList.contains('designer-part-selected')`).join('&&'))
-  await clickExpression(menu('حذف 4 کلید انتخاب‌شده'))
+  await check('right-click on a selected footer action preserves all six selections', optionalActionIds.map(id=>`${action(id)}.classList.contains('designer-part-selected')`).join('&&'))
+  await clickExpression(menu('حذف 6 کلید انتخاب‌شده'))
   await until(optionalActionIds.map(id=>`!(${action(id)})`).join('&&'))
-  await check('group context deletion leaves every required footer action intact', `!!(${action('new-person')})&&!!(${action('copy-last')})&&!!(${action('copy-selected')})&&!!(${action('edit-person')})&&!!(${action('delete-person')})`)
+  await check('group context deletion leaves every required footer action intact', `!!(${action('new-person')})&&!!(${action('edit-person')})&&!!(${action('delete-person')})`)
   await click('واگرد','.form-laboratory-banner button'); await until(optionalActionIds.map(id=>`!!(${action(id)})`).join('&&'))
   results.push('keyboard and right-click delete full selected footer groups while preserving required actions')
   await click('ذخیرهٔ فرم','.form-laboratory-banner button')
@@ -574,7 +1689,7 @@ try {
   await click('واگرد','.form-laboratory-banner button')
   await clickExpression(firstHeader,'right');await clickExpression(menu('افزودن فیلد یا کامپوننت…'))
   await inputValue(`(${node('برچسب فیلد جدید','[role="dialog"] label')}).querySelector('input')`,'فیلد گزارش آزمایشی')
-  await click('افزودن فیلد به فرم','[role="dialog"] button');await click('بستن','[role="dialog"] button');await click('ثبت و بستن','[role="alertdialog"] button')
+  await checkFieldAddition('فیلد گزارش آزمایشی');await click('بستن','[role="dialog"] button');await click('ثبت و بستن','[role="alertdialog"] button')
   await until(`!!document.querySelector('[data-report-row-id] [data-field-id]')`)
   const reportField=`document.querySelector('[data-report-row-id] [data-field-id]')`
   await clickExpression(reportField)
@@ -989,6 +2104,17 @@ try {
   await check('master theme authoring saves separately without changing the active theme',`document.querySelector('.form-theme-editor').textContent.includes('پیش‌نویس تم محفوظ است')&&!document.documentElement.dataset.designTheme`)
   await reloadPage();await mode('laboratory');if(!await evaluate(`!!document.querySelector('#managed-settings-tab')`))await clickExpression(`document.querySelector('.laboratory-designer-toggle')`);await click('تنظیمات فرم','#managed-settings-tab');await click('تم و ظاهر مشترک کل برنامه','summary')
   await check('theme draft reloads while Laboratory fields and original identity stay intact',`document.querySelector('.form-theme-editor label input:not([type])').value==='تم آزمایشی محفوظ'&&document.querySelectorAll('.laboratory-form-frame [data-field-id]').length===12`)
+  await checkInvoiceSaveVisibility()
+  await checkInvoiceHeaderMovement()
+  await checkInvoiceItems()
+  await checkInvoiceCalendarOrder()
+  await checkLegacyInvoiceRecovery()
+  await checkSharedAttachments()
+  await checkFieldAlignment()
+  await checkInvoiceDock()
+  await checkLegacyCopyDeletion()
+  await checkInvoiceBatchPreview()
+  await checkColumnKeyboard()
   // Operational Persons page with its real demo adapter; no operational API requests.
   await navigatePage({url:base+'/tests/form-designer.html?personsDemo=1'})
   await until(`!!document.querySelector('.persons-page .person-title-wrap')`)
@@ -1024,7 +2150,8 @@ try {
   }
   }
   assert.deepEqual(errors,[], 'no uncaught browser exceptions')
-  assert.equal(await evaluate(`document.querySelectorAll('.laboratory-document-notice,.form-document-layout-warning').length`),0)
+  const warnings=await evaluate(`[...document.querySelectorAll('.laboratory-document-notice,.form-document-layout-warning')].map(element=>element.textContent)`)
+  assert.deepEqual(warnings,[])
   console.log(JSON.stringify({ passed:results.length, results },null,2))
 } catch(error) {
   console.error(error)

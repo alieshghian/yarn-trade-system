@@ -15,9 +15,13 @@ export function entryNavigationScope(control: HTMLElement): HTMLElement | null {
   return grid?.closest<HTMLElement>('.laboratory-form-frame') ?? grid
 }
 
+function isGridSearchTarget(target: EventTarget | null) {
+  return target instanceof Element && Boolean(target.closest('[data-grid-filter-owner],.grid-toolbar input[type="search"],.grid-search-control input[type="search"]'))
+}
+
 /** Only the visible active form, or the form in the top modal, owns shortcuts. */
 export function ownsFormShortcut(frame: HTMLElement | null, event: KeyboardEvent) {
-  if (!frame || event.defaultPrevented || frame.closest('[aria-hidden="true"],.form-tab-pane:not(.active)')) return false
+  if (!frame || isGridSearchTarget(event.target) || event.defaultPrevented || frame.closest('[aria-hidden="true"],.form-tab-pane:not(.active)')) return false
   const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].filter(dialog => dialog.getClientRects().length)
   const modal = dialogs.at(-1)
   return modal ? modal.contains(frame) : !frame.closest('[role="dialog"][aria-modal="true"]')
@@ -59,8 +63,27 @@ export function nextOrderedEntryControl(root: HTMLElement, current: HTMLElement,
   return (backward ? items.slice(0,index).reverse() : items.slice(index+1)).find(enabled)?.value
 }
 
+export function advanceEntryFocus(root: HTMLElement, current: HTMLElement) {
+  const next = nextOrderedEntryControl(root, current)
+  if (next) next.focus()
+  else if (current.closest('[data-enter-target="native"]') === null)
+    root.querySelector('[data-invoice-inline-entry]')?.dispatchEvent(new Event('invoice-entry-start'))
+}
+
 // The visible save button owns validity/permissions; the keyboard invokes the same action.
 export function installFormInteraction(root: Document = document) {
+  // Protect native editing before a form can claim Delete, Insert or a record shortcut.
+  const protectSearch = (event: KeyboardEvent) => {
+    if (!isGridSearchTarget(event.target)) return
+    const inFilter = (event.target as Element).closest('[data-grid-filter-owner]')
+    const key = functionKeyFromEvent(event)
+    if (event.key === 'Delete' || event.key === 'Insert' || (key && key !== 'F8' && (key !== 'F1' || inFilter))) {
+      event.stopImmediatePropagation()
+      if (key) event.preventDefault()
+    }
+  }
+  root.defaultView?.addEventListener('keydown', protectSearch, true)
+  root.defaultView?.addEventListener('keyup', protectSearch, true)
   const removeTypingLanguage = installFieldTypingLanguage(root)
   let pointerFocus: HTMLInputElement | HTMLTextAreaElement | undefined
   let f3KeydownSeen = false
@@ -100,6 +123,7 @@ export function installFormInteraction(root: Document = document) {
   }
   const pointerup = () => { if (pointerFocus && root.activeElement === pointerFocus) selectValue(pointerFocus); pointerFocus = undefined }
   const keydown = (event: KeyboardEvent) => {
+    if (isGridSearchTarget(event.target)) return
     // Runs after React's permitted designer/grid selection handlers, but before
     // the browser default. Physical KeyA also works with a Persian keyboard.
     if((event.ctrlKey||event.metaKey)&&!event.altKey&&(event.code==='KeyA'||event.key.toLowerCase()==='a')){
@@ -111,6 +135,8 @@ export function installFormInteraction(root: Document = document) {
       return
     }
     if (event.defaultPrevented || functionKeyFromEvent(event) === 'F3') return
+    // Text entry needs no navigation policy or layout measurements.
+    if (event.key.length === 1 && event.key !== '+' && event.code !== 'NumpadAdd' && event.keyCode !== 107 && event.which !== 107) return
     const target = event.target
     if (typeof HTMLElement !== 'undefined' && target instanceof HTMLElement && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing) {
       const formGrid = target.closest<HTMLElement>('.person-form-grid,[data-entry-grid]')
@@ -170,7 +196,8 @@ export function installFormInteraction(root: Document = document) {
           const next = nextOrderedEntryControl(entryNavigationScope(target) ?? formGrid, target, backward, Boolean(enter))
           event.preventDefault(); event.stopImmediatePropagation()
           if ((enter || !backward && next) && !target.checkValidity()) { target.reportValidity(); return }
-          next?.focus()
+          if (enter) advanceEntryFocus(entryNavigationScope(target) ?? formGrid, target)
+          else next?.focus()
           return
         }
         return
@@ -244,6 +271,8 @@ export function installFormInteraction(root: Document = document) {
   root.addEventListener('pointerdown', pointerdown, true)
   root.addEventListener('pointerup', pointerup, true)
   return () => {
+    root.defaultView?.removeEventListener('keydown', protectSearch, true)
+    root.defaultView?.removeEventListener('keyup', protectSearch, true)
     removeTypingLanguage()
     suggestionObserver.disconnect()
     root.removeEventListener('keydown', saveKeydown, true)

@@ -5,17 +5,23 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const base = 'http://127.0.0.1:5175'
+const browserFixture = process.argv.includes('--fixture')
+const base = browserFixture ? process.env.FORM_TEST_URL || 'http://127.1.0.1:5173' : 'http://127.0.0.1:5175'
 const { YARN_PARTNER_ACCESS, YARN_PARTNER_REFRESH, YARN_PARTNER_FIXTURE, YARN_PARTNER_EVIDENCE } = process.env
-assert.ok(YARN_PARTNER_ACCESS && YARN_PARTNER_REFRESH && YARN_PARTNER_FIXTURE && YARN_PARTNER_EVIDENCE,
-  'Run the guarded partner test script to provision the disposable browser fixture.')
-const fixture = JSON.parse(YARN_PARTNER_FIXTURE)
-const health = await fetch(base + '/health/yarn-phase1b').then(response => response.json())
-assert.equal(health.database, 'YarnTrade_Phase1_20261127_173e8f')
-assert.equal(health.server.toUpperCase(), 'DESKTOP-GPMG5JH')
-assert.equal(health.databaseGuid.toLowerCase(), 'b0640345-dafc-4a46-9d63-9b9a2e168285')
+if (!browserFixture) {
+  assert.ok(YARN_PARTNER_ACCESS && YARN_PARTNER_REFRESH && YARN_PARTNER_FIXTURE && YARN_PARTNER_EVIDENCE,
+    'Run the guarded partner test script to provision the disposable browser fixture.')
+  const health = await fetch(base + '/health/yarn-phase1b').then(response => response.json())
+  assert.equal(health.database, 'YarnTrade_Phase1_20261127_173e8f')
+  assert.equal(health.server.toUpperCase(), 'DESKTOP-GPMG5JH')
+  assert.equal(health.databaseGuid.toLowerCase(), 'b0640345-dafc-4a46-9d63-9b9a2e168285')
+}
+const fixture = browserFixture ? {
+  containerId: 'public-container', visibleInvoice: 'PUR-PARTNER-FIXTURE',
+  privateInvoice: 'PRIVATE-FIXTURE', sharedFile: 'packing-fixture.pdf', privateFile: 'private-fixture.pdf',
+} : JSON.parse(YARN_PARTNER_FIXTURE)
 
-const evidence = resolve(YARN_PARTNER_EVIDENCE)
+const evidence = YARN_PARTNER_EVIDENCE ? resolve(YARN_PARTNER_EVIDENCE) : await mkdtemp(join(tmpdir(), 'partner-table-evidence-'))
 await mkdir(evidence, { recursive: true })
 await writeFile(join(evidence, 'fixture.json'), JSON.stringify(fixture))
 const profile = await mkdtemp(join(tmpdir(), 'yarn-partner-acceptance-'))
@@ -62,7 +68,7 @@ try {
   sessionId = (await send('Target.attachToTarget', { targetId: target.targetId, flatten: true }, true)).sessionId
   await send('Page.enable')
   await send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: evidence, eventsEnabled: true }, true)
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+  if (!browserFixture) await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     if(location.origin===${JSON.stringify(base)}&&!sessionStorage.getItem('accessToken')){
       sessionStorage.setItem('accessToken',${JSON.stringify(YARN_PARTNER_ACCESS)});
       sessionStorage.setItem('refreshToken',${JSON.stringify(YARN_PARTNER_REFRESH)});
@@ -102,10 +108,10 @@ try {
     assert.ok(downloadStarts.get(id)?.endsWith(extension))
     return readFile(join(evidence, id))
   }
-  await send('Page.navigate', { url: base + '/phase1-yarn-purchase.html?view=partner' })
+  await send('Page.navigate', { url: base + (browserFixture ? '/tests/yarn-partner-report.html' : '/phase1-yarn-purchase.html?view=partner') })
   await visible('main select')
-  await evaluate(`(()=>{const field=document.querySelector('main select');field.value=${JSON.stringify(fixture.containerId)};
-    field.dispatchEvent(new Event('change',{bubbles:true}));return field.value})()`)
+  await evaluate(`(()=>{const field=document.querySelector('main select'), id=${JSON.stringify(fixture.containerId)};
+    if(field.value!==id){field.value=id;field.dispatchEvent(new Event('change',{bubbles:true}))}})()`)
   const table = id => '[data-grid-id="partner-' + id + '"]'
   const gridBodies = id => evaluate(selector(table(id) + ' tbody') + '?.textContent')
   for (const id of ['cargo', 'inventory']) {
@@ -140,13 +146,14 @@ try {
     const xlsx = await download(grid + ' [data-grid-tool="export"] button', '.xlsx')
     assert.ok(xlsx.toString().includes(fixture.visibleInvoice) && !xlsx.toString().includes(fixture.privateInvoice))
     await writeFile(join(evidence, id + '.xlsx'), xlsx)
-    const pdf = await download('section[aria-label="' + (id === 'cargo' ? '集装箱货物' : '仓库记录') + '"] > button', '.pdf')
+    assert.equal(await evaluate('document.querySelectorAll(' + JSON.stringify(grid + ' [data-grid-tool="pdf"] button') + ').length'), 1)
+    const pdf = await download(grid + ' [data-grid-tool="pdf"] button', '.pdf')
     assert.ok(pdf.subarray(0, 8).toString().startsWith('%PDF-1.') && pdf.includes(Buffer.from('/DCTDecode')))
     await writeFile(join(evidence, id + '.pdf'), pdf)
     await send('Page.reload')
     await visible('main select')
-    await evaluate(`(()=>{const field=document.querySelector('main select');field.value=${JSON.stringify(fixture.containerId)};
-      field.dispatchEvent(new Event('change',{bubbles:true}));return field.value})()`)
+    await evaluate(`(()=>{const field=document.querySelector('main select'), id=${JSON.stringify(fixture.containerId)};
+      if(field.value!==id){field.value=id;field.dispatchEvent(new Event('change',{bubbles:true}))}})()`)
     await visible(grid + ' thead')
     assert.deepEqual(await headers(), after)
     console.log('PASS ' + id + ': partner scope, isolated resize, persistent order, Excel, print preview, PDF')

@@ -8,6 +8,7 @@ import { formatPersianDate } from './persianDate'
 import NavigationSidebar from './NavigationSidebar'
 import { retryablePage, WorkspacePageBoundary } from './WorkspacePageBoundary'
 import { icons, type MenuKey } from './navigation'
+import type { DashboardPurchase } from './forms/DashboardPurchasesGrid'
 
 const PersonsPage = retryablePage(() => import('./PersonsPage'))
 const ProductGroupOperationalPage = retryablePage(() => import('./forms/ProductGroupOperationalPage').then(module => ({default:module.ProductGroupOperationalPage})))
@@ -17,22 +18,23 @@ const FormLaboratoryPage = retryablePage(() => import('./FormLaboratoryPage'))
 const YarnsPage = retryablePage(() => import('./forms/YarnsOperationalRoute'))
 const PurchaseOrdersPage = retryablePage(() => import('./PurchaseOrdersPage'))
 const CommercePage = retryablePage(() => import('./CommercePage'))
+const YarnPurchaseRegisteredPreview = retryablePage(() => import('./forms/YarnPurchaseRegisteredPreview').then(module => ({default: module.YarnPurchaseRegisteredPreview})))
 const YarnPurchasePage = retryablePage(() => import('./forms/YarnPurchasePhaseOnePreview').then(module => ({ default: module.YarnPurchasePhaseOnePreview })))
 const YarnPartnerReportPage = retryablePage(() => import('./forms/YarnPartnerReport').then(module => ({ default: module.YarnPartnerReport })))
 const UsersPage = retryablePage(() => import('./UsersPage'))
 const UserSettingsPage = retryablePage(() => import('./UserSettingsPage'))
 const DataBackupPage = retryablePage(() => import('./DataBackupPage'))
 const BusinessContractPage = retryablePage(() => import('./BusinessContractPage'))
+const DashboardPurchasesGrid = retryablePage(() => import('./forms/DashboardPurchasesGrid'))
 
 const retryPages: Partial<Record<MenuKey, () => void>> = {
   persons: PersonsPage.retry, productGroups: ProductGroupOperationalPage.retry,
   warehouses: WarehousesPage.retry, brands: BrandsPage.retry, formLaboratory: FormLaboratoryPage.retry, yarns: YarnsPage.retry,
   purchaseOrders: PurchaseOrdersPage.retry, commerce: CommercePage.retry, users: UsersPage.retry,
-  settings: UserSettingsPage.retry, dataBackup: DataBackupPage.retry, businessContract: BusinessContractPage.retry
+  settings: UserSettingsPage.retry, dataBackup: DataBackupPage.retry, businessContract: BusinessContractPage.retry, dashboard: DashboardPurchasesGrid.retry
 }
 
-type Purchase = { id: string, internalNumber: string, externalInvoiceNumber?: string, invoiceDate: string, supplierId: string, totalNetWeight: number, grandTotal: number, status: string }
-type PurchasePage = { items: Purchase[], total: number }
+type PurchasePage = { items: DashboardPurchase[], total: number }
 type WorkItem = { rowVersion?: string, id: string, category: string, summary: string, title: string, description: string, severity: 'Urgent' | 'Warning' | 'Info', target: string, entityId: string, assignedAtUtc: string, viewedAtUtc?: string, actionStartedAtUtc?: string, slaHours: number }
 type MaintenanceNotice = { id: string, requesterName: string, requesterRoles: string, operation: 'Backup' | 'Restore', reason: string, estimatedMinutes: number, createdAtUtc: string, expiresAtUtc: string }
 type Access = { id: string, email: string, displayName: string, preferredLanguage: string, sessionTimeoutMinutes: number, theme: UserPreferences['theme'], compactMode: boolean, fontFamily: UserPreferences['fontFamily'], fontSize: UserPreferences['fontSize'], roles: string[], permissions: string[] }
@@ -73,6 +75,15 @@ export default function App() {
   const [active, setActive] = useState<MenuKey>(savedWorkspace.active)
   const [openTabs, setOpenTabs] = useState<MenuKey[]>(savedWorkspace.openTabs)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === '1')
+  const [purchaseCreating, setPurchaseCreating] = useState(false)
+  const [purchaseSidebarOpen, setPurchaseSidebarOpen] = useState(false)
+  const [returnToPurchase, setReturnToPurchase] = useState(false)
+  const purchaseEntryActive = active === 'commerce' && purchaseCreating
+  const visibleSidebarCollapsed = purchaseEntryActive ? !purchaseSidebarOpen : sidebarCollapsed
+  const onPurchaseCreateMode = useCallback((creating: boolean) => {
+    setPurchaseCreating(creating)
+    setPurchaseSidebarOpen(false)
+  }, [])
   const [authenticated, setAuthenticated] = useState(!activationToken && !recoveryToken && (isAuthenticated() || demoMode))
   const [visitedTabs, setVisitedTabs] = useState<MenuKey[]>([])
   const [authNotice, setAuthNotice] = useState('')
@@ -82,13 +93,15 @@ export default function App() {
   const [languageNotice, setLanguageNotice] = useState('')
   const [explicitLoginLanguage, setExplicitLoginLanguage] = useState<Language>()
   const [access, setAccess] = useState<Access>()
-  const [purchases, setPurchases] = useState<Purchase[]>([])
+  const [purchases, setPurchases] = useState<DashboardPurchase[]>([])
   const [workItems, setWorkItems] = useState<WorkItem[]>([])
   const [workDrawerOpen, setWorkDrawerOpen] = useState(false)
   const [expandedWorkItem, setExpandedWorkItem] = useState<string>()
-  const [clockNow, setClockNow] = useState(() => Date.now())
   const [commerceTarget, setCommerceTarget] = useState<{ id: string, request: number }>()
   const [purchaseReplacement, setPurchaseReplacement] = useState(false)
+  const registeredPurchasePreview = import.meta.env.DEV && !demoMode && access?.roles.includes('Administrator')
+    && location.hostname === '127.1.0.1' && ['5173','5175'].includes(location.port)
+    && new URLSearchParams(location.search).get('legacyPurchase') !== '1'
   const [purchasePartnerReport, setPurchasePartnerReport] = useState(false)
   const [actioningWorkItem, setActioningWorkItem] = useState<string>()
   const [loading, setLoading] = useState(false)
@@ -140,6 +153,7 @@ export default function App() {
 
   function openForm(key: MenuKey) {
     if (!menu.includes(key)) return
+    setReturnToPurchase(false)
     setOpenTabs(current => current.includes(key) ? current : [...current, key])
     setActive(key)
   }
@@ -177,17 +191,20 @@ export default function App() {
     if(laboratoryCloseGuard.current&&!await laboratoryCloseGuard.current())return false
     logout();setAccess(undefined);setAuthenticated(false);setReauthRequired(false);return true
   }
-  async function closeForm(key: MenuKey) {
-    if(reauthRequired||!window.confirm(language==='fa'?'این فرم بسته شود؟ پیش از خروج اطلاعات را ذخیره کنید.':'Close this form? Save your work first.'))return
+  const closeForm = useCallback(async (key: MenuKey) => {
+    if (key === 'dashboard') return
+    const keepsPurchaseDraft = key === 'commerce' && registeredPurchasePreview && location.port === '5175'
+    if(reauthRequired||(!keepsPurchaseDraft&&!window.confirm(language==='fa'?'این فرم بسته شود؟ پیش از خروج اطلاعات را ذخیره کنید.':'Close this form? Save your work first.')))return
     if(key==='formLaboratory' && laboratoryCloseGuard.current && !await laboratoryCloseGuard.current())return
-    setOpenTabs(current => {
-      if (current.length === 1) return current
-      const index = current.indexOf(key)
-      const next = current.filter(x => x !== key)
-      if (active === key) setActive(next[Math.max(0, index - 1)])
-      return next
-    })
-  }
+    const destination = menu.includes('dashboard') ? 'dashboard' : menu.find(route => route !== key) ?? 'settings'
+    setOpenTabs(current => [destination, ...current.filter(route => route !== key && route !== destination)])
+    setActive(destination)
+    setReturnToPurchase(Boolean(keepsPurchaseDraft))
+    if (keepsPurchaseDraft) {
+      setSidebarCollapsed(false)
+      onPurchaseCreateMode(false)
+    }
+  }, [language, menu, onPurchaseCreateMode, reauthRequired, registeredPurchasePreview])
 
   const closeActiveByEscape = useCallback(async () => {
     if(reauthRequired)return
@@ -195,17 +212,14 @@ export default function App() {
       await requestSignOut()
       return
     }
-    if(!window.confirm(language==='fa'?'این فرم بسته شود؟ پیش از خروج اطلاعات را ذخیره کنید.':'Close this form? Save your work first.'))return
-    if(active==='formLaboratory' && laboratoryCloseGuard.current && !await laboratoryCloseGuard.current())return
-    setOpenTabs(current => {
-      const next = current.filter(x => x !== active)
-      const finalTabs: MenuKey[] = next.length ? next : [menu[0] ?? 'settings']
-      setActive(finalTabs[finalTabs.length - 1])
-      return finalTabs
-    })
-  }, [active, language, menu,reauthRequired])
+    await closeForm(active)
+  }, [active, closeForm, language, reauthRequired])
 
   function toggleSidebar() {
+    if (purchaseEntryActive) {
+      setPurchaseSidebarOpen(value => !value)
+      return
+    }
     setSidebarCollapsed(value => {
       localStorage.setItem('sidebar-collapsed', value ? '0' : '1')
       return !value
@@ -380,10 +394,7 @@ export default function App() {
     setExpandedWorkItem(undefined)
   }, [active])
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setClockNow(Date.now()), 1_000)
-    return () => clearInterval(timer)
-  }, [])
+
 
   async function viewWorkItem(item: WorkItem) {
     setExpandedWorkItem(current => current === item.id ? undefined : item.id)
@@ -429,29 +440,29 @@ export default function App() {
   if (!demoMode&&!access&&bootstrapError)return <main className="app-language-loading" dir={dir}><p role="alert">{bootstrapError}</p><button onClick={()=>{setBootstrapError('');setBootstrapAttempt(n=>n+1)}}>{language==='fa'?'تلاش دوباره، بدون خروج':'Retry without signing out'}</button><button onClick={()=>setReauthRequired(true)}>{language==='fa'?'ورود مجدد':'Sign in again'}</button></main>
   if (!demoMode && !access) return <main className="app-language-loading" dir={dir}><div className="brand-mark large">G</div><strong>Global Trade</strong><span>{language === 'fa' ? 'در حال آماده‌سازی محیط کار…' : language === 'zh' ? '正在准备工作区…' : 'Preparing your workspace…'}</span></main>
 
-  return <><ComponentListProvider role={demoMode||access?.roles.some(role=>role==='Administrator'||role==='Manager')?'admin':'user'}><div inert={reauthRequired||undefined} className={`app-shell theme-${theme} ${compactMode ? 'compact-ui' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} dir={dir}>
+  return <><ComponentListProvider role={demoMode||access?.roles.some(role=>role==='Administrator'||role==='Manager')?'admin':'user'}><div inert={reauthRequired||undefined} className={`app-shell theme-${theme} ${compactMode ? 'compact-ui' : ''} ${visibleSidebarCollapsed ? 'sidebar-collapsed' : ''}`} dir={dir}>
     {languageNotice && <div className="language-notice" role="status"><span>{languageNotice}</span><button aria-label={language === 'fa' ? 'بستن' : language === 'zh' ? '关闭' : 'Close'} onClick={() => setLanguageNotice('')}>×</button></div>}
     {maintenanceNotice && <div className="maintenance-overlay" role="alertdialog" aria-modal="true"><section><div className="maintenance-icon">!</div><h2>{language === 'fa' ? 'درخواست خروج از سیستم' : 'Sign-out requested'}</h2><p>{language === 'fa' ? `برای انجام ${maintenanceNotice.operation === 'Backup' ? 'تهیه نسخه پشتیبان' : 'بازخوانی اطلاعات'} از شما خواسته شده از سیستم خارج شوید.` : `Please sign out so ${maintenanceNotice.operation.toLowerCase()} can begin.`}</p><dl><div><dt>{language === 'fa' ? 'درخواست‌کننده' : 'Requested by'}</dt><dd>{maintenanceNotice.requesterName}</dd></div><div><dt>{language === 'fa' ? 'نقش' : 'Role'}</dt><dd>{formatMaintenanceRoles(maintenanceNotice.requesterRoles, language)}</dd></div><div><dt>{language === 'fa' ? 'دلیل' : 'Reason'}</dt><dd>{maintenanceNotice.reason}</dd></div><div><dt>{language === 'fa' ? 'مدت تقریبی' : 'Estimated duration'}</dt><dd>{maintenanceNotice.estimatedMinutes} {language === 'fa' ? 'دقیقه' : 'minutes'}</dd></div></dl><button className="primary" onClick={async() => { if(!await requestSignOut())return;setMaintenanceNotice(null); setAuthNotice(language === 'fa' ? `به درخواست ${maintenanceNotice.requesterName} برای عملیات نگهداری خارج شدید. پس از حدود ${maintenanceNotice.estimatedMinutes} دقیقه دوباره وارد شوید.` : `Signed out for maintenance requested by ${maintenanceNotice.requesterName}. Try again in about ${maintenanceNotice.estimatedMinutes} minutes.`) }}>{language === 'fa' ? 'خروج از سیستم' : 'Sign out now'}</button></section></div>}
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">G</div><div className="brand-copy"><strong>Global Trade</strong><small>YARN PARTNERSHIP</small></div><button className="collapse-sidebar" title={t.collapseMenu} onClick={toggleSidebar}>{sidebarCollapsed ? '»' : '«'}</button></div>
-      <NavigationSidebar key={access?.id ?? 'demo'} language={language} userId={access?.id} administrator={Boolean(access?.roles.includes('Administrator') && access.permissions.includes('settings.edit'))} demoMode={demoMode} allowedRoutes={menu} active={active} onOpen={openForm} commerceCount={commerceOrderCount} onOpenDesign={import.meta.env.DEV && access?.roles.includes('Administrator') && menu.includes('formLaboratory') ? id => { openForm('formLaboratory'); setRequestedDesign({ id, sequence: Date.now() }) } : undefined} />
+      <div className="brand"><div className="brand-mark">G</div><div className="brand-copy"><strong>Global Trade</strong><small>YARN PARTNERSHIP</small></div><button className="collapse-sidebar" aria-expanded={!visibleSidebarCollapsed} title={t.collapseMenu} onClick={toggleSidebar}>{visibleSidebarCollapsed ? '»' : '«'}</button></div>
+      <NavigationSidebar key={access?.id ?? 'demo'} language={language} userId={access?.id} administrator={Boolean(access?.roles.includes('Administrator') && access.permissions.includes('settings.edit'))} demoMode={demoMode} allowedRoutes={menu} active={active} returnRoute={returnToPurchase && active === "dashboard" ? "commerce" : undefined} onOpen={openForm} commerceCount={commerceOrderCount} onOpenDesign={import.meta.env.DEV && access?.roles.includes('Administrator') && menu.includes('formLaboratory') ? id => { openForm('formLaboratory'); setRequestedDesign({ id, sequence: Date.now() }) } : undefined} />
       <div className="user"><div className="avatar">{access?.displayName?.[0] ?? 'A'}</div><div><b>{access?.displayName ?? 'Administrator'}</b><small>{access?.roles?.join('، ') || `${t.systemStatus}: ${t.healthy}`}</small></div><button title={t.signOut} onClick={()=>void requestSignOut()}>↪</button></div>
     </aside>
     <main>
       <header className="workspace-header">
         <div className="workspace-topbar"><button className="mobile-menu" onClick={toggleSidebar}>☰</button><div className="workspace-title"><strong>Global Trade</strong><span>/</span><b>{t[active]}</b></div><div className="header-actions"><button className="app-refresh" type="button" aria-label={language === 'fa' ? 'تازه‌سازی کل برنامه' : language === 'zh' ? '刷新整个应用' : 'Refresh application'} title={language === 'fa' ? 'تازه‌سازی کل برنامه' : language === 'zh' ? '刷新整个应用' : 'Refresh application'} onClick={() => window.location.reload()}><span aria-hidden="true">⟳</span></button><label className="app-language-selector"><span className="sr-only">{loginText[language].language}</span><select dir="ltr" aria-label={loginText[language].language} value={language} onChange={event => void changeLanguage(event.target.value as Language)}>{(Object.keys(languageNames) as Language[]).map(key => <option key={key} value={key}>{languageNames[key]}</option>)}</select></label><button className={`notification ${workDrawerOpen ? 'active' : ''} ${pendingWorkItemCount ? 'unseen' : ''}`} aria-expanded={workDrawerOpen} title={language === 'fa' ? `کارتابل ${t[active]}` : language === 'zh' ? `${t[active]}工作台` : `${t[active]} inbox`} onClick={() => setWorkDrawerOpen(x => !x)}>♢{currentWorkItems.length > 0 && <i>{currentWorkItems.length}</i>}</button></div></div>
-        <div className="form-tabs">{openTabs.filter(key => menu.includes(key)).map(key => <button key={key} className={active === key ? 'active' : ''} onClick={() => setActive(key)}><span>{icons[key]}</span>{t[key]}{openTabs.length > 1 && <i role="button" aria-label="close" onClick={event => { event.stopPropagation(); closeForm(key) }}>×</i>}</button>)}</div>
+        <div className="form-tabs">{openTabs.filter(key => menu.includes(key)).map(key => <button key={key} className={active === key ? 'active' : ''} data-workspace-route={key} onClick={() => {setReturnToPurchase(false);setActive(key)}}><span>{icons[key]}</span>{t[key]}{key !== "dashboard" && <i role="button" aria-label="close" onClick={event => { event.stopPropagation(); closeForm(key) }}>×</i>}</button>)}</div>
       </header>
       <button className={`work-drawer-rail ${workDrawerOpen ? 'open' : ''} ${pendingWorkItemCount ? 'unseen' : ''}`} onClick={() => setWorkDrawerOpen(x => !x)}><span>☷</span><b>{t.inbox}</b>{currentWorkItems.length > 0 && <i>{currentWorkItems.length}</i>}</button>
       <button aria-label={t.closeInbox} className={`work-drawer-backdrop ${workDrawerOpen ? 'open' : ''}`} onClick={() => setWorkDrawerOpen(false)} />
       <aside aria-hidden={!workDrawerOpen} className={`work-drawer ${workDrawerOpen ? 'open' : ''} ${pendingWorkItemCount ? 'unseen' : ''}`}><div className="work-drawer-head"><div><h2>{language === 'fa' ? `${t.inbox} ${t[active]}` : `${t[active]} ${t.inbox}`}</h2><span>{currentWorkItems.length} {t.activeTasks} — {pendingWorkItemCount} {t.awaitingAction}</span></div><button onClick={() => setWorkDrawerOpen(false)}>×</button></div>
-        <div className="work-items">{currentWorkItems.length ? currentWorkItems.map(item => <WorkItemRow key={item.id} item={item} language={language} now={clockNow} expanded={expandedWorkItem === item.id} actioning={actioningWorkItem === item.id} onView={() => void viewWorkItem(item)} onAction={() => void actionWorkItem(item)} />) : <p>{t.noActiveTask}</p>}</div>
+        <div className="work-items">{currentWorkItems.length ? <WorkItemClock active={workDrawerOpen}>{clockNow => currentWorkItems.map(item => <WorkItemRow key={item.id} item={item} language={language} now={clockNow} expanded={expandedWorkItem === item.id} actioning={actioningWorkItem === item.id} onView={() => void viewWorkItem(item)} onAction={() => void actionWorkItem(item)} />)}</WorkItemClock> : <p>{t.noActiveTask}</p>}</div>
         <button className="work-refresh" onClick={refreshWorkItems}>{t.refreshInbox}</button>
       </aside>
       <section className={`content tabbed-content ${active === 'persons' || active === 'brands' || active === 'warehouses' || active === 'productGroups' || active === 'formLaboratory' || active === 'yarns' || active === 'purchaseOrders' || active === 'commerce' || active === 'users' || active === 'dataBackup' || active === 'businessContract' || active === 'settings' ? 'persons-content' : ''}`}>
-        {openTabs.filter(key => menu.includes(key)).map(tab => <div key={tab} className={`form-tab-pane ${active === tab ? 'active' : ''}`} aria-hidden={active !== tab}>
-          {(tab === active || visitedTabs.includes(tab)) && <WorkspacePageBoundary language={language} onRetry={() => retryPages[tab]?.()} onClose={() => { if (openTabs.length === 1) openForm('dashboard'); void closeForm(tab) }} onHome={() => openForm('dashboard')}><Suspense fallback={<div className="panel" role="status" aria-live="polite">{t.loading}</div>}>
-          {tab === 'persons' ? <PersonsPage language={language} demoMode={demoMode} authenticatedUserId={access?.id} active={active === tab} /> : tab === 'productGroups' ? <ProductGroupOperationalPage language={language} can={operation => access?.permissions.includes('productGroups.'+operation) ?? false} isAdministrator={access?.roles.includes('Administrator') ?? false} onClose={()=>void closeForm('productGroups')} /> : tab === 'warehouses' ? <WarehousesPage language={language} onClose={()=>void closeForm('warehouses')} /> : tab === 'brands' ? <BrandsPage language={language} demoMode={demoMode} /> : tab === 'formLaboratory' ? <FormLaboratoryPage language={language} authenticatedUserId={access?.id} requestedDesign={requestedDesign} registerCloseGuard={registerLaboratoryCloseGuard} /> : tab === 'yarns' ? <YarnsPage language={language} demoMode={demoMode} onClose={()=>void closeForm('yarns')} /> : tab === 'purchaseOrders' ? <PurchaseOrdersPage language={language} demoMode={demoMode} /> : tab === 'commerce' ? (purchaseReplacement ? <YarnPurchasePage initialOrderId={commerceTarget?.id} onClose={() => void closeForm('commerce')} onChanged={refreshWorkItems} /> : <CommercePage language={language} initialOrderId={commerceTarget?.id} actionRequest={commerceTarget?.request} onChanged={refreshWorkItems} />) : tab === 'partners' && purchasePartnerReport ? <YarnPartnerReportPage operational /> : tab === 'users' ? <UsersPage language={language} administrator={access?.roles.includes('Administrator') ?? false} /> : tab === 'dataBackup' ? <DataBackupPage language={language} onRestored={notice => { logout(); setAccess(undefined); setAuthenticated(false); setAuthNotice(notice) }} /> : tab === 'businessContract' ? <BusinessContractPage language={language} canEdit={demoMode || (access?.permissions.includes('settings.edit') ?? false)} /> : tab === 'settings' ? <UserSettingsPage language={language} onLanguageChanged={changeLanguage} onPreferencesChanged={savePreferences} onPasswordChanged={() => { setReauthRequired(true); setAuthNotice(language === 'fa' ? 'رمز عبور تغییر کرد. لطفاً با رمز جدید وارد شوید.' : language === 'zh' ? '密码已更改，请使用新密码登录。' : 'Password changed. Please sign in with your new password.') }} /> : tab === 'dashboard' ? <>
+        {openTabs.filter(key => menu.includes(key)).map(tab => <div key={tab} className={`form-tab-pane ${active === tab ? 'active' : ''}`} aria-hidden={active !== tab} data-entry-workspace-tab>
+          {(tab === active || visitedTabs.includes(tab)) && <WorkspacePageBoundary language={language} onRetry={() => retryPages[tab]?.()} onClose={() => void closeForm(tab)} onHome={() => openForm('dashboard')}><Suspense fallback={<div className="panel" role="status" aria-live="polite">{t.loading}</div>}>
+          {tab === 'persons' ? <PersonsPage language={language} demoMode={demoMode} authenticatedUserId={access?.id} active={active === tab} /> : tab === 'productGroups' ? <ProductGroupOperationalPage language={language} can={operation => access?.permissions.includes('productGroups.'+operation) ?? false} isAdministrator={access?.roles.includes('Administrator') ?? false} onClose={()=>void closeForm('productGroups')} /> : tab === 'warehouses' ? <WarehousesPage language={language} onClose={()=>void closeForm('warehouses')} /> : tab === 'brands' ? <BrandsPage language={language} demoMode={demoMode} /> : tab === 'formLaboratory' ? <FormLaboratoryPage language={language} authenticatedUserId={access?.id} requestedDesign={requestedDesign} registerCloseGuard={registerLaboratoryCloseGuard} /> : tab === 'yarns' ? <YarnsPage language={language} demoMode={demoMode} onClose={()=>void closeForm('yarns')} /> : tab === 'purchaseOrders' ? <PurchaseOrdersPage language={language} demoMode={demoMode} /> : tab === 'commerce' ? (registeredPurchasePreview && access ? <YarnPurchaseRegisteredPreview key={access.id} language={language} userId={access.id} onCreateModeChange={onPurchaseCreateMode} onClose={() => void closeForm('commerce')} /> : purchaseReplacement ? <YarnPurchasePage initialOrderId={commerceTarget?.id} onClose={() => void closeForm('commerce')} onChanged={refreshWorkItems} /> : <CommercePage language={language} initialOrderId={commerceTarget?.id} actionRequest={commerceTarget?.request} onChanged={refreshWorkItems} />) : tab === 'partners' && purchasePartnerReport ? <YarnPartnerReportPage operational /> : tab === 'users' ? <UsersPage language={language} administrator={access?.roles.includes('Administrator') ?? false} /> : tab === 'dataBackup' ? <DataBackupPage language={language} onRestored={notice => { logout(); setAccess(undefined); setAuthenticated(false); setAuthNotice(notice) }} /> : tab === 'businessContract' ? <BusinessContractPage language={language} canEdit={demoMode || (access?.permissions.includes('settings.edit') ?? false)} /> : tab === 'settings' ? <UserSettingsPage language={language} onLanguageChanged={changeLanguage} onPreferencesChanged={savePreferences} onPasswordChanged={() => { setReauthRequired(true); setAuthNotice(language === 'fa' ? 'رمز عبور تغییر کرد. لطفاً با رمز جدید وارد شوید.' : language === 'zh' ? '密码已更改，请使用新密码登录。' : 'Password changed. Please sign in with your new password.') }} /> : tab === 'dashboard' ? <>
           <div className="metrics">
           <Metric label={t.openReceivables} value={language === 'fa' ? '۲٬۱۸۰٬۰۰۰٬۰۰۰' : '2,180,000,000'} unit={t.irr} trend={language === 'fa' ? '+۸٫۲٪' : '+8.2%'} tone="gold" />
           <Metric label={t.inventoryValue} value={language === 'fa' ? '۴۳٬۶۴۳٫۷' : '43,643.7'} unit={t.kg} trend={t.twoWarehouses} tone="teal" />
@@ -459,10 +470,8 @@ export default function App() {
           <Metric label={t.partnerBalance} value={language === 'fa' ? '۴۶۷٬۲۲۹' : '467,229'} unit={t.usd} trend={t.updated} tone="navy" />
         </div>
         <div className="layout-grid">
-          <section className="panel purchase-panel"><div className="panel-head"><div><h2>{t.recentPurchases}</h2><p>{t.recentPurchasesHint}</p></div><button>{t.allItems} ←</button></div>
-            <div className="table-wrap"><table><thead><tr><th>{t.internalNo}</th><th>{t.invoiceNo}</th><th>{t.date}</th><th>{t.netWeight}</th><th>{t.total}</th><th>{t.status}</th></tr></thead><tbody>
-              {loading ? <tr><td colSpan={6}>{t.loading}</td></tr> : purchases.length ? purchases.map(row => <tr key={row.id}><td className="mono">{row.internalNumber}</td><td className="mono">{row.externalInvoiceNumber ?? '—'}</td><td className="mono">{formatPersianDate(row.invoiceDate)}</td><td>{fmt(row.totalNetWeight)} kg</td><td>${fmt(row.grandTotal)}</td><td><span className={`status ${row.status.toLowerCase()}`}>{row.status === 'Draft' ? t.draft : t.posted}</span></td></tr>) : <DemoRows t={t} />}
-            </tbody></table></div>
+          <section className="panel purchase-panel" aria-label={t.recentPurchases}><div className="panel-head"><div><p>{t.recentPurchasesHint}</p></div><button>{t.allItems} ←</button></div>
+            {loading ? <p role="status">{t.loading}</p> : <DashboardPurchasesGrid rows={purchases} language={language} demoMode={demoMode} />}
           </section>
           <aside className="panel actions"><div className="panel-head"><div><h2>{t.quickActions}</h2><p>{t.quickActionsHint}</p></div></div>
             <button><span className="action-icon purchase">⇩</span><b>{t.newPurchase}</b><small>Ctrl + P</small></button>
@@ -483,6 +492,17 @@ export default function App() {
       {recoveryLogin}
     </div>}
   </>
+}
+
+function WorkItemClock({active,children}:{active:boolean;children:(now:number)=>React.ReactNode}) {
+  const [now,setNow]=useState(Date.now)
+  useEffect(()=>{
+    if (!active) return
+    setNow(Date.now())
+    const timer=window.setInterval(()=>setNow(Date.now()),1000)
+    return ()=>window.clearInterval(timer)
+  },[active])
+  return children(now)
 }
 
 function WorkItemRow({ item, language, now, expanded, actioning, onView, onAction }: { item: WorkItem, language: Language, now: number, expanded: boolean, actioning: boolean, onView: () => void, onAction: () => void }) {
@@ -516,11 +536,6 @@ function formatElapsed(milliseconds: number, persian: boolean) {
 
 function Metric({ label, value, unit, trend, tone }: { label: string, value: string, unit: string, trend: string, tone: string }) {
   return <article className={`metric ${tone}`}><div className="metric-icon">◇</div><p>{label}</p><strong>{value}</strong><div><span>{unit}</span><em>{trend}</em></div></article>
-}
-
-function DemoRows({ t }: { t: (typeof text)[Language] }) {
-  const rows = [['PUR-2024-003', '2024LCS031', '2024-11-18', '43,643.7', '76,848.54', 'Posted'], ['PUR-2024-002', '2024LCS030', '2024-11-09', '49,746.7', '126,914.77', 'Posted'], ['PUR-2024-001', '2024LCS022', '2024-09-29', '52,035.9', '127,931.03', 'Draft']]
-  return <>{rows.map(row => <tr key={row[0]}><td className="mono">{row[0]}</td><td className="mono">{row[1]}</td><td className="mono">{formatPersianDate(row[2])}</td><td>{row[3]} kg</td><td>${row[4]}</td><td><span className={`status ${row[5].toLowerCase()}`}>{row[5] === 'Draft' ? t.draft : t.posted}</span></td></tr>)}</>
 }
 
 function Login({ language, setLanguage, notice, onSuccess,lockedEmail }: { language: Language, setLanguage: (x: Language) => void, notice?: string, onSuccess: () => void|Promise<void>,lockedEmail?:string }) {
@@ -588,7 +603,6 @@ function Login({ language, setLanguage, notice, onSuccess,lockedEmail }: { langu
   </main>
 }
 
-function fmt(value: number) { return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value) }
 function formatMaintenanceRoles(value: string, language: Language) {
   if (!value) return '—'
   if (language === 'en') return value

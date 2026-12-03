@@ -4,8 +4,13 @@ import './styles.css'
 import './components/base-form/formTheme.css'
 import App from './App'
 import { installFormInteraction } from './formInteraction'
+import { installEntryFocus } from './components/base-form/entryFocus'
 
 const removeFormInteraction = installFormInteraction()
-if (import.meta.hot) import.meta.hot.dispose(removeFormInteraction)
+const removeEntryFocus = installEntryFocus()
+if (import.meta.hot) import.meta.hot.dispose(() => {
+  removeEntryFocus()
+  removeFormInteraction()
+})
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

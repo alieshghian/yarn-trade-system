@@ -1,3 +1,4 @@
+import { GroupedNumberInput } from '../components/base-form/GroupedNumberInput'
 import { useEffect, useMemo, useState, type CSSProperties, type RefObject, type ReactNode } from 'react'
 import { Field } from '../DefinitionControls'
 import type { Language } from '../i18n'
@@ -91,7 +92,7 @@ function YarnEditor(p: Props & { designer: typeof yarnDesigner }) {
             {!field.required && <option value="">—</option>}{fieldOptions.map(option => <option key={option} value={option}>{p.label(option)}</option>)}
           </select>
         } else if (numericFields.has(draftKey)) {
-          control = <input {...common} className="ltr-input" type="number" min={0} max={draftKey === 'plyCount' ? 9 : undefined} step={draftKey === 'plyCount' ? 1 : 'any'} value={String(value ?? '')} onChange={event => p.onChange(draftKey, (event.currentTarget.value === '' ? undefined : Number(event.currentTarget.value)) as YarnDraft[keyof YarnDraft])} />
+          control = <GroupedNumberInput {...common} className="ltr-input" min={0} max={draftKey === 'plyCount' ? 9 : undefined} step={draftKey === 'plyCount' ? 1 : 'any'} value={String(value ?? '')} onValueChange={value => p.onChange(draftKey, (value === '' ? undefined : Number(value)) as YarnDraft[keyof YarnDraft])} />
         } else {
           control = <input {...common} maxLength={id === 'code' ? 50 : id === 'name' ? 200 : undefined} value={String(value ?? '')} onChange={event => p.onChange(draftKey, event.currentTarget.value)} />
         }

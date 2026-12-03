@@ -66,4 +66,9 @@ window.fetch=async(input,options)=>{
  return json({})
 }
 const toolbarHost = toolbarFixture ? { height: 'calc(100dvh - 110px)', overflow: 'auto' } : undefined
-createRoot(document.getElementById('root')!).render(<><div className="form-tab-pane active" style={toolbarHost}><PersonsPage language="fa" authenticatedUserId={actor}/></div><div className="form-tab-pane" style={{display:'none'}}><BrandsPage language="fa"/></div></>)
+const embedded = new URLSearchParams(location.search).has('embedded')
+const lookupCreation = embedded ? {
+  onSaved: () => { document.documentElement.dataset.personReturned = 'save' },
+  onCancel: () => { document.documentElement.dataset.personReturned = 'cancel' },
+} : undefined
+createRoot(document.getElementById('root')!).render(<><div className="form-tab-pane active" style={toolbarHost}><PersonsPage language="fa" authenticatedUserId={actor} lookupCreation={lookupCreation}/></div><div className="form-tab-pane" style={{display:'none'}}><BrandsPage language="fa"/></div></>)

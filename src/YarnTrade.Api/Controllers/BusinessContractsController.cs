@@ -22,15 +22,30 @@ public sealed class BusinessContractsController(AppDbContext db, BusinessContrac
         var hasOperations = await contracts.HasOperationalTransactionsAsync(ct);
         var partners = await db.Persons.AsNoTracking().Where(x => x.IsActive)
             .OrderBy(x => x.DisplayName).Select(x => new { x.Id, x.DisplayName, locked = hasOperations && db.BusinessContractVersions.Any(version => version.PartnerPersonId == x.Id) }).ToListAsync(ct);
+        var investorRows = await (from investor in db.Investors.AsNoTracking()
+            join person in db.Persons.AsNoTracking()
+                on new { InvestorId = (Guid?)investor.Id, Code = investor.InvestorCode }
+                equals new { InvestorId = person.CapitalInvestorId, Code = person.PersonCode } into identities
+            from identity in identities.DefaultIfEmpty()
+            orderby investor.LegalName
+            select new { Investor = investor, Identity = identity,
+                Locked = hasOperations && db.BusinessContractVersions.Any(v => v.PrimaryInvestorId == investor.Id || v.PartnerInvestorId == investor.Id) })
+            .ToListAsync(ct);
         return Ok(new
         {
             contract = current is null ? null : ToView(current),
             hasOperationalTransactions = hasOperations,
             state = current is null ? "Missing" : hasOperations ? "Locked" : "Editable",
             partners,
-            investors = await db.Investors.AsNoTracking().OrderBy(x => x.LegalName)
-                .Select(x => new { x.Id, x.InvestorCode, x.LegalName, x.PersonType, x.Phone, x.Address, rowVersion = Convert.ToBase64String(x.RowVersion),
-                    locked = hasOperations && db.BusinessContractVersions.Any(v => v.PrimaryInvestorId == x.Id || v.PartnerInvestorId == x.Id) }).ToListAsync(ct)
+            investors = investorRows.Select(row => new
+            {
+                row.Investor.Id, row.Investor.InvestorCode, row.Investor.LegalName, row.Investor.PersonType,
+                row.Investor.Phone, row.Investor.Address, row.Investor.RowVersion, row.Locked,
+                personId = row.Identity?.Id, mobile = row.Identity?.Mobile,
+                phoneNumbers = PersonNumberList.Read(row.Identity?.PhoneNumbersJson, row.Investor.Phone),
+                mobileNumbers = PersonNumberList.Read(row.Identity?.MobileNumbersJson, row.Identity?.Mobile),
+                addresses = PersonNumberList.Read(row.Identity?.AddressesJson, row.Investor.Address)
+            })
         });
     }
 
@@ -44,7 +59,7 @@ public sealed class BusinessContractsController(AppDbContext db, BusinessContrac
             return Conflict(new { code = "CONTRACT_REQUIRED_BEFORE_OPERATIONS", error = "The initial contract cannot be created after operational activity has started." });
         if (await ValidateAsync(input, ct) is { } error) return BadRequest(error);
 
-        var entity = NewVersion(input, 1, null);
+        var entity = NewVersion(await ResolveShareholderAsync(input, ct), 1, null);
         db.BusinessContractVersions.Add(entity);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) { return Conflict(new { code = "CONTRACT_ALREADY_EXISTS", error = "The initial contract already exists." }); }
@@ -64,7 +79,7 @@ public sealed class BusinessContractsController(AppDbContext db, BusinessContrac
         if (AggregateConcurrency.Apply(db, entity, rowVersion) is { } concurrency) return concurrency;
         if (await ValidateAsync(input, ct) is { } error) return BadRequest(error);
 
-        Apply(entity, input);
+        Apply(entity, await ResolveShareholderAsync(input, ct));
         try { await db.SaveChangesAsync(ct); if (transaction is not null) await transaction.CommitAsync(ct); }
         catch (DbUpdateConcurrencyException) { return AggregateConcurrency.Conflict(); }
         return Ok(ToView(entity));
@@ -85,7 +100,7 @@ public sealed class BusinessContractsController(AppDbContext db, BusinessContrac
         if (input.EffectiveFrom <= current.EffectiveFrom || lastOperationalDate.HasValue && input.EffectiveFrom <= lastOperationalDate.Value)
             return BadRequest(new { code = "AMENDMENT_EFFECTIVE_DATE_INVALID", error = "An amendment must start after the current version and all historical operational transactions." });
 
-        var entity = NewVersion(input, current.VersionNumber + 1, current.Id);
+        var entity = NewVersion(await ResolveShareholderAsync(input, ct), current.VersionNumber + 1, current.Id);
         db.BusinessContractVersions.Add(entity);
         try { await db.SaveChangesAsync(ct); if (transaction is not null) await transaction.CommitAsync(ct); }
         catch (DbUpdateException) { return Conflict(new { code = "CONTRACT_AMENDMENT_CONFLICT", error = "Another amendment was created first. Reload and try again." }); }
@@ -98,9 +113,20 @@ public sealed class BusinessContractsController(AppDbContext db, BusinessContrac
         foreach (var id in new[] { input.PrimaryInvestorId, input.BusinessStructure == BusinessStructure.Partnership ? input.PartnerInvestorId : null }.Where(x => x.HasValue))
             if (!await db.Investors.AnyAsync(x => x.Id == id, ct)) errors["Investor"] = ["Select a registered investor."];
         if (input.BusinessStructure == BusinessStructure.Partnership && input.PartnerPersonId.HasValue
-            && !await db.Persons.AnyAsync(x => x.Id == input.PartnerPersonId && x.IsActive, ct))
+            && !await db.Persons.AnyAsync(x => x.Id == input.PartnerPersonId && (x.IsActive ||
+                x.CapitalInvestorId == input.PartnerInvestorId && x.CapitalInvestor != null && x.PersonCode == x.CapitalInvestor.InvestorCode), ct))
             errors[nameof(input.PartnerPersonId)] = ["The selected partner is not active or valid."];
         return errors.Count == 0 ? null : new { code = "CONTRACT_VALIDATION_FAILED", errors };
+    }
+
+    private async Task<BusinessContractInput> ResolveShareholderAsync(BusinessContractInput input, CancellationToken ct)
+    {
+        if (input.BusinessStructure != BusinessStructure.Partnership || input.PartnerPersonId.HasValue || input.PartnerInvestorId is null)
+            return input;
+        var identity = await db.Persons.AsNoTracking().Where(person => person.CapitalInvestorId == input.PartnerInvestorId
+            && person.CapitalInvestor != null && person.PersonCode == person.CapitalInvestor.InvestorCode)
+            .Select(person => (Guid?)person.Id).SingleOrDefaultAsync(ct);
+        return input with { PartnerPersonId = identity };
     }
 
     private static BusinessContractVersion NewVersion(BusinessContractInput input, int version, Guid? previous) {

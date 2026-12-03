@@ -11,6 +11,53 @@ namespace YarnTrade.Tests;
 public sealed partial class SecurityBaselineTests
 {
     [Fact]
+    public async Task Existing_contract_partner_code_is_linked_only_to_the_matching_shareholder()
+    {
+        await using var db = InvestorDatabase();
+        var partner = new Person { PersonCode = "88", DisplayName = "JINYU", PersonType = PersonType.Company,
+            IsActive = true, Phone = "02123456789", Roles = [new PersonRole { Role = "Partner" }] };
+        db.Persons.Add(partner);
+        await db.SaveChangesAsync();
+        var controller = new InvestorsController(db);
+        Assert.IsType<ConflictObjectResult>(await controller.Create(new("Another company", PersonType.Company, InvestorCode: "88", ReuseContractPartner: true), default));
+        Assert.IsType<ConflictObjectResult>(await controller.Create(new("JINYU", PersonType.Company, InvestorCode: "88"), default));
+        var result = Assert.IsType<ObjectResult>(await controller.Create(new("JINYU", PersonType.Company, InvestorCode: "88", ReuseContractPartner: true), default));
+        var investor = Assert.IsType<Investor>(result.Value);
+        var samePerson = await db.Persons.SingleAsync();
+        Assert.Equal(partner.Id, samePerson.Id);
+        Assert.Equal(investor.Id, samePerson.CapitalInvestorId);
+        Assert.Equal("02123456789", samePerson.Phone);
+        Assert.True(samePerson.IsActive);
+        Assert.Single(samePerson.Roles);
+    }
+
+    [Fact]
+    public async Task Partnership_uses_two_reserved_person_records_and_the_secondary_shareholders_contacts()
+    {
+        await using var db = InvestorDatabase();
+        var investors = new InvestorsController(db);
+        var owner = Assert.IsType<Investor>(Assert.IsType<ObjectResult>(
+            await investors.Create(new("Main shareholder", PersonType.Company, InvestorCode: "SH-1"), default)).Value);
+        var contacts = new InvestorContacts(["02123456789", "02134567890"], "09123456789", ["09123456789"], ["Office", "Warehouse"]);
+        var partner = Assert.IsType<Investor>(Assert.IsType<ObjectResult>(
+            await investors.Create(new("Second shareholder", PersonType.Company, "02123456789", "Office", "SH-2", contacts), default)).Value);
+        var contract = BusinessContractRulesTests.Input(BusinessStructure.Partnership, null, 50, 50) with
+            { PrimaryInvestorId = owner.Id, PartnerInvestorId = partner.Id };
+        Assert.IsType<CreatedAtActionResult>(await new BusinessContractsController(db, new BusinessContractService(db)).Create(contract, default));
+        var people = await db.Persons.ToListAsync();
+        Assert.Equal(2, people.Count);
+        Assert.All(people, person => { Assert.Equal(person.PersonCode, person.AccountingCode); Assert.Empty(person.Roles); });
+        var linked = Assert.Single(people, person => person.CapitalInvestorId == partner.Id);
+        Assert.Equal(linked.Id, (await db.BusinessContractVersions.SingleAsync()).PartnerPersonId);
+        var personView = Assert.IsType<PersonView>(Assert.IsType<OkObjectResult>(
+            (await new MasterDataController(db, new PersonAccountService(db)).PersonById(linked.Id, default)).Result).Value);
+        Assert.True(personView.IsShareholder);
+        Assert.Equal(contacts.PhoneNumbers, personView.PhoneNumbers);
+        Assert.Equal(contacts.MobileNumbers, personView.MobileNumbers);
+        Assert.Equal(contacts.Addresses, personView.Addresses);
+    }
+
+    [Fact]
     public async Task Focused_manual_investor_code_reserves_person_identity_without_commercial_roles_or_balances()
     {
         await using var db = InvestorDatabase();

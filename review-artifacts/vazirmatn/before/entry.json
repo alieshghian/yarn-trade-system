@@ -1,0 +1,438 @@
+{
+  "viewport": [
+    1578,
+    902
+  ],
+  "fields": {
+    "supplierId": {
+      "label": {
+        "rect": [
+          850.234375,
+          201.625,
+          362.796875,
+          22
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          850.234375,
+          226.625,
+          362.796875,
+          34
+        ],
+        "color": "rgb(113, 129, 126)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      }
+    },
+    "invoiceDate": {
+      "label": {
+        "rect": [
+          850.234375,
+          132,
+          362.796875,
+          22
+        ],
+        "color": "rgb(38, 58, 56)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          850.234375,
+          157,
+          362.796875,
+          34
+        ],
+        "color": "rgb(113, 129, 126)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      }
+    },
+    "externalInvoiceNumber": {
+      "label": {
+        "rect": [
+          11.453125,
+          203,
+          206.625,
+          22
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          11.453125,
+          228,
+          206.625,
+          34
+        ],
+        "color": "rgb(113, 129, 126)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      }
+    },
+    "internalNumber": {
+      "label": {
+        "rect": [
+          12.96875,
+          132,
+          206.625,
+          22
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          12.96875,
+          157,
+          206.625,
+          34
+        ],
+        "color": "rgb(113, 129, 126)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      }
+    },
+    "paymentTerms": {
+      "label": {
+        "rect": [
+          666.1875,
+          278.1875,
+          164.015625,
+          22
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          666.1875,
+          303.21875,
+          164.015625,
+          34
+        ],
+        "color": "rgb(113, 129, 126)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      }
+    },
+    "payer": {
+      "label": {
+        "rect": [
+          852.296875,
+          278.21875,
+          163.5,
+          22
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          852.296875,
+          303.21875,
+          163.5,
+          34
+        ],
+        "color": "rgb(113, 129, 126)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      }
+    },
+    "field.8625c812-66b0-4d45-9252-bd3f7ccab843": {
+      "label": {
+        "rect": [
+          1035.21875,
+          275.21875,
+          177.796875,
+          24
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          1035.21875,
+          303.21875,
+          177.796875,
+          34
+        ],
+        "color": "rgb(113, 129, 126)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      }
+    },
+    "demo.containerLoadIndicator": {
+      "label": {
+        "rect": [
+          261.109375,
+          224.671875,
+          365.84375,
+          24
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          261.109375,
+          252.671875,
+          365.84375,
+          84.53125
+        ],
+        "color": "rgb(113, 129, 126)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      }
+    },
+    "field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc": {
+      "label": {
+        "rect": [
+          10.953125,
+          272,
+          206.625,
+          24
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "13px"
+      },
+      "input": {
+        "rect": [
+          10.953125,
+          299,
+          206.625,
+          34
+        ],
+        "color": "rgb(16, 42, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "fontSize": "16px"
+      }
+    }
+  },
+  "table": [
+    [
+      "lineNumber",
+      {
+        "rect": [
+          1211,
+          499.21875,
+          59,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "yarn",
+      {
+        "rect": [
+          1010,
+          499.21875,
+          201,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "packaging",
+      {
+        "rect": [
+          909,
+          499.21875,
+          101,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "packageCount",
+      {
+        "rect": [
+          806,
+          499.21875,
+          103,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "netWeight",
+      {
+        "rect": [
+          717,
+          499.21875,
+          89,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "grossWeight",
+      {
+        "rect": [
+          591,
+          499.21875,
+          126,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "unitPriceCNY",
+      {
+        "rect": [
+          487,
+          499.21875,
+          104,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "lineAmount",
+      {
+        "rect": [
+          384,
+          499.21875,
+          103,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "orderReference",
+      {
+        "rect": [
+          289,
+          499.21875,
+          95,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "cbmPerTon",
+      {
+        "rect": [
+          140,
+          499.21875,
+          149,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "cbm",
+      {
+        "rect": [
+          30,
+          499.21875,
+          110,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "containerNumber",
+      {
+        "rect": [
+          -148,
+          499.21875,
+          178,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ],
+    [
+      "billOfLading",
+      {
+        "rect": [
+          -447,
+          499.21875,
+          299,
+          43
+        ],
+        "color": "rgb(20, 55, 40)",
+        "background": "rgb(222, 226, 222)",
+        "fontSize": "13px"
+      }
+    ]
+  ],
+  "actions": [
+    [
+      "save",
+      {
+        "rect": [
+          598.96875,
+          1024.171875,
+          100,
+          44.59375
+        ],
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(52, 125, 112)",
+        "fontSize": "12px"
+      }
+    ],
+    [
+      "close",
+      {
+        "rect": [
+          509.96875,
+          1024.171875,
+          82,
+          44.59375
+        ],
+        "color": "rgb(49, 74, 71)",
+        "background": "rgb(255, 255, 255)",
+        "fontSize": "16px"
+      }
+    ]
+  ]
+}

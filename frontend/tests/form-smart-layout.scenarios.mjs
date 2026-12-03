@@ -14,13 +14,34 @@ export async function runSmartLayoutScenarios({base,navigatePage,evaluate,until,
   for(const language of ['fa','en']) {
     await navigatePage({url:base+'/tests/form-designer.html?smartLayout=1&language='+language})
     await until(`document.querySelectorAll('.laboratory-form-grid [data-field-id]').length===13`)
+    await evaluate(`document.querySelector('.laboratory-form-grid').focus()`)
+    await keys('l',2)
+    const autoLayout = await evaluate(measure)
+    await check(language+' Ctrl+L automatically lays out the panel without selecting fields',`!document.querySelector('.laboratory-form-grid .designer-input-part.designer-part-selected')`)
+    const undoButton = `document.querySelector('.form-laboratory-banner button[aria-label="${language==='fa'?'واگرد':'Undo'}"]')`
+    await clickExpression(undoButton)
+    if (language === 'fa') {
+      const blank = await evaluate(`(()=>{const grid=document.querySelector('.laboratory-form-grid'),rect=grid.getBoundingClientRect()
+        for(let y=Math.ceil(rect.top)+4;y<Math.min(rect.bottom,innerHeight);y+=8)for(let x=Math.ceil(rect.left)+4;x<Math.min(rect.right,innerWidth);x+=8)
+          if(document.elementFromPoint(x,y)===grid)return {x,y}
+      })()`)
+      assert.ok(blank,'the panel has an empty area for a context click')
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',...blank,button:'right',clickCount:1})
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',...blank,button:'right',clickCount:1})
+      await clickExpression("document.querySelector('[data-auto-layout-panel]')")
+      const fromMenu = await evaluate(measure)
+      assert.deepEqual(fromMenu.fields,autoLayout.fields)
+      await clickExpression(undoButton)
+    }
     await clickExpression(`document.querySelector('[data-field-id="code"] .laboratory-field-select')`)
     await evaluate(`document.querySelector('[data-field-id="code"] .designer-input-part').focus()`)
     await keys('a',2)
     await check(language+' Ctrl+A selects the complete canvas without selecting page text',`document.querySelectorAll('.laboratory-form-grid .designer-input-part.designer-part-selected').length===13&&!String(window.getSelection())`)
     const beforeLayout=await evaluate(measure)
     await keys('l',2)
-    const state=await evaluate(measure), dense=bounds(state,['number','countType','filament','unit','twist','amount']), footer=bounds(state,['notes','active'])
+    const state=await evaluate(measure)
+    assert.deepEqual(autoLayout.fields,state.fields,'Ctrl+L produces the same whole-panel layout with no selection')
+    const dense=bounds(state,['number','countType','filament','unit','twist','amount']), footer=bounds(state,['notes','active'])
     assert.ok(state.width<=beforeLayout.width+1,language+' Ctrl+L must keep the existing Canvas width when this layout fits: '+JSON.stringify({before:beforeLayout.width,after:state.width}))
     assert.ok(Math.abs(dense.left-footer.left)<.2&&Math.abs(dense.right-footer.right)<.2,'notes and active share both outer grid borders: '+JSON.stringify({dense,footer}))
     assert.ok(Math.abs(state.fields.notes.input.height-state.fields.number.input.height)<.2)
@@ -56,6 +77,39 @@ export async function runSmartLayoutScenarios({base,navigatePage,evaluate,until,
     const undone=await evaluate(measure)
     assert.deepEqual(undone.fields,partialBefore.fields,'edge alignment is one undo step')
   }
+
+  await navigatePage({url:base+'/tests/form-designer.html?smartLayout=1&dropAlignment=1&language=fa'})
+  await until(`document.querySelectorAll('.laboratory-form-grid [data-field-id]').length===13`)
+  await clickExpression(`document.querySelector('[data-field-id="number"] .laboratory-field-select')`)
+  const undoDrop = `document.querySelector('.form-laboratory-banner button[aria-label="واگرد"]')`
+  const drop = async (left, top) => {
+    const handle = `document.querySelector('[data-field-id="number"] .designer-move-handle')`
+    await evaluate(`(${handle}).scrollIntoView({block:'nearest',inline:'nearest'})`)
+    const before = await evaluate(measure)
+    const source = before.fields.number.input
+    const point = await evaluate(`(()=>{const r=(${handle}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+    const end = {x:point.x+left-source.left,y:point.y+top-source.top}
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point})
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1})
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...end,button:'left',buttons:1})
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',...end,button:'left',clickCount:1})
+    await pause(180)
+    const after = await evaluate(measure)
+    for (const id of allIds.filter(id=>id!=='number')) assert.deepEqual(after.fields[id],before.fields[id])
+    await clickExpression(undoDrop)
+    assert.deepEqual((await evaluate(measure)).fields,before.fields,'one Undo reverts both movement and local sizing')
+    return after.fields.number.input
+  }
+  const dropStart = await evaluate(measure)
+  const rowPeer = dropStart.fields.group.input, columnPeer = dropStart.fields.amount.input
+  const row = await drop(rowPeer.left-178,rowPeer.top+7)
+  assert.ok(Math.abs(row.top-rowPeer.top)<.2 && row.width===rowPeer.width && row.height===rowPeer.height,JSON.stringify({row,rowPeer}))
+  const column = await drop(columnPeer.left+7,columnPeer.top+61)
+  assert.ok(Math.abs(column.left-columnPeer.left)<.2 && column.width===columnPeer.width && column.height===columnPeer.height,JSON.stringify({column,columnPeer}))
+  const freeLeft = columnPeer.left-75, freeTop = columnPeer.top+61
+  const free = await drop(freeLeft,freeTop)
+  assert.ok(Math.abs(free.left-freeLeft)<1 && Math.abs(free.top-freeTop)<1 && free.width===dropStart.fields.number.input.width,JSON.stringify({free,freeLeft,freeTop}))
+  await check('pointer drops match nearby rows and columns while distant drops remain free',`document.querySelectorAll('.laboratory-form-grid [data-field-id]').length===13`)
 
   // Reproduce the RTL regression with a real pointer drag while the editor is
   // wider than its persisted Canvas. Expansion must not shift the other fields.

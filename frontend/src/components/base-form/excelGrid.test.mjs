@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import operationalBehavior from './laboratoryOperationalBehavior.json' with { type: 'json' }
 import { applyGridFiltersAndSort, gridDistinctValues, gridRowMatchesSearch, gridValueKey, NO_FILL, resizedGridColumnWidth } from './excelGrid.ts'
 
 const rows = [
@@ -28,6 +29,10 @@ test('column resize shrinks in the language direction and keeps its minimum widt
   assert.equal(resizedGridColumnWidth(210, 100, 40, 'ltr'), 150)
   assert.equal(resizedGridColumnWidth(210, 100, 160, 'ltr'), 270)
   assert.equal(resizedGridColumnWidth(100, 100, 300, 'rtl'), 80)
+  const { direction, stepPixels } = operationalBehavior.table.keyboardColumnResize
+  assert.equal(direction, 'physical-horizontal-same-as-pointer')
+  assert.deepEqual([-stepPixels,stepPixels].map(delta=>resizedGridColumnWidth(210,0,delta,'rtl')),[218,202])
+  assert.deepEqual([-stepPixels,stepPixels].map(delta=>resizedGridColumnWidth(210,0,delta,'ltr')),[202,218])
 })
 
 test('smart search defaults to word starts, with optional contains and exact modes', () => {

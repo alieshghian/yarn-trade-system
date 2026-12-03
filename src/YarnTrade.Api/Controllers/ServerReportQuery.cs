@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using YarnTrade.Api.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 namespace YarnTrade.Api.Controllers;
@@ -48,7 +49,8 @@ internal static class ServerReportQuery {
         }
         if (request.OptionsColumn is {} option) {
             var column = Resolve(option); if (column is null) return new BadRequestObjectResult(new {error="ستون گزارش معتبر نیست."});
-            if (!string.IsNullOrWhiteSpace(request.OptionsSearch)) {var p=Expression.Parameter(typeof(T),"row");query=query.Where(Expression.Lambda<Func<T,bool>>(Expression.Call(CellText(Expression.Property(p,column)),nameof(string.Contains),Type.EmptyTypes,Expression.Constant(request.OptionsSearch.Trim())),p));}
+            var optionRow = Expression.Parameter(typeof(T), "row");
+            query = ApplySearch(query, request.OptionsSearch, "contains", false, optionRow, [CellText(Expression.Property(optionRow, column))]);
             var values = query.Select(SortSelector<T>(column)).Distinct();
             return new OkObjectResult(new ServerGridPage<T>([], 0, page, size, await values.OrderBy(x=>x).Take(500).ToArrayAsync(ct)));
         }
@@ -64,15 +66,19 @@ internal static class ServerReportQuery {
         return new OkObjectResult(new ServerGridPage<T>(await sorted.Skip((page-1)*size).Take(size).ToArrayAsync(ct), total, page, size));
     }
     internal static IQueryable<T> ApplySearch<T>(IQueryable<T> source, string? search, string? mode, bool reverse,
-        ParameterExpression row, IReadOnlyList<Expression> searchable)
+        ParameterExpression row, IReadOnlyList<Expression> searchable, bool cellsAlreadyNormalized = false)
     {
         if (string.IsNullOrWhiteSpace(search)) return source;
-        var text = search.Trim();
+        const string from = AppDbContext.LookupSourceCharacters;
+        const string to = AppDbContext.LookupTargetCharacters;
+        var text = AppDbContext.TranslateLookupCharacters(search.Trim(), from, to);
+        var cells = cellsAlreadyNormalized ? searchable : searchable.Select(cell => Expression.Call(typeof(AppDbContext), nameof(AppDbContext.TranslateLookupCharacters),
+            Type.EmptyTypes, cell, Expression.Constant(from), Expression.Constant(to))).ToArray();
         Expression match = Expression.Constant(true);
-        foreach (var term in mode == "exact" ? [text] : text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var term in mode == "exact" ? [text] : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             Expression any = Expression.Constant(false);
-            foreach (var cell in searchable)
+            foreach (var cell in cells)
             {
                 var value = Expression.Constant(term);
                 Expression condition = mode switch

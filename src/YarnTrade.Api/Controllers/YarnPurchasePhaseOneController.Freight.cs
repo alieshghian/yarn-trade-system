@@ -8,8 +8,11 @@ namespace YarnTrade.Api.Controllers;
 public sealed partial class YarnPurchasePhaseOneController
 {
     private IQueryable<ContainerFreight> FreightRows(Guid invoiceId) => db.Database.SqlQuery<ContainerFreight>($"""
-        SELECT c.Id AS ContainerId, c.ContainerNumber, f.InvoiceId, f.Amount, f.Currency, f.BookedUsd, f.RowVersion
+        SELECT c.Id AS ContainerId, c.ContainerNumber, c.BillOfLadingId AS BillId, b.BillNumber,
+            CASE WHEN c.ContainerType = '40HC' THEN '40HQ' ELSE c.ContainerType END AS EquipmentType,
+            f.InvoiceId, f.Amount, f.Currency, f.BookedUsd, f.RowVersion
         FROM dbo.YarnPurchaseShipmentContainers c
+        JOIN dbo.YarnPurchaseBillsOfLading b ON b.Id = c.BillOfLadingId
         LEFT JOIN dbo.YarnPurchaseContainerFreight f ON f.ContainerId = c.Id
         WHERE EXISTS (
             SELECT 1 FROM dbo.YarnPurchaseCargoAllocations a JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
@@ -59,6 +62,8 @@ public sealed partial class YarnPurchasePhaseOneController
                 return Conflict(new { code = "PARTNER_INVOICE_FINALIZED" });
             var row = await FreightRows(invoiceId).SingleOrDefaultAsync(x => x.ContainerId == containerId, ct);
             if (row is null) return NotFound();
+            if (runtime.Restored && await ReadWaybillRate(row.BillId, row.EquipmentType, ct) is not null)
+                return Conflict(new { error = "کرایهٔ این کانتینر از نرخ مشترک بارنامه تعیین می‌شود." });
             if (await FreightCargoRows(invoiceId).AnyAsync(cargo => cargo.ContainerId == containerId && cargo.InvoiceId != invoiceId, ct))
                 return Conflict(new { code = "USE_CONTAINER_FREIGHT_SHARES" });
             if (row.Currency is not null and not Currency.USD)
@@ -114,6 +119,9 @@ public sealed partial class YarnPurchasePhaseOneController
     {
         public Guid ContainerId { get; set; }
         public string ContainerNumber { get; set; } = "";
+        public Guid BillId { get; set; }
+        public string BillNumber { get; set; } = "";
+        public string EquipmentType { get; set; } = "";
         public Guid? InvoiceId { get; set; }
         public decimal? Amount { get; set; }
         public Currency? Currency { get; set; }

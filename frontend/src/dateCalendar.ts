@@ -56,7 +56,8 @@ export function fullDateLabel(value: string, calendar: CalendarKind, language: '
   const date = new Date(`${value.slice(0, 10)}T00:00:00Z`)
   if (Number.isNaN(date.getTime())) return ''
   return new Intl.DateTimeFormat(language === 'fa' ? 'fa-IR' : language === 'zh' ? 'zh-CN' : 'en-US', {
-    calendar: calendar === 'gregorian' ? 'gregory' : 'persian', timeZone: 'UTC', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    calendar: calendar === 'gregorian' ? 'gregory' : 'persian', numberingSystem: calendar === 'persian' ? 'arabext' : 'latn',
+    timeZone: 'UTC', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
   }).format(date)
 }
 

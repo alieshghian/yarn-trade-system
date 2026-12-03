@@ -1,0 +1,41 @@
+.business-contract-page :is(input, select)[aria-invalid='true'] {
+  background-color: #fff8f6;
+  border-color: #c85d50;
+}
+
+.business-contract-page .contract-field:has([aria-invalid='true']) > span:first-child,
+.business-contract-page .contract-toggle:has([aria-invalid='true']) > span {
+  color: #a43f35;
+}
+
+.business-contract-page .contract-toggle input[aria-invalid='true'] {
+  outline: 2px solid #c85d50;
+  outline-offset: 2px;
+}
+
+.business-contract-page [data-contract-date] .system-date-field:has(.system-date-segment[aria-invalid='true']) {
+  border-color: #c85d50;
+}
+
+.contract-shareholder-code {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.contract-shareholder-code input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--cream);
+}
+
+.contract-shareholder-code button {
+  width: 34px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--cream);
+}

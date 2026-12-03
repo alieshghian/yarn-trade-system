@@ -70,6 +70,11 @@ builder.Services.AddScoped<PersonAccountService>();
 builder.Services.AddScoped<BusinessContractService>();
 builder.Services.AddScoped<UserPresenceService>();
 builder.Services.AddHttpClient("label-translation", client => client.Timeout = TimeSpan.FromSeconds(8));
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient("frankfurter", client => {
+    client.BaseAddress = new Uri("https://api.frankfurter.dev/v1/");
+    client.Timeout = TimeSpan.FromSeconds(8);
+});
 builder.Services.AddSingleton<LabelTranslationService>();
 builder.Services.AddSingleton<YarnTrade.Api.Services.WarehouseZoneEditSessions>();
 builder.Services.AddRateLimiter(options => options.AddPolicy("label-translations", context =>

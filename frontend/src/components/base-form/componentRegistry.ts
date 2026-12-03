@@ -9,6 +9,10 @@ import { FormValueList } from './FormValueList'
 import { NumberControl } from './NumberControl'
 import { PersonTitleControl } from './PersonTitleControl'
 import { CascadingTreePanels } from './CascadingTreePanels'
+import { InvoiceContainerIndicator } from './InvoiceContainerIndicator'
+import { InvoiceAttachments } from './InvoiceAttachments'
+import { invoiceAttachmentsComponentId } from './documentAttachmentContract'
+import { invoiceContainerIndicatorId } from './invoiceContainerBinding'
 import SystemDateInput from '../../SystemDateInput'
 import type { FormLocalizedText, FormSchemaFieldKind, FormSchemaMode } from './formSchema'
 
@@ -89,6 +93,8 @@ const definitions: FormComponentDefinition[] = [
   { id:'base-form.code-input',exportName:'CodeInput',component:Field as unknown as ComponentType<never>,title:{fa:'کد قابل تنظیم',en:'Configurable code',zh:'可配置代码'},category:'input',allowedFormTypes:entryForms,labelPolicy:'editable',adapterRequired:true,designerSelectable:true,schemaKind:'text' },
   { id:'base-form.incremental-code',exportName:'IncrementalCodeInput',component:Field as unknown as ComponentType<never>,title:{fa:'شماره افزایشی یکتا',en:'Unique incremental number',zh:'唯一递增编号'},category:'input',allowedFormTypes:entryForms,labelPolicy:'editable',adapterRequired:true,designerSelectable:true,schemaKind:'text' },
   { id:'base-form.derived-display',exportName:'DerivedDisplay',component:Field as unknown as ComponentType<never>,title:{fa:'نمایش محاسبه‌شدهٔ فقط‌خواندنی',en:'Read-only derived display',zh:'只读计算显示'},category:'input',allowedFormTypes:allFormTypes,labelPolicy:'editable',adapterRequired:true,designerSelectable:true,schemaKind:'text' },
+  {id:invoiceAttachmentsComponentId,exportName:'InvoiceAttachments',component:InvoiceAttachments as unknown as ComponentType<never>,title:{fa:'ضمائم',en:'Attachments',zh:'附件'},category:'input',allowedFormTypes:allFormTypes,labelPolicy:'editable',adapterRequired:true,designerSelectable:true,schemaKind:'custom'},
+  { id:invoiceContainerIndicatorId,exportName:'InvoiceContainerIndicator',component:InvoiceContainerIndicator as unknown as ComponentType<never>,title:{fa:'نمای بار کانتینر از جدول',en:'Table-bound container load',zh:'表格绑定集装箱装载量'},category:'input',allowedFormTypes:allFormTypes,labelPolicy:'editable',adapterRequired:true,designerSelectable:true,schemaKind:'text' },
   {
     id: 'base-form.grid-boundary', exportName: 'BaseFormGridBoundary', component: BaseFormGridBoundary,
     title: { fa: 'مرز جدول پایه', en: 'Base Grid Boundary', zh: '基础表格边界' }, category: 'table',

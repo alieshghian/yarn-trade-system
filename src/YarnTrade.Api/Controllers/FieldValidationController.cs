@@ -8,7 +8,7 @@ using YarnTrade.Api.Services;
 
 namespace YarnTrade.Api.Controllers;
 
-public sealed record FieldValidationInput(string Field, string? Value, Guid? CurrentId = null, Guid? WarehouseId = null, int FloorNumber = 1, string? FirstName = null, string? LastName = null, PersonType PersonType = PersonType.Individual, Guid? TitleId = null);
+public sealed record FieldValidationInput(string Field, string? Value, Guid? CurrentId = null, Guid? WarehouseId = null, int FloorNumber = 1, string? FirstName = null, string? LastName = null, PersonType PersonType = PersonType.Individual, Guid? TitleId = null, bool ReuseContractPartner = false);
 
 // Read-only preflight; write endpoints and database constraints remain the final concurrency gate.
 [ApiController, Authorize, Route("api/field-validation")]
@@ -21,7 +21,11 @@ public sealed class FieldValidationController(AppDbContext db) : ControllerBase
         if(!i.Field.EndsWith("Code",StringComparison.Ordinal))return Result(null);
         var value=(i.Value??"").Trim().ToUpperInvariant();
         if(value.Length is 0 or >30)return Result("کد سرمایه‌گذار الزامی و حداکثر ۳۰ نویسه است.");
-        return Result(await db.Investors.AnyAsync(x=>x.Id!=i.CurrentId&&x.InvestorCode==value,ct)||await db.Persons.AnyAsync(x=>x.CapitalInvestorId!=i.CurrentId&&x.PersonCode==value,ct)?"کد سرمایه‌گذار یا شخص تکراری است.":null);
+        var conflictingPerson = await db.Persons.AnyAsync(x=>x.PersonCode==value && (i.CurrentId == null || x.CapitalInvestorId!=i.CurrentId),ct);
+        var reuse = conflictingPerson && i.CurrentId is null && i.ReuseContractPartner
+            && await InvestorsController.AvailableContractPartners(db).AnyAsync(x=>x.PersonCode==value,ct);
+        return Result(await db.Investors.AnyAsync(x=>x.Id!=i.CurrentId&&x.InvestorCode==value,ct) || conflictingPerson && !reuse
+            ? "کد سرمایه‌گذار یا شخص تکراری است." : null);
     }
     [HttpPost("users"), RequirePermission("users.view"), Authorize(Roles="Administrator,Manager")]
     public async Task<object> UserField(FieldValidationInput i,CancellationToken ct)

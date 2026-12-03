@@ -135,7 +135,7 @@ export function validateTestRecord(schema:FormSchemaDraft,values:Record<string,s
    const error=packagingVolumeError(packaging,packagingVolumeSettings(field.settings?.packagingVolumeSettings).decimalPlaces)
    if(error)errors[field.id]=error
    if(value&&!packaging.length)errors[field.id]='اطلاعات بسته‌بندی را تکمیل و ثبت کنید.'
-   for(const item of packaging){const message=numericFieldError({...field,componentId:'definition.field',kind:'number',valueType:'number'},String(item.cbmPerTon));if(message)errors[field.id]=message}
+   for(const item of packaging){if(item.referenceTons40Hq!=null||item.loadReference)continue;const message=numericFieldError({...field,componentId:'definition.field',kind:'number',valueType:'number'},String(item.cbmPerTon));if(message)errors[field.id]=message}
   }
   for(const rule of field.validation??[]){let valid=true
    if(!value)continue

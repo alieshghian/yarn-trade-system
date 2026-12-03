@@ -56,4 +56,11 @@ if(params.has('reference')){
  const form=design.form as unknown as ManagedLaboratoryForm,draft=design.designerDraft as unknown as DesignerDraft
  writeFormRecovery(localStorage,'isolated-brand-reference',{form,designerHistory:attachDesignerDocument(createDesignerHistory(draft),form.schema),structureHistory:{past:[],present:form.schema,future:[]}},'Pinned reference')
 }
-createRoot(document.getElementById('root')!).render(params.has('restrictedSettings')?<OperationalFormFrame formId={design.form.id} title="فرم محدود" language="fa" designerDraft={design.designerDraft as unknown as DesignerDraft} permissions={{colors:false,typography:false,formSize:false,tablePresentation:false}} width={design.form.frame.width}>{()=> <div>فرم محدود</div>}</OperationalFormFrame>:params.has('reference')?<FormLaboratoryPage language="fa" authenticatedUserId="isolated-brand-reference"/>:<BrandsPage language={fixtureLanguage} creation={params.has('creation')?{onSaved:brand=>{test.createdBrand=brand},onCancel:()=>{test.cancelledBrand=true}}:undefined}/>)
+createRoot(document.getElementById('root')!).render(params.has('restrictedSettings')?<OperationalFormFrame formId={design.form.id} title="فرم محدود" language="fa" designerDraft={design.designerDraft as unknown as DesignerDraft} permissions={{colors:false,typography:false,formSize:false,tablePresentation:false}} width={design.form.frame.width}>{()=> <div>فرم محدود</div>}</OperationalFormFrame>:params.has('reference')?<FormLaboratoryPage language="fa" authenticatedUserId="isolated-brand-reference"/>:<>
+ <BrandsPage language={fixtureLanguage} creation={params.has('creation')?{onSaved:brand=>{test.createdBrand=brand},onCancel:()=>{test.cancelledBrand=true}}:undefined}/>
+ {params.has('headerIsolation') && <div data-peer-form style={{display:'none'}}>
+  {['productGroups','yarns'].map(formId=><OperationalFormFrame key={formId} formId={formId} title={formId} language="fa"
+   designerDraft={design.designerDraft as unknown as DesignerDraft} permissions={{colors:true,typography:true,formSize:false,tablePresentation:false}}
+   width={design.form.frame.width}>{()=>null}</OperationalFormFrame>)}
+ </div>}
+</>)

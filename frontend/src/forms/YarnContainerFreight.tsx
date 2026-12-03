@@ -1,3 +1,4 @@
+import { GroupedNumberInput } from '../components/base-form/GroupedNumberInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest } from '../api'
 
@@ -52,7 +53,7 @@ export function YarnContainerFreight({ invoiceId, editable, revision = 0 }: { in
             ? <bdi>{row.amount ?? '—'} {row.currency}</bdi>
             : <form key={row.rowVersion ?? 'new'} onSubmit={event => void save(event, row)}>
               <fieldset disabled={Boolean(saving)}>
-                <input aria-label={'مبلغ کرایه ' + row.containerNumber} name="amount" type="number" min="0" step="0.000001" required defaultValue={row.amount ?? ''}/>
+                <GroupedNumberInput aria-label={'مبلغ کرایه ' + row.containerNumber} name="amount" min="0" step="0.000001" required defaultValue={row.amount ?? ''}/>
                 <bdi>USD</bdi>
                 <button type="submit">ذخیره کرایه</button>
               </fieldset>

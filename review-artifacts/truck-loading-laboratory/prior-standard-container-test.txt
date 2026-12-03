@@ -1,0 +1,6 @@
+test('missing rows still show the empty loading plan and unconfigured models never assume 40HC capacity',()=>{
+  const props={embedded:true,language:'fa',currentCbm:0,loadingRows:[],onClose:()=>{},onChange:()=>{}}
+  assert.match(renderToStaticMarkup(React.createElement(ContainerLoadPreview,{...props,container:{number:'C1',type:'40HC'}})),/1200 cm/)
+  const html=renderToStaticMarkup(React.createElement(ContainerLoadPreview,{...props,container:{number:'C2',type:'20GP'}}))
+  assert.match(html,/نمای بارگیری برای 40HQ/);assert.doesNotMatch(html,/cargo-orthographic/)
+})

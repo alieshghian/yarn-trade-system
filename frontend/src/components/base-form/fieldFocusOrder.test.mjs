@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fieldFocusSequence, hasInvalidFieldFocusOrders, moveFieldFocusOrder, orderedFocusItems, spatialFocusNeighbor, visualFocusOrder } from './fieldFocusOrder.ts'
+import { fieldFocusSequence, focusOrderFields, hasInvalidFieldFocusOrders, moveFieldFocusOrder, orderedFocusItems, spatialFocusNeighbor, visualFocusOrder } from './fieldFocusOrder.ts'
 
 const item = (value, left, top, width = 100, height = 40, order) => ({ value, rect: { left, right: left + width, top, bottom: top + height }, order })
 
@@ -21,6 +21,16 @@ test('manual positions are unique and moving one shifts the remaining positions'
   assert.deepEqual(fieldFocusSequence(again, []), ['unit', 'name', 'material', 'code'])
   assert.equal(hasInvalidFieldFocusOrders(again), false)
   assert.deepEqual(JSON.parse(JSON.stringify(again)), again, 'positions survive form JSON serialization')
+})
+
+test('Enter settings list excludes archived sections and missing fields', () => {
+  const make = (id, sectionId, options = {}) => ({id,sectionId,kind:'text',componentId:'definition.field',...options})
+  const schema = {
+    sections:[{id:'editor'},{id:'archived',enabled:false},{id:'child',parentId:'archived'}],
+    fields:[make('a','editor'),make('disabled','archived'),make('nested','child'),make('orphan','deleted'),make('read','editor',{readOnly:true}),make('skip','editor',{enterEnabled:false})]
+  }
+  assert.deepEqual(focusOrderFields(schema).map(field=>field.id),['a','skip'])
+  assert.deepEqual(fieldFocusSequence(focusOrderFields(schema),['deleted','skip','a']),['a'])
 })
 
 test('read-only and derived fields are excluded from Enter order', () => {

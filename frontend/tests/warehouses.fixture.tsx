@@ -56,6 +56,7 @@ window.fetch=async(input,init)=>{
   return response({items,total,page,pageSize})
  }
  if(url.endsWith('/grid'))return response({items:record?[{...record,name:record.nameFa,custodian:''}]:[],total:record?1:0,page:1,pageSize:100})
+ if(url.endsWith('/custodians'))return response([{id:'period-1',displayName:'انباردار تست',startedAtUtc:'2025-03-20T08:30:00Z',endedAtUtc:null,reason:'تحویل انبار'}])
  if(url.endsWith('/zones'))return response([{id:'dock',code:'DOCK',name:'بارانداز',isDefaultReceiving:true,isActive:true,rowVersion:'AAAAAAAAAAA='}])
  if(url.endsWith('/api/warehouses')&&init?.method==='POST'){
   const value=JSON.parse(String(init.body));record={...value,id:'fixture-warehouse',nameFa:value.name,addressesJson:JSON.stringify(value.addresses),rowVersion:'AAAAAAAAAAA=',isActive:true};Object.assign(window,{warehouseWrites:1});return response(record)

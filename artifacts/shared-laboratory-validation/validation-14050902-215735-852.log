@@ -1,0 +1,488 @@
+
+> yarn-trade-web@1.0.0 validate:form-designer
+> npm run test:form-designer && node --test src/components/base-form/designerSession.test.mjs src/components/base-form/formLaboratoryDesigner.test.mjs && tsc --noEmit -p tsconfig.app.json && npm run test:form-designer:browser
+
+
+> yarn-trade-web@1.0.0 test:form-designer
+> node --test src/components/base-form/packagingVolume.test.mjs src/components/base-form/batchValueRecords.test.mjs src/components/base-form/numericDerived.test.mjs src/components/base-form/batchValuePattern.test.mjs src/components/base-form/operationalAcceptance.test.mjs src/components/base-form/labelTranslationQueue.test.mjs src/components/base-form/formDesignExport.test.mjs src/components/base-form/serialCode.test.mjs src/components/base-form/formSchemaPresentation.test.mjs src/components/base-form/laboratoryFormDraftState.test.mjs src/components/base-form/formDocumentStructure.test.mjs src/components/base-form/formSchemaPresentation.behavior.test.mjs src/components/base-form/formDocumentRecovery.test.mjs src/components/base-form/formCatalogAndTheme.test.mjs src/components/base-form/headerDesignerRegression.test.mjs src/components/base-form/componentBehavior.test.mjs src/components/base-form/formBehavior.test.mjs src/components/base-form/appearanceCommands.test.mjs src/components/base-form/fieldFocusOrder.test.mjs src/components/base-form/fieldTypingLanguage.test.mjs src/components/base-form/componentListSettings.test.mjs src/components/base-form/formDesignLifecycle.test.mjs
+
+✔ appearance commands are shared across native fields and toolbar targets (8.018ms)
+✔ field and toolbar numeric appearance editors use the same component and color/font tools (5.8127ms)
+✔ numeric and alphanumeric patterns need three consistent samples (2.7451ms)
+✔ identities survive editing; duplicate spellings rejected before commit (0.8662ms)
+✔ one business master, twenty stable color details and twenty report rows with the same public code (6.2189ms)
+✔ empty color list still has one master row and collections do not leak between masters (0.4229ms)
+✔ date, configurable code and incremental code are reusable library targets (7.3942ms)
+✔ derived display and incremental code are built-in reusable library components (0.968ms)
+✔ derived display composes ordered values, skips blanks and safely breaks cycles (5.6222ms)
+✔ derived display source order is explicit, reversible, persists and isolates mixed-direction values (2.3257ms)
+✔ new derived fields are saved as read-only text with per-form source settings (1.4223ms)
+✔ Title aliases and renamed components inherit one stable behavior reference (3.2541ms)
+✔ rollback creates an immutable new revision and invalid/cyclic storage is never overwritten (2.0618ms)
+✔ older component libraries gain built-in date and code choices in memory without rewriting saved bytes (0.6752ms)
+✔ saved components retain library identity after label changes and across users without sharing fields (27.2205ms)
+✔ code component settings survive reusable-library save and field installation (5.3904ms)
+✔ code settings persist in immutable library revisions, schema history, saved documents and independent copies (27.7423ms)
+✔ old numeric code blueprints remain string-valued on installation without rewriting stored settings (1.6652ms)
+✔ search matches mixed-order tokens across code/name, Arabic variants and both numeral systems (2.8504ms)
+✔ role restrictions fail closed and capability layers merge individual permissions (1.3619ms)
+✔ destination copies only selected settings, independently preserving bindings, identity and layout (2.8418ms)
+✔ library revisions preserve permissions, inherited differences and new lookup sources across JSON/blueprints (7.8661ms)
+✔ component selector follows the actual field, preset and saved library definition after conversion (0.9643ms)
+✔ legacy component identity matches effective list rendering without guessing from field labels (0.5019ms)
+✔ default order follows visual rows in the current reading direction (9.2411ms)
+✔ manual positions are unique and moving one shifts the remaining positions (2.3975ms)
+✔ read-only and derived fields are excluded from Enter order (3.0332ms)
+✔ invalid or duplicate positions fall back to visual order without altering stored data (0.7881ms)
+✔ arrow directions choose physical neighbors without moving fields (0.8419ms)
+✔ fractional validation offsets keep controls in the same visual row (0.5526ms)
+✔ Enter participation defaults on and skips unchecked/readonly fields without losing saved ranks (2.916ms)
+✔ horizontal navigation preserves editing caret until the physical RTL/LTR text edge (7.2606ms)
+✔ Persian and English physical keys, shift, caps, digits and ZWNJ (1.8837ms)
+✔ approved yarn correction permits shared material but retains identity, tuple rules and later owner edits (8.9681ms)
+✔ spacing defaults inherit from the Laboratory while child overrides and integration contracts persist (7.2804ms)
+✔ composite uniqueness compares normalized tuples, scopes records and excludes the edited record (1.0289ms)
+✔ rules remain structured through label changes and enforce independent uniqueness and dependencies (4.6837ms)
+✔ runtime binds the existing designed action by stable identity without replacing its presentation (9.8742ms)
+✔ runtime footer uses the design renderer and its exact action and text styles (6.6132ms)
+✔ form behavior has one Laboratory root, reusable child differences and immutable rollback (2.6703ms)
+✔ behavior storage rejects corruption and cycles without overwriting previous definitions (2.0045ms)
+✔ shared runtime creates edits saves cancels and resets synthetic records without changing schema (2.4803ms)
+✔ preview validates built-in rules and blocks unimplemented custom validators honestly (0.7036ms)
+✔ the Laboratory exports the shared dual calendar rules for forms that enable them (7.9405ms)
+✔ final design freezes behavior references policies and instructions for integration review (7.8661ms)
+✔ editing an old sample keeps registration order for incremental-code suggestions (0.9981ms)
+✔ all footer renderers share mode visibility regardless of translated labels or action identifiers (0.9215ms)
+✔ design rule diagnostics locate broken references without validating empty record data (1.3189ms)
+✔ redesigns pin the original route and contracts while new template-derived forms are independent (18.0805ms)
+✔ automatic content fitting retains the horizontal bounds and positions of centered rows (0.9311ms)
+✔ catalog includes every navigation route, distinguishes unimplemented routes, and has unique stable field/table IDs (1.8633ms)
+✔ all registered forms create independent design documents with shared appearance and no mother business geometry (15.178ms)
+✔ brand redesign inherits the current Laboratory controls and settings without copying unrelated field geometry (29.1499ms)
+✔ master publication selects source defaults and drafts independently without importing Persons schema or replacing overrides (4.6608ms)
+✔ visual edits and structural edits are classified from bindings, independent of order or labels (80.7643ms)
+✔ finalized design versions are immutable, reloadable and cannot activate or overwrite the operational original (31.9583ms)
+✔ theme definitions and user overrides remain separate; forbidden overrides cannot change effective appearance (1.0019ms)
+✔ handoff requires the exact saved permissions-approved version and ignores unverified activation (156.458ms)
+✔ renaming a Laboratory form synchronizes its primary report without touching columns or geometry (3.469ms)
+✔ content fitting removes empty extents, preserves relative field geometry and persists through unified Undo (3.4271ms)
+✔ toolbar controls keep independent positions and sizes, clamp invalid values and Undo atomically with structure (5.1158ms)
+✔ changed field-column relations and query behavior require integration review (6.2203ms)
+✔ master conflict preview identifies and preserves form-specific decisions (4.4225ms)
+✔ handoff retains custom design and referenced inherited behavior without mutating the form (33.8065ms)
+✔ save/export captures current unified schema, component identities and section geometry instead of a stale form copy (3.968ms)
+✔ route designs reuse the newest document; only explicit forks advance editions and preserve customization (26.0327ms)
+✔ archive/remove/restore affect only the exact owner and design ID, preserving source records (1.628ms)
+✔ invalid storage and write failure cannot grant integration or erase lifecycle data (0.6438ms)
+✔ last edit and revision advance only when document content changes (85.8336ms)
+✔ automatic recovery retains earlier layouts per form across saves and reloads (13.5377ms)
+✔ unsaved schema, geometry, typography and native Undo/Redo survive reload independently of explicit saves (5.5188ms)
+✔ versions are immutable, independent forms are retained and close clears only the resume pointer (5.37ms)
+✔ recovery refuses malformed data and quota failures without replacing an existing journal (2.084ms)
+✔ removed fields recover their exact identity, metadata, geometry and appearance without reverting other fields (2.6051ms)
+✔ legacy and explicit column links require review after field deletion; independent purpose is explicit and reversible (3.8203ms)
+✔ equal dimensions use the chosen reference or explicit numbers; automatic arrangement never shrinks inputs (3.1974ms)
+✔ seven fields wrap with explicit horizontal and vertical distances without changing any input size (1.8478ms)
+✔ alignment changes real Canvas coordinates and collision blocking preserves the original (2.3689ms)
+✔ structural grid reconciliation adds/removes columns immediately while preserving personal visibility and widths (0.5907ms)
+✔ one native Undo/Redo timeline restores fields, columns, links, decisions and visuals in chronological order (1.7963ms)
+✔ links are bidirectional and independent fields/columns are explicit; role removal flags only its column (12.9475ms)
+✔ restoring a field recovers its removed table at the original position; restoring individual columns is reversible (6.8471ms)
+✔ joined legacy histories and unified transactions survive a journal reload without dropping either stack (2.1022ms)
+✔ recovery retains the latest three backups and losslessly packs current Undo histories within quota (157.7791ms)
+✔ failure reports distinguish quota, damaged journal and inconsistent snapshot and retain old bytes (2.2072ms)
+✔ saving prunes legacy backups across forms atomically without touching current histories or handoff records (15.1703ms)
+✔ one field cannot feed duplicate columns; deleting a legacy duplicate keeps the surviving binding valid (1.0609ms)
+✔ drag-reordering a table column preserves its identity and settings while saving its new order (8.3197ms)
+✔ one confirmation renames the owned column and repairs only an unconfirmed legacy extra source (4.0019ms)
+✔ repair an accidental code/notes link without renaming or disconnecting independent fields (1.5067ms)
+✔ label suggestions synchronize both directions in one immutable schema and preserve composite sources (2.0019ms)
+✔ field or column rename preserves the relation and marks both labels for explicit review (0.6754ms)
+✔ composite table columns join two or more fields with the selected separator (0.4255ms)
+✔ one table column can retain multiple bidirectional source-field links (0.7342ms)
+✔ explicitly reconnecting a column replaces stale sources and supports read-only derived fields (8.9417ms)
+✔ composite column label changes flag its source fields and can explicitly follow a chosen primary field (5.5723ms)
+✔ one editor can have two tables, and one table can have three more below it, before the action bar (8.0388ms)
+✔ nested horizontal and vertical groups move and hide without deleting field or table data (2.136ms)
+✔ the existing structure history and persistence retain whole documents, section IDs and decisions (10.6216ms)
+✔ Canvas coordinates are applied as absolute positions and split editors retain their own geometry (1.9586ms)
+✔ formatting one table does not change another table or its inherited global defaults (2.0923ms)
+✔ registering the master asks for explicit targets, preserves overrides and retains prior revisions (5.4837ms)
+✔ legacy full designer snapshots do not prevent inherited updates, while legacy structure is preserved (5.7648ms)
+✔ twenty computed tracks alone cannot pass when inherited rules have created unequal implicit columns (1.1207ms)
+✔ choosing the grid layout preserves a saved manual Canvas and persists the choice independently (8.6888ms)
+✔ field instances and header report rows have independent stable IDs, no bindings, and reversible saved structure (4.7382ms)
+✔ Master–Detail is a declarative relation, rejects cycles and keeps behavior instructions (0.7197ms)
+✔ group removal deletes selected optional footer actions and preserves required actions (0.3114ms)
+✔ group removal deletes only selected structural fields and table columns in one immutable schema (0.672ms)
+✔ reusable definitions persist per user and instantiate without sharing field identity (3.1592ms)
+✔ frame dimensions accept complete manual Persian numbers, incomplete typing and exact size reuse (0.6104ms)
+✔ adding and removing fields projects Canvas without changing saved rectangles or discarding the source (0.5392ms)
+✔ layout observer uses each committed renderer contract, including empty panels and Canvas, instead of a stale page Schema (1.1721ms)
+✔ registered layout checks still report genuine missing fields and ignore detached or other-frame roots (0.859ms)
+✔ the shared settings entry remains available and hierarchy configuration preserves saved data and presentation (9.4746ms)
+✔ the unchanged three-section template uses the original shared frame and splitter (19.2599ms)
+✔ chrome-only layout preview keeps the standard grids, settings and source rows (17.3706ms)
+✔ the real shared React tree renders one input panel and two or four independent grid components (39.7047ms)
+✔ nested horizontal groups render section-specific editors and hide only the selected branch (13.928ms)
+✔ scoped table typography is emitted on exactly that shared grid boundary (9.3275ms)
+✔ report field rows render above only their own table using the shared editor (6.9854ms)
+✔ review highlighting is a temporary view projection and structural table deletion removes the actual grid (11.6736ms)
+✔ a presentation-only schema with linked columns renders without requiring editor fields (5.7989ms)
+✔ a composed multiline value uses the shared grid cell with preserved line breaks (5.023ms)
+✔ shared presentation uses one existing shell and one grid component implementation for all tables (2.849ms)
+✔ design read-only presentation excludes operational adapters and contains no API implementation (0.8003ms)
+✔ Laboratory and independent forms share the current document, renderer and real controller (1.3707ms)
+✔ independent identity, inheritance differences and persistence use the existing storage path (0.6317ms)
+✔ structural edits reuse the existing history and Designer panel without a second form editor (1.7748ms)
+✔ one collapsible sidebar preserves both tabs and the toolbar confines flexible controls (77.3692ms)
+✔ Canvas rendering positions the real label and input from validated geometry (1.2544ms)
+✔ development guard inspects each visible editor and reports without writing saved documents (1.4818ms)
+✔ independent structure controls share the panel and context callbacks, while sidebar gestures cannot resize the canvas (8.8644ms)
+✔ recovery is separate from explicit saves, restores native history and flushes before reload or hot replacement (1.6062ms)
+✔ document mode stays explicit while every form exposes the shared settings entry (1.0976ms)
+✔ menu destinations reveal their existing sidebar tab and hovering other items clears the flyout (0.9959ms)
+✔ save and close capture the latest document and expose recovery failures outside hidden tabs (3.1207ms)
+✔ only explicit table-header sections render report rows, never ordinary sections with an undefined table ID (0.2339ms)
+✔ toolbar content recovers outside offsets within its own header, including a short header (3.5416ms)
+✔ own label tracks horizontal input resize and selection chrome cannot block it (1.6863ms)
+✔ new fields join the visible source region, including an empty imported Canvas (3.3936ms)
+✔ a stable view origin keeps unselected fields fixed during drag and Undo (1.9749ms)
+✔ adding either header preserves all previous panel and child geometry atomically (2.9584ms)
+✔ legacy independent Canvas crops empty extents without moving fields or modifying stored geometry (3.3368ms)
+✔ automatic horizontal projection removes empty leading space and preserves source coordinates (1.147ms)
+✔ toolbar corner resize uses field Canvas geometry; a group moves once without double-moving descendants (1.5348ms)
+✔ toolbar alignment accepts its existing four-pixel row gap without weakening field defaults (1.4616ms)
+✔ header panels and search children retain independent styles and stable host identities after reload (1.1172ms)
+✔ nominal frame width does not force scrollbar width; an explicit developer minimum is respected (0.5373ms)
+✔ toolbar font and box settings are sanitized and preserve independent controls (0.5555ms)
+✔ header alignment survives designer serialization (2.2456ms)
+✔ additional header field rows retain their host without changing legacy rows or their source schema (0.6635ms)
+✔ report rows never replace the original outer editor grid footer layout or splitter (0.7451ms)
+✔ scroll extent ignores obsolete selection and validation rectangles but follows manual field movement (1.4948ms)
+✔ group dictionary works in all three directions and manual corrections survive validation (11.4831ms)
+✔ typing is debounced, cached and older in-flight responses never apply (91.061ms)
+✔ unconfigured provider is explicit and cancellation never writes labels (33.3934ms)
+✔ laboratory copy has independent schema and designer identity while retaining the pinned template (4.5148ms)
+✔ same-version template styles inherit; version changes keep the pinned baseline and form overrides (0.5541ms)
+✔ managed laboratory form save and reload preserve its independent identity and settings (2.9326ms)
+✔ Laboratory schema stores the approved 20-column positions for every editor field (1.1367ms)
+✔ independent form keeps its Designer canvas while rendering the approved first-row schema placement (1.2557ms)
+✔ existing valid per-form field placement is retained when template defaults are applied (0.7415ms)
+✔ custom schema row placement is preserved and does not claim the default first row (1.4269ms)
+✔ legacy saved forms without grid metadata reopen and receive only missing template positions (2.347ms)
+✔ developer field edits rename and remove independently, undo/redo, and persist across reopen (2.4461ms)
+✔ one layout contract resolves default Schema grids and explicit device projections (2.1595ms)
+✔ valid Designer Canvas has the same layout precedence for Laboratory and copied forms (1.3067ms)
+✔ rendered-layout guard checks actual computed grid columns, first-row geometry, missing fields and overlap (2.639ms)
+✔ rendered-layout guard accounts for responsive view translation but still catches real geometry drift (1.2217ms)
+✔ saved old Canvas draft keeps its layout through reopen and ten Designer open/close cycles (19.8037ms)
+✔ mobile and tablet project a saved desktop Canvas without changing source geometry or persistence (2.8286ms)
+✔ generic renderer keeps text fields eligible for language switching and numeric fields numeric (2.2192ms)
+✔ decimals default unrestricted, configurable precision rejects without rounding (1.608ms)
+✔ derived labels and custom units persist; live and saved name agree without changing legacy text (2.5976ms)
+✔ partial labels retain numeric values and original field captions across JSON (0.5096ms)
+✔ every table and hierarchy must have exact release-bound passing evidence (2.9629ms)
+✔ one successful table cannot hide missing server querying or lazy tree integration (0.4824ms)
+✔ unreferenced pass claims and unrelated table evidence do not authorize activation (0.3294ms)
+✔ shared packaging reference rejects normalized duplicate names and corrupt data (1.9754ms)
+✔ one coefficient per packaging per product; positive decimals and one default (0.4479ms)
+✔ product detail JSON retains packaging ids, coefficients and default independently of color variants (0.4908ms)
+✔ optional paired entry validates the entire batch without changing ordinary text and phone resolution (0.6142ms)
+✔ whole-form save validates structured CBM coefficients, never the formatted display as a number (1.0896ms)
+✔ fixed shared packaging rows may omit unused coefficients without deleting reference types (1.2299ms)
+✔ incremental codes preserve digit width and carry into the alphabetic prefix (2.838ms)
+✔ code rules enforce required, format and uniqueness against sample values (0.8131ms)
+✔ shared suggestion: number starts padded (0.2805ms)
+✔ shared suggestion: last registration not maximum (0.2332ms)
+✔ shared suggestion: number unicode (0.283ms)
+✔ shared suggestion: numeric capacity (0.5981ms)
+✔ shared suggestion: letters initial (0.4301ms)
+✔ shared suggestion: letters increment (0.5113ms)
+✔ shared suggestion: letters capacity (0.8391ms)
+✔ shared suggestion: AB8 (0.6309ms)
+✔ shared suggestion: AB9 carry (0.2709ms)
+✔ shared suggestion: letters unicode (0.3019ms)
+✔ shared suggestion: 11A (0.1847ms)
+✔ shared suggestion: 11Z carry (0.1676ms)
+✔ shared suggestion: explicit number fastest (0.4013ms)
+✔ shared suggestion: explicit reverse carry (0.1552ms)
+✔ shared suggestion: three parts (0.1047ms)
+✔ shared suggestion: combined capacity (0.0772ms)
+✔ shared suggestion: zero rollover (0.0639ms)
+✔ shared suggestion: collision asks manual (0.0628ms)
+✔ shared suggestion: invalid newest ignored (0.0632ms)
+✔ shared suggestion: legacy prefix (0.0985ms)
+✔ shared suggestion: legacy letters carry (0.0585ms)
+✔ shared suggestion: fixed number capacity (0.0813ms)
+✔ shared suggestion: fixed letters capacity (0.0675ms)
+✔ shared suggestion: max length exhausted (0.0657ms)
+✔ shared suggestion: bad order (0.0794ms)
+✔ shared suggestion: mode incompatible (0.1094ms)
+✔ shared suggestion: fixed legacy prefix width (0.098ms)
+✔ shared validation: canonical duplicate (0.2144ms)
+✔ shared validation: arabic digits (0.1037ms)
+✔ shared validation: leading zero (0.1039ms)
+✔ shared validation: short fixed (0.0483ms)
+✔ shared validation: long max (0.0742ms)
+✔ shared validation: Persian letters (0.0522ms)
+✔ shared validation: non Latin (0.0954ms)
+✔ shared validation: uppercase expansion (0.0794ms)
+✔ shared validation: emoji (0.0381ms)
+✔ shared validation: internal space (0.043ms)
+✔ shared validation: letters only (0.0485ms)
+✔ shared validation: letters reject digits (0.039ms)
+✔ shared validation: numeric rejects Latin (0.0417ms)
+✔ shared validation: legacy separators (0.0333ms)
+✔ shared validation: new template rejects separators (0.0901ms)
+✔ shared validation: zero under minimum (0.1182ms)
+✔ shared validation: template order (0.0893ms)
+✔ shared validation: scoped duplicate disabled (0.106ms)
+✔ shared validation: invalid config length (0.4269ms)
+✔ canonical storage and fieldRules uniqueness share code comparison, including composite scopes (6.823ms)
+✔ input rejects invalid paste/composition and maps only a focused physical Latin letter (1.0656ms)
+✔ case is preserved for new codes, comparisons ignore case and digits are normalized (0.91ms)
+ℹ tests 236
+ℹ suites 0
+ℹ pass 236
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2769.6384
+(node:9468) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ batched transactions expose the latest draft, preview never persists, undo/redo keep one history step (7.2427ms)
+✔ saved geometry and appearance reopen independently for different forms and users (2.1191ms)
+✔ legacy loader retains the editing baseline across renders and reloads only for identity changes (4.0394ms)
+✔ blocked storage, missing users and corrupt drafts do not prevent session use (2.3874ms)
+(node:19116) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ manual geometry can leave a centered saved layout without crossing the visible editor inset (3.8463ms)
+✔ registered surfaces share physical move/resize calculations and preserve unrelated overrides (1.0153ms)
+✔ the shared row command normalizes sizes and measured gaps without changing unselected controls (1.6191ms)
+✔ registered pinned full-width surfaces retain their constraints through common geometry commands (0.2286ms)
+✔ adjacent selected inputs do not block one-pixel group resizing (0.2317ms)
+✔ manual nudges near an inset never jump or reverse direction (0.1909ms)
+✔ flow layout baselines survive validation and save/reopen without changing the schema (1.095ms)
+✔ viewport growth preserves saved field geometry and dragging moves only its selected field (0.2216ms)
+✔ responsive Canvas uses a 5mm enter and 8mm release threshold without moving stored fields (0.4633ms)
+✔ persistent row centering keeps input widths and gaps and survives resize validation and Undo (1.3372ms)
+✔ paired resize keeps selection buttons anchored to their own input rather than its label edge (0.2925ms)
+✔ ordinary input resize keeps a width-matched label, selection control and error overlay attached (0.1842ms)
+✔ resizing a persistently centered field keeps the opposite edge fixed while peers and canvas bounds stay fixed (0.1399ms)
+✔ resizing any field snaps only its dragged edge to a nearby stationary edge (0.4679ms)
+✔ a moved field snaps exactly to nearby stationary rows and columns without moving its references (1.8157ms)
+✔ new fields inherit shared label typography from the form defaults (0.3304ms)
+✔ coupled physical resizing preserves horizontal and vertical gaps, outer span, limits and unrelated fields (1.1995ms)
+✔ moving a canvas field ignores stale selection-chrome bounds and preserves every other field (0.1358ms)
+✔ single-field drag keeps a half-centimeter edge inset and uses canvas edges only when the input cannot fit both insets (0.1728ms)
+✔ background recovery waits for a visual gesture and superseded snapshots cancel every retry (1.1954ms)
+✔ field palette restoration removes old fills once, preserves other settings and backs up the original (1.4482ms)
+✔ designer suspends entry without losing unsaved data and restores it when closed (1.3127ms)
+✔ field validation is inactive during design and display but remains active during entry (1.1526ms)
+✔ table header height persists and its designer controls render live font styles without the blank color modal (1.0524ms)
+✔ picker has one navigation state: each Back moves one stage and More always starts Standard (0.331ms)
+✔ all appearance presets share rendering while preserving colors, typography, size and defaults (1.2908ms)
+✔ appearance batches undo atomically and persist all validated effect properties (1.0177ms)
+✔ appearance rejects unsafe values and context menu opens the same eligible panel controls (0.6943ms)
+✔ context targeting preserves included parts, groups and stable action IDs without mutating selection (0.2328ms)
+✔ context actions use existing panel controls and exclude incompatible color or sizing targets (1.3728ms)
+✔ bottom bar represents reference actions once and retains required save metadata (0.2709ms)
+✔ optional action visibility preserves styles through undo, redo, restore and draft reload (0.4332ms)
+✔ shortcuts respect optional visibility; mandatory visibility is independent of mode guards (1.1705ms)
+✔ action numeric and pointer dimensions share limits without touching other action styles (0.4068ms)
+✔ footer action multi-select supports group appearance and deletion but keeps text editing singular (1.2071ms)
+✔ color scopes resolve compatible selections independently for inputs and labels (0.2748ms)
+✔ palette hover and confirmed colors remain visible on disabled laboratory preview fields (0.8816ms)
+✔ shared picker resets repeated confirmations and removes the compact palette behind More Colors (0.2795ms)
+✔ background palette exposes solid and gradient modes, colors, direction and live preview (0.1794ms)
+✔ Standard honeycomb has 217 distinct hexagonal colors across all hue families (2.8918ms)
+✔ HSV picker round-trips RGB, covers all primaries and retains achromatic pointer positions (20.8801ms)
+✔ global color defaults stay sparse and preserve selected overrides and legacy drafts (0.5217ms)
+✔ selected color batches are atomic and persist separately from global defaults (0.3143ms)
+✔ action identities keep color, dimensions and typography independent through history and reload (0.3593ms)
+✔ fixed-edge resize clamps to visible obstacles without moving unrelated fields (0.2665ms)
+✔ alignment uses a fixed reference and is atomic when an obstacle blocks it (1.6329ms)
+✔ captured canvas geometry survives draft validation and reload (0.34ms)
+✔ individual, group and all-field changes stay sparse per-field and per-property (0.328ms)
+✔ label and input can be selected, styled, reset and persisted independently (0.2117ms)
+✔ element dimensions and grid-relative position are validated, styled and preserved (0.1696ms)
+✔ moving an input group preserves label spacing and leaves both element sizes unchanged (0.1193ms)
+✔ mouse width resizing follows the visual handle edge and clamps dimensions (0.0758ms)
+✖ four-edge resizing follows physical pointer movement and keeps the opposite edge fixed (1.6257ms)
+✔ direct input selection replaces a parent selection, supports Ctrl selection and never selects a label (0.1816ms)
+✔ pointer completion distinguishes a released click from cancellation and cleanup (0.374ms)
+✔ resize handle owns capture, ignores other pointers, releases once and blocks parent click selection (0.219ms)
+✔ pointer cancellation, lost capture and component cleanup each finish a gesture once (0.1509ms)
+✖ all four edges resize rendered inputs only, retain labels and anchor the opposite edge after RTL reflow (0.7668ms)
+✔ bottom action editing exposes per-button bilingual text and separate locale formatting (0.5191ms)
+✔ manual field drags commit the selected placement without a second layout pass (0.2761ms)
+✔ multi-input pointer resize remains one undo/redo operation and never changes label dimensions (0.3394ms)
+✔ moving inputs retains inherited offsets and preserves both elements sizes (0.1286ms)
+✔ horizontal layout arranges RTL field groups without resizing inputs, with chosen gaps and independent labels (0.2769ms)
+✔ vertical layout aligns field groups and distributes exact non-overlapping gaps (0.2528ms)
+✔ large RTL rows retain non-overlapping gaps beyond the normal drag offset range (0.6816ms)
+✔ each batch layout is one undo and redo step and persists through draft save and load (0.6077ms)
+✔ draft validation rejects arbitrary CSS and invalid values while retaining known overrides (0.3284ms)
+✔ all typography and visual-state overrides map to immediate safe field styles and inherit on reset (0.6581ms)
+✔ Ctrl+L levels labels with fields, uses the densest row as its size unit, and centers each row (2.2247ms)
+✔ automatic alignment snaps a newly added field to the nearby input row without merging the next row (0.4984ms)
+✔ wide fields that share a column edge cannot undo horizontal row alignment during vertical spacing (0.5603ms)
+✔ Ctrl+L caps an oversized Canvas and grows only to content plus half-centimeter side insets (0.7695ms)
+✔ responsive editor fitting consumes side whitespace to half-centimeter margins without changing saved geometry (0.2857ms)
+✔ responsive centering recalculates equal real margins at every width and after geometry changes (2.1342ms)
+✔ Ctrl+L keeps side labels beside their inputs with one measured gap (0.3866ms)
+✔ Ctrl+L averages widths for labels that stay beside their inputs (0.3093ms)
+✔ Ctrl+L contains an oversized notes and checkbox row within the regular grid in RTL and LTR (0.9472ms)
+✔ Ctrl+L centers the dense row and anchors later incomplete rows, including a newly added single field, at the reading edge (0.7464ms)
+✔ edge alignment translates only the selection with a half-centimeter margin and releases persistent centering (0.922ms)
+✔ form-lab appearance colors are scoped, validated and persisted as one undoable draft (0.3745ms)
+✔ undo and redo keep 30-plus steps; continuous color changes form one undo step (0.4177ms)
+✔ local drafts reload only for their authenticated user and form ID (0.1961ms)
+✔ laboratory UI protects editable keyboard behavior, RTL, cancellation and immutable Golden source (1.7303ms)
+✔ device previews use real viewport widths and keep desktop canvas editing isolated (2.5274ms)
+✔ Form Laboratory preview and operational forms share the 12px left, right and bottom content inset (3.8123ms)
+✔ fixed Laboratory frames keep their size, align to language direction, and stay put when a field is selected (4.5203ms)
+✔ neighbour compensation is opt-in and isolated fields remain resizable on every physical edge (2.5779ms)
+✔ partial row leveling averages input sizes and gaps and leaves unselected fields untouched (0.3581ms)
+✔ explicit none effects never create underline or subscript in field and action rendering (0.1626ms)
+ℹ tests 93
+ℹ suites 0
+ℹ pass 91
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 365.4084
+
+✖ failing tests:
+
+test at src\components\base-form\formLaboratoryDesigner.test.mjs:856:1
+✖ four-edge resizing follows physical pointer movement and keeps the opposite edge fixed (1.6257ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /resizeCanvasHandle\(initialCanvas, targets, edge, dx, dy,neighborResizeFor\(startDraft\),interactionBounds\)/. Input:
+  
+  "import { DualCalendarInput } from './components/base-form/DualCalendarInput'\r\n" +
+    "import type { DemoGridSettings } from './components/base-form/LaboratoryEntryGrid'\r\n" +
+    "import { InvoiceContainerIndicator } from './components/base-form/InvoiceContainerIndicator'\r\n" +
+    "import { ContainerLoadPreview } from './components/base-form/ContainerLoadPreview'\r\n" +
+    "import { useInvoiceBlockPlan, type LoadingHistory } from './components/base-form/container-loading/InvoiceBlockPreview'\r\n" +
+    "import { defaultDemoContainer } from './components/base-form/container-loading/demoContainers'\r\n" +
+    "import { invoiceContainerNumber } from './components/base-form/invoiceItemGroups'\r\n" +
+    "import { invoiceContainerBinding, invoiceContainerIndicatorId, invoiceContainerLoad } from './components/base-form/invoiceContainerBinding'\r\n" +
+    "import type { InvoiceItem } from './components/base-form/invoiceItemGroups'\r\n" +
+    "import type { FormSchemaField } from './components/base-form/formSchema'\r\n" +
+    "import { dualCalendarContract } from './components/base-form/dualCalendarContract'\r\n" +
+    "import './components/base-form/invoicePrototype.css'\r\n" +
+    "import { normalizeYarnPurchaseHistory, normalizeYarnPurchaseSchema, normalizeYarnPurchaseTimeline, yarnPurchasePrototype, yarnPurchasePrototypeId } from './components/base-form/yarnPurchasePrototype'\r\n" +
+    "import {PackagingVolumeControl} from './components/base-form/PackagingVolumeControl'\r\n" +
+    "import {repairApprovedYarnRules} from './components/base-form/approvedYarnRuleRepair'\r\n" +
+    "import type {PackagingVolumeItem} from './components/base-form/packagingVolume'\r\n" +
+    "import {batchValueReportRows,type BatchValueDetails} from './components/base-form/batchValueRecords'\r\n" +
+    "import {NumericFieldInput} from './components/base-form/NumericFieldInput'\r\n" +
+    "import {numericFieldInputProps} from './components/base-form/numericField'\r\n" +
+    "import {BatchValueList,type BatchValueItem} from './components/base-form/BatchValueList'\r\n" +
+    "import {FormRelationshipControls} from './components/base-form/FormRelationshipControls'\r\n" +
+    "import { resolveDesignerNeighborResize,designerCanvasInteractionBounds} from './components/base-form/designer'\r\n" +
+    "import {FormDocumentHeader} from './components/base-form/FormDocumentHeader'\r\n" +
+    "import { measureDesignerGeometry, commitMeasuredDesignerGeometry, type DesignerGeometryPolicy, type MeasuredDesignerGeometry } from './components/base-form/designerGeometry'\r\n" +
+    "import { captureDesignerVisualPointer, createDesignerGeometryPreview, createDesignerStylePreview, scheduleAfterDesignerGesture } from './components/base-form/designerGesturePreview'\r\n" +
+    "import { FormSettingsButton } from './components/base-form/FormSettingsButton'\r\n" +
+    "import { captureLaboratoryPreview } from './components/base-form/laboratoryLayoutPreview'\r\n" +
+    "import { layoutDesignerCanvasSelection, levelDesignerInputRow } from './components/base-form/designer'\r\n" +
+    "import { NewLaboratoryFormDialog } from './components/base-form/NewLaboratoryFormDialog'\r\n" +
+    "import { purchaseInvoiceLaboratoryId, purchaseInvoiceLaboratorySchema } from './components/base-form/purchaseInvoiceLaboratory'\r\n" +
+    "import {SystemLookup} from './components/base-form/SystemLookup'\r\n" +
+    "import {ComponentListProvider} from './components/base-form/ComponentListContext'\r\n" +
+    "import {createSampleLookupSource} from './components/base-form/sampleLookupSource'\r\n" +
+    "import {isListComponentField,normalizeListSettings} from './components/base-form/componentListSettings'\r\n" +
+    "import type {SystemLookupSource} from './components/base-form/systemLookupSources'\r\n" +
+    "import {DesignerFontPanel} from './components/base-form/DesignerFontPanel'\r\n" +
+    "import { hasInvalidFieldFocusOrders, visualFocusOrder } from './components/base-form/fieldFocusOrder'\r\n" +
+    "import { orderedEntryControls } from './formInteraction'\r\n" +
+    "import laboratoryOperationalBehavior from './components/base-form/laboratoryOperationalBehavior.json'\r\n" +
+    "import { createFormDesignExport, formDesignDiagnosticMessage } from './components/base-form/formDesignExport'\r\n" +
+    "import { createLabelTranslationQueue, type LabelLocale, type LabelTranslations } from './components/base-form/labelTranslationQueue'\r\n" +
+    "import { markDesignerActionLabelManual, applyDesignerActionTranslations } from './components/base-form/designer'\r\n" +
+    "import { alignDesignerCanvasFieldsToEdge, autoAlignDesignerCanvas, capDesignerCanvasWidth, centerCanvasRows, expandDesignerCanvasBounds, fitDesignerCanvasToViewportWithHysteresis, isDesignerShortcutKey, levelDesignerCanvas, snapResizedCanvasInputsToPeers, toggleDesignerCanvasAlignmentException, translateDesignerActionLabel } from './components/base-form/designer'\r\n" +
+    "import {appearanceColors,appearanceBoxCommands} from './components/base-form/appearanceCommands'\r\n" +
+    "import {FormBehaviorControls} from './components/base-form/FormBehaviorControls'\r\n" +
+    "import { LabelEditorDialog } from './components/base-form/LabelEditorDialog'\r\n" +
+    "import { DocumentDialogCloseButton } from './components/base-form/FormDocumentDialog'\r\n" +
+    "import { effectiveFieldRules, fieldRuleMarkers, validateRecordRules, formRuleStructureIssues } from './components/base-form/fieldRules'\r\n" +
+    "import {behaviorIdFor,currentFormPolicy,resolveFormBehavior,readFormBehaviors,resolveColumnLinkBehavior,type FormBehaviorLibrary,formBehaviorEvent,formTestReducer,initialFormTest,formTestActionFor,formActionVisible,validateTestRecord} from './components/base-form/formBehavior'\r\n" +
+    "import {ComponentLibraryEditor} from './components/base-form/ComponentLibraryEditor'\r\n" +
+    "import {evaluateDerivedFields,evaluateDerivedFieldParts} from './components/base-form/derivedField'\r\n" +
+    "import { moveToolbarPart, patchToolbarParts, toolbarHeaderFor, toolbarPartLabel, toolbarPartLabels, type GridToolbarPart, type GridToolbarPartStyle, type GridToolbarSettings } from './components/base-form/gridToolbarLayout'\r\n" +
+    "import { editorViewport, fitAutomaticEditors } from './components/base-form/formEditorViewport'\r\n" +
+    "import { LaboratoryThemeEditor } from './components/base-form/ThemeDesignControls'\r\n" +
+    "import { GridToolbarControls } from './components/base-form/GridToolbarControls'\r\n" +
+    "import { FormCatalogList } from './components/base-form/FormCatalogList'\r\n" +
+    "import { FormMenuPlacement } from './components/base-form/PendingFormDesignMenu'\r\n" +
+    "import { createOperationalRedesign, operationalSource, operationalFormCatalog, type OperationalFormContract } from './components/base-form/operationalFormCatalog'\r\n" +
+    "import { invalidateChangedDesignReleases, approveSavedDesign, savedDesignApproval, designDigest, classifyRedesign, finalizeDesign, loadDesignReleases, type DesignHandoff } from './components/base-form/formDesignReleases'\r\n" +
+    "import {readDesignLifecycles, setDesignLifecycle, isDesignAvailable, type DesignLifecycle} from './components/base-form/formDesignLifecycle'\r\n" +
+    "import {ManagedDesignList} from './components/base-form/ManagedDesignList'\r\n" +
+    "import {forkManagedDesign, managedDesignGroups} from './components/base-form/managedDesignVersions'\r\n" +
+    "import { normalizeManagedLaboratoryForm } from './components/base-form/laboratoryFormDraftState'\r\n" +
+    "import { laboratoryContentTitle, renameLaboratoryForm } from './components/base-form/formDocumentControls'\r\n" +
+    "import React, { useCallback, useReducer, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'\r\n" +
+    "import { createPortal, flushSync } from 'react-dom'\r\n" +
+    "import { Field, Shortcut } from './DefinitionControls'\r\n" +
+    "import { NumberControl } from './components/base-form/NumberControl'\r\n" +
+    "import { CascadingTreePanels, cascadingTreeDesignParts } from './components/base-form/CascadingTreePanels'\r\n" +
+    "import { cascadingTreeSettingsFromField, ensureProductGroupReportTable, productGroupReportRows } from './components/base-form/productGroupLaboratoryForm'\r\n" +
+    "import SystemDateInput from './SystemDateInput'\r\n" +
+    "import {suggestComponentCode,codeInputProps,formatComponentCode} from './components/base-form/serialCode'\r\n" +
+    "import {fieldCodeSettings} from './components/base-form/componentBehavior'\r\n" +
+    "import { PersonTitleControl } from './components/base-form/PersonTitleControl'\r\n" +
+    "import { FormValueList } from './components/base-form/FormValueList'\r\n" +
+    "import { FormBuilderSandbox } from './components/base-form/FormBuilderSandbox'\r\n" +
+    "import { useDesignerSession } from './components/base-form/useDesignerSession'\r\n" +
+    "import type { PersonTitleOption } from './components/base-form/PersonTitleControl'\r\n" +
+    "import { type GridColumn } from './components/base-form/BaseFormGridBoundary'\r\n" +
+    "import { FormSchemaPresentation } from './components/base-form/FormSchemaPresentation'\r\n" +
+    "import { FormTableStructureControls } from './components/base-form/FormTableStructureControls'\r\n" +
+    "import { laboratoryColumnFieldLinks, columnLabelMismatch, composeColumnFieldValue, unresolvedTableColumns, unresolvedFormFields, normalizeFormLinks, preserveFormLinks, removeDocumentColumns, removeDocumentTable, updateDocumentColumn, moveDocumentColumn } from './components/base-form/formTableStructure'\r\n" +
+    "import { readFormRecovery, writeFormRecovery, writeFormRecoveryResult, closeFormRecovery, recoverableDeletedFields, recoverableDeletedTables, restoreRecoverableTable, restoreRecoverableField, type RecoverableForm } from './components/base-form/formDocumentRecovery'\r\n" +
+    "import { FieldCreationControls, FieldEditingControls, ActionCreationControls } from './components/base-form/FormFieldStructureControls'\r\n" +
+    "import { addToolbarHeaderPanel, addTableHeaderRow, loadFieldBlueprints, removeOptionalDocumentActions, saveFieldBlueprint, type FieldBlueprint } from './components/base-form/formDocumentControls'\r\n" +
+    "import { FormDocumentSettings, FormCustomizationPermissions, FormDocumentDialog } from './components/base-form/FormDocumentSettings'\r\n" +
+    "import { sectionFormSchema, usesFormComposition } from './components/base-form/formDocumentStructure'\r\n" +
+    "import { designerDraftForEditor, designerDraftForTable, designerRectStyle, isCompactContainerField, updateTableDesigner } from './components/base-form/formDocumentDesigner'\r\n" +
+    "import { compactContainerAspect } from './components/base-form/container-loading/compactContainerBounds'\r\n" +
+    "import { resizeCanvasProportionalInput } from './components/base-form/designer'\r\n" +
+    'import { registerTempl'... 409134 more characters
+  
+      at TestContext.<anonymous> (file:///C:/Users/TechnoDarvish/.codex/worktrees/laboratory-purchase-splitter/yarn-trade-system/frontend/src/components/base-form/formLaboratoryDesigner.test.mjs:868:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: "import { DualCalendarInput } from './components/base-form/DualCalendarInput'\r\nimport type { DemoGridSettings } from './components/base-form/LaboratoryEntryGrid'\r\nimport { InvoiceContainerIndicator } from './components/base-form/InvoiceContainerIndicator'\r\nimport { ContainerLoadPreview } from './components/base-form/ContainerLoadPreview'\r\nimport { useInvoiceBlockPlan, type LoadingHistory } from './components/base-form/container-loading/InvoiceBlockPreview'\r\nimport { defaultDemoContainer } from './components/base-form/container-loading/demoContainers'\r\nimport { invoiceContainerNumber } from './components/base-form/invoiceItemGroups'\r\nimport { invoiceContainerBinding, invoiceContainerIndicatorId, invoiceContainerLoad } from './components/base-form/invoiceContainerBinding'\r\nimport type { InvoiceItem } from './components/base-form/invoiceItemGroups'\r\nimport type { FormSchemaField } from './components/base-form/formSchema'\r\nimport { dualCalendarContract } from './components/base-form/dualCalendarContract'\r\nimport './components/base-form/invoicePrototype.css'\r\nimport { normalizeYarnPurchaseHistory, normalizeYarnPurchaseSchema, normalizeYarnPurchaseTimeline, yarnPurchasePrototype, yarnPurchasePrototypeId } from './components/base-form/yarnPurchasePrototype'\r\nimport {PackagingVolumeControl} from './components/base-form/PackagingVolumeControl'\r\nimport {repairApprovedYarnRules} from './components/base-form/approvedYarnRuleRepair'\r\nimport type {PackagingVolumeItem} from './components/base-form/packagingVolume'\r\nimport {batchValueReportRows,type BatchValueDetails} from './components/base-form/batchValueRecords'\r\nimport {NumericFieldInput} from './components/base-form/NumericFieldInput'\r\nimport {numericFieldInputProps} from './components/base-form/numericField'\r\nimport {BatchValueList,type BatchValueItem} from './components/base-form/BatchValueList'\r\nimport {FormRelationshipControls} from './components/base-form/FormRelationshipControls'\r\nimport { resolveDesignerNeighborResize,designerCanvasInteractionBounds} from './components/base-form/designer'\r\nimport {FormDocumentHeader} from './components/base-form/FormDocumentHeader'\r\nimport { measureDesignerGeometry, commitMeasuredDesignerGeometry, type DesignerGeometryPolicy, type MeasuredDesignerGeometry } from './components/base-form/designerGeometry'\r\nimport { captureDesignerVisualPointer, createDesignerGeometryPreview, createDesignerStylePreview, scheduleAfterDesignerGesture } from './components/base-form/designerGesturePreview'\r\nimport { FormSettingsButton } from './components/base-form/FormSettingsButton'\r\nimport { captureLaboratoryPreview } from './components/base-form/laboratoryLayoutPreview'\r\nimport { layoutDesignerCanvasSelection, levelDesignerInputRow } from './components/base-form/designer'\r\nimport { NewLaboratoryFormDialog } from './components/base-form/NewLaboratoryFormDialog'\r\nimport { purchaseInvoiceLaboratoryId, purchaseInvoiceLaboratorySchema } from './components/base-form/purchaseInvoiceLaboratory'\r\nimport {SystemLookup} from './components/base-form/SystemLookup'\r\nimport {ComponentListProvider} from './components/base-form/ComponentListContext'\r\nimport {createSampleLookupSource} from './components/base-form/sampleLookupSource'\r\nimport {isListComponentField,normalizeListSettings} from './components/base-form/componentListSettings'\r\nimport type {SystemLookupSource} from './components/base-form/systemLookupSources'\r\nimport {DesignerFontPanel} from './components/base-form/DesignerFontPanel'\r\nimport { hasInvalidFieldFocusOrders, visualFocusOrder } from './components/base-form/fieldFocusOrder'\r\nimport { orderedEntryControls } from './formInteraction'\r\nimport laboratoryOperationalBehavior from './components/base-form/laboratoryOperationalBehavior.json'\r\nimport { createFormDesignExport, formDesignDiagnosticMessage } from './components/base-form/formDesignExport'\r\nimport { createLabelTranslationQueue, type LabelLocale, type LabelTranslations } from './components/base-form/labelTranslationQueue'\r\nimport { markDesignerActionLabelManual, applyDesignerActionTranslations } from './components/base-form/designer'\r\nimport { alignDesignerCanvasFieldsToEdge, autoAlignDesignerCanvas, capDesignerCanvasWidth, centerCanvasRows, expandDesignerCanvasBounds, fitDesignerCanvasToViewportWithHysteresis, isDesignerShortcutKey, levelDesignerCanvas, snapResizedCanvasInputsToPeers, toggleDesignerCanvasAlignmentException, translateDesignerActionLabel } from './components/base-form/designer'\r\nimport {appearanceColors,appearanceBoxCommands} from './components/base-form/appearanceCommands'\r\nimport {FormBehaviorControls} from './components/base-form/FormBehaviorControls'\r\nimport { LabelEditorDialog } from './components/base-form/LabelEditorDialog'\r\nimport { DocumentDialogCloseButton } from './components/base-form/FormDocumentDialog'\r\nimport { effectiveFieldRules, fieldRuleMarkers, validateRecordRules, formRuleStructureIssues } from './components/base-form/fieldRules'\r\nimport {behaviorIdFor,currentFormPolicy,resolveFormBehavior,readFormBehaviors,resolveColumnLinkBehavior,type FormBehaviorLibrary,formBehaviorEvent,formTestReducer,initialFormTest,formTestActionFor,formActionVisible,validateTestRecord} from './components/base-form/formBehavior'\r\nimport {ComponentLibraryEditor} from './components/base-form/ComponentLibraryEditor'\r\nimport {evaluateDerivedFields,evaluateDerivedFieldParts} from './components/base-form/derivedField'\r\nimport { moveToolbarPart, patchToolbarParts, toolbarHeaderFor, toolbarPartLabel, toolbarPartLabels, type GridToolbarPart, type GridToolbarPartStyle, type GridToolbarSettings } from './components/base-form/gridToolbarLayout'\r\nimport { editorViewport, fitAutomaticEditors } from './components/base-form/formEditorViewport'\r\nimport { LaboratoryThemeEditor } from './components/base-form/ThemeDesignControls'\r\nimport { GridToolbarControls } from './components/base-form/GridToolbarControls'\r\nimport { FormCatalogList } from './components/base-form/FormCatalogList'\r\nimport { FormMenuPlacement } from './components/base-form/PendingFormDesignMenu'\r\nimport { createOperationalRedesign, operationalSource, operationalFormCatalog, type OperationalFormContract } from './components/base-form/operationalFormCatalog'\r\nimport { invalidateChangedDesignReleases, approveSavedDesign, savedDesignApproval, designDigest, classifyRedesign, finalizeDesign, loadDesignReleases, type DesignHandoff } from './components/base-form/formDesignReleases'\r\nimport {readDesignLifecycles, setDesignLifecycle, isDesignAvailable, type DesignLifecycle} from './components/base-form/formDesignLifecycle'\r\nimport {ManagedDesignList} from './components/base-form/ManagedDesignList'\r\nimport {forkManagedDesign, managedDesignGroups} from './components/base-form/managedDesignVersions'\r\nimport { normalizeManagedLaboratoryForm } from './components/base-form/laboratoryFormDraftState'\r\nimport { laboratoryContentTitle, renameLaboratoryForm } from './components/base-form/formDocumentControls'\r\nimport React, { useCallback, useReducer, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'\r\nimport { createPortal, flushSync } from 'react-dom'\r\nimport { Field, Shortcut } from './DefinitionControls'\r\nimport { NumberControl } from './components/base-form/NumberControl'\r\nimport { CascadingTreePanels, cascadingTreeDesignParts } from './components/base-form/CascadingTreePanels'\r\nimport { cascadingTreeSettingsFromField, ensureProductGroupReportTable, productGroupReportRows } from './components/base-form/productGroupLaboratoryForm'\r\nimport SystemDateInput from './SystemDateInput'\r\nimport {suggestComponentCode,codeInputProps,formatComponentCode} from './components/base-form/serialCode'\r\nimport {fieldCodeSettings} from './components/base-form/componentBehavior'\r\nimport { PersonTitleControl } from './components/base-form/PersonTitleControl'\r\nimport { FormValueList } from './components/base-form/FormValueList'\r\nimport { FormBuilderSandbox } from './components/base-form/FormBuilderSandbox'\r\nimport { useDesignerSession } from './components/base-form/useDesignerSession'\r\nimport type { PersonTitleOption } from './components/base-form/PersonTitleControl'\r\nimport { type GridColumn } from './components/base-form/BaseFormGridBoundary'\r\nimport { FormSchemaPresentation } from './components/base-form/FormSchemaPresentation'\r\nimport { FormTableStructureControls } from './components/base-form/FormTableStructureControls'\r\nimport { laboratoryColumnFieldLinks, columnLabelMismatch, composeColumnFieldValue, unresolvedTableColumns, unresolvedFormFields, normalizeFormLinks, preserveFormLinks, removeDocumentColumns, removeDocumentTable, updateDocumentColumn, moveDocumentColumn } from './components/base-form/formTableStructure'\r\nimport { readFormRecovery, writeFormRecovery, writeFormRecoveryResult, closeFormRecovery, recoverableDeletedFields, recoverableDeletedTables, restoreRecoverableTable, restoreRecoverableField, type RecoverableForm } from './components/base-form/formDocumentRecovery'\r\nimport { FieldCreationControls, FieldEditingControls, ActionCreationControls } from './components/base-form/FormFieldStructureControls'\r\nimport { addToolbarHeaderPanel, addTableHeaderRow, loadFieldBlueprints, removeOptionalDocumentActions, saveFieldBlueprint, type FieldBlueprint } from './components/base-form/formDocumentControls'\r\nimport { FormDocumentSettings, FormCustomizationPermissions, FormDocumentDialog } from './components/base-form/FormDocumentSettings'\r\nimport { sectionFormSchema, usesFormComposition } from './components/base-form/formDocumentStructure'\r\nimport { designerDraftForEditor, designerDraftForTable, designerRectStyle, isCompactContainerField, updateTableDesigner } from './components/base-form/formDocumentDesigner'\r\nimport { compactContainerAspect } from './components/base-form/container-loading/compactContainerBounds'\r\nimport { resizeCanvasProportionalInput } from './components/base-form/designer'\r\nimport { registerTempl"... 409134 more characters,
+    expected: /resizeCanvasHandle\(initialCanvas, targets, edge, dx, dy,neighborResizeFor\(startDraft\),interactionBounds\)/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at src\components\base-form\formLaboratoryDesigner.test.mjs:944:1
+✖ all four edges resize rendered inputs only, retain labels and anchor the opposite edge after RTL reflow (0.7668ms)
+  AssertionError [ERR_ASSERTION]: edge snapping respects the active shared-boundary resize policy
+      at TestContext.<anonymous> (file:///C:/Users/TechnoDarvish/.codex/worktrees/laboratory-purchase-splitter/yarn-trade-system/frontend/src/components/base-form/formLaboratoryDesigner.test.mjs:972:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: "const beginInputResize = (event: React.PointerEvent<HTMLElement>, fieldId: string, edge: DesignerResizeHandle) => {\r\n    if (!designerOpen || componentTestMode || event.button !== 0) return\r\n    if (beginRegisteredGeometry(event, fieldId, edge)) return\r\n    gestureCleanup.current?.()\r\n    const ids = selectedDesignerInputs(selection, geometryFieldIds), targets = ids.includes(fieldId) ? ids : [fieldId]\r\n    event.currentTarget.focus({ preventScroll: true })\r\n    const startDraft=historyRef.current.present,sourceSection=documentSchema.fields.find(field=>field.id===fieldId)?.sectionId\r\n    const grid=event.currentTarget.closest<HTMLDivElement>('.laboratory-form-grid')\r\n    const candidateCanvas=designerDraftForEditor(startDraft,documentSchema,editorGeometryScoped?sourceSection:undefined).canvas??(sourceSection===editorSectionId&&canvas?.fields[fieldId]?canvas:null)??captureCurrentEditorCanvas(grid)\r\n    const initialCanvas=candidateCanvas\r\n    const interactionBounds=initialCanvas?manualCanvasBounds(initialCanvas,grid):undefined\r\n    if(!initialCanvas?.fields[fieldId]||!interactionBounds)return\r\n    const visual=createDesignerGeometryPreview(formFrameRef.current!,initialCanvas)\r\n    let final=initialCanvas\r\n    dispatchHistory({ type: 'beginTransaction' })\r\n    gestureCleanup.current = captureDesignerVisualPointer(event, (dx, dy) => {\r\n      const resized = resizeLaboratoryCanvas(initialCanvas,targets,edge,dx,dy,startDraft,interactionBounds)\r\n      final=resized;visual.paint(resized)\r\n    },visual.restore,()=>{\r\n      const snapped=snapResizedCanvasInputsToPeers(final,targets.filter(id=>!usesCompactBounds(id)),edge,neighborResizeFor(startDraft),interactionBounds)\r\n      flushSync(()=>dispatchHistory({type:'change',draft:withCanvas(startDraft,snapped,sourceSection,false)}))\r\n    },()=>finishGesture())\r\n  }\r\n  const resizeInputByKey = (fieldId: string, handle: DesignerResizeHandle, key: string, shift: boolean, element: HTMLElement) => {\r\n    const start = historyRef.current.present\r\n    const selected = selectedDesignerInputs(selection, activeFieldIds), targetsForResize = selected.includes(fieldId) ? selected : [fieldId]\r\n    const measured = measuredGeometryFor(targetsForResize)\r\n    if (measured) {\r\n      const step = shift ? 10 : 1\r\n      updateDraftState(changeRegisteredGeometry(start, measured, targetsForResize, key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0, key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0, handle)); return\r\n    }\r\n    const sourceSection=documentSchema.fields.find(field=>field.id===fieldId)?.sectionId\r\n    const grid=element.closest<HTMLDivElement>('.laboratory-form-grid')\r\n    const stored=designerDraftForEditor(start,documentSchema,editorGeometryScoped?sourceSection:undefined).canvas??frozenCanvas\r\n    const candidate=stored?.fields[fieldId]?stored:captureCurrentEditorCanvas(grid)\r\n    const currentCanvas=candidate\r\n    if (!currentCanvas) return\r\n    const ids = selectedDesignerInputs(selection, geometryFieldIds), targets = ids.includes(fieldId) ? ids : [fieldId]\r\n    const step = shift ? 10 : 1\r\n    const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0\r\n    const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0\r\n    const resized = resizeLaboratoryCanvas(currentCanvas,targets,handle,dx,dy,start,manualCanvasBounds(currentCanvas,grid))\r\n    if (resized !== currentCanvas) updateDraftState(withCanvas(start, resized, sourceSection, false))\r\n  }\r\n  const handleInputResizeKey = (event: React.KeyboardEvent<HTMLElement>, fieldId: string, handle: DesignerResizeHandle) => {\r\n    if (!designerOpen || !geometryEditable || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || event.ctrlKey || event.metaKey || event.altKey) return\r\n    event.preventDefault(); event.stopPropagation()\r\n    resizeInputByKey(fieldId,handle,event.key,event.shiftKey,event.currentTarget)\r\n  }\r\n  const clearDesignerSelection = () => {setSelection([]);setActionSelection([]);setActionBarSelected(false);setToolbarSelection(null);setSelectedTableColumnIds([]);setManagedSelectedFieldId(null);setApplyToAll(false)}\r\n  ",
+    expected: /snapResizedCanvasInputsToPeers\(final,targets,edge,neighborResizeFor\(startDraft\),interactionBounds\)/,
+    operator: 'match',
+    diff: 'simple'
+  }

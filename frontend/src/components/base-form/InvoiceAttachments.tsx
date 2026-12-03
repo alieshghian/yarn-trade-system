@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState,type CSSProperties} from 'react'
 import {FormDocumentDialog} from './FormDocumentDialog'
 import {designerActionLabel,designerActionStyle,designerActionTextStyle,emptyDesignerDraft,type DesignerDraft} from './designer'
 import type {BaseFormAction} from './types'
-import {entryNavigationScope,nextOrderedEntryControl} from '../../formInteraction'
+import {advanceEntryFocus,entryNavigationScope,nextOrderedEntryControl} from '../../formInteraction'
 import './invoiceDetailsTabs.css'
 
 const actions:BaseFormAction[]=[
@@ -21,6 +21,7 @@ const copy = {
 }
 type Attachment={name:string;url:string}
 export type InvoiceAttachmentTransport = {
+  editable?: boolean
   list: (signal: AbortSignal) => Promise<{id:string;name:string}[]>
   upload: (file: File) => Promise<void>
   download: (id: string, name: string) => Promise<void>
@@ -36,6 +37,9 @@ function readAttachments(value:string):Attachments {
     }
   } catch { /* Existing text values are attachment notes. */ }
   return {files:[],notes:value||undefined}
+}
+export function invoiceAttachmentFiles(value:string) {
+  return readAttachments(value).files
 }
 
 function readFile(file:File):Promise<Attachment>{
@@ -74,9 +78,15 @@ function AttachmentPreview({file,language}:{file:Attachment;language:'fa'|'en'|'
   </>
 }
 
-export function InvoiceAttachments({value,onChange,editable,language,draft=previewDraft,designerMode=false,fieldId,title,transport}:{
+export function InvoicePaperclip() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <path d="M8 13.5l6.5-6.5a2.1 2.1 0 0 1 3 3l-8 8a3.6 3.6 0 0 1-5-5l8-8a5 5 0 0 1 7 7l-6.5 6.5" strokeLinecap="round"/>
+  </svg>
+}
+
+export function InvoiceAttachments({value,onChange,editable,language,draft=previewDraft,designerMode=false,fieldId,title,transport,compact,serverDraft}:{
   value:string;onChange:(value:string)=>void;editable:boolean;language:'fa'|'en'|'zh';draft?:DesignerDraft;designerMode?:boolean
-  fieldId?:string;title?:string;transport?:InvoiceAttachmentTransport
+  fieldId?:string;title?:string;transport?:InvoiceAttachmentTransport;compact?:boolean;serverDraft?:boolean
 }) {
   const [open,setOpen]=useState(false)
   const [selectedFile,setSelectedFile]=useState<number|null>(null)
@@ -103,6 +113,10 @@ export function InvoiceAttachments({value,onChange,editable,language,draft=previ
   const activeFile=selectedFile===null?undefined:visibleFiles[selectedFile]
   const append=async (newFiles:File[])=>{
     if(!newFiles.length||busy)return
+    if (serverDraft && newFiles.some(file=>! /\.(pdf|png|jpg|xlsx)$/i.test(file.name) || file.size===0 || file.size>25_000_000)) {
+      setError(language==='fa'?'فایل PDF، PNG، JPG یا XLSX تا ۲۵ مگابایت انتخاب کنید.':'Choose a PDF, PNG, JPG or XLSX file up to 25 MB.')
+      return
+    }
     setBusy(true);setError('')
     try {
       if (transport) {
@@ -125,23 +139,29 @@ export function InvoiceAttachments({value,onChange,editable,language,draft=previ
   for (const [oldToken,fieldToken] of [['--lab-action-bg','--lab-bg'],['--lab-action-text','--lab-text'],['--lab-action-border','--lab-border']]) {
     if (openStyle[oldToken] !== undefined) openStyle[fieldToken] = openStyle[oldToken]
   }
-  return <div className="invoice-attachment-actions" data-invoice-attachments data-attachment-design={designerMode||undefined}>
-    <button type="button" data-attachment-action="open" data-enter-control={editable&&!designerMode||undefined} data-form-field-surface="single" className="attachment-open-button"
-      style={openStyle as CSSProperties} title={designerActionLabel(draft,openAction,language)}
+  return <div className={compact?'invoice-bill-documents':'invoice-attachment-actions'} data-invoice-attachments data-attachment-design={designerMode||undefined}>
+    <button type="button" data-attachment-action="open" data-enter-control={!compact&&editable&&!designerMode||undefined} data-form-field-surface={compact?undefined:'single'} className={compact?'invoice-container-documents-trigger':'attachment-open-button'}
+      style={compact?undefined:openStyle as CSSProperties} title={compact?dialogTitle:designerActionLabel(draft,openAction,language)}
       aria-label={`${dialogTitle} (${summary})`} aria-haspopup="dialog" aria-expanded={open} tabIndex={designerMode?-1:undefined}
       onKeyDown={event=>{
-        if (event.key !== 'Enter' || !editable || designerMode || event.defaultPrevented) return
+        if (compact || event.key !== 'Enter' || !editable || designerMode || event.defaultPrevented) return
         event.preventDefault()
+        const scope = entryNavigationScope(event.currentTarget)
+        if (scope?.querySelector('[data-invoice-inline-entry]') && !nextOrderedEntryControl(scope,event.currentTarget)) {
+          advanceEntryFocus(scope,event.currentTarget)
+          return
+        }
         keyboardOpener.current=event.currentTarget
         setOpen(true)
       }}
       onClick={event=>{
         const button=event.currentTarget
         if (designerMode && !button.closest('[data-operational-preview]')) return
-        keyboardOpener.current=editable&&event.detail===0 ? button : null
+        if (compact) event.stopPropagation()
+        keyboardOpener.current=!compact&&editable&&event.detail===0 ? button : null
         setOpen(true)
       }}>
-      <span style={designerActionTextStyle(draft,openAction.id,language)}>{summary}</span>
+      {compact?<InvoicePaperclip/>:<span style={designerActionTextStyle(draft,openAction.id,language)}>{summary}</span>}
     </button>
     {open&&<FormDocumentDialog language={language} title={dialogTitle} panelClassName="attachment-manager"
       onClose={()=>{
@@ -151,10 +171,10 @@ export function InvoiceAttachments({value,onChange,editable,language,draft=previ
         keyboardOpener.current=null
         if (button) requestAnimationFrame(()=>{
           const scope=entryNavigationScope(button)
-          if (scope) nextOrderedEntryControl(scope,button)?.focus()
+          if (scope) advanceEntryFocus(scope,button)
         })
       }}>
-      <input ref={input} type="file" multiple hidden onChange={event=>{const added=Array.from(event.target.files??[]);event.target.value='';void append(added)}}/>
+      <input ref={input} type="file" accept={serverDraft?'.pdf,.png,.jpg,.xlsx':undefined} multiple hidden onChange={event=>{const added=Array.from(event.target.files??[]);event.target.value='';void append(added)}}/>
       <button type="button" data-attachment-action="add" className="invoice-attachment-button attachment-add-button"
         style={designerActionStyle(draft,addAction.id) as CSSProperties} disabled={!editable||busy} onClick={()=>input.current?.click()}>
         <span style={designerActionTextStyle(draft,addAction.id,language)}>{designerActionLabel(draft,addAction,language)}</span>
@@ -163,6 +183,9 @@ export function InvoiceAttachments({value,onChange,editable,language,draft=previ
       {notes&&<p>{notes}</p>}
       {visibleFiles.length ? <ul className="invoice-attachment-list">{visibleFiles.map((file,index)=><li key={index}>
         <button type="button" data-attachment-file aria-pressed={selectedFile===index} onClick={()=>setSelectedFile(index)}><bdi>{file.name}</bdi></button>
+        {serverDraft && !transport && editable && <button type="button" disabled={busy}
+          aria-label={(language==='fa'?'برداشتن ضمیمهٔ ':'Remove attachment ')+file.name}
+          onClick={()=>{setSelectedFile(null);setError('');onChange(JSON.stringify({notes,files:files.filter((_,position)=>position!==index)}))}}>{language==='fa'?'برداشتن':'Remove'}</button>}
       </li>)}</ul> : <p>{strings.empty}</p>}
       {activeFile&&<div className="attachment-viewer">
         <h3><bdi>{activeFile.name}</bdi></h3>

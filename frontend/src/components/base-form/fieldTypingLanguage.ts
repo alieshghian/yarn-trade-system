@@ -51,8 +51,10 @@ export function installFieldTypingLanguage(root: Document) {
     const id = element.dataset.field || element.closest<HTMLElement>('[data-field-id]')?.dataset.fieldId || element.name
     return element.dataset.codeInput !== 'true' && !/code|کد/i.test(id) && !['numeric', 'decimal', 'tel'].includes(element.inputMode) && !element.closest('[data-typing-design="true"],[data-typing-language="off"],[aria-hidden="true"],.form-tab-pane:not(.active)')
   }
-  const currentMode = (input: TextControl): TypingLanguage => modes.get(input) ?? appMode()
+  const lockedEnglish = (input: TextControl) => input.dataset.typingLanguage === 'en'
+  const currentMode = (input: TextControl): TypingLanguage => lockedEnglish(input) ? 'en' : modes.get(input) ?? appMode()
   const toggle = (input: TextControl) => {
+    if (lockedEnglish(input)) return
     modes.set(input, currentMode(input) === 'fa' ? 'en' : 'fa')
     update()
   }
@@ -69,6 +71,10 @@ export function installFieldTypingLanguage(root: Document) {
         item.button.remove(); input.style.setProperty('padding-left', item.padding, item.priority); adornments.delete(input)
       }
     }
+    // Measure visible fields together before moving badges. Interleaving reads
+    // and style writes forces a new layout for every field in a large form.
+    const visibleInputs: { input: TextControl; bounds: DOMRect }[] = []
+    const clips = new Map<Element, { bounds: DOMRect; horizontal: boolean; vertical: boolean }>()
     for (const input of root.querySelectorAll('input,textarea')) {
       if (!eligible(input)) continue
       const bounds = input.getBoundingClientRect()
@@ -77,9 +83,14 @@ export function installFieldTypingLanguage(root: Document) {
       const x = bounds.left + 17, y = bounds.top + bounds.height / 2
       let clipped = x < 0 || x > view.innerWidth || y < 0 || y > view.innerHeight
       for (let parent = input.parentElement; parent && !clipped; parent = parent.parentElement) {
-        const style = view.getComputedStyle(parent), clip = parent.getBoundingClientRect()
-        if (/(auto|scroll|hidden|clip)/.test(style.overflowY) && (y < clip.top || y > clip.bottom)) clipped = true
-        if (/(auto|scroll|hidden|clip)/.test(style.overflowX) && (x < clip.left || x > clip.right)) clipped = true
+        let clip = clips.get(parent)
+        if (!clip) {
+          const style = view.getComputedStyle(parent)
+          clip = {bounds: parent.getBoundingClientRect(), horizontal: /auto|scroll|hidden|clip/.test(style.overflowX), vertical: /auto|scroll|hidden|clip/.test(style.overflowY)}
+          clips.set(parent, clip)
+        }
+        if (clip.vertical && (y < clip.bounds.top || y > clip.bounds.bottom)) clipped = true
+        if (clip.horizontal && (x < clip.bounds.left || x > clip.bounds.right)) clipped = true
       }
       const hit = clipped ? null : root.elementFromPoint(x, y)
       const covered = hit !== input && !(hit && input.contains(hit))
@@ -87,6 +98,9 @@ export function installFieldTypingLanguage(root: Document) {
         const old = adornments.get(input); if (old) old.button.hidden = true
         continue
       }
+      visibleInputs.push({ input, bounds })
+    }
+    for (const { input, bounds } of visibleInputs) {
       let item = adornments.get(input)
       if (!item) {
         const button = root.createElement('button')
@@ -101,17 +115,24 @@ export function installFieldTypingLanguage(root: Document) {
         // does not mistake the language button for a click outside the component.
         ;(input.closest('[data-component-popup],.shared-excel-filter-menu,.excel-condition-editor') ?? root.body).append(button)
       }
-      const next = currentMode(input) === 'fa' ? 'EN' : 'فا'
+      const fixed = lockedEnglish(input)
+      const next = fixed || currentMode(input) === 'fa' ? 'EN' : 'فا'
       if (item.button.textContent !== next) item.button.textContent = next
-      item.button.title = `زبان تایپ: ${next === 'EN' ? 'فارسی' : 'انگلیسی'}؛ تغییر به ${next} (Alt)`
-      item.button.setAttribute('aria-label', `تغییر زبان تایپ به ${next}`)
+      item.button.title = fixed ? 'زبان تایپ ثابت: انگلیسی' : `زبان تایپ: ${next === 'EN' ? 'فارسی' : 'انگلیسی'}؛ تغییر به ${next} (Alt)`
+      item.button.setAttribute('aria-label', fixed ? 'زبان تایپ ثابت: انگلیسی' : `تغییر زبان تایپ به ${next}`)
+      if (fixed) item.button.setAttribute('aria-disabled','true')
+      else item.button.removeAttribute('aria-disabled')
       item.button.hidden = false
       item.button.style.left = `${bounds.left + 4}px`; item.button.style.top = `${bounds.top + (bounds.height - 24) / 2}px`
     }
   }
   const schedule = () => { if (!frame && !disposed) frame = view.requestAnimationFrame(update) }
-  const inputChanged = () => schedule()
-  const focused=(event:FocusEvent)=>{if(event.target instanceof Element&&eligible(event.target))modes.delete(event.target);schedule()}
+  const inputChanged = (event: Event) => {
+    // Grouped numeric inputs have a fixed-size surface and no language badge.
+    // Layout changes around them are already observed separately.
+    if (!(event.target instanceof HTMLInputElement && event.target.hasAttribute('data-grouped-number'))) schedule()
+  }
+  const focused=(event:FocusEvent)=>{if(event.target instanceof Element&&eligible(event.target))modes.delete(event.target);inputChanged(event)}
   // Native number inputs reject Persian/Arabic digits before an input event exists.
   // Insert normalized text through the browser editor to retain caret, selection and React events.
   const numericText=(value:string)=>value.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/٫/g,'.').replace(/−/g,'-')
@@ -123,7 +144,7 @@ export function installFieldTypingLanguage(root: Document) {
       if(normalized!==event.key&&root.execCommand('insertText',false,normalized)){event.preventDefault();event.stopImmediatePropagation();return}
     }
     if (event.key === 'Alt') {
-      if (!event.repeat && !event.ctrlKey && !event.shiftKey && !event.metaKey && input instanceof Element && eligible(input)) {
+      if (!event.repeat && !event.ctrlKey && !event.shiftKey && !event.metaKey && input instanceof Element && eligible(input) && !lockedEnglish(input)) {
           armed = input; armedAt = event.timeStamp; event.preventDefault()
       }
         // Repeats while holding Alt do not turn a bare hold into a shortcut chord.
@@ -154,7 +175,7 @@ export function installFieldTypingLanguage(root: Document) {
   }
   const cancel = () => { armed = undefined }
   const numericPaste=(event:ClipboardEvent)=>{
-    if(!(numericTarget(event.target)||event.target instanceof Element&&eligible(event.target))||event.defaultPrevented)return
+    if(!(numericTarget(event.target)||event.target instanceof Element&&eligible(event.target)&&!lockedEnglish(event.target))||event.defaultPrevented)return
     const text=event.clipboardData?.getData('text/plain')??'',normalized=numericText(text)
     if(text!==normalized&&root.execCommand('insertText',false,normalized)){event.preventDefault();event.stopImmediatePropagation()}
   }

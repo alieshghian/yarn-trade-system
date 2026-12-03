@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { numericDatePart } from './persianDate'
-import { entryNavigationScope, nextOrderedEntryControl } from './formInteraction'
+import { advanceEntryFocus, entryNavigationScope } from './formInteraction'
 import { ComponentPopupOverlay } from './components/base-form/ComponentPopupOverlay'
 import { systemDateInputContract } from './components/base-form/systemDateInputContract'
 import {
@@ -12,7 +12,7 @@ type Props = {
   value: string
   onChange: (isoDate: string) => void
   onError?: (message: string) => void
-  calendar?: CalendarKind // Retained for existing callers; UI language owns the editable calendar.
+  calendar?: CalendarKind
   disabled?: boolean
   required?: boolean
   language?: 'fa' | 'en' | 'zh'
@@ -20,16 +20,18 @@ type Props = {
   suggestToday?: boolean
   pickerSide?: 'left' | 'right'
   equivalentOnly?: boolean
+  advanceOnCompleteSegment?: boolean
 }
 
 const emptyParts: DateParts = { year: 0, month: 0, day: 0 }
+const persianDigits = (value: number | string) => String(value).replace(/[0-9]/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])
 
 export default function SystemDateInput({
-  value, onChange, onError, disabled, required, language = 'fa',
-  ariaLabel, suggestToday = false, pickerSide, equivalentOnly = false
+  value, onChange, onError, calendar = 'persian', disabled, required, language = 'fa',
+  ariaLabel, suggestToday = false, pickerSide, equivalentOnly = false, advanceOnCompleteSegment = false
 }: Props) {
   const fa = language === 'fa'
-  const calendar: CalendarKind = fa ? 'persian' : 'gregorian'
+  const displayDigits = calendar === 'persian' ? persianDigits : String
   const pickerOnLeft = pickerSide ? pickerSide === 'left' : fa
   const initial = isoToCalendarParts(value, calendar)
   const [parts, setParts] = useState<DateParts>(initial ?? emptyParts)
@@ -142,7 +144,7 @@ export default function SystemDateInput({
     const day = root.querySelector<HTMLElement>('.system-date-segment.day')
     const navigation = entryNavigationScope(root)
     if (navigation && day) {
-      nextOrderedEntryControl(navigation, day)?.focus()
+      advanceEntryFocus(navigation, day)
       return
     }
     const scope = root.closest('.form-tab-pane.active') ?? document
@@ -243,10 +245,17 @@ export default function SystemDateInput({
     }
     evaluate(next, false)
     setRawParts(current => ({ ...current, [part]: numeric }))
-    if (numeric.length === 2 && (part === 'day' && (next.day < 1 || next.day > 31) || part === 'month' && (next.month < 1 || next.month > 12))) {
+    if (numeric.length !== 2) return
+    const limit = part === 'day' ? 31 : 12
+    if (next[part] < 1 || next[part] > limit) {
       reportError(part === 'day' ? text.invalid : text.month)
-      ;(part === 'day' ? dayRef.current : monthRef.current)?.select()
+      const field = part === 'day' ? dayRef.current : monthRef.current
+      if (advanceOnCompleteSegment) {
+        requestAnimationFrame(() => { if (field && document.activeElement === field && field.value === numeric) field.select() })
+      } else field?.select()
+      return
     }
+    if (advanceOnCompleteSegment) (part === 'day' ? monthRef.current : yearRef.current)?.focus()
   }
 
   function enterField(event: React.FocusEvent) {
@@ -333,9 +342,7 @@ export default function SystemDateInput({
   const todayIso = localTodayIso()
   const todayParts = isoToCalendarParts(todayIso, calendar)
   const selected = isoToCalendarParts(value, calendar)
-  const title = fullDateLabel(value, calendar, language)
-  const equivalentCalendar: CalendarKind = calendar === 'persian' ? 'gregorian' : 'persian'
-  const equivalent = isoToCalendarParts(value, equivalentCalendar)
+  const title = fullDateLabel(value, calendar, calendar === 'persian' ? 'fa' : language)
   const jumpButtons = (unit: 'year' | 'month', positive: boolean) => {
     const jumps = unit === 'year' ? systemDateInputContract.yearJumps : systemDateInputContract.monthJumps
     return <div className="calendar-jump-group">{jumps.filter(delta => positive ? delta > 0 : delta < 0).map(delta => {
@@ -343,12 +350,12 @@ export default function SystemDateInput({
       const label = unit === 'year' ? (positive ? text.nextYear : text.previousYear) : (positive ? text.nextMonth : text.previousMonth)
       const destination = jumpDestination(unit, delta)
       const future = jumpIsFuture(destination, todayIso)
-      return <button key={delta} type="button" aria-label={`${label} (${amount})`} data-calendar-jump={unit + ':' + delta}
+      return <button key={delta} type="button" aria-label={`${label} (${displayDigits(amount)})`} data-calendar-jump={unit + ':' + delta}
         aria-disabled={future || undefined} title={future ? text.future : undefined} onClick={() => {
           if (jumpIsFuture(destination, localTodayIso())) { setPickerError(text.future); return }
           if (destination) setView(destination)
           setPickerError('')
-        }}>{amount}</button>
+        }}>{displayDigits(amount)}</button>
     })}</div>
   }
   const fieldStyle: CSSProperties = {
@@ -367,12 +374,12 @@ export default function SystemDateInput({
     const display = displayParts(selected ?? emptyParts)
     return <div className={`system-date-input calendar-${calendar}`} aria-label={ariaLabel} role="group">
       <output className="system-date-field" style={fieldStyle} dir="ltr" aria-live="off">
-        <span className="system-date-toggle" style={{gridArea:'picker'}} aria-hidden="true">▦</span>
-        <span className="system-date-segment day" style={{gridArea:'day'}}>{display.day}</span>
+        <span className="system-date-toggle" data-calendar={calendar} style={{gridArea:'picker'}} aria-hidden="true"><span className="system-calendar-icon"/></span>
+        <span className="system-date-segment day" style={{gridArea:'day'}}>{displayDigits(display.day)}</span>
         <span style={{gridArea:'daySeparator'}}>/</span>
-        <span className="system-date-segment month" style={{gridArea:'month'}}>{display.month}</span>
+        <span className="system-date-segment month" style={{gridArea:'month'}}>{displayDigits(display.month)}</span>
         <span style={{gridArea:'yearSeparator'}}>/</span>
-        <span className="system-date-segment year" style={{gridArea:'year'}}>{display.year}</span>
+        <span className="system-date-segment year" style={{gridArea:'year'}}>{displayDigits(display.year)}</span>
       </output>
     </div>
   }
@@ -388,43 +395,35 @@ export default function SystemDateInput({
     <div ref={calendarAnchor} className="system-date-field" style={fieldStyle}>
       <input ref={dayRef} className="system-date-segment day" disabled={disabled} inputMode="numeric"
         style={{ gridArea: 'day' }}
-        placeholder={fa ? 'روز' : language === 'zh' ? '日' : 'DD'} aria-label={text.dayLabel} value={rawParts.day}
+        placeholder={fa ? 'روز' : language === 'zh' ? '日' : 'DD'} aria-label={text.dayLabel} value={displayDigits(rawParts.day)}
         onFocus={e => e.currentTarget.select()} onBlur={() => normalizePart('day')} onChange={e => update('day', e.target.value)} onKeyDown={e => keyDown(e, 'day')} />
       <span style={{ gridArea: 'daySeparator' }}>/</span>
       <input ref={monthRef} className="system-date-segment month" disabled={disabled} inputMode="numeric"
         style={{ gridArea: 'month' }}
-        placeholder={fa ? 'ماه' : language === 'zh' ? '月' : 'MM'} aria-label={text.monthLabel} value={rawParts.month}
+        placeholder={fa ? 'ماه' : language === 'zh' ? '月' : 'MM'} aria-label={text.monthLabel} value={displayDigits(rawParts.month)}
         onFocus={e => e.currentTarget.select()} onBlur={() => normalizePart('month')} onChange={e => update('month', e.target.value)} onKeyDown={e => keyDown(e, 'month')} />
       <span style={{ gridArea: 'yearSeparator' }}>/</span>
       <input ref={yearRef} className="system-date-segment year" disabled={disabled} inputMode="numeric"
         style={{ gridArea: 'year' }}
-        placeholder={fa ? 'سال' : language === 'zh' ? '年' : 'YYYY'} aria-label={text.yearLabel} value={rawParts.year}
+        placeholder={fa ? 'سال' : language === 'zh' ? '年' : 'YYYY'} aria-label={text.yearLabel} value={displayDigits(rawParts.year)}
         onFocus={e => e.currentTarget.select()} onPointerDown={() => { shortYear.current = null }}
         onBlur={() => { shortYear.current = null; resolveDisplayYear() }}
         onChange={e => update('year', e.target.value)} onKeyDown={e => keyDown(e, 'year')} />
-      <button type="button" className="system-date-toggle" disabled={disabled} aria-label={text.openCalendar}
+      <button type="button" className="system-date-toggle" data-calendar={calendar} disabled={disabled} aria-label={text.openCalendar}
         style={{ gridArea: 'picker' }}
-        aria-expanded={open} onClick={() => open ? setOpen(false) : openCalendar()}>▦</button>
+        aria-expanded={open} onClick={() => open ? setOpen(false) : openCalendar()}><span className="system-calendar-icon" aria-hidden="true"/></button>
     </div>
-    {equivalent && <output className={`system-date-equivalent ${equivalentCalendar === 'persian' ? 'jalali' : 'gregorian'}`} dir={equivalentCalendar === 'persian' ? 'rtl' : 'ltr'} aria-label={fa ? 'معادل میلادی' : language === 'zh' ? '波斯历日期' : 'Jalali equivalent'}>
-      <span className="system-date-equivalent-label">{fa ? 'میلادی' : language === 'zh' ? '波斯历' : 'Jalali'}:</span>
-      <span className={`system-date-equivalent-value ${equivalentCalendar === 'persian' ? 'jalali' : 'gregorian'}`}>
-        <span className="year">{equivalent.year}</span><span className="year-separator">/</span>
-        <span className="month">{String(equivalent.month).padStart(2, '0')}</span><span className="day-separator">/</span>
-        <span className="day">{String(equivalent.day).padStart(2, '0')}</span>
-      </span>
-    </output>}
     {localError && !onError && <small role="alert">{localError}</small>}
     {open && !disabled && <ComponentPopupOverlay anchor={calendarAnchor} popup={calendarPopup} language={language} className="system-calendar" role="dialog" aria-label={text.openCalendar}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); dayRef.current?.focus() } }}>
       <div className="calendar-step">
         {jumpButtons('year', false)}
-        <strong dir="auto">{fa ? 'سال ' : ''}{view.year}{language === 'zh' ? '年' : ''}</strong>
+        <strong dir="auto">{fa ? 'سال ' : ''}{displayDigits(view.year)}{language === 'zh' ? '年' : ''}</strong>
         {jumpButtons('year', true)}
       </div>
       <div className="calendar-step month">
         {jumpButtons('month', false)}
-        <strong dir="auto">{monthName(view.month, calendar, language)}</strong>
+        <strong dir="auto">{monthName(view.month, calendar, 'fa')}</strong>
         {jumpButtons('month', true)}
       </div>
       <div className="calendar-grid weekdays">{calendarData.weekdays.map(day => <span key={day}>{day}</span>)}</div>
@@ -437,11 +436,11 @@ export default function SystemDateInput({
           const iso = calendarPartsToIso({ ...view, day }, calendar)
           const future = iso !== null && iso > todayIso
           return <button type="button" key={day} className={`${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''}`}
-            aria-disabled={future || undefined} title={future ? text.future : undefined} onClick={() => choose(day)}>{day}</button>
+            aria-disabled={future || undefined} title={future ? text.future : undefined} onClick={() => choose(day)}>{displayDigits(day)}</button>
         })}
       </div>
       {pickerError && <small className="calendar-error" role="alert">{pickerError}</small>}
-      <button type="button" className="calendar-today" onClick={chooseToday}>{text.today}: {todayParts ? `${todayParts.year}/${String(todayParts.month).padStart(2, '0')}/${String(todayParts.day).padStart(2, '0')}` : ''}</button>
+      <button type="button" className="calendar-today" onClick={chooseToday}>{text.today}: {todayParts ? displayDigits(`${todayParts.year}/${String(todayParts.month).padStart(2, '0')}/${String(todayParts.day).padStart(2, '0')}`) : ''}</button>
     </ComponentPopupOverlay>}
   </div>
 }

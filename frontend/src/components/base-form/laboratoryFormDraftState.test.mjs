@@ -198,7 +198,7 @@ test('rendered-layout guard checks actual computed grid columns, first-row geome
     ['address', 0, 260, 195], ['notes', 200, 260, 195], ['errorExample', 0, 340, 195]
   ]
   const nodes = rows.map(([id, left, top, width]) => ({ dataset: { fieldId: id }, getBoundingClientRect: () => ({ left, top, right: left + width, bottom: top + 40, width, height: 40 }), querySelector: () => null }))
-  const grid = { children: nodes, dataset: {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 500, width: 400, height: 500 }) }
+  const grid = { children: nodes, querySelectorAll: () => [], dataset: {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 500, width: 400, height: 500 }) }
   const style = { display: 'grid', gridTemplateColumns: Array(20).fill('20px').join(' '), position: 'static' }
   assert.deepEqual(inspectRenderedFormLayout(grid, contract, () => style), [])
 
@@ -225,7 +225,7 @@ test('rendered-layout guard accounts for responsive view translation but still c
   const labelNode = part(stored.fields.one.label)
   const inputNode = part(stored.fields.one.input, () => inputOffset)
   const field = { dataset: { fieldId: 'one' }, getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }), querySelector: selector => selector === '.designer-label-part' ? labelNode : selector === '.designer-input-part' ? inputNode : null }
-  const grid = { children: [field], dataset: { canvasViewShift: String(actualShift) }, getBoundingClientRect: () => origin }
+  const grid = { children: [field], querySelectorAll: () => [], dataset: { canvasViewShift: String(actualShift) }, getBoundingClientRect: () => origin }
   const contract = { formId: 'form.responsive', device: 'desktop', kind: 'designer-canvas', fieldIds: ['one'], canvas: stored, invalidCanvas: false }
   const style = { display: 'block', gridTemplateColumns: 'none', position: 'absolute' }
 

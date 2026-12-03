@@ -125,7 +125,7 @@ function cssDeclarations(style: PersonalStyle): string {
   return declarations.join(';')
 }
 
-function personalStylesheet(regions: Record<string, PersonalStyle>, contract: BehaviorContract, scope = '.operational-form-frame'): string {
+function personalStylesheet(regions: Record<string, PersonalStyle>, contract: BehaviorContract, scope: string): string {
   const priority = (id: string) => id === 'form-title' || ['table-headers', 'table-rows', 'table-cells'].includes(id) ? 1 : id === 'toolbar:search' ? 1 : id.startsWith('toolbar:searchOption:') ? 4 : ['toolbar:searchInput', 'toolbar:searchInput:focus'].includes(id) ? 5 : id.startsWith('toolbar:') || id.startsWith('table-header:') || id.startsWith('table-column:') ? 3 : 0
   const scoped = (selector: string) => selector.split(',').map(part => `${scope} ${part.trim()}`).join(',')
   return Object.entries(regions).sort(([left], [right]) => priority(left) - priority(right)).flatMap(([id, style]) => {
@@ -145,7 +145,7 @@ function personalStylesheet(regions: Record<string, PersonalStyle>, contract: Be
 export function OperationalFormFrame(p: Props) {
   const fa = p.language === 'fa', contract = p.behaviorContract ?? behaviorDefaults
   const scopeId = useId()
-  const scope = `[data-legacy-personal-scope=${JSON.stringify(scopeId)}]`
+  const scope = `[data-operational-personal-scope=${JSON.stringify(scopeId)}]`
   const key = 'yarn-trade:operational-form-preferences:v1:' + encodeURIComponent(p.userId ?? currentUserKey()) + ':' + p.formId
   const [saved, setSaved] = useState<Preferences>(() => { try { return permitted(JSON.parse(localStorage.getItem(key) ?? '{}'), p.permissions, contract) } catch { return {} } })
   const [editing, setEditing] = useState<Preferences | null>(null)
@@ -414,7 +414,7 @@ export function OperationalFormFrame(p: Props) {
       if (event.key === 'Escape') { event.preventDefault(); if (font) setFont(null); else if (color) { const previous = colorPreviewBase.current; if (previous) changeStyle({ [previous.property]: previous.value }); colorPreviewBase.current = null; setColor(null) } else if (contextMenu) setContextMenu(null); else exitWithoutSaving() }
     }
   }
-  const treeWeights=Object.entries(preferences.overrides??{}).flatMap(([id,style])=>{if(id.endsWith('::label'))return [];const fieldId=id.split('::')[0],field=Object.entries(p.fieldIds??{}).find(([,value])=>value===fieldId)?.[0]??fieldId;if(!/^[a-zA-Z0-9_.-]+$/.test(field))return [];return [` .operational-form-frame .laboratory-designer-field:has([data-field="${field}"]) .cascading-tree-node{${cssDeclarations({...style,backgroundColor:undefined,borderColor:undefined} as PersonalStyle)};${typeof style.bold==='boolean'?'--lab-tree-selected-weight:'+(style.bold?700:400):''}}`] }).join('\n')
+  const treeWeights=Object.entries(preferences.overrides??{}).flatMap(([id,style])=>{if(id.endsWith('::label'))return [];const fieldId=id.split('::')[0],field=Object.entries(p.fieldIds??{}).find(([,value])=>value===fieldId)?.[0]??fieldId;if(!/^[a-zA-Z0-9_.-]+$/.test(field))return [];return [` ${scope} .laboratory-designer-field:has([data-field="${field}"]) .cascading-tree-node{${cssDeclarations({...style,backgroundColor:undefined,borderColor:undefined} as PersonalStyle)};${typeof style.bold==='boolean'?'--lab-tree-selected-weight:'+(style.bold?700:400):''}}`] }).join('\n')
   const legacyStyles = p.nativeLayout ? Object.entries(preferences.overrides ?? {}).flatMap(([key, style]) => {
     const match = /^([\w.-]+)::(label|input)$/.exec(key)
     if (!match) return []
@@ -422,7 +422,7 @@ export function OperationalFormFrame(p: Props) {
     const target = match[2] === 'label' ? `label:has(${control}) > span:first-child` : control
     return `${scope} .person-form-grid ${target}{${cssDeclarations(style as PersonalStyle)}}`
   }).join('\n') : ''
-  const styleSheet = personalStylesheet(preferences.regions ?? {}, contract, p.nativeLayout ? scope : undefined)+'\n'+(p.nativeLayout ? legacyStyles : treeWeights)
+  const styleSheet = personalStylesheet(preferences.regions ?? {}, contract, scope)+'\n'+(p.nativeLayout ? legacyStyles : treeWeights)
   const menuLabel = selectedRule?.label[fa ? 'fa' : 'en'] ?? (fa ? target?.endsWith('::label') ? 'برچسب فیلد' : 'فیلد فرم' : target?.endsWith('::label') ? 'Field label' : 'Form field')
   const menuTop = contextMenu ? Math.max(8, Math.min(contextMenu.top, window.innerHeight - 300)) : 8
   const menuLeft = contextMenu ? Math.max(8, Math.min(window.innerWidth - 228, contextMenu.left > 236 ? contextMenu.left - 228 : contextMenu.left + 220)) : 8
@@ -434,7 +434,7 @@ export function OperationalFormFrame(p: Props) {
   const controls = { actions: settingsActions, tools: settingsTools, editing: Boolean(editing), headerStyle }
   const frameStyle = p.nativeLayout ? { display: 'contents' } : { width: preferences.width ?? p.width, height: preferences.height ?? p.height ?? 760, maxWidth: '100%', marginInline: 'auto', left: preferences.offsetX ?? 0, top: preferences.offsetY ?? 0 }
   const actionBarStyle = preferences.actionBarHeight ? { '--operational-action-bar-height': preferences.actionBarHeight + 'px' } : {}
-  return <div ref={frameRef} className={p.nativeLayout ? 'operational-personal-host' : 'laboratory-form-frame operational-form-frame'} data-legacy-personal-scope={p.nativeLayout ? scopeId : undefined} data-preview-device={p.nativeLayout ? undefined : 'desktop'} data-custom-action-bar-height={preferences.actionBarHeight !== undefined || undefined} data-personal-edit={Boolean(editing)} onPointerDownCapture={select} onContextMenuCapture={openElementMenu} onKeyDownCapture={handleFrameKeyDown} style={{ ...frameStyle, ...actionBarStyle } as CSSProperties}>
+  return <div ref={frameRef} className={p.nativeLayout ? 'operational-personal-host' : 'laboratory-form-frame operational-form-frame'} data-operational-personal-scope={scopeId} data-preview-device={p.nativeLayout ? undefined : 'desktop'} data-custom-action-bar-height={preferences.actionBarHeight !== undefined || undefined} data-personal-edit={Boolean(editing)} onPointerDownCapture={select} onContextMenuCapture={openElementMenu} onKeyDownCapture={handleFrameKeyDown} style={{ ...frameStyle, ...actionBarStyle } as CSSProperties}>
     {styleSheet && <style data-operational-personal-styles>{styleSheet}</style>}
     {!p.nativeLayout && <><FormDocumentHeader title={p.title} style={headerStyle} actions={settingsActions} />{settingsTools}<div className="operational-form-notice">{p.notice}</div></>}
     <OperationalGridCustomizationContext.Provider value={gridCustomization}>{p.nativeLayout ? p.children(controls) : p.children(draft, controls)}</OperationalGridCustomizationContext.Provider>

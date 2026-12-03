@@ -1,10 +1,13 @@
-import { ExcelGridFilterScope } from './components/base-form/ExcelGridColumnHeader'
+import { ExcelGridFilterScope, ExcelGridColumnHeader } from './components/base-form/ExcelGridColumnHeader'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { applyGridFiltersAndSort, type ExcelGridColumn, type GridFilterState } from './components/base-form/excelGrid'
+import { ownsFormShortcut } from './formInteraction'
 import { ApiError, api, apiRequest, currentUserKey, hasPermission, isConcurrencyConflict, withRowVersion } from './api'
 import type { Language } from './i18n'
 import { incrementSerial, suggestSerial } from './sequences'
 import { PurchaseOrderLookup, lookupPageSize, type LookupPage } from './PurchaseOrderLookup'
-import SystemDateInput from './SystemDateInput'
+import SystemDateInput, { reportInvalidDateInput } from './SystemDateInput'
+import { localTodayIso } from './dateCalendar'
 import { formatPersianDate } from './persianDate'
 
 type Mode = 'view' | 'new' | 'edit'
@@ -25,14 +28,9 @@ const yarnEndpoint = '/api/yarns?includeInactive=false'
 const supplierEndpoint = '/api/master-data/persons?includeInactive=false&purchaseSuppliersOnly=true'
 type ColumnKey = 'orderNumber' | 'orderDate' | 'requiredByDate' | 'status' | 'priority' | 'itemCount' | 'totalQuantity' | 'estimatedTotal' | 'currency'
 type Column = { key: ColumnKey, width: number, visible: boolean }
-type Filters = Record<ColumnKey, string[] | null>
 
-const today = () => {
-  const value = new Date()
-  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
-}
 const newItem = (): OrderItem => ({ yarnItemId: '', descriptionSnapshot: '', quantity: 0, unit: 'KG', estimatedUnitPrice: undefined, requiredSpecifications: '', notes: '' })
-const emptyDraft = (): Draft => ({ orderNumber: '', orderDate: today(), requiredByDate: '', priority: 'Normal', currency: 'USD', preferredSupplierId: '', notes: '', items: [newItem()] })
+const emptyDraft = (): Draft => ({ orderNumber: '', orderDate: localTodayIso(), requiredByDate: '', priority: 'Normal', currency: 'USD', preferredSupplierId: '', notes: '', items: [newItem()] })
 const defaultColumns: Column[] = [
   { key: 'orderNumber', width: 140, visible: true }, { key: 'orderDate', width: 115, visible: true },
   { key: 'requiredByDate', width: 120, visible: true }, { key: 'status', width: 150, visible: true },
@@ -40,14 +38,13 @@ const defaultColumns: Column[] = [
   { key: 'totalQuantity', width: 130, visible: true }, { key: 'estimatedTotal', width: 155, visible: true },
   { key: 'currency', width: 90, visible: true }
 ]
-const emptyFilters = (): Filters => ({ orderNumber: null, orderDate: null, requiredByDate: null, status: null, priority: null, itemCount: null, totalQuantity: null, estimatedTotal: null, currency: null })
 const demoYarns: Yarn[] = [
   { id: 'y1', code: 'CHN-3NM-01', comprehensiveName: 'DUBE DYED CHENILLE براق پلی استر فیلامنت 3 N.M. 1 لا', unitOfMeasure: 'KG', isActive: true },
   { id: 'y2', code: 'ELVA-5NM', comprehensiveName: 'ELVA YARN نیمه مات ویسکوز اسپان 5 N.M. 2 لا', unitOfMeasure: 'KG', isActive: true }
 ]
 const demoPeople: Person[] = [{ id: 's1', displayName: 'Xinsili Textile', isActive: true, job: { code: 'SUPPLIER' } }]
 const demoOrders: Order[] = [{
-  id: 'o1', orderNumber: 'POR-2026-0001', orderDate: today(), requiredByDate: '', priority: 'Normal', currency: 'USD',
+  id: 'o1', orderNumber: 'POR-2026-0001', orderDate: localTodayIso(), requiredByDate: '', priority: 'Normal', currency: 'USD',
   preferredSupplierId: 's1', status: 'Draft', itemCount: 1, totalQuantity: 5000, estimatedTotal: 12500,
   items: [{ id: 'i1', yarnItemId: 'y1', yarnCode: 'CHN-3NM-01', descriptionSnapshot: demoYarns[0].comprehensiveName, quantity: 5000, unit: 'KG', estimatedUnitPrice: 2.5, estimatedAmount: 12500, requiredSpecifications: 'مطابق نمونه تأییدشده' }],
   createdAtUtc: new Date().toISOString()
@@ -72,10 +69,8 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [message, setMessage] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [topHeight, setTopHeight] = useState(() => Number(localStorage.getItem(splitKey)) || 430)
-  const [columns, setColumns] = useState<Column[]>(() => loadColumns(columnKey)), [filters, setFilters] = useState<Filters>(emptyFilters)
+  const [columns, setColumns] = useState<Column[]>(() => loadColumns(columnKey)), [filters, setFilters] = useState<GridFilterState>({})
   const [sort, setSort] = useState<{ key: ColumnKey, direction: 'asc' | 'desc' }>({ key: 'orderDate', direction: 'desc' })
-  const [filterMenu, setFilterMenu] = useState<ColumnKey | null>(null), [filterSearch, setFilterSearch] = useState(''), [pendingFilter, setPendingFilter] = useState<string[]>([])
-  const [filterPosition, setFilterPosition] = useState({ top: 0, left: 0 })
   const original = useRef(JSON.stringify(emptyDraft())), frameRef = useRef<HTMLDivElement>(null), formRef = useRef<HTMLDivElement>(null)
   const dirty = mode !== 'view' && JSON.stringify(draft) !== original.current, visibleColumns = columns.filter(x => x.visible)
   const statusLabel = useCallback((x: Status) => ({ Draft: fa ? 'پیش‌نویس' : 'Draft', SubmittedToCommerce: fa ? 'ارسال‌شده به بازرگانی' : 'Sent to commerce', InCommerce: fa ? 'در حال پیگیری بازرگانی' : 'In commerce', Completed: fa ? 'تکمیل‌شده' : 'Completed', Cancelled: fa ? 'لغوشده' : 'Cancelled' })[x], [fa])
@@ -88,15 +83,21 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
     if (['itemCount', 'totalQuantity', 'estimatedTotal'].includes(key)) return fmt(Number(x[key] ?? 0))
     return String(x[key] ?? '')
   }, [fmt, priorityLabel, statusLabel])
+  const gridColumns = useMemo<ExcelGridColumn<Order>[]>(() => {
+  const labels: Record<ColumnKey, string> = { orderNumber: fa ? 'شماره سفارش' : 'Order no.', orderDate: fa ? 'تاریخ سفارش' : 'Order date', requiredByDate: fa ? 'تاریخ نیاز' : 'Required by', status: fa ? 'وضعیت' : 'Status', priority: fa ? 'اولویت' : 'Priority', itemCount: fa ? 'ردیف' : 'Items', totalQuantity: fa ? 'جمع مقدار' : 'Quantity', estimatedTotal: fa ? 'جمع احتمالی' : 'Estimate', currency: fa ? 'ارز' : 'Currency' }
+    return columns.map(({key, width}) => ({
+      id:key, label:labels[key], width,
+      type:key === 'itemCount' || key === 'totalQuantity' || key === 'estimatedTotal' ? 'number' : 'text',
+      value:order => key === 'itemCount' || key === 'totalQuantity' || key === 'estimatedTotal' ? order[key] ?? 0 : columnValue(order,key)
+    }))
+  },[columns,columnValue,fa])
   const filtered = useMemo(() => {
-    const result = orders.filter(x => columns.every(c => filters[c.key] === null || filters[c.key]!.includes(columnValue(x, c.key))))
+    const result = applyGridFiltersAndSort(orders, gridColumns, filters, [], fa ? 'fa' : 'en')
     return [...result].sort((a, b) => {
       const av = columnValue(a, sort.key), bv = columnValue(b, sort.key), n = av.localeCompare(bv, fa ? 'fa' : 'en', { numeric: true })
       return sort.direction === 'asc' ? n : -n
     })
-  }, [orders, columns, filters, columnValue, sort, fa])
-  const filterValues = useMemo(() => filterMenu === null ? [] : [...new Set(orders.map(x => columnValue(x, filterMenu)))].sort((a, b) => a.localeCompare(b, fa ? 'fa' : 'en', { numeric: true })), [filterMenu, orders, columnValue, fa])
-  const shownFilterValues = filterValues.filter(x => x.toLocaleLowerCase().includes(filterSearch.trim().toLocaleLowerCase()))
+  }, [orders, gridColumns, filters, columnValue, sort, fa])
   const selectedIndex = Math.max(0, filtered.findIndex(x => x.id === selectedId))
 
   const applySelection = useCallback((order?: Order) => {
@@ -126,7 +127,15 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
   useEffect(() => { void load() }, [load])
   useEffect(() => { localStorage.setItem(columnKey, JSON.stringify(columns)) }, [columnKey, columns])
   useEffect(() => { const fn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault() }; addEventListener('beforeunload', fn); return () => removeEventListener('beforeunload', fn) }, [dirty])
-  useEffect(() => { if (mode !== 'view') requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')?.focus()) }, [mode])
+  useEffect(() => {
+    if (mode === 'view') return
+    const frame = requestAnimationFrame(() => {
+      const form = formRef.current
+      const date = mode === 'new' ? form?.querySelector<HTMLInputElement>('.system-date-segment.day:not(:disabled)') : undefined
+      ;(date ?? form?.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled),textarea:not(:disabled)'))?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [mode])
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => { setDraft(x => ({ ...x, [key]: value })); setFieldErrors(x => ({ ...x, [key]: '' })) }
   const setItem = (index: number, patch: Partial<OrderItem>) => { setDraft(x => ({ ...x, items: x.items.map((item, i) => i === index ? { ...item, ...patch } : item) })); setFieldErrors(x => ({ ...x, [`item-${index}`]: '' })) }
@@ -138,7 +147,7 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
     if (fieldErrors.orderDate) errors.orderDate = fieldErrors.orderDate
     if (fieldErrors.requiredByDate) errors.requiredByDate = fieldErrors.requiredByDate
     if (!draft.orderNumber.trim()) errors.orderNumber = fa ? 'شماره سفارش الزامی است.' : 'Order number is required.'
-    if (!draft.orderDate) errors.orderDate = fa ? 'تاریخ سفارش الزامی است.' : 'Order date is required.'
+    if (!draft.orderDate && !errors.orderDate) errors.orderDate = fa ? 'تاریخ سفارش الزامی است.' : 'Order date is required.'
     if (draft.requiredByDate && draft.requiredByDate < draft.orderDate) errors.requiredByDate = fa ? 'تاریخ نیاز نمی‌تواند قبل از سفارش باشد.' : 'Required date cannot be earlier.'
     if (!draft.items.length) errors.items = fa ? 'حداقل یک ردیف نخ لازم است.' : 'At least one item is required.'
     draft.items.forEach((x, i) => {
@@ -163,7 +172,7 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
     setMode('view'); setFieldErrors({}); setError(''); if (selected) { const value = copyDraft(selected); setDraft(value); original.current = JSON.stringify(value) }
   }, [dirty, fa, selected])
   const save = useCallback(async () => {
-    if (mode === 'view' || !validate()) return
+    if (mode === 'view' || reportInvalidDateInput(formRef.current) || !validate()) return
     setError(''); setMessage('')
     try {
       const body = { ...draft, requiredByDate: draft.requiredByDate || null, preferredSupplierId: draft.preferredSupplierId || null, items: draft.items.map(x => ({ ...x, estimatedUnitPrice: x.estimatedUnitPrice ?? null })) }
@@ -209,15 +218,16 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
   }, [filtered, selectedIndex, loadDetail])
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
+      if (!ownsFormShortcut(frameRef.current,e)) return
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement
       if (mode !== 'view') { if (e.key === 'F3') { e.preventDefault(); void save() } else if (e.key === 'Escape') { e.preventDefault(); cancel() }; return }
-      if (e.key === 'Escape') { e.preventDefault(); if (filterMenu !== null) setFilterMenu(null); else window.dispatchEvent(new Event('close-active-form')); return }
+      if (e.key === 'Escape') { e.preventDefault(); window.dispatchEvent(new Event('close-active-form')); return }
       if (typing) return
       if (e.code === 'Space') { e.preventDefault(); void beginNew() } else if (e.key === 'Insert') { e.preventDefault(); beginEdit() } else if (e.key === 'Delete') { e.preventDefault(); void remove() }
       else if (e.key === 'ArrowUp') { e.preventDefault(); move('up') } else if (e.key === 'ArrowDown') { e.preventDefault(); move('down') }
       else if (e.key === 'PageUp') { e.preventDefault(); move('pageUp') } else if (e.key === 'PageDown') { e.preventDefault(); move('pageDown') } else if (e.key === 'Home') { e.preventDefault(); move('home') } else if (e.key === 'End') { e.preventDefault(); move('end') }
     }; addEventListener('keydown', fn); return () => removeEventListener('keydown', fn)
-  }, [mode, save, cancel, beginNew, beginEdit, remove, move, filterMenu])
+  }, [mode, save, cancel, beginNew, beginEdit, remove, move])
 
   function formKeyDown(e: React.KeyboardEvent) {
     if (mode === 'view' || e.altKey || e.ctrlKey || e.metaKey || e.key !== 'Enter') return
@@ -249,15 +259,6 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
     const moveResize = (x: PointerEvent) => setColumns(all => all.map(c => c.key === key ? { ...c, width: Math.max(75, width + (x.clientX - startX) * direction) } : c))
     const stop = () => { removeEventListener('pointermove', moveResize); removeEventListener('pointerup', stop) }; addEventListener('pointermove', moveResize); addEventListener('pointerup', stop)
   }
-  function openFilter(key: ColumnKey, anchor: HTMLElement) {
-    const values = [...new Set(orders.map(x => columnValue(x, key)))], rect = anchor.getBoundingClientRect(), width = 320, height = 400
-    setFilterPosition({ top: Math.max(8, Math.min(rect.bottom + 2, innerHeight - height - 8)), left: Math.max(8, Math.min(rect.right - width, innerWidth - width - 8)) })
-    setFilterMenu(key); setFilterSearch(''); setPendingFilter(filters[key] ?? values)
-  }
-  function applyFilter(key: ColumnKey) {
-    const all = [...new Set(orders.map(x => columnValue(x, key)))]; setFilters(x => ({ ...x, [key]: pendingFilter.length === all.length ? null : pendingFilter })); setFilterMenu(null)
-  }
-  const labels: Record<ColumnKey, string> = { orderNumber: fa ? 'شماره سفارش' : 'Order no.', orderDate: fa ? 'تاریخ سفارش' : 'Order date', requiredByDate: fa ? 'تاریخ نیاز' : 'Required by', status: fa ? 'وضعیت' : 'Status', priority: fa ? 'اولویت' : 'Priority', itemCount: fa ? 'ردیف' : 'Items', totalQuantity: fa ? 'جمع مقدار' : 'Quantity', estimatedTotal: fa ? 'جمع احتمالی' : 'Estimate', currency: fa ? 'ارز' : 'Currency' }
   const disabled = mode === 'view'
   const estimate = draft.items.reduce((sum, x) => sum + x.quantity * (x.estimatedUnitPrice ?? 0), 0)
 
@@ -265,7 +266,7 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
     <section className="person-editor panel purchase-order-editor" ref={formRef} onKeyDown={formKeyDown}>
       <div className="person-section-head"><div><h2>{fa ? 'اطلاعات سفارش خرید نخ' : 'Yarn purchase order'}</h2><p>{mode === 'new' ? (fa ? 'سفارش جدید' : 'New order') : mode === 'edit' ? (fa ? 'اصلاح پیش‌نویس' : 'Edit draft') : (fa ? 'حالت مشاهده' : 'View mode')}</p></div><div className="order-head-badges">{selected && <span className={`order-status ${selected.status}`}>{statusLabel(selected.status)}</span>}<span className={`mode-badge ${mode}`}>{mode === 'view' ? (fa ? 'مشاهده' : 'View') : mode === 'new' ? (fa ? 'جدید' : 'New') : (fa ? 'ویرایش' : 'Edit')}</span></div></div>
       {error && <div className="form-message error-message">{error}</div>}{message && <div className="form-message success-message">{message}</div>}
-      <div className={`person-form-grid order-header-grid ${mode !== 'view' ? 'editing' : ''}`}>
+      <div className={`person-form-grid order-header-grid ${mode !== 'view' ? 'editing' : ''}`} data-record-mode={mode === 'view' ? 'browse' : 'entry'}>
         <Field label={fa ? 'شماره سفارش *' : 'Order number *'} error={fieldErrors.orderNumber}><input data-field="orderNumber" disabled={disabled} maxLength={30} value={draft.orderNumber} onChange={e => set('orderNumber', e.target.value)} /></Field>
         <Field label={fa ? 'تاریخ سفارش (شمسی) *' : 'Order date (Persian) *'} error={fieldErrors.orderDate}><SystemDateInput calendar="persian" required suggestToday language={language} disabled={disabled} value={draft.orderDate} onChange={value => set('orderDate', value)} onError={value => setFieldErrors(current => ({ ...current, orderDate: value }))} /></Field>
         <Field label={fa ? 'تاریخ مورد نیاز (شمسی)' : 'Required by (Persian)'} error={fieldErrors.requiredByDate}><SystemDateInput calendar="persian" language={language} disabled={disabled} value={draft.requiredByDate} onChange={value => set('requiredByDate', value)} onError={value => setFieldErrors(current => ({ ...current, requiredByDate: value }))} /></Field>
@@ -280,9 +281,14 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
     </section>
     <div className="split-handle" onPointerDown={resizeStart}><span /></div>
     <section className="person-grid-panel panel">
-      <div className="grid-toolbar"><div><h2>{fa ? 'فهرست سفارش‌های خرید' : 'Purchase orders'}</h2><span>{fa ? `${filtered.length} از ${orders.length} رکورد` : `${filtered.length} of ${orders.length}`}</span></div><details className="column-picker"><summary>☷ {fa ? 'ستون‌ها' : 'Columns'}</summary><div>{columns.map(c => <label key={c.key}><input type="checkbox" checked={c.visible} disabled={c.visible && visibleColumns.length === 1} onChange={() => setColumns(all => all.map(x => x.key === c.key ? { ...x, visible: !x.visible } : x))} />{labels[c.key]}</label>)}<button type="button" onClick={() => setColumns(defaultColumns)}>↺ {fa ? 'پیش‌فرض' : 'Reset'}</button></div></details></div>
-      <ExcelGridFilterScope onReset={() => { setFilters(emptyFilters()); setFilterMenu(null); setFilterSearch(''); setPendingFilter([]) }}><div className="person-table-wrap"><table className="person-table excel-grid" style={{ minWidth: visibleColumns.reduce((s, x) => s + x.width, 0) }}><colgroup>{visibleColumns.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup><thead><tr>{visibleColumns.map(c => <th key={c.key}><div className="column-heading"><button type="button" className="column-title" onClick={() => setSort(x => x.key === c.key ? { key: c.key, direction: x.direction === 'asc' ? 'desc' : 'asc' } : { key: c.key, direction: 'asc' })}>{labels[c.key]}<span>{sort.key === c.key ? sort.direction === 'asc' ? '▲' : '▼' : ''}</span></button><button type="button" className={`excel-filter-trigger ${filters[c.key] !== null ? 'active' : ''}`} onClick={e => filterMenu === c.key ? setFilterMenu(null) : openFilter(c.key, e.currentTarget)}>▼</button></div>
-        {filterMenu === c.key && <div className="excel-filter-menu" style={filterPosition}><button type="button" className="filter-command" onClick={() => { setSort({ key: c.key, direction: 'asc' }); setFilterMenu(null) }}><b>AZ↓</b><span>{fa ? 'مرتب‌سازی صعودی' : 'Sort ascending'}</span></button><button type="button" className="filter-command" onClick={() => { setSort({ key: c.key, direction: 'desc' }); setFilterMenu(null) }}><b>ZA↓</b><span>{fa ? 'مرتب‌سازی نزولی' : 'Sort descending'}</span></button><button type="button" className="filter-command clear" disabled={filters[c.key] === null} onClick={() => { setFilters(x => ({ ...x, [c.key]: null })); setFilterMenu(null) }}>⊘ <span>{fa ? 'پاک کردن فیلتر' : 'Clear filter'}</span></button><input className="filter-value-search" autoFocus value={filterSearch} onChange={e => setFilterSearch(e.target.value)} placeholder={fa ? 'جستجو…' : 'Search…'} /><div className="filter-values"><label><input type="checkbox" checked={pendingFilter.length === filterValues.length} onChange={e => setPendingFilter(e.target.checked ? filterValues : [])} />{fa ? '(انتخاب همه)' : '(Select All)'}</label>{shownFilterValues.map(v => <label key={v}><input type="checkbox" checked={pendingFilter.includes(v)} onChange={e => setPendingFilter(x => e.target.checked ? [...x, v] : x.filter(y => y !== v))} />{v || (fa ? '(خالی)' : '(Blanks)')}</label>)}</div><div className="filter-actions"><button type="button" className="primary" onClick={() => applyFilter(c.key)}>{fa ? 'تأیید' : 'OK'}</button><button type="button" onClick={() => setFilterMenu(null)}>{fa ? 'انصراف' : 'Cancel'}</button></div></div>}<i className="column-resizer" onPointerDown={e => resizeColumn(e, c.key)} /></th>)}</tr></thead><tbody>
+      <div className="grid-toolbar"><div><h2>{fa ? 'فهرست سفارش‌های خرید' : 'Purchase orders'}</h2><span>{fa ? `${filtered.length} از ${orders.length} رکورد` : `${filtered.length} of ${orders.length}`}</span></div><details className="column-picker"><summary>☷ {fa ? 'ستون‌ها' : 'Columns'}</summary><div>{columns.map(c => <label key={c.key}><input type="checkbox" checked={c.visible} disabled={c.visible && visibleColumns.length === 1} onChange={() => setColumns(all => all.map(x => x.key === c.key ? { ...x, visible: !x.visible } : x))} />{gridColumns.find(column => column.id === c.key)?.label}</label>)}<button type="button" onClick={() => setColumns(defaultColumns)}>↺ {fa ? 'پیش‌فرض' : 'Reset'}</button></div></details></div>
+      <ExcelGridFilterScope onReset={() => setFilters({})}><div className="person-table-wrap"><table className="person-table excel-grid" style={{ minWidth: visibleColumns.reduce((s, x) => s + x.width, 0) }}><colgroup>{visibleColumns.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup><thead><tr>{gridColumns.filter(column => visibleColumns.some(c => c.key === column.id)).map(column => {
+        const key = column.id as ColumnKey
+        return <ExcelGridColumnHeader key={key} column={column} rows={orders} locale={fa ? 'fa' : 'en'} language={language} direction={fa ? 'rtl' : 'ltr'}
+          sort={[{id:sort.key,direction:sort.direction}]} onSort={next => { const selectedSort = next.find(s => s.id === key); if (selectedSort) setSort({key,direction:selectedSort.direction}) }}
+          filter={filters[key]} onApplyFilter={filter => setFilters(current => ({...current,[key]:filter}))}
+          resizer={<i className="column-resizer" onPointerDown={e => resizeColumn(e,key)}/>}/>
+      })}</tr></thead><tbody>
         {loading ? <tr><td colSpan={visibleColumns.length}>{fa ? 'در حال دریافت…' : 'Loading…'}</td></tr> : filtered.length ? filtered.map(x => <tr key={x.id} className={x.id === selectedId ? 'selected' : ''} onClick={() => mode === 'view' && void loadDetail(x.id)} onDoubleClick={beginEdit}>{visibleColumns.map(c => <td key={c.key}>{c.key === 'status' ? <span className={`order-status ${x.status}`}>{columnValue(x, c.key)}</span> : c.key === 'orderNumber' ? <span className="mono">{x.orderNumber}</span> : columnValue(x, c.key) || '—'}</td>)}</tr>) : <tr><td colSpan={visibleColumns.length}>{fa ? 'سفارشی ثبت نشده است.' : 'No orders.'}</td></tr>}
       </tbody></table></div></ExcelGridFilterScope>
       <div className="shortcut-bar">{mode === 'view' ? <><Shortcut code="Space" label={fa ? 'سفارش جدید' : 'New'} onClick={beginNew} primary disabled={!hasPermission('purchaseOrders.create')} /><Shortcut code="Insert" label={fa ? 'ویرایش' : 'Edit'} onClick={beginEdit} disabled={!hasPermission('purchaseOrders.edit') || !selected || selected.status !== 'Draft'} /><Shortcut code="Delete" label={fa ? 'حذف' : 'Delete'} onClick={() => void remove()} danger disabled={!hasPermission('purchaseOrders.delete') || !selected || selected.status !== 'Draft'} />{selected?.status === 'Draft' && <Shortcut code="ارسال" label={fa ? 'به بازرگانی' : 'To commerce'} onClick={() => void transition('submit')} primary disabled={!hasPermission('purchaseOrders.submit')} />}{selected?.status === 'SubmittedToCommerce' && <Shortcut code="قبول" label={fa ? 'شروع پیگیری' : 'Accept'} onClick={() => void transition('accept')} primary disabled={!hasPermission('commerce.accept')} />}<Shortcut code="Home" label={fa ? 'اول' : 'First'} onClick={() => move('home')} /><Shortcut code="PgUp" label={fa ? 'صفحه قبل' : 'Page up'} onClick={() => move('pageUp')} /><Shortcut code="↑ ↓" label={fa ? 'مرور' : 'Browse'} onClick={() => move('down')} /><Shortcut code="PgDn" label={fa ? 'صفحه بعد' : 'Page down'} onClick={() => move('pageDown')} /><Shortcut code="End" label={fa ? 'آخر' : 'Last'} onClick={() => move('end')} /></> : <><Shortcut code="F3" label={fa ? 'ثبت اطلاعات' : 'Save'} onClick={() => void save()} primary /><Shortcut code="Esc" label={fa ? 'انصراف' : 'Cancel'} onClick={cancel} /></>}</div>

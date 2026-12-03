@@ -36,7 +36,10 @@ internal sealed record YarnPurchaseIsolation(string Server, string Database, Gui
                     AND OBJECT_ID('dbo.YarnPurchaseContainerFreight','U') IS NOT NULL
                     AND OBJECT_ID('dbo.YarnPurchaseContainerFreightShares','U') IS NOT NULL
                     AND OBJECT_ID('dbo.YarnPurchaseDraftLinePrices','U') IS NOT NULL
-                    AND OBJECT_ID('dbo.YarnPurchaseContainerReceipts','U') IS NOT NULL THEN 1 ELSE 0 END)
+                    AND OBJECT_ID('dbo.YarnPurchaseContainerReceipts','U') IS NOT NULL
+                    AND COL_LENGTH('dbo.YarnPurchaseShipmentContainers','TransportMode') IS NOT NULL
+                    AND COL_LENGTH('dbo.YarnPurchaseBillsOfLading','EquipmentRosterJson') IS NOT NULL
+                    AND COL_LENGTH('dbo.YarnPurchaseCargoAllocations','CbmPerTonSnapshot') IS NOT NULL THEN 1 ELSE 0 END)
             FROM sys.database_recovery_status WHERE database_id = DB_ID()
             """;
         await using var reader = await command.ExecuteReaderAsync();

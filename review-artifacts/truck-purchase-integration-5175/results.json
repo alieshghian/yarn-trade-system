@@ -1,0 +1,212 @@
+{
+  "sacks": {
+    "status": "PASS",
+    "grossKg": 21999,
+    "commercialCBM": 80,
+    "allocatedCBM": 80,
+    "physicalCBM": 71.80800000000002,
+    "remainingMm": 0,
+    "rows": [
+      {
+        "category": "SACK",
+        "count": 34,
+        "lengthsMm": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ],
+        "allocatedMm": 13600,
+        "commercialCBM": 80,
+        "allocatedCBM": 80,
+        "physicalCBM": 71.80800000000002,
+        "grossKg": 21999
+      }
+    ]
+  },
+  "cartons": {
+    "status": "PASS",
+    "grossKg": 20000,
+    "commercialCBM": 80,
+    "allocatedCBM": 80,
+    "physicalCBM": 78.0912,
+    "remainingMm": 0,
+    "rows": [
+      {
+        "category": "CARTON",
+        "count": 34,
+        "lengthsMm": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ],
+        "allocatedMm": 13600,
+        "commercialCBM": 80,
+        "allocatedCBM": 80,
+        "physicalCBM": 78.0912,
+        "grossKg": 20000
+      }
+    ]
+  },
+  "pallets": {
+    "status": "PASS",
+    "grossKg": 21500,
+    "commercialCBM": 80,
+    "allocatedCBM": 80,
+    "physicalCBM": 35.36,
+    "remainingMm": 0,
+    "rows": [
+      {
+        "category": "PALLET",
+        "count": 11,
+        "lengthsMm": [
+          1200,
+          1200,
+          1200,
+          1250,
+          1250,
+          1250,
+          1250,
+          1250,
+          1250,
+          1250,
+          1250
+        ],
+        "allocatedMm": 13600,
+        "commercialCBM": 80,
+        "allocatedCBM": 80,
+        "physicalCBM": 35.36,
+        "grossKg": 21500
+      }
+    ]
+  },
+  "mixed": {
+    "status": "PASS",
+    "grossKg": 21700,
+    "commercialCBM": 79.7,
+    "allocatedCBM": 79.64705882352942,
+    "physicalCBM": 59.59724,
+    "remainingMm": 60,
+    "rows": [
+      {
+        "category": "SACK",
+        "count": 10,
+        "lengthsMm": [
+          390,
+          390,
+          390,
+          390,
+          390,
+          390,
+          390,
+          390,
+          400,
+          400
+        ],
+        "allocatedMm": 3920,
+        "commercialCBM": 23,
+        "allocatedCBM": 23.058823529411764,
+        "physicalCBM": 20.6976,
+        "grossKg": 6500
+      },
+      {
+        "category": "CARTON",
+        "count": 11,
+        "lengthsMm": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          410,
+          410
+        ],
+        "allocatedMm": 4420,
+        "commercialCBM": 26,
+        "allocatedCBM": 26,
+        "physicalCBM": 25.37964000000001,
+        "grossKg": 7300
+      },
+      {
+        "category": "PALLET",
+        "count": 4,
+        "lengthsMm": [
+          1300,
+          1300,
+          1300,
+          1300
+        ],
+        "allocatedMm": 5200,
+        "commercialCBM": 30.7,
+        "allocatedCBM": 30.58823529411765,
+        "physicalCBM": 13.52,
+        "grossKg": 7900
+      }
+    ]
+  }
+}

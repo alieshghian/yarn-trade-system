@@ -30,6 +30,7 @@ function sessionHarness(initialOptions, storage) {
       return [value, action => set(current => reducer(current, action))]
     },
     useRef: value => { const i = cursor++; return slots[i] ??= { current: value } },
+    useMemo: memo,
     useCallback: (callback, deps) => memo(() => callback, deps),
     useEffect: (effect, deps) => memo(() => { effects.push(effect) }, deps)
   })

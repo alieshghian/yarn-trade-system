@@ -171,6 +171,35 @@ try {
   await check('Persian table opens at logical right with brand code visible',"(()=>{const v=document.querySelector('.base-grid-table-wrap'),c=document.querySelector('th[data-column=brandCode]');return v.dir==='rtl'&&v.scrollLeft===0&&Math.abs(c.getBoundingClientRect().right-v.getBoundingClientRect().right)<2})()");
   await check('active search mode is emphasized in addition to its radio',"(()=>{const a=[...document.querySelectorAll('.grid-search-options label')];return a.filter(e=>getComputedStyle(e).fontWeight==='700').length===1&&a.find(e=>e.querySelector('input').checked)?.classList.contains('is-active-search-mode')})()");
   const sizes="[...document.querySelectorAll('.base-grid-table thead th')].map(e=>e.getBoundingClientRect().width)";
+  const checkKeyboardResize = async (id, index, rtl) => {
+    const header = `document.querySelector('th[data-column="${id}"]')`
+    const measure = () => evaluate(`({widths:${sizes},edge:(${header}).getBoundingClientRect()[${JSON.stringify(rtl?'left':'right')}]})`)
+    const grip = `(${header}).querySelector('.base-grid-resizer')`
+    const arrow = async (key) => {
+      await clickExpression(grip)
+      assert.ok(await evaluate(`document.activeElement===(${grip})`),'mouse-clicked operational resize grip owns keyboard focus')
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode:key==='ArrowLeft'?37:39})
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key})
+      await pause(140)
+    }
+    const before = await measure()
+    await arrow('ArrowLeft')
+    const left = await measure()
+    assert.ok(Math.abs(left.edge-before.edge+8)<.3 && Math.abs(left.widths[index]-before.widths[index]-(rtl?8:-8))<.3)
+    assert.deepEqual(left.widths.filter((_,i)=>i!==index),before.widths.filter((_,i)=>i!==index))
+    await arrow('ArrowRight')
+    assert.deepEqual(await measure(),before)
+    await arrow('ArrowRight')
+    const right = await measure()
+    assert.ok(Math.abs(right.edge-before.edge-8)<.3 && Math.abs(right.widths[index]-before.widths[index]-(rtl?-8:8))<.3)
+    assert.deepEqual(right.widths.filter((_,i)=>i!==index),before.widths.filter((_,i)=>i!==index))
+    await reloadPage()
+    await until(`!!(${header})`)
+    assert.deepEqual((await measure()).widths,right.widths)
+    await arrow('ArrowLeft')
+    assert.deepEqual((await measure()).widths,before.widths)
+    results.push((rtl?'RTL':'LTR')+' operational keyboard resizing follows the physical edge and persists only its width')
+  }
   const widths=await evaluate(sizes);
   const handle=await evaluate("(()=>{const r=document.querySelector('th[data-column=brandName] .base-grid-resizer').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
   await send('Input.dispatchMouseEvent',{type:'mousePressed',...handle,button:'left',clickCount:1});
@@ -178,6 +207,7 @@ try {
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:handle.x+35,y:handle.y,button:'left',clickCount:1});await pause(200);
   const resized=await evaluate(sizes);assert.ok(Math.abs(resized[1]-widths[1]+35)<1.1);assert.ok(Math.abs(resized[0]-widths[0])<1.1&&Math.abs(resized[2]-widths[2])<1.1);results.push('RTL mouse column resize changes only the selected column');
   const growRtl=await evaluate("(()=>{const r=document.querySelector('th[data-column=brandName] .base-grid-resizer').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");await send('Input.dispatchMouseEvent',{type:'mousePressed',...growRtl,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:growRtl.x-20,y:growRtl.y,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:growRtl.x-20,y:growRtl.y,button:'left',clickCount:1});await pause(200);const grownRtl=await evaluate(sizes);assert.ok(Math.abs(grownRtl[1]-resized[1]-20)<1.1&&Math.abs(grownRtl[0]-resized[0])<1.1&&Math.abs(grownRtl[2]-resized[2])<1.1);results.push('RTL dragging the same edge left expands only the selected column');
+  await checkKeyboardResize('brandName',1,true)
   const smaller=await evaluate("(()=>{const r=document.querySelector('th[data-column=brandCode] .base-grid-resizer').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
   await send('Input.dispatchMouseEvent',{type:'mousePressed',...smaller,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:smaller.x+80,y:smaller.y,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:smaller.x+80,y:smaller.y,button:'left',clickCount:1});await pause(200);
   const compact=await evaluate(sizes);assert.ok(Math.abs(compact[2]-grownRtl[2])<1.1&&Math.abs(compact[1]-grownRtl[1])<1.1);await check('compact columns keep spare space without stretching neighbours or horizontal overflow',"(()=>{const e=document.querySelector('.base-grid-table-wrap');return e.scrollWidth<=e.clientWidth+1})()");
@@ -227,12 +257,21 @@ try {
   await click('ظاهر و حاشیه');await click('رنگ پس‌زمینه…');await until("!!document.querySelector('.excel-color-popover')");
   await clickExpression("document.querySelector('.excel-color-popover [aria-label=\"#0070c0\"]')");await click('ذخیره تنظیمات');await reloadPage();
   await check('search input background preference persists and reaches the input',"getComputedStyle(document.querySelector('.grid-search-control input')).backgroundColor==='rgb(0, 112, 192)'");
+  await navigatePage({url:base+'/tests/brands-operational.html?headerIsolation'});
+  const peerHeaders = "[...document.querySelectorAll('[data-peer-form] .laboratory-banner-title')].map(e=>getComputedStyle(e).backgroundColor)"
+  await until(`(${peerHeaders}).length===2`)
+  const peerColors = await evaluate(peerHeaders)
   await click('تنظیمات فرم');
   await evaluate("(()=>{const e=document.querySelector('.laboratory-banner-title'),r=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+5,clientY:r.top+5}))})()");
   await check('form title is independently styleable but has no movement command',"document.querySelector('.designer-context-menu strong')?.textContent==='عنوان فرم'&&!document.querySelector('.designer-context-menu [data-grid-submenu=layout]')");
   await click('ظاهر و حاشیه');await click('رنگ پس‌زمینه…');await until("!!document.querySelector('.excel-color-popover')");
-  await clickExpression("document.querySelector('.excel-color-popover [aria-label=\"#0070c0\"]')");await click('ذخیره تنظیمات');await reloadPage();
+  await clickExpression("document.querySelector('.excel-color-popover [aria-label=\"#0070c0\"]')");
+  await check('changing brand title color in settings leaves other mounted form titles alone',`getComputedStyle(document.querySelector('.laboratory-banner-title')).backgroundColor==='rgb(0, 112, 192)'&&JSON.stringify(${peerHeaders})===${JSON.stringify(JSON.stringify(peerColors))}`);
+  await click('ذخیره تنظیمات');
+  assert.deepEqual(await evaluate(peerHeaders),peerColors);
+  await reloadPage();
   await check('form title background styling persists without changing layout',"getComputedStyle(document.querySelector('.laboratory-banner-title')).backgroundColor==='rgb(0, 112, 192)'");
+  assert.deepEqual(await evaluate(peerHeaders),peerColors);
   await click('تنظیمات فرم');await dragHandle('Resize form bottom',0,25);await click('خروج بدون ذخیره');
   await check('exit without saving discards this session and clears selection',"Math.abs(document.querySelector('.operational-form-frame').getBoundingClientRect().height-800)<1&&!!document.querySelector('[aria-label=\"تنظیمات فرم\"]')&&!document.querySelector('.personal-selected')");
   await check('toolbar search and table viewport are inside the frame',"(()=>{const f=document.querySelector('.operational-form-frame').getBoundingClientRect();return [...document.querySelectorAll('.grid-search-control,.base-grid-table-wrap')].every(e=>{const r=e.getBoundingClientRect();return r.left>=f.left&&r.right<=f.right})})()");
@@ -245,6 +284,7 @@ try {
   const enSizes=await evaluate(sizes);const enHandle=await evaluate("(()=>{const r=document.querySelector('th[data-column=brandCode] .base-grid-resizer').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
   await send('Input.dispatchMouseEvent',{type:'mousePressed',...enHandle,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:enHandle.x+24,y:enHandle.y,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:enHandle.x+24,y:enHandle.y,button:'left',clickCount:1});await pause(200);const enResized=await evaluate(sizes);
   assert.ok(Math.abs(enResized[0]-enSizes[0]-24)<1.1&&Math.abs(enResized[1]-enSizes[1])<1.1&&Math.abs(enResized[2]-enSizes[2])<1.1);results.push('LTR mouse resize expands toward the right and changes only the selected column');
+  await checkKeyboardResize('brandCode',0,false)
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:results.length,results},null,2));
 } catch(error) {
   console.error('BROWSER_ERRORS',errors)

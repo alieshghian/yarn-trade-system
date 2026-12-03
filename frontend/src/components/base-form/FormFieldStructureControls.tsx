@@ -1,16 +1,18 @@
 import {packagingVolumeSettings} from './packagingVolume'
 import {FieldComponentSettingsControls} from './ComponentListSettingsControls'
 import {isListComponentField} from './componentListSettings'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FieldRulesControls } from './FieldRulesControls'
 import type { FormSchemaDraft, FormSchemaField, FormSchemaLocale } from './formSchema'
-import { getFormComponentPresets, getFormComponents } from './componentRegistry'
-import { addDocumentAction, addDocumentField, convertDocumentFieldToComponent, effectiveFieldComponentId, fieldComponentChoice, type FieldBlueprint } from './formDocumentControls'
+import { invoiceAttachmentsComponentId } from './documentAttachmentContract'
+import { getFormComponentById, getFormComponentPresets, getFormComponents } from './componentRegistry'
+import { addDocumentAction, addDocumentField, convertDocumentFieldToComponent, effectiveFieldComponentId, fieldComponentChoice, findDocumentFieldByLabel, type FieldBlueprint } from './formDocumentControls'
 import { addDocumentColumn, fieldColumnConflict, columnSourceFields, columnLabelMismatch, fieldColumnLinks, keepColumnLabelIndependent, keepIndependentField, linkFieldToColumn, syncColumnLabelFromField, syncColumnLabelToField, unresolvedFormFields, unlinkFieldFromColumn, updateDocumentColumn } from './formTableStructure'
 import { removeManagedFormField, renameManagedFormField } from './laboratoryFormDraftState'
 import {normalizeCodeComponentSettings,codeSettingsError,suggestComponentCode,type CodeComponentSettings} from './serialCode'
 import {fieldCodeSettings} from './componentBehavior'
 import {derivedFieldSettings, moveDerivedSource, type DerivedFieldSettings} from './derivedField'
+import {invoiceContainerBinding,invoiceContainerIndicatorId,type InvoiceContainerBinding} from './invoiceContainerBinding'
 
 /** One settings fragment for the existing creation/editor/library screens; not a new input renderer. */
 export function codeSettingsControls(settings:CodeComponentSettings,onChange:(settings:CodeComponentSettings)=>void,sample=false,forceIncremental=false){
@@ -65,7 +67,7 @@ export function DerivedSourceControls({ fields, language, selectedIds, separator
 export function FieldCreationControls({ schema, language, onChange, initialSectionId, initialSourceId, blueprints, onSaveBlueprint }: Common & { initialSectionId?: string; initialSourceId?: string; blueprints: FieldBlueprint[]; onSaveBlueprint: (blueprint: FieldBlueprint) => boolean }) {
   const fa = language === 'fa'
   const [sectionId, setSectionId] = useState(schema.sections.some(section => section.id === initialSectionId && section.kind === 'editor') ? initialSectionId! : schema.sections.find(section => section.kind === 'editor')?.id ?? '')
-  const [label, setLabel] = useState(blueprints.find(item => item.id === initialSourceId)?.name ?? getFormComponentPresets().find(item => item.id === initialSourceId)?.title[language] ?? '')
+  const [label, setLabel] = useState(blueprints.find(item => item.id === initialSourceId)?.name ?? getFormComponentPresets().find(item => item.id === initialSourceId)?.title[language] ?? getFormComponentById(initialSourceId??'')?.title[language] ?? '')
   const [source, setSource] = useState(initialSourceId ?? 'text')
   const [valueType, setValueType] = useState<FieldBlueprint['valueType']>(blueprints.find(item => item.id === initialSourceId)?.valueType ?? 'text')
   const [codeSettings,setCodeSettings]=useState<CodeComponentSettings>(normalizeCodeComponentSettings(blueprints.find(item=>item.id===initialSourceId)?.componentSettings))
@@ -73,31 +75,62 @@ export function FieldCreationControls({ schema, language, onChange, initialSecti
   const [suggestToday,setSuggestToday]=useState(blueprints.find(item=>item.id===initialSourceId)?.suggestToday??false)
   const [derivedSources,setDerivedSources]=useState<string[]>([]),[derivedSeparator,setDerivedSeparator]=useState(' '),[derivedFormats,setDerivedFormats]=useState<NonNullable<DerivedFieldSettings['sourceFormats']>>({})
   const [status, setStatus] = useState(''), [allowComposite,setAllowComposite]=useState(false)
+  const [lastAddedId, setLastAddedId] = useState<string | null>(null)
+  const inserting = useRef(false)
+  useLayoutEffect(() => { inserting.current = false }, [lastAddedId])
   const [columnMode, setColumnMode] = useState('none'), [tableId, setTableId] = useState(schema.tables?.[0]?.id ?? ''), [columnId, setColumnId] = useState('')
   const existingColumn=schema.tables?.find(table=>table.id===tableId)?.columns.find(column=>column.id===columnId)
   const existingSources=existingColumn?columnSourceFields(schema,existingColumn):[]
   const presets = getFormComponentPresets()
   const components = getFormComponents().filter(item => item.category === 'input' && item.schemaKind && ['valueList', 'select','lookup','date','text','custom'].includes(item.schemaKind))
   const selectedComponentId=blueprints.find(item=>item.id===source)?.componentId??presets.find(item=>item.id===source)?.componentId??source
+  const existingField = findDocumentFieldByLabel(schema, sectionId, label)
+  const added = existingField?.id === lastAddedId
+  const codeError = ['base-form.code-input','base-form.incremental-code'].includes(selectedComponentId) && Boolean(codeSettingsError(codeSettings))
+  const cannotAdd = Boolean(existingField || !label.trim() || !sectionId || codeError
+    || selectedComponentId === 'base-form.derived-display' && !derivedSources.length
+    || columnMode !== 'none' && (!tableId || columnMode === 'existing' && (!columnId || existingSources.length > 0 && !allowComposite)))
   const definition = () => {
     const saved = blueprints.find(item => item.id === source)
     const preset = presets.find(item => item.id === source)
     const component = components.find(item => item.id === source)
     const componentId=saved?.componentId ?? preset?.componentId ?? component?.id ?? 'definition.field'
-    return { kind: saved?.kind ?? preset?.schemaKind ?? component?.schemaKind ?? (source === 'textarea' ? 'textarea' : valueType === 'number' ? 'number' : 'text'), componentDefinitionId:saved?.componentDefinitionId, listSettings:saved?.listSettings,lookupSettings:saved?.lookupSettings,packagingVolumeSettings:saved?.packagingVolumeSettings, componentId, valueType:['base-form.code-input','base-form.incremental-code','base-form.derived-display'].includes(componentId)?'text':valueType, multiline: saved?.multiline ?? preset?.defaults?.multiline, ...(['base-form.code-input','base-form.incremental-code'].includes(componentId)?{componentSettings:{...codeSettings,incremental:componentId==='base-form.incremental-code'||codeSettings.incremental}}:{}),...(componentId==='base-form.derived-display'?{derivedSettings:{sourceFieldIds:derivedSources,separator:derivedSeparator,sourceFormats:derivedFormats}}:{}),...(componentId==='base-form.date-input'?{suggestToday}:{}),...(saved?.suggestToday!==undefined?{suggestToday:saved.suggestToday}:{}) } as Omit<FieldBlueprint, 'id' | 'name'>
+    return { kind: saved?.kind ?? preset?.schemaKind ?? component?.schemaKind ?? (source === 'textarea' ? 'textarea' : valueType === 'number' ? 'number' : 'text'), componentDefinitionId:saved?.componentDefinitionId, listSettings:saved?.listSettings,lookupSettings:saved?.lookupSettings,packagingVolumeSettings:saved?.packagingVolumeSettings, componentId, valueType:['base-form.code-input','base-form.incremental-code','base-form.derived-display',invoiceAttachmentsComponentId].includes(componentId)?'text':valueType, multiline: saved?.multiline ?? preset?.defaults?.multiline, ...(['base-form.code-input','base-form.incremental-code'].includes(componentId)?{componentSettings:{...codeSettings,incremental:componentId==='base-form.incremental-code'||codeSettings.incremental}}:{}),...(componentId==='base-form.derived-display'?{derivedSettings:{sourceFieldIds:derivedSources,separator:derivedSeparator,sourceFormats:derivedFormats}}:{}),...(componentId==='base-form.date-input'?{suggestToday}:{}),...(saved?.suggestToday!==undefined?{suggestToday:saved.suggestToday}:{}) } as Omit<FieldBlueprint, 'id' | 'name'>
   }
+  const insertField = () => {
+    if (cannotAdd || inserting.current) return
+    const id = `field.${crypto.randomUUID()}`
+    const blueprint = definition()
+    let next = addDocumentField(schema, sectionId, id, label, blueprint)
+    if (next === schema) return
+    next = {...next,fields:next.fields.map(field => field.id === id ? {...field,columnLinks:[]} : field)}
+    if (columnMode === 'new') next = addDocumentColumn(next, tableId, `column.${crypto.randomUUID()}`, label, blueprint.valueType, id)
+    else if (columnMode === 'existing') next = linkFieldToColumn(next, id, tableId, columnId)
+    inserting.current = true
+    setLastAddedId(id)
+    onChange(next)
+  }
+  const addStatus = existingField
+    ? (added ? (fa ? 'فیلد اضافه شد.' : 'Field added.') : (fa ? 'این فیلد قبلاً به این پنل اضافه شده است.' : 'This field already exists in this panel.'))
+    : ''
   return <div className="form-structure-controls">
     <label>{fa ? 'محل افزودن فیلد' : 'Field destination'}<select value={sectionId} onChange={event => setSectionId(event.target.value)}>{schema.sections.filter(section => section.kind === 'editor').map(section => <option key={section.id} value={section.id}>{section.title?.[language] || section.id}</option>)}</select></label>
     <label>{fa ? 'کتابخانهٔ کامپوننت‌ها و فیلدها' : 'Component and field library'}<select value={source} onChange={event => { setSource(event.target.value);setDerivedSources([]);setDerivedSeparator(' '); const item = blueprints.find(item => item.id === event.target.value); if (item) { setLabel(item.name); setValueType(item.valueType);setCodeSettings(normalizeCodeComponentSettings(item.componentSettings));setSuggestToday(item.suggestToday??false) } else { const preset = presets.find(item => item.id === event.target.value); const component=components.find(item=>item.id===event.target.value); if (preset) setLabel(preset.title[language]);else if(component)setLabel(component.title[language]);setCodeSettings(normalizeCodeComponentSettings({incremental:component?.id==='base-form.incremental-code'}));setSuggestToday(false) } }}><option value="text">{fa ? 'فیلد ساده' : 'Simple field'}</option><option value="textarea">{fa ? 'متن چندخطی' : 'Multiline text'}</option>{presets.map(item => <option key={item.id} value={item.id}>{item.title[language]}</option>)}{components.map(item => <option key={item.id} value={item.id}>{item.title[language]}</option>)}{blueprints.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     <label>{fa ? 'برچسب فیلد جدید' : 'New field label'}<input value={label} onChange={event => setLabel(event.target.value)} /></label>
-    {!['base-form.code-input','base-form.incremental-code'].includes(selectedComponentId)&&<label>{fa ? 'نوع دادهٔ فیلد جدید' : 'New field data type'}<select value={valueType} onChange={event => setValueType(event.target.value as FieldBlueprint['valueType'])}><option value="text">{fa ? 'متنی؛ کد و تلفن با صفر ابتدایی' : 'Text; preserves leading zeros'}</option><option value="number">{fa ? 'عددی' : 'Number'}</option><option value="alphanumeric">{fa ? 'حروف و عدد' : 'Alphanumeric'}</option></select></label>}
+    {!['base-form.code-input','base-form.incremental-code',invoiceAttachmentsComponentId].includes(selectedComponentId)&&<label>{fa ? 'نوع دادهٔ فیلد جدید' : 'New field data type'}<select value={valueType} onChange={event => setValueType(event.target.value as FieldBlueprint['valueType'])}><option value="text">{fa ? 'متنی؛ کد و تلفن با صفر ابتدایی' : 'Text; preserves leading zeros'}</option><option value="number">{fa ? 'عددی' : 'Number'}</option><option value="alphanumeric">{fa ? 'حروف و عدد' : 'Alphanumeric'}</option></select></label>}
     {selectedComponentId==='base-form.date-input'&&<label><input type="checkbox" aria-label="پیشنهاد تاریخ امروز" checked={suggestToday} onChange={event=>setSuggestToday(event.target.checked)}/>پیشنهاد خودکار تاریخ امروز برای فیلد خالی</label>}
     {selectedComponentId==='base-form.derived-display'&&<DerivedSourceControls fields={schema.fields} language={language} selectedIds={derivedSources} separator={derivedSeparator} onSelectionChange={setDerivedSources} onOrderChange={setDerivedSources} onSeparatorChange={setDerivedSeparator} formats={derivedFormats} onFormatsChange={setDerivedFormats}/>}
     {(['base-form.code-input','base-form.incremental-code'].includes(selectedComponentId))&&<>{codeSettingsControls(codeSettings,setCodeSettings,false,selectedComponentId==='base-form.incremental-code')}<label>نمونهٔ آخرین کد<input aria-label="نمونهٔ آخرین کد" value={codeSample} onChange={event=>setCodeSample(event.target.value)}/></label><output aria-label="پیشنهاد کد بعدی">پیشنهاد بعدی: {suggestComponentCode([codeSample],codeSettings).error??suggestComponentCode([codeSample],codeSettings).value}</output></>}
     <label>{fa ? 'ارتباط فیلد جدید با جدول' : 'New field table link'}<select value={columnMode} onChange={event => {setColumnMode(event.target.value);setAllowComposite(false)}}><option value="none">{fa ? 'فقط فیلد؛ بدون ستون' : 'Field only; no column'}</option><option value="new" disabled={!schema.tables?.length}>{fa ? 'ساخت ستون جدید همراه فیلد' : 'Create a linked column'}</option><option value="existing" disabled={!schema.tables?.length}>{fa ? 'اتصال به ستون موجود' : 'Link an existing column'}</option></select></label>
     {columnMode !== 'none' && <><label>{fa ? 'جدول مقصد فیلد جدید' : 'New field target table'}<select value={tableId} onChange={event => { setTableId(event.target.value); setColumnId('') }}><option value="">—</option>{schema.tables?.map(table => <option key={table.id} value={table.id}>{table.title?.[language] ?? table.id}</option>)}</select></label>{columnMode === 'existing' && <label>{fa ? 'ستون مقصد فیلد جدید' : 'New field target column'}<select value={columnId} onChange={event => {setColumnId(event.target.value);setAllowComposite(false)}}><option value="">—</option>{schema.tables?.find(table => table.id === tableId)?.columns.map(column => <option key={column.id} value={column.id}>{column.label[language]}</option>)}</select></label>}</>}
     {columnMode==='existing'&&existingSources.length>0&&<label className="form-document-check"><input type="checkbox" checked={allowComposite} onChange={event=>setAllowComposite(event.target.checked)}/>{fa?'این ستون منبع دارد؛ ترکیب عمدی با فیلد جدید را تأیید می‌کنم.':'This column already has sources; explicitly combine the new field.'}</label>}
-    <div className="form-document-settings-buttons"><button type="button" disabled={selectedComponentId==='base-form.derived-display'&&!derivedSources.length || (['base-form.code-input','base-form.incremental-code'].includes(selectedComponentId)&&Boolean(codeSettingsError(codeSettings))) || columnMode==='existing'&&existingSources.length>0&&!allowComposite || !label.trim() || !sectionId || columnMode !== 'none' && (!tableId || columnMode === 'existing' && !columnId)} onClick={() => { const id = `field.${crypto.randomUUID()}`; let next = addDocumentField(schema, sectionId, id, label, definition()); next = { ...next, fields: next.fields.map(field => field.id === id ? { ...field, columnLinks: [] } : field) }; if (columnMode === 'new') next = addDocumentColumn(next, tableId, `column.${crypto.randomUUID()}`, label, definition().valueType, id); else if (columnMode === 'existing') next = linkFieldToColumn(next, id, tableId, columnId); onChange(next); setStatus(fa ? 'فیلد اضافه شد؛ می‌توانید نمونهٔ دیگری اضافه کنید.' : 'Field added; another instance can be added.') }}>{fa ? 'افزودن فیلد به فرم' : 'Add field to form'}</button><button type="button" disabled={!label.trim() || (['base-form.code-input','base-form.incremental-code'].includes(selectedComponentId)&&Boolean(codeSettingsError(codeSettings)))} onClick={() => { const reusable=definition();delete reusable.derivedSettings;setStatus(onSaveBlueprint({ ...reusable, id: `blueprint.${crypto.randomUUID()}`, name: label.trim() }) ? (fa ? 'تعریف قابل استفادهٔ مجدد در کتابخانه ذخیره شد.' : 'Reusable definition saved in library.') : (fa ? 'ذخیرهٔ کتابخانه ممکن نشد.' : 'Library save failed.')) }}>{fa ? 'ذخیرهٔ تعریف در کتابخانه' : 'Save definition to library'}</button></div>
+    <div className="form-document-settings-buttons">
+      <button type="button" data-add-document-field disabled={cannotAdd} onClick={insertField}>
+        {existingField ? (fa ? 'اضافه شد' : 'Added') : (fa ? 'افزودن فیلد به فرم' : 'Add field to form')}
+      </button>
+      <span role="status" data-field-add-status>{addStatus}</span>
+      <button type="button" disabled={!label.trim() || (['base-form.code-input','base-form.incremental-code'].includes(selectedComponentId)&&Boolean(codeSettingsError(codeSettings)))} onClick={() => { const reusable=definition();delete reusable.derivedSettings;setStatus(onSaveBlueprint({ ...reusable, id: `blueprint.${crypto.randomUUID()}`, name: label.trim() }) ? (fa ? 'تعریف قابل استفادهٔ مجدد در کتابخانه ذخیره شد.' : 'Reusable definition saved in library.') : (fa ? 'ذخیرهٔ کتابخانه ممکن نشد.' : 'Library save failed.')) }}>{fa ? 'ذخیرهٔ تعریف در کتابخانه' : 'Save definition to library'}</button>
+    </div>
     <small>{fa ? 'تعریف کتابخانه از کامپوننت موجود استفاده می‌کند؛ رفتار یا اتصال عملیاتی تازه نیازمند پیاده‌سازی کد است.' : 'Definitions reuse existing components; new behavior requires implementation.'}</small>{status && <p role="status">{status}</p>}
   </div>
 }
@@ -143,15 +176,16 @@ export function FieldEditingControls({ schema, language, onChange, field, allowR
   })})
   const valueBehavior=isDerived?'derived':field.readOnly?'readOnly':'editable'
   return <div className="form-structure-controls" data-field-settings={field.id}>
+    {field.componentId===invoiceContainerIndicatorId&&<InvoiceContainerSourceControls schema={schema} field={field} language={language} onChange={onChange}/>}
     <label>{fa ? 'برچسب فیلد' : 'Field label'}<input required aria-invalid={!field.label[language].trim()||undefined} value={field.label[language]} onChange={event => onChange(renameManagedFormField(schema, field.id, language, event.target.value))} /></label>
     {!field.label[language].trim()&&<p role="alert" style={{color:'var(--danger, #b42318)'}}>{fa?'برچسب فیلد را وارد کنید.':language==='zh'?'请输入字段标签。':'Enter a field label.'}</p>}
     <fieldset className="field-component-conversion"><legend>{fa?'تبدیل همین فیلد به کامپوننت':language==='zh'?'将此字段转换为组件':'Convert this field to a component'}</legend>
       <label>{fa?'کامپوننت کتابخانه':language==='zh'?'组件库':'Component library'}<select aria-label={fa?'کامپوننت کتابخانه':language==='zh'?'组件库':'Component library'} value={componentChoice} onChange={event=>{const selected=componentOptions.find(item=>item.key===event.target.value);if(selected&&selected.key!==componentChoice)onChange(convertDocumentFieldToComponent(schema,field.id,selected.definition))}}>{componentChoice==='current'&&<option value="current">{currentComponentLabel}</option>}{componentOptions.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
       <small>{fa?'شناسه، برچسب، مقدار، جایگاه، قواعد و ارتباط‌های این فیلد حفظ می‌شوند؛ فقط رفتار کامپوننت عوض می‌شود.':language==='zh'?'保留字段标识、标签、值、位置、规则和关联，仅更换组件行为。':'Keeps this field’s ID, label, value, layout, rules and links; only its component behavior changes.'}</small>
     </fieldset>
-    <label>{fa ? 'نوع داده' : 'Data type'}<select disabled={isDerived} value={field.valueType ?? (field.kind === 'number' ? 'number' : 'text')} onChange={event => onChange({ ...schema, fields: schema.fields.map(item => item.id === field.id ? { ...item, valueType: event.target.value as FieldBlueprint['valueType'], kind: ['text', 'number'].includes(item.kind) ? event.target.value === 'number' ? 'number' : 'text' : item.kind } : item) })}><option value="text">{fa ? 'متنی' : 'Text'}</option><option value="number">{fa ? 'عددی' : 'Number'}</option><option value="alphanumeric">{fa ? 'حروف و عدد' : 'Alphanumeric'}</option></select></label>
+    <label>{fa ? 'نوع داده' : 'Data type'}<select disabled={isDerived||field.componentId===invoiceContainerIndicatorId} value={field.valueType ?? (field.kind === 'number' ? 'number' : 'text')} onChange={event => onChange({ ...schema, fields: schema.fields.map(item => item.id === field.id ? { ...item, valueType: event.target.value as FieldBlueprint['valueType'], kind: ['text', 'number'].includes(item.kind) ? event.target.value === 'number' ? 'number' : 'text' : item.kind } : item) })}><option value="text">{fa ? 'متنی' : 'Text'}</option><option value="number">{fa ? 'عددی' : 'Number'}</option><option value="alphanumeric">{fa ? 'حروف و عدد' : 'Alphanumeric'}</option></select></label>
     <fieldset><legend>{fa?'رفتار مقدار فیلد':language==='zh'?'字段值行为':'Field value behavior'}</legend>
-      <label>{fa?'نوع مقدار':language==='zh'?'值类型':'Value type'}<select aria-label={fa?'رفتار مقدار فیلد':language==='zh'?'字段值行为':'Field value behavior'} value={valueBehavior} onChange={event=>changeValueBehavior(event.target.value as 'editable'|'readOnly'|'derived')}><option value="editable">{fa?'ورود و ویرایش معمولی':language==='zh'?'可编辑':'Editable'}</option><option value="readOnly">{fa?'فقط‌خواندنی؛ مقدار مستقل':language==='zh'?'只读；独立值':'Read-only; independent value'}</option><option value="derived">{fa?'ساخت مقدار از فیلدهای همین فرم':language==='zh'?'由此表单字段组合计算':'Compose from fields in this form'}</option></select></label>
+      <label>{fa?'نوع مقدار':language==='zh'?'值类型':'Value type'}<select aria-label={fa?'رفتار مقدار فیلد':language==='zh'?'字段值行为':'Field value behavior'} disabled={field.componentId===invoiceContainerIndicatorId} value={valueBehavior} onChange={event=>changeValueBehavior(event.target.value as 'editable'|'readOnly'|'derived')}><option value="editable">{fa?'ورود و ویرایش معمولی':language==='zh'?'可编辑':'Editable'}</option><option value="readOnly">{fa?'فقط‌خواندنی؛ مقدار مستقل':language==='zh'?'只读；独立值':'Read-only; independent value'}</option><option value="derived">{fa?'ساخت مقدار از فیلدهای همین فرم':language==='zh'?'由此表单字段组合计算':'Compose from fields in this form'}</option></select></label>
       <small>{isDerived?(fa?'این فیلد از منابع انتخاب‌شده ساخته می‌شود؛ مقدار نهایی با همان ترتیب ذخیره خواهد شد.':language==='zh'?'此字段由所选来源生成，并按指定顺序保存最终值。':'This field is composed from selected sources; its final value is saved in the configured order.'):(fa?'حالت فقط‌خواندنی مقدار فعلی را نگه می‌دارد و تایپ و فوکوس را می‌بندد. برای ساخت مقدار، گزینهٔ ترکیب فیلدهای همین فرم را انتخاب کنید.':language==='zh'?'只读模式保留当前值并禁止输入与聚焦。要组合值，请选择由此表单字段计算。':'Read-only preserves the current value and prevents typing and focus. Choose composition to build this value from fields in this form.')}</small>
     </fieldset>
     {isDerived&&<DerivedSourceControls fields={schema.fields} language={language} selectedIds={derived.sourceFieldIds} separator={derived.separator??' '} excludeId={field.id} onSelectionChange={sourceFieldIds=>updateDerived({sourceFieldIds})} onOrderChange={sourceFieldIds=>updateDerived({sourceFieldIds})} onSeparatorChange={separator=>updateDerived({separator})} formats={derived.sourceFormats} onFormatsChange={sourceFormats=>updateDerived({sourceFormats})}/>}
@@ -162,6 +196,23 @@ export function FieldEditingControls({ schema, language, onChange, field, allowR
     <FieldRulesControls schema={schema} field={field} language={language} onChange={onChange}/><FieldColumnLinksControls schema={schema} field={field} language={language} onChange={onChange} focusOpen={focusColumnLinks}/>
     {allowRemove&&<button type="button" onClick={()=>onChange(removeManagedFormField(schema,field.id))}>{fa?'حذف از این فرم':'Remove from this form'}</button>}
   </div>
+}
+
+function InvoiceContainerSourceControls({schema,field,language,onChange}:Common & {field:FormSchemaField}) {
+ const fa=language==='fa',binding=invoiceContainerBinding(field.settings?.containerIndicator,schema.tables?.[0]?.id)
+ const source=schema.tables?.find(table=>table.id===binding.tableId)
+ const update=(patch:Partial<InvoiceContainerBinding>)=>onChange({...schema,fields:schema.fields.map(item=>item.id===field.id?{...item,readOnly:true,enterEnabled:false,settings:{...item.settings,containerIndicator:{...binding,...patch}}}:item)})
+ const columns=[['containerColumnId',fa?'ستون شمارهٔ کانتینر':'Container number column'],['packagingColumnId',fa?'ستون نوع بسته‌بندی':'Packaging column'],['volumeColumnId',fa?'ستون حجم بار':'Cargo volume column']] as const
+ return <fieldset><legend>{fa?'منبع نمای کانتینر · فقط‌خواندنی':'Container preview source · read-only'}</legend>
+   <label>{fa?'جدول منبع':'Source table'}<select value={binding.tableId} onChange={event=>update({tableId:event.target.value})}>
+     {!source&&<option value={binding.tableId}>—</option>}
+     {schema.tables?.map(table=><option key={table.id} value={table.id}>{table.title?.[language]??table.id}</option>)}
+   </select></label>
+   {columns.map(([key,label])=><label key={key}>{label}<select value={binding[key]} onChange={event=>update({[key]:event.target.value})}>
+     {!source?.columns.some(column=>column.id===binding[key])&&<option value={binding[key]}>—</option>}
+     {source?.columns.map(column=><option key={column.id} value={column.id}>{column.label[language]}</option>)}
+   </select></label>)}
+ </fieldset>
 }
 
 export function ActionCreationControls({ schema, language, onChange, initialSectionId }: Common & { initialSectionId?: string }) {

@@ -25,10 +25,11 @@ import {numericFieldInputProps} from '../components/base-form/numericField'
 import {useFieldValidation} from '../components/base-form/useFieldValidation'
 import {gridDisplayValue,type GridPage,type GridQuery} from '../components/base-form/excelGrid'
 import type {Yarn} from '../YarnsPage'
+import type {LookupItem} from '../components/base-form/systemLookupSources'
 import {approvedYarnSchema as schema,approvedYarnDesigner,approvedYarnDefinition as approved,yarnColorField,yarnFullNameField,yarnVolumeField} from './approvedYarnDesign'
 
 type Reference={id:string;fieldId:string;name:string;isDefault:boolean;rowVersion:string}
-type Definition={releaseId:string;values:Record<string,string>;colors:{id:string;value:string;isDefault:boolean}[];packaging:{id:string;packagingId:string;packagingName:string;cbmPerTon:number;isDefault:boolean}[]}
+type Definition={releaseId:string;values:Record<string,string>;colors:{id:string;value:string;isDefault:boolean}[];packaging:Omit<PackagingVolumeItem,'value'>[]}
 type RecordValue=Yarn&{definition?:Definition}
 type Report={id:string;yarnId:string;colorId?:string;[key:string]:string|number|undefined}
 const endpoint='/api/yarns'
@@ -36,7 +37,7 @@ const blank=()=>Object.fromEntries(schema.fields.map(f=>[f.id,f.kind==='checkbox
 const scalar=(row:RecordValue)=>Object.fromEntries(schema.fields.map(f=>[f.id,String((row as unknown as Record<string,unknown>)[f.id==='yarnGroup'?'productGroupId':f.id]??row.definition?.values[f.id]??'')]))
 
 /** Thin persistence bindings; geometry, fields, list editors, grid and actions remain shared. */
-export default function ApprovedYarnsPage({language,onClose=()=>{}}:{language:Language;onClose?:()=>void}){
+export default function ApprovedYarnsPage({language,onClose=()=>{},lookupCreation}:{language:Language;onClose?:()=>void;lookupCreation?:{onSelected:(item:LookupItem)=>void}}){
  const root=useRef<HTMLDivElement>(null),busy=useRef(false),generation=useRef(0)
  const [restoreReady,setRestoreReady]=useState(false)
  const previousSelection=useRef<RecordValue|null>(null)
@@ -44,6 +45,7 @@ export default function ApprovedYarnsPage({language,onClose=()=>{}}:{language:La
  const [colors,setColors]=useState<BatchValueItem[]>([]),[colorId,setColorId]=useState(''),[packaging,setPackaging]=useState<PackagingVolumeItem[]>([]),[packagingId,setPackagingId]=useState('')
  const [references,setReferences]=useState<Reference[]>([]),[error,setError]=useState(''),[saving,setSaving]=useState(false),[revision,setRevision]=useState(0),[fieldErrors,setFieldErrors]=useState<Record<string,string>>({})
  const can=(op:string)=>hasPermission('yarns.'+op)
+ const [savedForLookup,setSavedForLookup]=useState<LookupItem>()
  const readReferences=useCallback(()=>apiRequest<Reference[]>(endpoint+'/definition-references'),[])
  useEffect(()=>{let active=true;void readReferences().then(r=>{if(active)setReferences(r)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[readReferences])
  const catalog=useMemo<PackagingCatalogAdapter>(()=>({read:async()=>(await readReferences()).filter(r=>r.fieldId==='packaging'),create:async name=>apiRequest<Reference>(endpoint+'/definition-references/packaging',{method:'POST',body:JSON.stringify({name})})}),[readReferences])
@@ -64,6 +66,8 @@ export default function ApprovedYarnsPage({language,onClose=()=>{}}:{language:La
   try{const result=await apiRequest<{suggestion:string;error?:string}>(endpoint+'/definition-suggest-code');if(result.error)throw Error(result.error);if(ticket===generation.current)setValues(v=>v.code?v:{...v,code:result.suggestion})}catch(e){if(ticket===generation.current)setError((e as Error).message)}
   requestAnimationFrame(()=>orderedEntryControls(root.current!)[0]?.value.focus())
  }
+ const startLookupCreation=useRef(false)
+ useEffect(()=>{if(lookupCreation&&!startLookupCreation.current){startLookupCreation.current=true;void begin()}},[lookupCreation])
  async function save(){
   if(!mode||busy.current||!can(mode==='new'?'create':'edit'))return
   const draft:Record<string,string>={...values,[yarnColorField]:colors.find(c=>c.id===colorId)?.value??colors[0]?.value??'',[yarnVolumeField]:packaging.length?'saved':''}
@@ -83,6 +87,10 @@ export default function ApprovedYarnsPage({language,onClose=()=>{}}:{language:La
    payload.definition={releaseId:approved.integrationHandoff.releaseId,values:draft,colors:colors.map((c,i)=>({id:mode==='edit'&&selected?.definition?.colors.some(old=>old.id===c.id)?c.id:null,value:c.value,isDefault:c.id===(colorId||colors[0]?.id)})),packaging:packaging.map(p=>({...p,id:mode==='edit'?p.id:null}))}
    const saved=await apiRequest<RecordValue>(mode==='edit'&&selected?withRowVersion(endpoint+'/'+selected.id,selected.rowVersion):endpoint,{method:mode==='edit'?'PUT':'POST',body:JSON.stringify(payload)})
    loadRecord(saved);setMode(null);setRevision(v=>v+1)
+   if(lookupCreation&&mode==='new'){
+    const color=saved.definition?.colors.find(option=>option.isDefault)
+    setSavedForLookup({id:saved.id,code:saved.code,name:saved.comprehensiveName || saved.name || saved.code,colorCode:color?.value,colorId:color?.id})
+   }
   }catch(e){
    setError((e as Error).message)
    if(e instanceof ApiError&&e.details?.errors&&typeof e.details.errors==='object'){
@@ -116,7 +124,7 @@ export default function ApprovedYarnsPage({language,onClose=()=>{}}:{language:La
   else if(op==='edit'&&selected&&can('edit')){generation.current++;loadRecord(selected);setMode('edit');requestAnimationFrame(()=>orderedEntryControls(root.current!)[0]?.value.focus())}
   else if(op==='save')await save()
   else if(op==='delete'&&selected&&can('delete')&&window.confirm('این نخ حذف شود؟')){try{await apiRequest(withRowVersion(endpoint+'/'+selected.id,selected.rowVersion),{method:'DELETE'});setSelected(null);setValues(blank());setColors([]);setPackaging([]);setRevision(v=>v+1)}catch(e){setError((e as Error).message)}}
-  else if(op==='close'){generation.current++;if(mode){const original=mode==='new'?previousSelection.current:selected;if(original)loadRecord(original);else {setSelected(null);setValues(blank());setColors([]);setColorId('');setPackaging([]);setPackagingId('')}setMode(null);setFieldErrors({});setError('')}else onClose()}
+  else if(op==='close'){generation.current++;if(lookupCreation){onClose();return}if(mode){const original=mode==='new'?previousSelection.current:selected;if(original)loadRecord(original);else {setSelected(null);setValues(blank());setColors([]);setColorId('');setPackaging([]);setPackagingId('')}setMode(null);setFieldErrors({});setError('')}else onClose()}
  }
  const callbacks=useRef({action,mode});callbacks.current={action,mode}
  useEffect(()=>{const fn=(e:KeyboardEvent)=>{if(e.key==='Delete'&&(e.target as Element).closest('[data-definition-bulk-active=true]'))return;if(!ownsFormShortcut(root.current,e)||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||(e.target as Element).closest('[data-component-popup],.person-number-list'))return;const code=e.key===' '?'Space':e.key==='Escape'?'Esc':e.key;const a=schema.actions?.find(a=>a.code===code&&formActionVisible(callbacks.current.mode?'edit':'view',a));if(!a||code==='Space'&&(e.target as Element).closest('input,textarea,select'))return;e.preventDefault();e.stopImmediatePropagation();void callbacks.current.action(a.id)};window.addEventListener('keydown',fn,true);return()=>window.removeEventListener('keydown',fn,true)},[])
@@ -125,6 +133,7 @@ export default function ApprovedYarnsPage({language,onClose=()=>{}}:{language:La
   <OperationalFormFrame formId={schema.id} title={approved.integrationHandoff.operationalTitle[language].replace(/\s+—\s+بازطراحی$/u,'')} language={language} designerDraft={approvedYarnDesigner} permissions={approved.form.customization} behaviorContract={approved.operationalBehaviorContract} width={approved.form.frame.width} height={approved.form.frame.height} fieldIds={Object.fromEntries(schema.fields.map(f=>[f.id,f.id]))} notice={error?<div role="alert" className="form-message error-message" style={{fontSize:16,lineHeight:1.7,padding:'10px 14px'}}>{error}</div>:undefined}>
    {designer=><ApprovedYarnContent {...{language,designer,values,colors,colorId,packaging,packagingId,catalog,references,mode,saving,fieldErrors,query,revision,action,can,change,commitReferences,bulkDeleteRows,restoreReady}} selected={selected} onSelect={select} onColors={(cs,id)=>{setColors(cs);setColorId(id);change(yarnColorField,cs.find(c=>c.id===id)?.value??'')}} onPackaging={(ps,id)=>{setPackaging(ps);setPackagingId(id);change(yarnVolumeField,ps.length?'saved':'')}}/>}
   </OperationalFormFrame>
+  {savedForLookup&&lookupCreation&&<button type="button" className="shortcut-key" onClick={()=>lookupCreation.onSelected(savedForLookup)}>{language==='fa'?'انتخاب و بازگشت':language==='zh'?'选择并返回':'Select and return'}</button>}
  </div>
 }
 
@@ -145,12 +154,12 @@ function ApprovedYarnContent(p:ContentProps){
     if(f.componentId==='persons.title-control'){const refs=p.references.filter(r=>r.fieldId===f.id);control=<FormValueList {...common} multiline field={f.id} label={label} primary={values[f.id]??''} listPrimary={refs.find(r=>r.isDefault)?.name??''} numbers={refs.map(r=>r.name)} fa={fa} componentDefinitionId={f.componentId} onSelectValue={v=>p.change(f.id,v)} onChange={(primary,rows,origins)=>p.commitReferences(f.id,primary,rows,origins)}/>}
     else if(f.componentId==='base-form.system-lookup')control=<SystemLookup field={f.id} label={label} value={values[f.id]??''} language={p.language} disabled={disabled} settings={f.settings?.lookupSettings} listSettings={normalizeListSettings(f.settings?.listSettings)} onChange={id=>p.change(f.id,id)}/>
     else if(f.id===yarnColorField)control=<BatchValueList field={f.id} label={label} items={p.colors} selectedId={p.colorId} disabled={p.saving} readOnly={!p.mode} fa={fa} onSelect={id=>p.onColors(p.colors,id)} onCommit={p.onColors}/>
-    else if(f.id===yarnVolumeField)control=<PackagingVolumeControl catalogAdapter={p.catalog} field={f.id} label={label} language={p.language} items={p.packaging} selectedId={p.packagingId} readOnly={!p.mode} disabled={p.saving} settings={f.settings?.packagingVolumeSettings} onSelect={id=>p.onPackaging(p.packaging,id)} onCommit={p.onPackaging}/>
+    else if(f.id===yarnVolumeField)control=<PackagingVolumeControl referenceLoad catalogAdapter={p.catalog} field={f.id} label={label} language={p.language} items={p.packaging} selectedId={p.packagingId} readOnly={!p.mode} disabled={p.saving} settings={f.settings?.packagingVolumeSettings} onSelect={id=>p.onPackaging(p.packaging,id)} onCommit={p.onPackaging}/>
     else if(f.kind==='textarea')control=<textarea {...common} value={values[f.id]??''} onChange={e=>p.change(f.id,e.target.value)}/>
     else if(f.componentId==='base-form.derived-display'){const derived=evaluateDerivedFieldParts(schema.fields,p.values,f.id,p.language);control=<output aria-label={label} aria-readonly="true" data-derived-field="true" dir={fa?'rtl':'ltr'} style={{userSelect:'none',WebkitUserSelect:'none'}}><span data-derived-text style={{display:'block',width:'100%',minWidth:0,whiteSpace:'pre-wrap',textAlign:'inherit'}}>{derived.parts.map((part,index)=><Fragment key={index}>{index>0&&<bdi dir="auto">{derived.separator}</bdi>}<bdi dir="auto">{part}</bdi></Fragment>)}{selectedColor&&<><span>{'  '}</span><bdi dir="auto">{colorLabel} {gridDisplayValue(selectedColor)}</bdi></>}</span></output>}
     else if(f.kind==='checkbox')control=<input {...common} type="checkbox" checked={values[f.id]==='true'} onChange={e=>p.change(f.id,String(e.target.checked))}/>
     else if(f.id==='code')control=<input {...common} {...codeInputProps(values[f.id]??'',fieldCodeSettings(f),v=>p.change(f.id,v))} value={values[f.id]??''}/>
-    else if(f.kind==='number'||f.valueType==='number')control=<NumericFieldInput {...common} {...numericFieldInputProps(f)} value={values[f.id]??''} onChange={e=>p.change(f.id,e.target.value)} loadOptions={(prefix,signal)=>apiRequest<string[]>(endpoint+'/definition-number-options?field='+encodeURIComponent(f.id)+'&q='+encodeURIComponent(prefix),{signal})}/>
+    else if(f.kind==='number'||f.valueType==='number')control=<NumericFieldInput {...common} {...numericFieldInputProps(f)} value={values[f.id]??''} onValueChange={value=>p.change(f.id,value)} loadOptions={(prefix,signal)=>apiRequest<string[]>(endpoint+'/definition-number-options?field='+encodeURIComponent(f.id)+'&q='+encodeURIComponent(prefix),{signal})}/>
     else control=<input {...common} {...numericFieldInputProps(f)} type="text" value={values[f.id]??''} onChange={e=>p.change(f.id,e.target.value)}/>
     const rect=(part:'input'|'label')=>({...designerStyleForPart(d,f.id,part),...designerRectStyle(canvas?.fields[f.id]?.[part]),...(canvas?.centeredFieldIds?.includes(f.id)?{left:`calc(${canvas.fields[f.id][part].left}px + var(--lab-center-shift,0px))`}:{})}) as CSSProperties
     return <ComponentListProvider key={f.id} settings={normalizeListSettings(f.settings?.listSettings)}><div className="laboratory-designer-field lab-custom-field" data-field-id={f.id} data-focus-order={f.focusOrder} data-enter-enabled={f.enterEnabled===false||f.readOnly?'false':undefined} style={layout.fieldStyles[f.id]}><Field container="div" label={label} className={f.kind==='checkbox'?'active-check':undefined} error={p.fieldErrors[f.id]} labelContent={<span className="designer-label-part" aria-hidden={f.id===yarnFullNameField || undefined} style={{...rect('label'),visibility:f.id===yarnFullNameField?'hidden':undefined}}>{label}{f.required?' *':''}</span>} controlContent={<span className="designer-input-part" data-entry-focus-indicator={Boolean(p.mode&&focusField===f.id&&approved.operationalBehaviorContract.entryFocus.retainVisualIndicatorOnBlur)||undefined} style={rect('input')}>{control}</span>}><span/></Field></div></ComponentListProvider>
