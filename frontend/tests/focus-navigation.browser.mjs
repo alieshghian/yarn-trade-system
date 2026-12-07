@@ -215,7 +215,7 @@ try {
   await expectFocus('next'); await press('Enter'); await expectFocus('skipped')
   await evaluate("document.querySelector('[data-field=single]').focus()");assert.equal(await evaluate("document.querySelectorAll('[data-component-popup]').length"),0);await press('Enter');await expectFocus('singleNext');assert.equal(await evaluate("document.querySelector('[data-field=single]').value"),'تنها گزینه');assert.equal(await evaluate("document.querySelectorAll('[data-component-popup]').length"),0,'single choice selected without opening list');
   console.log('PASS compound value list Enter skips unchecked fields while preserving mouse access')
-  await send('Page.navigate',{url:base+'/tests/form-designer.html?personsDemo=1'})
+  await send('Page.navigate',{url:base+'/tests/person-brand-lookup.html?toolbar=1'})
   const shortcutTrigger = "document.querySelector('.person-header-settings button[aria-label=\"میان‌برهای صفحه‌کلید\"]')"
   const shortcutPanel = `document.getElementById((${shortcutTrigger}).getAttribute('aria-controls'))`
   await until(`(${shortcutTrigger})?.getAttribute('aria-expanded')==='false'`,'Persons keyboard settings')

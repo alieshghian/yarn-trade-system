@@ -42,11 +42,14 @@ public class FieldValidationTests
         Assert.NotNull(Error(await api.Zone(new("code","1-DOCK",WarehouseId:w.Id),default)));
     }
     [Fact]
-    public async Task Brand_preflight_preserves_digit_case_and_optional_name_contract()
+    public async Task Brand_preflight_requires_three_digits_and_preserves_unchanged_legacy_code()
     {
         await using var db=Database();var b=new Brand{BrandCode="Ab-12",BrandName="مشترک"};db.Add(b);await db.SaveChangesAsync();var api=new FieldValidationController(db);
         Assert.NotNull(Error(await api.Brand(new("brandCode","aB-۱۲"),default)));
-        Assert.Null(Error(await api.Brand(new("brandCode","AB-12",b.Id),default)));
+        Assert.NotNull(Error(await api.Brand(new("brandCode","AB-12",b.Id),default)));
+        Assert.Null(Error(await api.Brand(new("brandCode","Ab-12",b.Id),default)));
+        Assert.Null(Error(await api.Brand(new("brandCode","۰۰۱"),default)));
+        Assert.NotNull(Error(await api.Brand(new("brandCode","۰۰۰۱"),default)));
         Assert.Null(Error(await api.Brand(new("brandName","مشترک"),default)));
     }
     [Fact]

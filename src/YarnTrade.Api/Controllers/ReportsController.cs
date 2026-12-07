@@ -13,7 +13,7 @@ using YarnTrade.Api.Services;
 namespace YarnTrade.Api.Controllers;
 
 [ApiController, Route("api/reports"), Authorize, EnableRateLimiting(InternetSecurity.Reports)]
-public sealed class ReportsController(AppDbContext db, YarnPurchaseRuntime? yarnPurchase = null) : ControllerBase
+public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRuntime? yarnPurchase = null) : ControllerBase
 {
     [RequirePermission("reports.view")]
     [HttpGet("yarn-transactions")]
@@ -29,19 +29,34 @@ public sealed class ReportsController(AppDbContext db, YarnPurchaseRuntime? yarn
         if (yarnItemId.HasValue) query = query.Where(x => x.YarnItemId == yarnItemId);
         if (from.HasValue) query = query.Where(x => x.MovementDateUtc >= from.Value.ToDateTime(TimeOnly.MinValue));
         if (to.HasValue) query = query.Where(x => x.MovementDateUtc < to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue));
+        if (personId.HasValue)
+        {
+            var counterpartyPurchases = db.PurchaseInvoices.Where(invoice => invoice.SupplierId == personId).Select(invoice => invoice.Id);
+            var counterpartyLines = db.PurchaseInvoiceItems.Where(item => counterpartyPurchases.Contains(item.PurchaseInvoiceId)).Select(item => item.Id);
+            var counterpartySales = db.Sales.Where(sale => sale.CustomerId == personId).Select(sale => sale.Id);
+            query = query.Where(move =>
+                (move.SourceDocumentType == nameof(Sale) || move.SourceDocumentType == "SaleReversal")
+                    ? counterpartySales.Contains(move.SourceDocumentId)
+                    : move.SourceDocumentType == "YarnPurchaseCargoAllocation" || move.SourceDocumentType == "YarnPurchaseReceiptCorrection"
+                        ? move.PurchaseInvoiceItemId.HasValue && counterpartyLines.Contains(move.PurchaseInvoiceItemId.Value)
+                        : counterpartyPurchases.Contains(move.SourceDocumentId));
+        }
         var movements = await query.OrderBy(x => x.MovementDateUtc).ThenBy(x => x.Id).Take(10_000).ToListAsync(ct);
         var purchaseItemIds = movements.Where(x => x.PurchaseInvoiceItemId.HasValue).Select(x => x.PurchaseInvoiceItemId!.Value).Distinct().ToArray();
         var purchaseItems = await db.PurchaseInvoiceItems.AsNoTracking().Where(x => purchaseItemIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var purchaseIds = movements.Where(x => x.SourceDocumentType == nameof(PurchaseInvoice)).Select(x => x.SourceDocumentId)
             .Concat(purchaseItems.Values.Select(x => x.PurchaseInvoiceId)).Distinct().ToArray();
-        var saleIds = movements.Where(x => x.SourceDocumentType == nameof(Sale)).Select(x => x.SourceDocumentId).Distinct().ToArray();
+        var saleIds = movements.Where(x => x.SourceDocumentType is nameof(Sale) or "SaleReversal").Select(x => x.SourceDocumentId).Distinct().ToArray();
         var purchases = await db.PurchaseInvoices.AsNoTracking().Where(x => purchaseIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var sales = await db.Sales.AsNoTracking().Where(x => saleIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var saleItemIds = movements.Where(x => x.SaleItemId.HasValue).Select(x => x.SaleItemId!.Value).Distinct().ToArray();
         var saleItems = await db.SaleItems.AsNoTracking().Where(x => saleItemIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var containers = await db.PurchaseContainers.AsNoTracking().Where(x => purchaseIds.Contains(x.PurchaseInvoiceId)).ToListAsync(ct);
-        var yarns = await db.YarnItems.AsNoTracking().Where(x => movements.Select(m => m.YarnItemId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var warehouses = await db.Warehouses.AsNoTracking().Where(x => movements.Select(m => m.WarehouseId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var containers = (await db.PurchaseContainers.AsNoTracking().Where(x => purchaseIds.Contains(x.PurchaseInvoiceId))
+            .Select(x => new { x.PurchaseInvoiceId, x.ContainerNumber }).ToListAsync(ct)).ToLookup(x => x.PurchaseInvoiceId, x => x.ContainerNumber);
+        var reportYarnIds = movements.Select(m => m.YarnItemId).Distinct().ToArray();
+        var reportWarehouseIds = movements.Select(m => m.WarehouseId).Distinct().ToArray();
+        var yarns = await db.YarnItems.AsNoTracking().Where(x => reportYarnIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var warehouses = await db.Warehouses.AsNoTracking().Where(x => reportWarehouseIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
 
         var rows = movements.Select(m =>
         {
@@ -63,7 +78,7 @@ public sealed class ReportsController(AppDbContext db, YarnPurchaseRuntime? yarn
                 ExternalInvoiceNumber = purchase?.ExternalInvoiceNumber,
                 DocumentDate = purchase?.InvoiceDate ?? sale?.SaleDate,
                 BillOfLadingNumber = purchase?.BillOfLadingNumber,
-                ContainerNumbers = purchase is null ? null : string.Join("، ", containers.Where(x => x.PurchaseInvoiceId == purchase.Id).Select(x => x.ContainerNumber)),
+                ContainerNumbers = purchase is null ? null : string.Join("، ", containers[purchase.Id]),
                 QuantityIn = m.Quantity > 0 ? m.Quantity : 0, QuantityOut = m.Quantity < 0 ? -m.Quantity : 0,
                 Unit = purchaseItem?.Unit ?? "KG", PurchaseUnitPriceUSD = purchaseItem?.UnitPriceUSD,
                 PurchaseAmountUSD = purchaseItem?.GoodsAmountUSD, SaleUnitPriceIRR = saleItem?.CreditUnitPriceIRR,
@@ -108,22 +123,28 @@ public sealed class ReportsController(AppDbContext db, YarnPurchaseRuntime? yarn
     {
         if (reportLanguage is not null && reportLanguage is not ("fa" or "en" or "zh"))
             return BadRequest("Unsupported report language.");
-        var q = db.PartnerLedgerEntries.AsNoTracking().Where(x => x.PartnerId == partnerId && x.IsPosted);
+        var q = VisiblePartnerLedger().Where(x => x.PartnerId == partnerId);
+        if (from.HasValue) q = q.Where(x => x.EntryDate >= from);
+        if (to.HasValue) q = q.Where(x => x.EntryDate <= to);
+        var rows = await q.OrderBy(x => x.EntryDate).ThenBy(x => x.CreatedAtUtc).ThenBy(x => x.Id).ToListAsync(ct);
+        return new { rows, totals = new { debitIRR = rows.Sum(x => x.DebitIRR), creditIRR = rows.Sum(x => x.CreditIRR), debitUSD = rows.Sum(x => x.DebitUSD), creditUSD = rows.Sum(x => x.CreditUSD) },
+            reportLanguage = await RecipientLanguage(partnerId, reportLanguage, ct) };
+    }
+
+    private IQueryable<PartnerLedgerEntry> VisiblePartnerLedger()
+    {
+        var q = db.PartnerLedgerEntries.AsNoTracking().Where(x => x.IsPosted);
         if (IsScopedPartner)
         {
             var contracts = VisibleContracts();
             q = q.Where(x => (x.SourceDocumentType == nameof(PurchaseInvoice) && db.PurchaseInvoices.Any(p => p.Id == x.SourceDocumentId
                     && contracts.Contains(p.BusinessContractVersionId)))
-                || (x.SourceDocumentType == nameof(Sale) && db.Sales.Any(s => s.Id == x.SourceDocumentId
+                || ((x.SourceDocumentType == nameof(Sale) || x.SourceDocumentType == "SaleReversal") && db.Sales.Any(s => s.Id == x.SourceDocumentId
                     && contracts.Contains(s.BusinessContractVersionId)))
                 || (x.SourceDocumentType == nameof(PartnerSettlement) && db.PartnerSettlements.Any(s => s.Id == x.SourceDocumentId
                     && contracts.Contains(s.BusinessContractVersionId))));
         }
-        if (from.HasValue) q = q.Where(x => x.EntryDate >= from);
-        if (to.HasValue) q = q.Where(x => x.EntryDate <= to);
-        var rows = await q.OrderBy(x => x.EntryDate).ThenBy(x => x.CreatedAtUtc).ToListAsync(ct);
-        return new { rows, totals = new { debitIRR = rows.Sum(x => x.DebitIRR), creditIRR = rows.Sum(x => x.CreditIRR), debitUSD = rows.Sum(x => x.DebitUSD), creditUSD = rows.Sum(x => x.CreditUSD) },
-            reportLanguage = await RecipientLanguage(partnerId, reportLanguage, ct) };
+        return q;
     }
 
     private async Task<string?> RecipientLanguage(Guid? personId, string? selectedLanguage, CancellationToken ct)

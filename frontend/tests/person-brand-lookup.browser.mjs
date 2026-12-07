@@ -63,6 +63,58 @@ try {
     await evaluate(`(${expression}).click()`)
   }
 
+  if (process.env.PERSONS_GRID_PARITY_ONLY === '1') {
+    await checkPersonsYarnGridParity({ base, send, evaluate, until })
+    assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--roles')) {
+    const read = field => `document.querySelector('[data-field=${field}]')`
+    const fill = (field, value) => evaluate(`(() => {
+      const field = ${read(field)};
+      const prototype = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, ${JSON.stringify(value)});
+      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', {bubbles:true}));
+    })()`)
+    const press = async key => {
+      await send('Input.dispatchKeyEvent', {type:'keyDown', key, code:key})
+      await send('Input.dispatchKeyEvent', {type:'keyUp', key, code:key})
+    }
+    const fixture = base+'/tests/person-brand-lookup.html?roles=1'
+    await send('Page.navigate', {url:fixture})
+    await until("!![...document.querySelectorAll('.shortcut-bar button')].find(button=>button.textContent.includes('شخص جدید'))", 'Persons menu')
+    await evaluate("[...document.querySelectorAll('.shortcut-bar button')].find(button=>button.textContent.includes('شخص جدید')).click()")
+    await until(`document.activeElement===${read('jobId')}`, 'Role gets initial focus')
+    assert.equal(await evaluate(`${read('personCode')}.disabled`), true)
+    assert.equal(await evaluate("lookupRequests.some(request=>request.includes('/person/role?'))"), false)
+    for (const [job, code] of [['CUSTOMER','10012'],['SUPPLIER','1042'],['SELLER','S012'],['EMPLOYEE','P003']]) {
+      await fill('jobId', job)
+      await until(`${read('personCode')}.value===${JSON.stringify(code)}`, job+' code')
+      await evaluate(`${read('jobId')}.focus()`)
+      await press('Enter')
+      await until(`document.activeElement===${read('personCode')}`, job+' Enter to code')
+    }
+    for (const [source, job, code] of [['receipt','CUSTOMER','10012'],['purchase','SUPPLIER','1042'],['seller','SELLER','S012']]) {
+      await send('Page.navigate', {url:fixture+'&source='+source})
+      await until(`!!${read('role-picker')}`, source+' lookup')
+      await evaluate(`${read('role-picker')}.focus()`)
+      await press('Insert')
+      await until(`${read('jobId')}?.disabled && ${read('jobId')}.value==='${job}' && ${read('personCode')}.value==='${code}'`, source+' locked role and code')
+      await fill('lastName','آزمون کد شخص')
+      if (job === 'CUSTOMER') {
+        await press('F3')
+        await until(`${read('nationalCode')}.getAttribute('aria-invalid')==='true'`, 'Missing national code rejected')
+        await fill('nationalCode','۱۲۳۴۵۶۷۸۹')
+        await press('F3')
+        assert.equal(await evaluate('personSaves'), 0)
+        await fill('nationalCode','۰۱۲۳۴۵۶۷۸۹')
+        assert.equal(await evaluate(`${read('nationalCode')}.value`), '0123456789')
+      }
+      await press('F3')
+      await until(`savedRolePerson?.jobId==='${job}' && savedRolePerson?.personCode==='${code}'`, source+' saves assigned role and number')
+      if (job === 'CUSTOMER') assert.equal(await evaluate('savedRolePerson.nationalCode'), '0123456789')
+    }
+    assert.deepEqual(errors, [])
+    console.log('PASS role-first entry, exact role suggestions, locked source creation and required 10-digit national code')
+  } else {
   await send('Page.navigate', {url:base+'/tests/person-brand-lookup.html?toolbar=1&embedded=1'})
   await until("!!document.querySelector('.active [data-field=personCode]:not(:disabled)')&&!!document.querySelector('.active .persons-shared-grid tbody tr[data-record-id]')",'embedded Persons opens existing list in create mode')
   assert.ok(await evaluate("['clearFilters','pdf','print','export'].every(id=>document.querySelector('.active .persons-shared-grid [data-grid-tool='+id+'] button'))"),'embedded Persons uses the common table tools')
@@ -89,6 +141,9 @@ try {
   await send('Page.navigate',{url:base+'/tests/person-brand-lookup.html'});
   await until("!!document.querySelector('.active .shortcut-bar button')",'Persons loaded');
   await evaluate("Array.from(document.querySelectorAll('.active .shortcut-bar button')).find(e=>e.textContent.includes('شخص جدید')).click()");
+  await until("!!document.querySelector('.active [data-field=jobId]:not(:disabled)')", 'Choose role before entering person details');
+  await evaluate("(()=>{const role=document.querySelector('[data-field=jobId]');role.value='EMPLOYEE';role.dispatchEvent(new Event('change',{bubbles:true}))})()");
+  await until("document.querySelector('[data-field=personCode]').value==='P003'",'Employee code suggested');
   await until("!!document.querySelector('.system-lookup [data-field]')&&!document.querySelector('.system-lookup [data-field]').disabled",'Person create lookup');
   const lookup="document.querySelector('.system-lookup')";
   for(const field of ['phone','mobile']){
@@ -130,7 +185,7 @@ try {
   await evaluate("(()=>{let e=document.querySelector('[data-field=firstName]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'نام حفظ شده');e.dispatchEvent(new Event('input',{bubbles:true}))})()");
   await evaluate(lookup+".querySelector('.number-chevron').click()");
   await until("!!document.querySelector('.person-number-row')",'Search records');
-  assert.equal(await evaluate("document.querySelector('.component-clear-choice').textContent.trim()"),'');
+  assert.equal(await evaluate("document.querySelector('.component-clear-choice').getAttribute('aria-label')"),'بدون انتخاب');
   const key=async(key,code=key)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key,code});await send('Input.dispatchKeyEvent',{type:'keyUp',key,code})};
   await until("document.querySelector('.component-clear-choice')?.getAttribute('aria-pressed')==='true' && !document.querySelector('[data-component-popup][aria-busy=true]')",'Optional lookup starts on the blank choice');
   await key('ArrowDown');
@@ -149,11 +204,14 @@ try {
   await until("!!document.querySelector('.system-lookup-create-dialog [data-field=brandName]:not(:disabled)')",'Create via button');
   await evaluate("Array.from(document.querySelectorAll('.system-lookup-create-dialog button')).find(e=>e.textContent.includes('خروج')).click()");
   await until("!document.querySelector('.system-lookup-create-dialog')",'Cancel create');
-  await evaluate(lookup+".querySelector('.number-chevron').click()");
-  await until("!!document.querySelector('.component-choice-search')",'Search opened');
-  await evaluate("(()=>{const e=document.querySelector('.component-choice-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'997');e.dispatchEvent(new Event('input',{bubbles:true}));e.focus()})()");
+  const searchField = lookup+".querySelector('textarea[role=combobox]')";
+  await evaluate(searchField+'.focus()');
+  await send('Input.insertText',{text:'997'});
+  await until(searchField+".getAttribute('aria-expanded')==='true'",'Typing in the field opens suggestions');
+  assert.equal(await evaluate("!!document.querySelector('.component-choice-search')"),false,'No duplicate search field inside the overlay');
   await until("document.querySelectorAll('.person-number-row').length===1&&document.querySelector('.is-active-row textarea')?.value.includes('997')",'Async search result active');
-  await evaluate("(()=>{const e=document.querySelector('.component-choice-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'missing');e.dispatchEvent(new Event('input',{bubbles:true}))})()");
+  await evaluate(searchField+'.select()');
+  await send('Input.insertText',{text:'missing'});
   await until("document.querySelectorAll('.person-number-row').length===0&&document.querySelector('.lookup-create-actions button')?.getBoundingClientRect().height>0",'No matches retains visible Insert action');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Insert',code:'Insert',windowsVirtualKeyCode:45});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Insert',code:'Insert',windowsVirtualKeyCode:45});
@@ -212,6 +270,7 @@ try {
     await checkPersonsYarnGridParity({ base, send, evaluate, until })
     await checkOperationalHeaderSizing({ base, send, evaluate, until })
     assert.deepEqual(errors, [])
+  }
   }
   }
 } catch(error){console.error(error);process.exitCode=1}

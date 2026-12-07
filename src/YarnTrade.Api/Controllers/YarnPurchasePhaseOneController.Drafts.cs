@@ -84,7 +84,8 @@ public sealed partial class YarnPurchasePhaseOneController
                 {
                     LineNumber = index + 1, YarnItemId = x.YarnItemId, OriginalDescription = yarns[x.YarnItemId],
                     Unit = "KG", NetWeight = x.NetWeight, GrossWeight = x.GrossWeight, PackageCount = x.PackageCount,
-                    OriginalSpecification = x.YarnColorId is Guid color ? colors[color].Value : null
+                    OriginalSpecification = x.YarnColorId is Guid color ? colors[color].Value : null,
+                    YarnColorId = x.YarnColorId
                 }).ToList()
             };
             db.PurchaseInvoices.Add(invoice);

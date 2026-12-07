@@ -20,7 +20,7 @@ export const laboratoryLayoutPreviewContract = {
 /** Measure the real form surface, excluding its authoring sidebar and banners.
  * Temporary inline sizes prevent hiding chrome from stretching the report.
  * No schema, history, preferences, data source or grid engine is changed. */
-export function captureLaboratoryPreview(frame: HTMLElement | null) {
+export function captureLaboratoryPreview(frame: HTMLElement | null, { interactive=false, preserveFrame=true }: { interactive?:boolean; preserveFrame?:boolean } = {}) {
   const shell = frame?.querySelector<HTMLElement>('.base-form-shell')
   const workspace = shell?.closest<HTMLElement>('.laboratory-workspace')
   if (!frame || !shell || !workspace) return
@@ -53,9 +53,9 @@ export function captureLaboratoryPreview(frame: HTMLElement | null) {
   }
   return {
     apply(){
-      for(const type of blockedEvents)frame.addEventListener(type,blockEditing,true)
-      Object.assign(frame.style,{width:`${box.width+outerX}px`,minWidth:`${box.width+outerX}px`,height:`${surfaceHeight+outerY}px`,minHeight:`${surfaceHeight+outerY}px`,left:'0px',top:'0px'})
-      for(const node of [workspace,shell])Object.assign(node.style,{width:`${box.width}px`,height:`${box.height}px`,minHeight:`${box.height}px`,flex:'0 0 auto'})
+      if(!interactive)for(const type of blockedEvents)frame.addEventListener(type,blockEditing,true)
+      if(preserveFrame){Object.assign(frame.style,{width:`${box.width+outerX}px`,minWidth:`${box.width+outerX}px`,height:`${surfaceHeight+outerY}px`,minHeight:`${surfaceHeight+outerY}px`,left:'0px',top:'0px'})
+      for(const node of [workspace,shell])Object.assign(node.style,{width:`${box.width}px`,height:`${box.height}px`,minHeight:`${box.height}px`,flex:'0 0 auto'})}
       for(const grid of grids)grid.dataset.layoutPreview='true'
       restoreScroll()
     },

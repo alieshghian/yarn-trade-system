@@ -95,6 +95,7 @@ public sealed class Person : AuditedEntity
     public Guid? CapitalInvestorId { get; set; }
     public Investor? CapitalInvestor { get; set; }
     public required string PersonCode { get; set; }
+    public string? NationalCode { get; set; }
     public PersonType PersonType { get; set; }
     public string? CompanyName { get; set; }
     public string? FirstName { get; set; }
@@ -152,6 +153,7 @@ public sealed class PersonRole : Entity
     public Guid PersonId { get; set; }
     public Person Person { get; set; } = null!;
     public required string Role { get; set; }
+    public string? Code { get; set; }
 }
 
 public sealed class YarnType : AuditedEntity
@@ -288,6 +290,7 @@ public sealed class PurchaseOrderItem : Entity
 
 public sealed class PurchaseInvoiceItem : Entity
 {
+    public Guid? YarnColorId { get; internal set; }
     public Guid PurchaseInvoiceId { get; set; }
     public int LineNumber { get; set; }
     public Guid? YarnItemId { get; set; }
@@ -376,6 +379,7 @@ public sealed class InventoryMovement : Entity
 
 public sealed class InventoryLayer : Entity
 {
+    public Guid? YarnColorId { get; internal set; }
     public Guid WarehouseId { get; set; }
     public Guid YarnItemId { get; set; }
     public Guid PurchaseInvoiceItemId { get; set; }
@@ -448,6 +452,11 @@ public sealed class Sale : AuditedEntity
 
 public sealed class SaleItem : Entity
 {
+    public Guid? YarnColorId { get; internal set; }
+    public int? LineNumber { get; set; }
+    public bool PriceProvisional { get; set; }
+    public int? PackageCount { get; set; }
+    public decimal? GrossWeight { get; set; }
     public Guid SaleId { get; set; }
     public Guid YarnItemId { get; set; }
     public decimal Quantity { get; set; }
@@ -502,6 +511,10 @@ public sealed class SaleCostAllocation : Entity
 
 public sealed class MoneyDocument : AuditedEntity
 {
+    [System.Text.Json.Serialization.JsonIgnore] public Guid? ReceiptRequestId { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? ReceiptRequestHash { get; internal set; }
+    public Guid? ReceiptSaleId { get; internal set; }
+    public DateOnly? ReceiptBaseDate { get; internal set; }
     public Guid? BusinessContractVersionId { get; set; }
     public required string DocumentNumber { get; set; }
     public MoneyDocumentType DocumentType { get; set; }
@@ -518,8 +531,16 @@ public sealed class MoneyDocument : AuditedEntity
     public List<MoneyDocumentLine> Lines { get; set; } = [];
 }
 
+public sealed class ReceiptThirdPartyDeposit
+{
+    public Guid MoneyDocumentLineId { get; set; }
+    public Guid RecipientId { get; set; }
+    public required string RecipientName { get; set; }
+}
+
 public sealed class MoneyDocumentLine : Entity
 {
+    public int? LineNumber { get; internal set; }
     public Guid MoneyDocumentId { get; set; }
     public PaymentMethod PaymentMethod { get; set; }
     public decimal AmountIRR { get; set; }
@@ -535,11 +556,15 @@ public sealed class MoneyDocumentLine : Entity
 
 public sealed class Check : AuditedEntity
 {
+    [System.Text.Json.Serialization.JsonIgnore] public string? CheckNumberKey { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? SayadNumberKey { get; internal set; }
     public required string CheckNumber { get; set; }
     public string? SayadNumber { get; set; }
     public required string OwnerName { get; set; }
     public required string BankName { get; set; }
     public string? BranchName { get; set; }
+    public string? BranchCode { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? DrawerNationalCode { get; internal set; }
     public string? AccountNumber { get; set; }
     public decimal AmountIRR { get; set; }
     public DateOnly ReceivedDate { get; set; }

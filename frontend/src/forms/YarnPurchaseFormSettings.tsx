@@ -6,7 +6,7 @@ import { defaultPurchasePackageWeights, type PurchasePackageWeights } from '../c
 
 export const yarnPurchaseFormSettingsPath = '/api/yarn-purchase-phase1/form-settings'
 type ApiRanges = {sack:PurchasePackageWeights['SACK'];carton:PurchasePackageWeights['CARTON'];pallet:PurchasePackageWeights['PALLET']}
-export type PurchaseFormSettings = { requireOrder: boolean; packageWeights?: ApiRanges }
+export type PurchaseFormSettings = { requireOrder: boolean; packageWeights?: ApiRanges; fobWithTax?: boolean; allowMixedTransport?: boolean }
 export function purchasePackageWeights(settings: PurchaseFormSettings): PurchasePackageWeights {
   const weights = settings.packageWeights
   return weights ? {SACK:weights.sack,CARTON:weights.carton,PALLET:weights.pallet} : defaultPurchasePackageWeights
@@ -14,6 +14,8 @@ export function purchasePackageWeights(settings: PurchaseFormSettings): Purchase
 
 export function YarnPurchaseFormSettings({ language, onClose, onSaved }: { language: Language; onClose: () => void; onSaved: (settings: PurchaseFormSettings) => void }) {
   const [required, setRequired] = useState<boolean>()
+  const [fobWithTax, setFobWithTax] = useState(false)
+  const [mixedTransport, setMixedTransport] = useState(false)
   const [ranges, setRanges] = useState(defaultPurchasePackageWeights)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -22,7 +24,7 @@ export function YarnPurchaseFormSettings({ language, onClose, onSaved }: { langu
   useEffect(() => {
     const controller = new AbortController()
     void apiRequest<PurchaseFormSettings>(yarnPurchaseFormSettingsPath, { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) {setRequired(value.requireOrder);setRanges(purchasePackageWeights(value))} })
+      .then(value => { if (!controller.signal.aborted) {setRequired(value.requireOrder);setRanges(purchasePackageWeights(value));setFobWithTax(value.fobWithTax ?? false);setMixedTransport(value.allowMixedTransport ?? false)} })
       .catch(reason => { if (!controller.signal.aborted) setError(reason.message) })
     return () => { controller.abort(); request.current?.abort() }
   }, [])
@@ -37,7 +39,7 @@ export function YarnPurchaseFormSettings({ language, onClose, onSaved }: { langu
       try {
         if (Object.values(ranges).some(range => !(range.min > 0 && range.max >= range.min && range.max <= 100000)))
           throw new Error(fa ? 'محدودهٔ وزن هر بسته را به‌درستی وارد کنید.' : 'Enter a valid weight range for each package.')
-        const settings = {requireOrder:required,packageWeights:{sack:ranges.SACK,carton:ranges.CARTON,pallet:ranges.PALLET}}
+        const settings = {requireOrder:required,fobWithTax,allowMixedTransport:mixedTransport,packageWeights:{sack:ranges.SACK,carton:ranges.CARTON,pallet:ranges.PALLET}}
         await apiRequest(yarnPurchaseFormSettingsPath, { method: 'PUT', body: JSON.stringify(settings), signal: controller.signal })
         if (!controller.signal.aborted) { onSaved(settings); onClose() }
       } catch (reason) {
@@ -60,6 +62,10 @@ export function YarnPurchaseFormSettings({ language, onClose, onSaved }: { langu
           </label>)}
         </div>)}
       </fieldset>
+      <label><input type="checkbox" checked={fobWithTax} disabled={required === undefined || saving}
+        onChange={event => setFobWithTax(event.target.checked)}/> {fa ? 'هزینهٔ یوانی FOB به‌طور پیش‌فرض با مالیات محاسبه شود' : 'Apply tax by default to CNY FOB'}</label>
+      <label><input type="checkbox" checked={mixedTransport} disabled={required === undefined || saving}
+        onChange={event => setMixedTransport(event.target.checked)}/> {fa ? 'ترکیب روش‌های حمل در بارنامه و فاکتور مجاز باشد' : 'Allow mixed transport modes on waybills and invoices'}</label>
       {error && <p role="alert">{error}</p>}
       <div className="form-document-settings-buttons">
         <button type="submit" disabled={required === undefined || saving}>{fa ? 'ذخیره تنظیمات' : 'Save settings'}</button>

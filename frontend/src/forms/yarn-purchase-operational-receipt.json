@@ -1,0 +1,78 @@
+{
+  "formId": "form.new.yarn-purchase-demo-20261115-9f36c2",
+  "releaseId": "9631b776-5de9-4bb1-b050-5c048e95e550",
+  "digest": "fae2e970954700552e40281a77abe1298ef2d71d7aff9d134468950d7f960b82",
+  "route": "commerce",
+  "acceptance": {
+    "version": 1,
+    "formId": "form.new.yarn-purchase-demo-20261115-9f36c2",
+    "releaseId": "9631b776-5de9-4bb1-b050-5c048e95e550",
+    "digest": "fae2e970954700552e40281a77abe1298ef2d71d7aff9d134468950d7f960b82",
+    "form": {
+      "runtime-controls": {
+        "status": "passed",
+        "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-browser.json"
+      },
+      "keyboard-and-focus": {
+        "status": "passed",
+        "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-browser.json"
+      },
+      "approved-appearance": {
+        "status": "passed",
+        "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-browser.json"
+      },
+      "permissions": {
+        "status": "passed",
+        "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-api.json"
+      },
+      "save-reload": {
+        "status": "passed",
+        "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-sql.trx"
+      }
+    },
+    "tables": {
+      "demo.items": {
+        "server-paging": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-api.json"
+        },
+        "server-search": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-api.json"
+        },
+        "server-filters": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-api.json"
+        },
+        "server-sort": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-api.json"
+        },
+        "server-filter-options": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-api.json"
+        },
+        "stable-page-order": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-api.json"
+        },
+        "bounded-browser-rendering": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-browser.json"
+        },
+        "large-dataset": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-api.json"
+        },
+        "row-selection-binding": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-browser.json"
+        },
+        "sticky-header-controls": {
+          "status": "passed",
+          "artifact": "artifacts/yarn-purchase-laboratory-baseline/9631b776-5de9-4bb1-b050-5c048e95e550/operational-browser.json"
+        }
+      }
+    }
+  }
+}

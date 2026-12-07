@@ -23,11 +23,12 @@ public sealed class BusinessContractService(AppDbContext db)
     }
 
     public async Task<BusinessContractVersion> ResolveForDateAsync(DateOnly date, CancellationToken ct = default) =>
-        await ForUpdate(db.BusinessContractVersions, date)
-            .Where(x => x.EffectiveFrom <= date)
-            .OrderByDescending(x => x.EffectiveFrom).ThenByDescending(x => x.VersionNumber)
-            .FirstOrDefaultAsync(ct)
+        await FindForDateAsync(date, ct)
         ?? throw new InvalidOperationException("Business Contract & Rules must be configured before posting operational transactions.");
+
+    public Task<BusinessContractVersion?> FindForDateAsync(DateOnly date, CancellationToken ct) =>
+        ForUpdate(db.BusinessContractVersions, date).Where(x => x.EffectiveFrom <= date)
+            .OrderByDescending(x => x.EffectiveFrom).ThenByDescending(x => x.VersionNumber).FirstOrDefaultAsync(ct);
 
     public Task<BusinessContractVersion?> LatestForUpdateAsync(CancellationToken ct = default) =>
         ForLatestUpdate(db.BusinessContractVersions).OrderByDescending(x => x.VersionNumber).FirstOrDefaultAsync(ct);

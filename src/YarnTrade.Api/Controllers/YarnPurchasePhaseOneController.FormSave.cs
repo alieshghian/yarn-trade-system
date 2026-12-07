@@ -74,7 +74,7 @@ public sealed partial class YarnPurchasePhaseOneController
             }
 
             // No entity has been changed yet. Rejecting a freight edit also rejects the invoice edit.
-            var failure = await WriteFreightShares(invoiceId, input.Freight ?? [], ct);
+            var failure = await WriteInvoiceFreight(invoice, input.InvoiceDate, input.Payer, input.Freight, input.FreightCosts, ct);
             if (failure is not null) return failure;
             var lastLine = saved.Values.Select(line => line.LineNumber).DefaultIfEmpty().Max();
             var prices = new List<(PurchaseInvoiceItem Item, decimal? Price)>();
@@ -85,8 +85,16 @@ public sealed partial class YarnPurchasePhaseOneController
                     PurchaseInvoiceId = invoiceId, LineNumber = ++lastLine, OriginalDescription = yarns[line.YarnItemId]
                 };
                 if (item.YarnItemId != line.YarnItemId) item.OriginalDescription = yarns[line.YarnItemId];
-                if (line.YarnColorId is Guid color) item.OriginalSpecification = colors[color].Value;
-                else if (line.ClearYarnColor && item.YarnItemId != line.YarnItemId) item.OriginalSpecification = null;
+                if (line.YarnColorId is Guid color)
+                {
+                    item.OriginalSpecification = colors[color].Value;
+                    item.YarnColorId = color;
+                }
+                else if (item.YarnItemId != line.YarnItemId)
+                {
+                    item.YarnColorId = null;
+                    if (line.ClearYarnColor) item.OriginalSpecification = null;
+                }
                 item.YarnItemId = line.YarnItemId;
                 item.NetWeight = line.NetWeight;
                 item.GrossWeight = line.GrossWeight;
@@ -110,7 +118,9 @@ public sealed partial class YarnPurchasePhaseOneController
     }
 
     public sealed record ApprovedPurchaseEdit(byte[] RowVersion, DateOnly InvoiceDate, string? ExternalInvoiceNumber, string? PaymentTerms,
-        string? SupplierDispatchReference, string? Payer, IReadOnlyList<ApprovedPurchaseLine> Items, IReadOnlyList<FreightSharesInput>? Freight);
+        string? SupplierDispatchReference, string? Payer, IReadOnlyList<ApprovedPurchaseLine> Items, IReadOnlyList<FreightSharesInput>? Freight,
+        IReadOnlyList<FreightCostTarget>? FreightCosts = null);
+    public sealed record FreightCostTarget(Guid ContainerId, IReadOnlyList<FreightCostEdit>? Costs);
     public sealed record ApprovedPurchaseLine(Guid? Id, Guid YarnItemId, decimal NetWeight, decimal GrossWeight, int PackageCount, decimal? UnitPriceCny = null, Guid? YarnColorId = null, bool ClearYarnColor = false, string? Packaging = null);
 
     private async Task<Dictionary<Guid,YarnColor>?> ReadInvoiceYarnColors(IEnumerable<(Guid YarnId, Guid? ColorId)> lines, CancellationToken ct)

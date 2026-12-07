@@ -6,12 +6,15 @@ namespace YarnTrade.Api.Controllers;
 
 // Shared bounded SQL query engine used by warehouse, zones and approved yarn reports.
 internal static class ServerReportQuery {
-    public static async Task<ActionResult<ServerGridPage<T>>> Run<T>(IQueryable<T> query,WarehouseGridRequest request, CancellationToken ct, string[] searchable, string? recencyColumn=null, string? defaultSortColumn=null) where T : class {
+    public static async Task<ActionResult<ServerGridPage<T>>> Run<T>(IQueryable<T> query,WarehouseGridRequest request, CancellationToken ct, string[] searchable, string? recencyColumn=null, string? defaultSortColumn=null, bool sqlServerIdentifiers=false,
+        Func<IQueryable<T>, CancellationToken, Task<IReadOnlyDictionary<string, decimal>>>? summarize = null,
+        IQueryable<T>? totalScope = null) where T : class {
         string? Resolve(string id)=>searchable.FirstOrDefault(x=>string.Equals(x,id,StringComparison.OrdinalIgnoreCase));
         var page = Math.Clamp(request.Page, 1, 1000000); var size = Math.Clamp(request.PageSize, 1, 500);
+        var unfiltered = totalScope ?? query;
         var searchRow = Expression.Parameter(typeof(T), "row");
         query = ApplySearch(query, request.Search, request.SearchMode, request.ReverseSearch, searchRow,
-            searchable.Select(column => CellText(Expression.Property(searchRow, column))).ToArray());
+            searchable.Select(column => CellText(Expression.Property(searchRow, column))).ToArray(),sqlServerIdentifiers:sqlServerIdentifiers);
         var searched=query;
         foreach (var (id, filter) in request.Filters ?? []) {
             var column = Resolve(id); if (column is null || id == request.OptionsColumn) continue;
@@ -54,6 +57,15 @@ internal static class ServerReportQuery {
             var values = query.Select(SortSelector<T>(column)).Distinct();
             return new OkObjectResult(new ServerGridPage<T>([], 0, page, size, await values.OrderBy(x=>x).Take(500).ToArrayAsync(ct)));
         }
+        var totals = summarize is not null && page == 1 ? await summarize(unfiltered, ct) : null;
+        var filteredTotals = totals != null && summarize is not null && (totalScope is not null || !string.IsNullOrWhiteSpace(request.Search) || request.Filters?.Count > 0)
+            ? await summarize(query, ct) : totals;
+        // An exact lookup for one identifier needs neither a sorted scan nor a second count.
+        if(request.SearchMode=="exact" && !request.ReverseSearch && !string.IsNullOrWhiteSpace(request.Search))
+        {
+            var matches=await query.Take(2).ToArrayAsync(ct);
+            if(matches.Length<2)return new OkObjectResult(new ServerGridPage<T>(page==1?matches:[],matches.Length,page,size, Totals:totals, FilteredTotals:filteredTotals));
+        }
         var total = await query.CountAsync(ct);
         IOrderedQueryable<T>? sorted = null;
         foreach (var sort in request.Sort ?? []) {
@@ -63,10 +75,11 @@ internal static class ServerReportQuery {
                 : sort.Direction == "desc" ? sorted.ThenByDescending(selector) : sorted.ThenBy(selector);
         }
         sorted = (sorted ?? (recencyColumn is not null ? query.OrderByDescending(SortSelector<T>(recencyColumn)) : defaultSortColumn is not null ? query.OrderBy(SortSelector<T>(defaultSortColumn)) : query.OrderBy(Selector<T>(searchable[0])))).ThenBy(IdSelector<T>());
-        return new OkObjectResult(new ServerGridPage<T>(await sorted.Skip((page-1)*size).Take(size).ToArrayAsync(ct), total, page, size));
+        return new OkObjectResult(new ServerGridPage<T>(await sorted.Skip((page-1)*size).Take(size).ToArrayAsync(ct), total, page, size,
+            Totals:totals, FilteredTotals:filteredTotals));
     }
     internal static IQueryable<T> ApplySearch<T>(IQueryable<T> source, string? search, string? mode, bool reverse,
-        ParameterExpression row, IReadOnlyList<Expression> searchable, bool cellsAlreadyNormalized = false)
+        ParameterExpression row, IReadOnlyList<Expression> searchable, bool cellsAlreadyNormalized = false,bool sqlServerIdentifiers=false)
     {
         if (string.IsNullOrWhiteSpace(search)) return source;
         const string from = AppDbContext.LookupSourceCharacters;
@@ -78,8 +91,13 @@ internal static class ServerReportQuery {
         foreach (var term in mode == "exact" ? [text] : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             Expression any = Expression.Constant(false);
-            foreach (var cell in cells)
+            var identifierPattern=sqlServerIdentifiers && mode=="exact" && !cellsAlreadyNormalized && term.Length is >=3 and <=80 &&
+                    char.IsAsciiLetter(term[0]) && term.All(c=>char.IsAsciiLetterOrDigit(c)||c=='-')
+                ? string.Concat(term.Select(c=>char.IsAsciiDigit(c)?$"[{c}{(char)('۰'+c-'0')}{(char)('٠'+c-'0')}]":c.ToString()))+"%"
+                : null;
+            for(var index=0;index<cells.Count;index++)
             {
+                var cell=cells[index];
                 var value = Expression.Constant(term);
                 Expression condition = mode switch
                 {
@@ -88,6 +106,15 @@ internal static class ServerReportQuery {
                     _ => Expression.OrElse(Expression.Call(cell, nameof(string.StartsWith), Type.EmptyTypes, value),
                         Expression.Call(cell, nameof(string.Contains), Type.EmptyTypes, Expression.Constant(" " + term)))
                 };
+                // Identifiers commonly start with a Latin letter. Narrow candidates with a
+                // SQL prefix before asking SQL Server to normalize the entire value. Keep
+                // the final exact comparison, including its collation and padding rules.
+                if(identifierPattern!=null)
+                {
+                    var prefix=Expression.Call(typeof(DbFunctionsExtensions),nameof(DbFunctionsExtensions.Like),Type.EmptyTypes,
+                        Expression.Property(null,typeof(EF),nameof(EF.Functions)),searchable[index],Expression.Constant(identifierPattern));
+                    condition=Expression.AndAlso(prefix,condition);
+                }
                 any = Expression.OrElse(any, condition);
             }
             match = Expression.AndAlso(match, any);

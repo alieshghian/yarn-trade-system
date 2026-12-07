@@ -175,7 +175,11 @@ export function inspectRenderedFormLayout(
           const centerShift=contract.canvas?.centeredFieldIds?.includes(fieldId)?(origin.width-contract.canvas.width)/2:0
           const renderedViewShift=grid.dataset.canvasViewShift===undefined?centerShift:Number(grid.dataset.canvasViewShift)
           const expectedLeft=expected.left+(Number.isFinite(renderedViewShift)?renderedViewShift:centerShift)
-          if (Math.abs(actual.left - origin.left - expectedLeft) > 2 || Math.abs(actual.top - origin.top - expected.top) > 2 || Math.abs(actual.width - expected.width) > 2 || Math.abs(actual.height - expected.height) > 2) issues.push(`Canvas geometry differs from saved layout: ${fieldId}${partSelector}`)
+          const fieldShift = grid.dataset.toolbarCompacted ? parseFloat(field.style.getPropertyValue('--toolbar-field-shift')) || 0 : 0
+          const label = contract.canvas?.fields[fieldId]?.label
+          const expectedTop = partSelector === '.designer-input-part' && field.dataset.centeredCheckboxPair !== undefined && label
+            ? label.top + (label.height - expected.height) / 2 : expected.top
+          if (Math.abs(actual.left - origin.left - expectedLeft) > 2 || Math.abs(actual.top - origin.top - expectedTop - fieldShift) > 2 || Math.abs(actual.width - expected.width) > 2 || Math.abs(actual.height - expected.height) > 2) issues.push(`Canvas geometry differs from saved layout: ${fieldId}${partSelector}`)
         }
       }
     }

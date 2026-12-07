@@ -4,7 +4,7 @@ import type { InvoiceTruckLoading } from './container-loading/invoiceTruckLoadin
 import { StandardContainerSide } from './StandardContainerSide'
 import { useState } from 'react'
 import { FormDocumentDialog } from './FormDocumentDialog'
-import { emptyContainerModels, type ContainerModelId } from './emptyContainerModels'
+import { containerModelLabel, emptyContainerModels, type ContainerModelId } from './emptyContainerModels'
 import { InvoiceBlockDetails, InvoiceBlockPreview, type InvoiceBlockPresentation, type LoadingHistory } from './container-loading/InvoiceBlockPreview'
 import type { DemoContainer } from './container-loading/demoContainers'
 import { invoiceContainerIndicatorDefaults, invoiceContainerLoad } from './invoiceContainerBinding'
@@ -36,14 +36,14 @@ export function ContainerLoadPreview({ container, currentCbm, onClose, language,
     {!loadingRows && <p>{fa?'مرحلهٔ ۱: مدل‌های خالی کانتینر؛ انتخاب زیر فقط برای پیش‌نمایش است.':'Stage 1: empty container models. Selection is for preview only.'}</p>}
     <div className="empty-container-models" role="group" aria-label={fa?'انتخاب مدل خالی کانتینر':'Select empty container model'}>
       {emptyContainerModels.map(model=><button type="button" key={model.id} aria-pressed={model.id===selectedId} onClick={()=>setSelectedId(model.id)}>
-        <strong dir="ltr">{model.id} — {model.label}</strong>
-        <img src={model.assetUrl} alt={`${model.id} — ${fa?'کانتینر خالی':'empty container'} — ${model.color}`} />
+        <strong dir="ltr">{containerModelLabel(model.id)} — {model.label}</strong>
+        <img src={model.assetUrl} alt={`${containerModelLabel(model.id)} — ${fa?'کانتینر خالی':'empty container'} — ${model.color}`} />
         <span>{approval(model.approved)}</span>
         <small dir="ltr">{model.filename}</small>
       </button>)}
     </div>
     <section aria-label={fa?'مشخصات مدل انتخاب‌شده':'Selected model dimensions'}>
-      <h3 dir="ltr">{selected.id} — {selected.label}</h3>
+      <h3 dir="ltr">{containerModelLabel(selected.id)} — {selected.label}</h3>
       <p>{approval(selected.approved)}</p>
       <table><caption>{fa?'ابعاد مرجع برحسب متر؛ طول × عرض × ارتفاع':'Reference dimensions in meters; length × width × height'}</caption><tbody>
         <tr><th>{fa?'بیرونی':'External'}</th><td dir="ltr">{selected.external.length} × {selected.external.width} × {selected.external.height} m</td></tr>

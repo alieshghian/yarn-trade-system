@@ -58,8 +58,9 @@ public sealed class BrandsController(AppDbContext db) : ControllerBase
         var brand = await db.Brands.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (brand is null) return NotFound();
         if (AggregateConcurrency.Apply(db, brand, rowVersion) is { } conflict) return conflict;
-        if (await Validate(input, id, ct) is { } error) return BadRequest(new { error });
-        brand.BrandCode = Code(input); brand.BrandName = input.BrandName!.Trim(); brand.Address = Clean(input.Address); brand.Description = Clean(input.Description);
+        if (await Validate(input, id, ct, brand.BrandCode) is { } error) return BadRequest(new { error });
+        if (!SameCode(input, brand.BrandCode)) brand.BrandCode = Code(input);
+        brand.BrandName = input.BrandName!.Trim(); brand.Address = Clean(input.Address); brand.Description = Clean(input.Description);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return AggregateConcurrency.Conflict(); }
         catch (DbUpdateException e) when (e.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
@@ -86,14 +87,15 @@ public sealed class BrandsController(AppDbContext db) : ControllerBase
         return NoContent();
     }
 
-    private async Task<string?> Validate(BrandInput input, Guid? id, CancellationToken ct)
+    private async Task<string?> Validate(BrandInput input, Guid? id, CancellationToken ct, string? originalCode = null)
     {
         var code = Code(input);
         if (code.Length is 0 or > 30) return "کد برند الزامی و حداکثر ۳۰ کاراکتر است.";
         if (string.IsNullOrWhiteSpace(input.BrandName) || input.BrandName.Trim().Length > 200) return "نام برند الزامی و حداکثر ۲۰۰ کاراکتر است.";
         if (input.Address?.Trim().Length > 2000) return "آدرس حداکثر ۲۰۰۰ کاراکتر است.";
         if (input.Description?.Trim().Length > 4000) return "توضیحات حداکثر ۴۰۰۰ کاراکتر است.";
-        if (SerialCode.ValidateCode(code, new CodeOptions { MaxLength = 30, SuffixWidth = 1 }) is not null) return "کد برند باید از حروف انگلیسی، عدد و جداکننده‌های مجاز تشکیل شود.";
+        if (originalCode is not null && SameCode(input, originalCode)) return null;
+        if (NewCodeError(code) is { } codeError) return codeError;
         var comparison = code.ToUpperInvariant();
         var duplicate = db.Database.IsSqlServer()
             ? await db.Brands.AnyAsync(x => EF.Functions.Collate(x.BrandCode, "Latin1_General_100_CI_AS") == code && x.Id != id, ct)
@@ -116,6 +118,9 @@ public sealed class BrandsController(AppDbContext db) : ControllerBase
         });
     }
     private static string Code(BrandInput input) => SerialCode.FormatCode(input.BrandCode ?? "");
+    internal static string? NewCodeError(string code) =>
+        code.Length != 3 || code.AsSpan().IndexOfAnyExceptInRange('0', '9') >= 0 ? "کد برند باید دقیقاً سه رقم باشد." : null;
+    private static bool SameCode(BrandInput input, string original) => string.Equals(input.BrandCode?.Trim(), original, StringComparison.Ordinal);
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     private static ConflictObjectResult Referenced() => new(new { code = "BRAND_IN_USE", error = "برند دارای ارتباط یا سابقهٔ خرید قابل حذف نیست." });
 }

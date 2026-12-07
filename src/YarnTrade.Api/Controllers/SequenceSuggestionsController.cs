@@ -14,20 +14,22 @@ public sealed class SequenceSuggestionsController(AppDbContext db) : ControllerB
 {
     [HttpGet("person"), RequirePermission("persons.view")]
     public Task<ActionResult<object>> Person(CancellationToken ct) => Suggest("person", ct);
+    [HttpGet("person/role"), RequirePermission("persons.view")]
+    public async Task<ActionResult<object>> PersonByRole([FromQuery] string job, CancellationToken ct)
+    {
+        var coding = PersonRoleCoding.ForJob(job);
+        if (coding is null) return await Suggest("person", ct);
+        var result = await coding.SuggestAsync(db, ct);
+        return Ok(new { suggestion = result.Value, error = result.Error });
+    }
     [HttpGet("yarn"), RequirePermission("yarns.view")]
     public Task<ActionResult<object>> Yarn(CancellationToken ct) => Suggest("yarn", ct);
     [HttpGet("brand"), RequirePermission("brands.view")]
     public async Task<ActionResult<object>> Brand(CancellationToken ct)
     {
         var previous = await db.Brands.AsNoTracking().OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id).Select(x => x.BrandCode).FirstOrDefaultAsync(ct);
-        var options = new CodeOptions { Incremental = true, SuffixWidth = 1, MaxLength = 30 };
-        var candidate = previous is null ? new CodeSuggestion("BRD-0001") : SerialCode.ValidateCode(previous, options) is not null ? new CodeSuggestion("", "کد آخرین ثبت با قالب مجاز سازگار نیست؛ کد را دستی وارد کنید.") : SerialCode.Suggest([previous], options);
-        var comparison = candidate.Value.ToUpperInvariant();
-        var occupied = candidate.Value.Length > 0 && (db.Database.IsSqlServer()
-            ? await db.Brands.AnyAsync(x => EF.Functions.Collate(x.BrandCode, "Latin1_General_100_CI_AS") == candidate.Value, ct)
-            : await db.Brands.AnyAsync(x => x.BrandCode.ToUpper() == comparison, ct));
-        if (occupied)
-            candidate = new("", "کد بعدی قبلاً ثبت شده است؛ کد موردنظر را دستی وارد کنید.");
+        var coding = new PersonRoleCoding("Brand", "", 3, 1);
+        var candidate = coding.Next(await coding.LastCodeAsync(db, db.Brands.Select(x => x.BrandCode), ct));
         return Ok(new { suggestion = candidate.Value, error = candidate.Error, previous });
     }
     [HttpGet("purchase-order"), RequirePermission("purchaseOrders.view")]

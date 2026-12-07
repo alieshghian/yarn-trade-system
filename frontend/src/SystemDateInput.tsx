@@ -4,7 +4,7 @@ import { advanceEntryFocus, entryNavigationScope } from './formInteraction'
 import { ComponentPopupOverlay } from './components/base-form/ComponentPopupOverlay'
 import { systemDateInputContract } from './components/base-form/systemDateInputContract'
 import {
-  calendarPartsToIso, calendarWeekday, calendarYearRange, daysInCalendarMonth, fullDateLabel,
+  calendarPartsToIso, calendarWeekday, calendarYearRange, daysInCalendarMonth, decisiveDateSegment, fullDateLabel,
   isoToCalendarParts, localTodayIso, monthName, resolvedEntryYear, type CalendarKind, type DateParts
 } from './dateCalendar'
 
@@ -20,7 +20,6 @@ type Props = {
   suggestToday?: boolean
   pickerSide?: 'left' | 'right'
   equivalentOnly?: boolean
-  advanceOnCompleteSegment?: boolean
 }
 
 const emptyParts: DateParts = { year: 0, month: 0, day: 0 }
@@ -28,7 +27,7 @@ const persianDigits = (value: number | string) => String(value).replace(/[0-9]/g
 
 export default function SystemDateInput({
   value, onChange, onError, calendar = 'persian', disabled, required, language = 'fa',
-  ariaLabel, suggestToday = false, pickerSide, equivalentOnly = false, advanceOnCompleteSegment = false
+  ariaLabel, suggestToday = false, pickerSide, equivalentOnly = false
 }: Props) {
   const fa = language === 'fa'
   const displayDigits = calendar === 'persian' ? persianDigits : String
@@ -245,17 +244,16 @@ export default function SystemDateInput({
     }
     evaluate(next, false)
     setRawParts(current => ({ ...current, [part]: numeric }))
-    if (numeric.length !== 2) return
     const limit = part === 'day' ? 31 : 12
-    if (next[part] < 1 || next[part] > limit) {
-      reportError(part === 'day' ? text.invalid : text.month)
+    if (decisiveDateSegment(numeric, part, limit)) {
+      (part === 'day' ? monthRef.current : yearRef.current)?.focus()
+    } else if (numeric.length === 2) {
+      reportError(part === 'day' ? text.day : text.month)
       const field = part === 'day' ? dayRef.current : monthRef.current
-      if (advanceOnCompleteSegment) {
-        requestAnimationFrame(() => { if (field && document.activeElement === field && field.value === numeric) field.select() })
-      } else field?.select()
-      return
+      requestAnimationFrame(() => {
+        if (field && document.activeElement === field && field.value === displayDigits(numeric)) field.select()
+      })
     }
-    if (advanceOnCompleteSegment) (part === 'day' ? monthRef.current : yearRef.current)?.focus()
   }
 
   function enterField(event: React.FocusEvent) {

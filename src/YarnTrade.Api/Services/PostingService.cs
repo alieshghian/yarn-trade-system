@@ -113,7 +113,13 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<SalePostingResult> PostSaleAsync(Guid saleId, ClaimsPrincipal actor, bool creditLimitOverrideRequested, CancellationToken ct)
+    public Task<SalePostingResult> PostSaleAsync(Guid saleId, ClaimsPrincipal actor, bool creditLimitOverrideRequested, CancellationToken ct) =>
+        PostSaleTransaction(saleId,actor,creditLimitOverrideRequested,null,ct);
+
+    public Task<SalePostingResult> FinalizeReleasedSale(Guid saleId,ClaimsPrincipal actor,DateOnly invoiceDate,CancellationToken ct) =>
+        PostSaleTransaction(saleId,actor,false,invoiceDate,ct);
+
+    private async Task<SalePostingResult> PostSaleTransaction(Guid saleId, ClaimsPrincipal actor, bool creditLimitOverrideRequested, DateOnly? invoiceDate,CancellationToken ct)
     {
         var effectivePermissions = await permissions.GetEffectiveAsync(actor, ct);
         if (actor.Identity?.IsAuthenticated != true || !Guid.TryParse(actor.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) ||
@@ -134,6 +140,13 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
             expectedVersion ??= sale.RowVersion.ToArray();
             if (!sale.RowVersion.SequenceEqual(expectedVersion)) throw new DbUpdateConcurrencyException("Sale changed before posting.");
             db.Entry(sale).Property(x => x.RowVersion).OriginalValue = expectedVersion;
+            if(invoiceDate.HasValue)
+            {
+                var release=await db.SaleWarehouseReleases.SingleOrDefaultAsync(r=>r.SaleId==sale.Id,ct);
+                if(release?.PhysicalDate==null || invoiceDate.Value<release.PhysicalDate.Value || invoiceDate>DateOnly.FromDateTime(DateTime.Today))
+                    throw new SalePostingRejectedException(400,new {error="تاریخ فاکتور باید از روز خروج انبار تا امروز باشد."});
+                sale.SaleDate=invoiceDate.Value;
+            }
             await PostSaleCoreAsync(sale, actorId, creditLimitOverrideRequested,
                 effectivePermissions.Contains("sales.creditOverride"), ct);
             await transaction.CommitAsync(ct);
@@ -144,8 +157,12 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
     private async Task PostSaleCoreAsync(Sale sale, Guid actorId, bool overrideRequested, bool overrideAuthorized, CancellationToken ct)
     {
         if (sale.Status != DocumentStatus.Draft) throw new InvalidOperationException("Only draft sales can be posted.");
-        if (sale.Items.Count == 0 || sale.Items.Any(x => x.Quantity <= 0 || x.CashUnitPriceSnapshotIRR <= 0))
-            throw new InvalidOperationException("Sale items are incomplete.");
+        if (sale.Items.Count == 0 || sale.Items.Any(x => x.Quantity <= 0))
+            throw new SalePostingRejectedException(400,new { code="SALE_NET_WEIGHT_REQUIRED",error="برای ثبت نهایی، وزن خالص هر ردیف باید بیشتر از صفر باشد." });
+        if(sale.Items.Any(i=>i.PriceProvisional))
+            throw new SalePostingRejectedException(409,new {code="SALE_PRICE_PROVISIONAL",error="قیمت علی‌الحساب است. ابتدا قیمت قطعی هر ردیف را تأیید کنید."});
+        if (sale.Items.Any(x => x.CashUnitPriceSnapshotIRR <= 0 || x.PackageCount is <= 0 || x.GrossWeight < x.Quantity))
+            throw new SalePostingRejectedException(400,new { code="SALE_LINE_INVALID",error="قیمت یا تعداد بسته نامعتبر است یا وزن ناخالص از وزن خالص کمتر است." });
         sale.BusinessContractVersionId = (await contracts.ResolveForDateAsync(sale.SaleDate, ct)).Id;
 
         var overrideUsed = await CheckSaleCreditAsync(sale, overrideRequested, overrideAuthorized, ct);
@@ -179,109 +196,22 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
         }
         else { sale.WeightedCreditDays = 0; sale.WeightedDueDate = null; }
 
-        var lockedLayers = await LockInventoryLayersAsync(sale.WarehouseId, sale.Items.Select(x => x.YarnItemId), ct);
-        EnsureNonNegativeStock(lockedLayers.Values.SelectMany(x => x));
-        foreach (var demand in sale.Items.GroupBy(x => x.YarnItemId))
-        {
-            var required = demand.Sum(x => x.Quantity);
-            var available = lockedLayers[demand.Key].Where(x => x.RemainingQuantity > 0).Sum(x => x.RemainingQuantity);
-            if (available < required)
-                throw new SalePostingRejectedException(409, new
-                {
-                    code = "INSUFFICIENT_STOCK", error = "موجودی انبار برای قطعی‌کردن این فروش کافی نیست.",
-                    warehouseId = sale.WarehouseId, yarnItemId = demand.Key, requiredQuantity = required, availableQuantity = available
-                });
-        }
-
+        var release = await db.SaleWarehouseReleases.SingleOrDefaultAsync(r=>r.SaleId==sale.Id,ct);
+        if (release != null && release.Stage != "Issued")
+            throw new SalePostingRejectedException(409,new {code="WAREHOUSE_RELEASE_REQUIRED",error="خروج فیزیکی حواله هنوز ثبت نشده است."});
+        if (release == null)
+            await IssueSaleInventory(sale,method,saleDateUsdRate,sale.SaleDate,ct);
+        else if(sale.SaleDate < release.PhysicalDate)
+            throw new SalePostingRejectedException(400,new {error="تاریخ صدور فاکتور را بعد از خروج انبار تعیین کنید."});
+        else if(sale.Items.Any(i=>i.ExchangeRateSnapshot!=saleDateUsdRate))
+            await ValueReleasedInventory(sale,saleDateUsdRate,ct);
         foreach (var item in sale.Items)
         {
-            var layers = lockedLayers[item.YarnItemId];
-            var inputs = layers.Select(x => new LayerInput(x.Id, x.ReceivedAtUtc, x.RemainingQuantity, x.UnitPurchaseUSD, x.UnitInternationalFreightUSD, x.UnitIranianImportCostUSD));
-            var allocations = BusinessCalculations.AllocateLayers(item.Quantity, inputs, method);
-            IReadOnlyList<LayerAllocation> physicalAllocations = allocations;
-            decimal averagePurchase = 0, averageFreight = 0, averageIranianCost = 0;
-            if (method == CostingMethod.WeightedAverage)
-            {
-                var available = layers.Where(x => x.RemainingQuantity > 0).ToArray();
-                var totalAvailable = available.Sum(x => x.RemainingQuantity);
-                // Match existing SQL unit precision; the last component absorbs only its rounding residual.
-                averagePurchase = Math.Round(available.Sum(x => x.RemainingQuantity * x.UnitPurchaseUSD) / totalAvailable, 6, MidpointRounding.AwayFromZero);
-                averageFreight = Math.Round(available.Sum(x => x.RemainingQuantity * x.UnitInternationalFreightUSD) / totalAvailable, 6, MidpointRounding.AwayFromZero);
-                averageIranianCost = Math.Round(allocations[0].UnitTotalCostUSD, 6, MidpointRounding.AwayFromZero) - averagePurchase - averageFreight;
-                var physical = new List<LayerAllocation>();
-                var remaining = item.Quantity;
-                foreach (var layer in available.OrderBy(x => x.ReceivedAtUtc).ThenBy(x => new SqlGuid(x.Id)))
-                {
-                    var used = Math.Min(remaining, layer.RemainingQuantity);
-                    physical.Add(new LayerAllocation(layer.Id, used, allocations[0].UnitTotalCostUSD, used * allocations[0].UnitTotalCostUSD));
-                    layer.RemainingQuantity -= used;
-                    remaining -= used;
-                    if (remaining == 0) break;
-                }
-                physicalAllocations = physical;
-            }
-            else
-            {
-                foreach (var allocation in allocations)
-                    layers.Single(x => x.Id == allocation.LayerId).RemainingQuantity -= allocation.Quantity;
-            }
-
-            item.CostingMethodSnapshot = method;
-            item.ExchangeRateSnapshot = saleDateUsdRate;
-            item.CostUSD = allocations.Sum(x => x.TotalCostUSD);
-            item.CostIRR = item.CostUSD * saleDateUsdRate;
             item.CashTotalIRR = item.Quantity * item.CashUnitPriceSnapshotIRR;
             item.CreditTotalIRR = item.Quantity * (sale.SaleMode == SaleMode.Credit ? item.CreditUnitPriceIRR : item.CashUnitPriceSnapshotIRR);
             item.CreditIncreaseIRR = item.CreditTotalIRR - item.CashTotalIRR;
             item.CashProfitOrLossIRR = item.CashTotalIRR - item.CostIRR;
-            decimal allocatedUsd = 0, allocatedIrr = 0;
-            foreach (var allocation in physicalAllocations)
-            {
-                var layer = layers.Single(x => x.Id == allocation.LayerId);
-                var totalUsd = allocation.TotalCostUSD;
-                var totalIrr = totalUsd * saleDateUsdRate;
-                if (method == CostingMethod.WeightedAverage)
-                {
-                    // Reconcile independently to the existing persisted item totals (USD scale 6, IRR scale 2).
-                    var last = ReferenceEquals(allocation, physicalAllocations[^1]);
-                    totalUsd = last ? Math.Round(item.CostUSD, 6, MidpointRounding.AwayFromZero) - allocatedUsd
-                        : Math.Round(totalUsd, 6, MidpointRounding.AwayFromZero);
-                    totalIrr = last ? Math.Round(item.CostIRR, 2, MidpointRounding.AwayFromZero) - allocatedIrr
-                        : Math.Round(totalIrr, 2, MidpointRounding.AwayFromZero);
-                    allocatedUsd += totalUsd; allocatedIrr += totalIrr;
-                }
-                db.SaleCostAllocations.Add(new SaleCostAllocation
-                {
-                    SaleItemId = item.Id,
-                    InventoryLayerId = layer.Id,
-                    Quantity = allocation.Quantity,
-                    UnitPurchaseUSD = method == CostingMethod.WeightedAverage ? averagePurchase : layer.UnitPurchaseUSD,
-                    UnitInternationalFreightUSD = method == CostingMethod.WeightedAverage ? averageFreight : layer.UnitInternationalFreightUSD,
-                    UnitIranianImportCostUSD = method == CostingMethod.WeightedAverage ? averageIranianCost : layer.UnitIranianImportCostUSD,
-                    UnitTotalCostUSD = allocation.UnitTotalCostUSD,
-                    ExchangeRateAtSale = saleDateUsdRate,
-                    UnitTotalCostIRR = allocation.UnitTotalCostUSD * saleDateUsdRate,
-                    TotalCostUSD = totalUsd,
-                    TotalCostIRR = totalIrr
-                });
-            }
-            db.InventoryMovements.Add(new InventoryMovement
-            {
-                MovementDateUtc = sale.SaleDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
-                MovementType = MovementType.SaleIssue,
-                WarehouseId = sale.WarehouseId,
-                YarnItemId = item.YarnItemId,
-                Quantity = -item.Quantity,
-                SourceDocumentType = nameof(Sale),
-                SourceDocumentId = sale.Id,
-                SaleItemId = item.Id,
-                UnitCostUSD = item.CostUSD / item.Quantity,
-                UnitCostIRR = item.CostIRR / item.Quantity,
-                PostedAtUtc = DateTime.UtcNow
-            });
         }
-
-        EnsureNonNegativeStock(lockedLayers.Values.SelectMany(x => x));
         await PostPartnerShares(sale, ct);
         sale.Status = DocumentStatus.Posted;
         sale.PostedAtUtc = DateTime.UtcNow;
@@ -297,6 +227,124 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
             })
         });
         await db.SaveChangesAsync(ct);
+    }
+
+    private async Task IssueSaleInventory(Sale sale, CostingMethod method, decimal saleDateUsdRate, DateOnly physicalDate, CancellationToken ct)
+    {
+        var demand = await InventoryDemand(sale, ct);
+        var lockedLayers = await LockDemandLayers(demand, ct);
+        foreach (var group in demand.GroupBy(part => part.Key))
+        {
+            var required = group.Sum(part => part.Quantity);
+            var available = EligibleLayers(lockedLayers, group.Key).Where(x => x.RemainingQuantity > 0).Sum(x => x.RemainingQuantity);
+            if (available < required)
+                throw new SalePostingRejectedException(409, new
+                {
+                    code = "INSUFFICIENT_STOCK", error = "موجودی انبار برای قطعی‌کردن این فروش کافی نیست.",
+                    warehouseId = group.Key.WarehouseId, yarnItemId = group.Key.YarnItemId, yarnColorId = group.Key.YarnColorId,
+                    requiredQuantity = required, availableQuantity = available
+                });
+        }
+
+        var byLine = demand.ToLookup(part => part.SaleItemId);
+        foreach (var item in sale.Items)
+        {
+            item.CostingMethodSnapshot = method;
+            item.ExchangeRateSnapshot = saleDateUsdRate;
+            item.CostUSD = item.CostIRR = 0;
+            foreach (var part in byLine[item.Id])
+                AllocateSaleInventory(sale, item, part, EligibleLayers(lockedLayers, part.Key), method, saleDateUsdRate, physicalDate);
+        }
+        EnsureNonNegativeStock(lockedLayers.Values.SelectMany(x => x));
+    }
+
+    private void AllocateSaleInventory(Sale sale, SaleItem item, SaleDemand part, List<InventoryLayer> layers,
+        CostingMethod method, decimal saleDateUsdRate, DateOnly physicalDate)
+    {
+        var inputs = layers.Select(x => new LayerInput(x.Id, x.ReceivedAtUtc, x.RemainingQuantity, x.UnitPurchaseUSD, x.UnitInternationalFreightUSD, x.UnitIranianImportCostUSD));
+        var allocations = BusinessCalculations.AllocateLayers(part.Quantity, inputs, method);
+        IReadOnlyList<LayerAllocation> physicalAllocations = allocations;
+        decimal averagePurchase = 0, averageFreight = 0, averageIranianCost = 0;
+        if (method == CostingMethod.WeightedAverage)
+        {
+            var available = layers.Where(x => x.RemainingQuantity > 0).ToArray();
+            var totalAvailable = available.Sum(x => x.RemainingQuantity);
+            // Match existing SQL unit precision; the last component absorbs only its rounding residual.
+            averagePurchase = Math.Round(available.Sum(x => x.RemainingQuantity * x.UnitPurchaseUSD) / totalAvailable, 6, MidpointRounding.AwayFromZero);
+            averageFreight = Math.Round(available.Sum(x => x.RemainingQuantity * x.UnitInternationalFreightUSD) / totalAvailable, 6, MidpointRounding.AwayFromZero);
+            averageIranianCost = Math.Round(allocations[0].UnitTotalCostUSD, 6, MidpointRounding.AwayFromZero) - averagePurchase - averageFreight;
+            var physical = new List<LayerAllocation>();
+            var remaining = part.Quantity;
+            foreach (var layer in available.OrderBy(x => x.ReceivedAtUtc).ThenBy(x => new SqlGuid(x.Id)))
+            {
+                var used = Math.Min(remaining, layer.RemainingQuantity);
+                physical.Add(new LayerAllocation(layer.Id, used, allocations[0].UnitTotalCostUSD, used * allocations[0].UnitTotalCostUSD));
+                layer.RemainingQuantity -= used;
+                remaining -= used;
+                if (remaining == 0) break;
+            }
+            physicalAllocations = physical;
+        }
+        else
+        {
+            foreach (var allocation in allocations)
+                layers.Single(x => x.Id == allocation.LayerId).RemainingQuantity -= allocation.Quantity;
+        }
+
+        var costUsd = allocations.Sum(x => x.TotalCostUSD);
+        var costIrr = costUsd * saleDateUsdRate;
+        if (part.YarnColorId.HasValue)
+        {
+            costUsd = Math.Round(costUsd, 6, MidpointRounding.AwayFromZero);
+            costIrr = Math.Round(costIrr, 2, MidpointRounding.AwayFromZero);
+        }
+        item.CostUSD += costUsd;
+        item.CostIRR += costIrr;
+        decimal allocatedUsd = 0, allocatedIrr = 0;
+        foreach (var allocation in physicalAllocations)
+        {
+            var layer = layers.Single(x => x.Id == allocation.LayerId);
+            var totalUsd = allocation.TotalCostUSD;
+            var totalIrr = totalUsd * saleDateUsdRate;
+            if (method == CostingMethod.WeightedAverage || part.YarnColorId.HasValue)
+            {
+                // Reconcile independently to the existing persisted item totals (USD scale 6, IRR scale 2).
+                var last = ReferenceEquals(allocation, physicalAllocations[^1]);
+                totalUsd = last ? Math.Round(costUsd, 6, MidpointRounding.AwayFromZero) - allocatedUsd
+                    : Math.Round(totalUsd, 6, MidpointRounding.AwayFromZero);
+                totalIrr = last ? Math.Round(costIrr, 2, MidpointRounding.AwayFromZero) - allocatedIrr
+                    : Math.Round(totalIrr, 2, MidpointRounding.AwayFromZero);
+                allocatedUsd += totalUsd; allocatedIrr += totalIrr;
+            }
+            db.SaleCostAllocations.Add(new SaleCostAllocation
+            {
+                SaleItemId = item.Id,
+                InventoryLayerId = layer.Id,
+                Quantity = allocation.Quantity,
+                UnitPurchaseUSD = method == CostingMethod.WeightedAverage ? averagePurchase : layer.UnitPurchaseUSD,
+                UnitInternationalFreightUSD = method == CostingMethod.WeightedAverage ? averageFreight : layer.UnitInternationalFreightUSD,
+                UnitIranianImportCostUSD = method == CostingMethod.WeightedAverage ? averageIranianCost : layer.UnitIranianImportCostUSD,
+                UnitTotalCostUSD = allocation.UnitTotalCostUSD,
+                ExchangeRateAtSale = saleDateUsdRate,
+                UnitTotalCostIRR = allocation.UnitTotalCostUSD * saleDateUsdRate,
+                TotalCostUSD = totalUsd,
+                TotalCostIRR = totalIrr
+            });
+        }
+        db.InventoryMovements.Add(new InventoryMovement
+        {
+            MovementDateUtc = physicalDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+            MovementType = MovementType.SaleIssue,
+            WarehouseId = part.WarehouseId,
+            YarnItemId = item.YarnItemId,
+            Quantity = -part.Quantity,
+            SourceDocumentType = nameof(Sale),
+            SourceDocumentId = sale.Id,
+            SaleItemId = item.Id,
+            UnitCostUSD = costUsd / part.Quantity,
+            UnitCostIRR = costIrr / part.Quantity,
+            PostedAtUtc = DateTime.UtcNow
+        });
     }
 
     private async Task<bool> CheckSaleCreditAsync(Sale sale, bool overrideRequested, bool overrideAuthorized, CancellationToken ct)
@@ -407,30 +455,52 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
         });
     }
 
-    private async Task ReverseSaleCoreAsync(Sale sale, CancellationToken ct)
+    private async Task ReverseSaleCoreAsync(Sale sale, CancellationToken ct, bool issuedDraft = false)
     {
-        if (sale.Status != DocumentStatus.Posted) throw new InvalidOperationException("Only posted sales can be reversed.");
+        if (sale.Status != (issuedDraft ? DocumentStatus.Draft : DocumentStatus.Posted))
+            throw new SalePostingRejectedException(409, new { error = "فقط فروش قطعی و برگشت‌نخورده قابل برگشت است." });
         if (sale.SaleMode == SaleMode.Credit) await personAccounts.LockAccountAsync(sale.CustomerId, ct);
         var allocations = await db.SaleCostAllocations.Where(x => sale.Items.Select(i => i.Id).Contains(x.SaleItemId)).ToListAsync(ct);
-        var locked = await LockInventoryLayersAsync(sale.WarehouseId,
-            sale.Items.Select(x => x.YarnItemId), ct);
+        var demand = await InventoryDemand(sale, ct);
+        var locked = await LockDemandLayers(demand, ct);
         var layers = locked.Values.SelectMany(x => x).ToDictionary(x => x.Id);
-        if (sale.Items.Count == 0 || sale.Items.Any(item => item.Quantity <= 0 ||
-            allocations.Where(x => x.SaleItemId == item.Id).Sum(x => x.Quantity) != item.Quantity) ||
-            allocations.Any(x => x.Quantity <= 0 || !layers.TryGetValue(x.InventoryLayerId, out var layer) ||
-                layer.WarehouseId != sale.WarehouseId || layer.YarnItemId != sale.Items.Single(i => i.Id == x.SaleItemId).YarnItemId))
-            throw new SalePostingRejectedException(409, new { code = "REVERSAL_INVENTORY_LINEAGE_MISSING",
-                error = "سابقه معتبر برداشت موجودی برای برگشت این فروش موجود نیست. هیچ تغییری اعمال نشد." });
+        var byItem = sale.Items.ToDictionary(item => item.Id);
+        if (sale.Items.Count == 0 || sale.Items.Any(item => item.Quantity <= 0) ||
+            allocations.Any(x => x.Quantity <= 0 || !layers.ContainsKey(x.InventoryLayerId) || !byItem.ContainsKey(x.SaleItemId)))
+            throw MissingReversalLineage();
+        var assigned = allocations.GroupBy(allocation =>
+        {
+            var layer = layers[allocation.InventoryLayerId];
+            var item = byItem[allocation.SaleItemId];
+            return (allocation.SaleItemId, new StockKey(layer.WarehouseId, layer.YarnItemId,
+                item.YarnColorId.HasValue ? layer.YarnColorId : null));
+        }).ToDictionary(group => group.Key, group => group.Sum(allocation => allocation.Quantity));
+        if (assigned.Count != demand.Count || demand.Any(part => assigned.GetValueOrDefault((part.SaleItemId, part.Key)) != part.Quantity))
+            throw MissingReversalLineage();
         EnsureNonNegativeStock(layers.Values);
         foreach (var allocation in allocations) layers[allocation.InventoryLayerId].RemainingQuantity += allocation.Quantity;
         EnsureNonNegativeStock(layers.Values);
-        foreach (var item in sale.Items)
+        var issues = await db.InventoryMovements.AsNoTracking()
+            .Where(m => m.SourceDocumentId == sale.Id && m.SourceDocumentType == nameof(Sale)
+                && m.MovementType == MovementType.SaleIssue && m.SaleItemId.HasValue)
+            .ToListAsync(ct);
+        var issuedBySource = issues.ToLookup(movement => (movement.SaleItemId!.Value, movement.WarehouseId));
+        foreach (var part in demand)
+        {
+            var item = byItem[part.SaleItemId];
+            var physical = issuedBySource[(item.Id, part.WarehouseId)].ToArray();
+            if (part.YarnColorId.HasValue &&
+                (physical is not [var issue] || issue.Quantity != -part.Quantity || issue.YarnItemId != item.YarnItemId))
+                throw MissingReversalLineage();
+            var original = physical.SingleOrDefault();
             db.InventoryMovements.Add(new InventoryMovement
             {
-                MovementDateUtc = DateTime.UtcNow, MovementType = MovementType.ReturnIn, WarehouseId = sale.WarehouseId, YarnItemId = item.YarnItemId,
-                Quantity = item.Quantity, SourceDocumentType = "SaleReversal", SourceDocumentId = sale.Id, SaleItemId = item.Id, UnitCostUSD = item.CostUSD / item.Quantity,
-                UnitCostIRR = item.CostIRR / item.Quantity, PostedAtUtc = DateTime.UtcNow
+                MovementDateUtc = DateTime.UtcNow, MovementType = MovementType.ReturnIn, WarehouseId = part.WarehouseId, YarnItemId = item.YarnItemId,
+                Quantity = part.Quantity, SourceDocumentType = "SaleReversal", SourceDocumentId = sale.Id, SaleItemId = item.Id,
+                UnitCostUSD = original?.UnitCostUSD ?? item.CostUSD / item.Quantity,
+                UnitCostIRR = original?.UnitCostIRR ?? item.CostIRR / item.Quantity, PostedAtUtc = DateTime.UtcNow
             });
+        }
         var entries = await db.PartnerLedgerEntries.Where(x => x.SourceDocumentType == nameof(Sale) && x.SourceDocumentId == sale.Id && x.IsPosted).ToListAsync(ct);
         foreach (var entry in entries)
             db.PartnerLedgerEntries.Add(new PartnerLedgerEntry
@@ -440,9 +510,24 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
                 IsPosted = true, ReversalOfEntryId = entry.Id
             });
         sale.Status = DocumentStatus.Reversed;
+        if (sale.Items.Any(item => item.YarnColorId.HasValue))
+        {
+            var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE orders SET Stage=N'Reversed'
+                FROM dbo.DispatchOrders orders JOIN dbo.DispatchSales links ON links.OrderId=orders.Id
+                WHERE links.SaleId={sale.Id} AND orders.Stage=N'Issued';
+                """, ct);
+            if (changed != 1) throw MissingReversalLineage();
+        }
         db.AuditLogs.Add(Audit("Reverse", sale));
         await db.SaveChangesAsync(ct);
     }
+
+    private static SalePostingRejectedException MissingReversalLineage() => new(409, new
+    {
+        code = "REVERSAL_INVENTORY_LINEAGE_MISSING",
+        error = "سابقه معتبر برداشت موجودی برای برگشت این فروش موجود نیست. هیچ تغییری اعمال نشد."
+    });
 
     private static AuditLog Audit(string action, Entity entity) => new() { Action = action, EntityName = entity.GetType().Name, EntityId = entity.Id.ToString() };
 }

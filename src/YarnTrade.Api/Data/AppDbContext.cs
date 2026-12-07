@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using YarnTrade.Api.Domain;
 
 namespace YarnTrade.Api.Data;
@@ -41,10 +40,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CreditRateRule> CreditRateRules => Set<CreditRateRule>();
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<SaleItem> SaleItems => Set<SaleItem>();
+    public DbSet<SaleWarehouseRelease> SaleWarehouseReleases => Set<SaleWarehouseRelease>();
     public DbSet<SalePaymentSchedule> SalePaymentSchedules => Set<SalePaymentSchedule>();
     public DbSet<SaleCostAllocation> SaleCostAllocations => Set<SaleCostAllocation>();
     public DbSet<MoneyDocument> MoneyDocuments => Set<MoneyDocument>();
     public DbSet<MoneyDocumentLine> MoneyDocumentLines => Set<MoneyDocumentLine>();
+    public DbSet<ReceiptThirdPartyDeposit> ReceiptThirdPartyDeposits => Set<ReceiptThirdPartyDeposit>();
     public DbSet<Check> Checks => Set<Check>();
     public DbSet<CheckOperation> CheckOperations => Set<CheckOperation>();
     public DbSet<PartnerShareRule> PartnerShareRules => Set<PartnerShareRule>();
@@ -120,6 +121,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<MaintenanceNotice>().Property(x => x.Reason).HasMaxLength(500);
         builder.Entity<MaintenanceNotice>().HasIndex(x => x.ExpiresAtUtc);
         builder.Entity<Person>().Property(x => x.PersonCode).HasMaxLength(30);
+        builder.Entity<Person>().Property(x => x.NationalCode).HasMaxLength(10);
         builder.Entity<Person>().Property(x => x.PreferredLanguage).HasMaxLength(2);
         builder.Entity<Person>().Property(x => x.FirstName).HasMaxLength(100);
         builder.Entity<Person>().Property(x => x.LastName).HasMaxLength(100);
@@ -128,6 +130,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<Person>().HasIndex(x => x.AccountingCode).IsUnique().HasFilter("[AccountingCode] IS NOT NULL");
         builder.Entity<Person>().HasIndex(x => x.DisplayName);
         builder.Entity<PersonRole>().HasIndex(x => new { x.PersonId, x.Role }).IsUnique();
+        builder.Entity<PersonRole>().Property(x => x.Code).HasMaxLength(5);
+        builder.Entity<PersonRole>().HasIndex(x => x.Code).IsUnique().HasFilter("[Code] IS NOT NULL");
         builder.Entity<ParameterValue>().HasIndex(x => new { x.ParameterType, x.Code }).IsUnique();
         builder.Entity<ParameterValue>().HasIndex(x => new { x.ParameterType, x.SortOrder });
         builder.Entity<ParameterValue>().Property(x => x.Code).HasMaxLength(30);
@@ -167,11 +171,35 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<InventoryMovement>().HasIndex(x => new { x.WarehouseId, x.YarnItemId, x.MovementDateUtc });
         builder.Entity<InventoryLayer>().HasIndex(x => new { x.WarehouseId, x.YarnItemId, x.ReceivedAtUtc });
         builder.Entity<Sale>().HasIndex(x => x.SaleNumber).IsUnique();
+        builder.Entity<SaleWarehouseRelease>().HasKey(x=>x.SaleId);
+        builder.Entity<SaleWarehouseRelease>().HasOne<Sale>().WithOne().HasForeignKey<SaleWarehouseRelease>(x=>x.SaleId);
+        builder.Entity<SaleWarehouseRelease>().Property(x=>x.Stage).HasMaxLength(16);
         builder.Entity<Sale>().HasIndex(x => new { x.SaleDate, x.CustomerId, x.SellerId });
         builder.Entity<Check>().HasIndex(x => new { x.DueDate, x.CurrentStatus });
+        builder.Entity<Check>().Property(x => x.DrawerNationalCode).HasMaxLength(10);
+        builder.Entity<Check>().Property(x => x.BranchCode).HasMaxLength(30);
+        builder.Entity<Check>().HasIndex(x => x.DrawerNationalCode).HasFilter("[DrawerNationalCode] IS NOT NULL");
+        builder.Entity<Check>().HasIndex(x => new { x.CustomerId, x.ReceivedDate });
         builder.Entity<Check>().HasIndex(x => x.SayadNumber);
         builder.Entity<PartnerLedgerEntry>().HasIndex(x => new { x.PartnerId, x.EntryDate });
         builder.Entity<MoneyDocument>().HasIndex(x => x.DocumentNumber).IsUnique();
+        builder.HasSequence<long>("CustomerReceiptNumbers");
+        builder.Entity<MoneyDocumentLine>().HasIndex(x => x.CheckId).HasFilter("[CheckId] IS NOT NULL");
+        builder.Entity<ReceiptThirdPartyDeposit>(entity =>
+        {
+            entity.HasKey(x => x.MoneyDocumentLineId);
+            entity.Property(x => x.RecipientName).HasMaxLength(250);
+            entity.HasOne<MoneyDocumentLine>().WithOne().HasForeignKey<ReceiptThirdPartyDeposit>(x => x.MoneyDocumentLineId);
+            entity.HasOne<Person>().WithMany().HasForeignKey(x => x.RecipientId).OnDelete(DeleteBehavior.NoAction);
+        });
+        builder.Entity<MoneyDocument>().Property(x => x.ReceiptRequestHash).HasMaxLength(64);
+        builder.Entity<MoneyDocument>().HasIndex(x => x.ReceiptRequestId).IsUnique();
+        builder.Entity<MoneyDocument>().HasOne<Sale>().WithMany().HasForeignKey(x => x.ReceiptSaleId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<MoneyDocument>().HasIndex(x => new { x.DocumentDate, x.Id }).HasFilter("[ReceiptRequestId] IS NOT NULL");
+        builder.Entity<Check>().Property(x => x.CheckNumberKey).HasMaxLength(450);
+        builder.Entity<Check>().Property(x => x.SayadNumberKey).HasMaxLength(450);
+        builder.Entity<Check>().HasIndex(x => x.CheckNumberKey).IsUnique();
+        builder.Entity<Check>().HasIndex(x => x.SayadNumberKey).IsUnique();
         builder.Entity<SystemSetting>().HasIndex(x => new { x.Key, x.ValidFrom }).IsUnique();
         builder.Entity<BusinessContractVersion>().HasIndex(x => x.VersionNumber).IsUnique();
         builder.Entity<Investor>().Property(x => x.InvestorCode).HasMaxLength(30);
@@ -239,6 +267,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             Parameter("51000000-0000-0000-0000-000000000008", ParameterType.Job, "WAREHOUSE", "انباردار", "Warehouse keeper", 80, -1),
             Parameter("51000000-0000-0000-0000-000000000009", ParameterType.Job, "FINANCE", "مالی", "Finance", 90, -1),
             Parameter("51000000-0000-0000-0000-000000000010", ParameterType.Job, "OTHER", "سایر", "Other", 100, -1),
+            Parameter("51000000-0000-0000-0000-000000000011", ParameterType.Job, "EMPLOYEE", "پرسنل", "Employee", 95, -1),
             Parameter("52000000-0000-0000-0000-000000000001", ParameterType.Title, "MR", "آقای", "Mr.", 10, 3796),
             Parameter("52000000-0000-0000-0000-000000000002", ParameterType.Title, "MRS", "خانم", "Ms.", 20, 3799),
             Parameter("52000000-0000-0000-0000-000000000003", ParameterType.Title, "OFFICE", "اداره", "Office", 50, 3802),
@@ -291,13 +320,31 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public static string TranslateLookupCharacters(string value, string from, string to) =>
         new(value.Select(character => { var index = from.IndexOf(character); return index < 0 ? character : to[index]; }).ToArray());
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        foreach (EntityEntry entry in ChangeTracker.Entries().Where(x => x.Entity is AuditedEntity))
+        PrepareAuditedEntries(stampUpdates: false);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    private void PrepareAuditedEntries(bool stampUpdates)
+    {
+        foreach (var entry in ChangeTracker.Entries<AuditedEntity>())
         {
-            if (entry.Entity is not AuditedEntity audited) continue;
-            if (entry.State == EntityState.Modified) audited.UpdatedAtUtc = DateTime.UtcNow;
+            if (entry.Entity is Check cheque && entry.State == EntityState.Added)
+            {
+                cheque.CheckNumberKey = CheckKey(cheque.CheckNumber);
+                cheque.SayadNumberKey = CheckKey(cheque.SayadNumber);
+            }
+            if (stampUpdates && entry.State == EntityState.Modified) entry.Entity.UpdatedAtUtc = DateTime.UtcNow;
         }
-        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    internal static string? CheckKey(string? value) => string.IsNullOrWhiteSpace(value) ? null :
+        TranslateLookupCharacters(value.Trim(), LookupSourceCharacters, LookupTargetCharacters);
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        PrepareAuditedEntries(stampUpdates: true);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

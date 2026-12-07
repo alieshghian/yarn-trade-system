@@ -95,7 +95,41 @@ try {
   const sendKey=async(key)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key});await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key});await pause(140)}
 
   const action=id=>clickExpression('document.querySelector('+JSON.stringify('[data-action-id="operational.'+id+'"] button')+')');
+  const personField=id=>`document.querySelector('[data-field="${id}"]')`
+  const role = personField('jobId'), code = personField('personCode'), national = personField('nationalCode');
+  await navigatePage({url:base+'/tests/brands-operational.html?people'});
+  await clickExpression("[...document.querySelectorAll('.shortcut-bar button')].find(button=>button.textContent.includes('شخص جدید'))");
+  await check('standalone Persons opens on the role and does not request a code first',
+    `document.activeElement===${role}&&${code}.disabled&&!window.brandRequests.some(r=>r.path.includes('/sequence-suggestions/'))`);
+  await selectValue(role,'EMPLOYEE');
+  await until(`${code}.value==='P002'`);
+  await selectValue(role,'SELLER');
+  await until(`${code}.value==='S012'`);
+  await sendKey('Enter');
+  await check('Enter from role continues to the code field',`document.activeElement===${code}`);
+  expectedDialog=true;
+  await navigatePage({url:base+'/tests/brands-operational.html?people=SUPPLIER'});
+  expectedDialog=false;
+  await until(`${code}?.value==='1002'`);
+  await check('purchase creator locks supplier and proposes four digits',`${role}.disabled&&${role}.value==='SUPPLIER'&&!${national}`);
+  expectedDialog=true;
+  await navigatePage({url:base+'/tests/brands-operational.html?people=CUSTOMER'});
+  expectedDialog=false;
+  await until(`${code}?.value==='10008'`);
+  await check('customer creator locks the customer role',`${role}.disabled&&${role}.value==='CUSTOMER'`);
+  await inputValue(personField('lastName'),'مشتری آزمایشی');
+  await inputValue(national,'۰۱۲۳۴۵۶۷۸');
+  await sendKey('F3');
+  await check('short national code prevents submission',`${national}.getAttribute('aria-invalid')==='true'&&!window.brandRequests.some(r=>r.path==='/api/master-data/persons'&&r.method==='POST')`);
+  await inputValue(national,'۰١۲۳۴۵۶۷۸۹');
+  await sendKey('F3');
+  await until("window.createdPerson?.code==='10008'");
+  await check('customer submission preserves a leading zero and normalizes digits',
+    "window.brandRequests.find(r=>r.path==='/api/master-data/persons'&&r.method==='POST')?.body.nationalCode==='0123456789'");
+
+  expectedDialog=true;
   await navigatePage({url:base+'/tests/brands-operational.html?reference'});
+  expectedDialog=false;
   await until("document.querySelectorAll('.laboratory-form-grid .designer-input-part input,.laboratory-form-grid .designer-input-part textarea').length===3");
   const rectangles="(()=>{const root=document.querySelector('.laboratory-form-grid'),origin=root.getBoundingClientRect();return [...root.querySelectorAll('.designer-input-part')].map(e=>{const r=e.getBoundingClientRect();return [r.x-origin.x,r.y-origin.y,r.width,r.height]})})()";
   const reference=await evaluate(rectangles);
@@ -128,8 +162,8 @@ try {
   await until("window.brandRequests.some(r=>r.method==='PUT')");
   await check('edit preserves hidden address and sends rowVersion',"(()=>{const r=window.brandRequests.find(r=>r.method==='PUT');return r.body.address==='آدرس محفوظ'&&r.body.description==='یادداشت'&&new URLSearchParams(r.query).get('rowVersion')==='AAAAAAAAAAA='})()");
   await action('new');
-  await until("document.querySelector('[data-field=brandCode]').value==='aB-201'");
-  await check('suggested code follows the API last-created suggestion',"document.querySelector('[data-field=brandCode]').value==='aB-201'");
+  await until("document.querySelector('[data-field=brandCode]').value==='001'");
+  await check('suggested code follows the three-digit API policy',"document.querySelector('[data-field=brandCode]').value==='001'");
   await clickExpression("document.querySelector('[data-field=brandCode]')");
   const editorBackground=await evaluate("(()=>{const r=document.querySelector('.laboratory-editor').getBoundingClientRect();return {x:r.left+12,y:r.bottom-12}})()");await clickPoint(editorBackground);
   await check('entry focus marker remains after the active input loses browser focus',"document.querySelector('[data-field=brandCode]')?.closest('.designer-input-part')?.dataset.entryFocusIndicator==='true'");
@@ -137,12 +171,16 @@ try {
   await check('entry focus marker moves to another field and then remains visible',"document.querySelector('[data-field=brandName]')?.closest('.designer-input-part')?.dataset.entryFocusIndicator==='true'&&!document.querySelector('[data-field=brandCode]')?.closest('.designer-input-part')?.dataset.entryFocusIndicator");
   await inputValue("document.querySelector('[data-field=brandName]')",'برند جدید آزمایشی');
   await inputValue("document.querySelector('[data-field=brandCode]')",'MiXeD-۱۲۳');
+  await check('brand code rejects letters',"document.querySelector('[data-field=brandCode]').value==='001'");
+  await inputValue("document.querySelector('[data-field=brandCode]')",'1234');
+  await check('brand code rejects a fourth digit',"document.querySelector('[data-field=brandCode]').value==='001'");
+  await inputValue("document.querySelector('[data-field=brandCode]')",'۰۲۳');
   await action('save');
   await until("window.brandRequests.some(r=>r.path==='/api/master-data/brands'&&r.method==='POST')");
   await until("!document.querySelector('[data-action-id=\"operational.save\"] button')", 'Brand returns to view after the create response')
   await check('save clears the entry focus indicator',"!document.querySelector('[data-entry-focus-indicator=true]')");
-  assert.deepEqual(await evaluate("({code:window.brandRequests.find(r=>r.path==='/api/master-data/brands'&&r.method==='POST').body.brandCode,events:window.brandEvents})"),{code:'MiXeD-123',events:2}, 'brand creation preserves mixed case, normalizes digits and publishes one event per save');
-  await check('saved record is selected in both table and editor',"document.querySelector('tr[aria-selected=true]')?.textContent.includes('MiXeD-123')&&document.querySelector('[data-field=brandCode]').value==='MiXeD-123'");
+  assert.deepEqual(await evaluate("({code:window.brandRequests.find(r=>r.path==='/api/master-data/brands'&&r.method==='POST').body.brandCode,events:window.brandEvents})"),{code:'023',events:2}, 'brand creation normalizes digits, preserves leading zeros and publishes one event per save');
+  await check('saved record is selected in both table and editor',"document.querySelector('tr[aria-selected=true]')?.textContent.includes('023')&&document.querySelector('[data-field=brandCode]').value==='023'");
   await assertFixed('adding a record must not change the form height');
   await evaluate('window.rejectBrandDelete=true');expectedDialog=true;await action('delete');
   await until("document.querySelector('[role=alert]')?.textContent.includes('استفاده')");
@@ -153,7 +191,7 @@ try {
   await evaluate('window.conflictBrand=true');await action('save');
   await until("document.querySelector('[role=alert]')?.textContent.includes('کاربر دیگری')");results.push('stale update displays API error and reloads current data');
   await navigatePage({url:base+'/tests/brands-operational.html?creation'});
-  await until("document.querySelector('[data-field=brandCode]').value==='aB-201'");
+  await until("document.querySelector('[data-field=brandCode]').value==='001'");
   await inputValue("document.querySelector('[data-field=brandName]')",'از فرم اشخاص');await action('save');
   await until("document.querySelector('.laboratory-footer')?.textContent.includes('انتخاب') && document.querySelector('[data-field=brandName]').disabled");
   assert.equal(await evaluate('Boolean(window.createdBrand)'), false, 'creation awaits explicit selection');

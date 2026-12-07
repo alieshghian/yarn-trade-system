@@ -59,6 +59,19 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
             current.BusinessContractVersionId = (await contracts.ResolveForDateAsync(current.DocumentDate, ct)).Id;
             if (current.DocumentType is MoneyDocumentType.Receipt or MoneyDocumentType.Payment)
                 await personAccounts.LockAccountAsync(current.PersonId, ct);
+            if (current.DocumentType == MoneyDocumentType.Receipt)
+            {
+                var ids = current.Lines.Where(l => l.CheckId.HasValue).Select(l => l.CheckId!.Value).ToArray();
+                if (ids.Length > 0)
+                {
+                    if (ids.Distinct().Count() != ids.Length || await db.MoneyDocuments.AnyAsync(d =>
+                        d.DocumentType == MoneyDocumentType.Receipt && d.Status == DocumentStatus.Posted &&
+                        d.Lines.Any(l => l.CheckId.HasValue && ids.Contains(l.CheckId.Value)), ct))
+                        return Conflict(new { code = "DUPLICATE_CHECK", error = "این چک قبلاً در سند دریافت ثبت شده است." });
+                    if (await db.Checks.CountAsync(c => ids.Contains(c.Id) && c.CustomerId == current.PersonId, ct) != ids.Length)
+                        return BadRequest(new { code = "RECEIPT_CHECK_CUSTOMER_MISMATCH" });
+                }
+            }
             current.Status = DocumentStatus.Posted; current.PostedAtUtc = DateTime.UtcNow;
             db.AuditLogs.Add(new AuditLog { Action = "Post", EntityName = nameof(MoneyDocument), EntityId = id.ToString() });
             await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
@@ -80,7 +93,17 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
     [RequirePermission("checks.create")]
     [HttpPost("checks")]
     public async Task<ActionResult<Check>> CreateCheck(Check item, CancellationToken ct)
-    { item.Id = Guid.NewGuid(); item.CurrentStatus = CheckStatus.Received; db.Checks.Add(item); await db.SaveChangesAsync(ct); return Ok(item); }
+    {
+        if (string.IsNullOrWhiteSpace(item.CheckNumber) || item.CheckNumber.Trim().Length > 450 || item.SayadNumber?.Trim().Length > 450)
+            return BadRequest(new { code = "INVALID_CHECK_NUMBER" });
+        item.Id = Guid.NewGuid();
+        item.CurrentStatus = CheckStatus.Received;
+        db.Checks.Add(item);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException e) when (CustomerReceiptsController.IsDuplicateCheck(e))
+        { return Conflict(new { code = "DUPLICATE_CHECK", error = "شماره چک یا شناسه صیادی تکراری است." }); }
+        return Ok(item);
+    }
 
     [RequirePermission("checks.edit")]
     [HttpPost("checks/{id:guid}/transition")]

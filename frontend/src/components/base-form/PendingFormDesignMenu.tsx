@@ -2,13 +2,13 @@ import {useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {loadDesignReleases,removeDesignRelease,invalidatedDesignReleases,type DesignRelease} from './formDesignReleases'
 import { loadServerDesigns, verifyCurrentServerDesign, writeServerDesignRegistration } from './formDesignServerReleases'
-import {integratedDesignRoute} from './formIntegrationRegistry.ts'
+import {integratedDesignDestination,integratedDesignRoute} from './formIntegrationRegistry.ts'
 import type {MenuKey} from '../../navigation'
 import {api,apiRequest} from '../../api'
 import {defaultNavigation,type NavigationNode} from '../../navigation'
 import type {Language} from '../../i18n'
 import {laboratoryContentTitle} from './formDocumentControls'
-import {formIntegrationTarget} from './formIntegrationTarget'
+import {formIntegrationTarget,matchesHandoffIntegrationTarget} from './formIntegrationTarget'
 import {designDigest} from './formDesignReleases'
 import {operationalSource} from './operationalFormCatalog'
 import {isDesignAvailable} from './formDesignLifecycle'
@@ -21,7 +21,7 @@ export function FormMenuPlacement({value,onChange}:{value:string;onChange:(id:st
  const label=(node:NavigationNode):string=>{const parent=groups.find(item=>item.id===node.parentId);return (parent?parent.label+' / ':'')+(node.label||node.id)}
  return <label>منو یا گروه مقصد<select value={value} onChange={event=>onChange(event.target.value)}><option value="">سطح اصلی منو</option>{groups.map(group=><option key={group.id} value={group.id}>{label(group)}</option>)}{value&&!groups.some(group=>group.id===value)&&<option value={value}>{value} — گروه فعلاً در دسترس نیست</option>}</select>{error&&<small role="status">{error}</small>}</label>
 }
-export function PendingFormDesignMenu({userId,onOpen,onOpenOperational,language='fa'}:{userId?:string;onOpen:(id:string)=>void;onOpenOperational?:(route:MenuKey)=>void;nodes?:NavigationNode[];language?:Language}){
+export function PendingFormDesignMenu({userId,onOpen,onOpenOperational,language='fa',purchasePublished=false}:{userId?:string;onOpen:(id:string)=>void;onOpenOperational?:(route:MenuKey)=>void;nodes?:NavigationNode[];language?:Language;purchasePublished?:boolean}){
  const [browserReleases,setBrowserReleases]=useState<DesignRelease[]>([])
  const [serverRegistry,setServerRegistry]=useState<{releases:DesignRelease[];formIds:string[]}>({releases:[],formIds:[]})
  const releases = [...browserReleases.filter(release=>!serverRegistry.formIds.includes(release.formId)), ...serverRegistry.releases]
@@ -48,7 +48,11 @@ export function PendingFormDesignMenu({userId,onOpen,onOpenOperational,language=
  // Legacy queue records are history, not evidence of an approved saved handoff.
  // Operational releases belong to their registered navigation destination, even
  // while an already-open sidebar is still refreshing its older server menu.
- const latest=[...new Map(releases.map(release=>[release.formId,release])).values()].filter(release=>{if(!isDesignAvailable(localStorage,userId,release.formId))return false;const handoff=release.handoff;if(!handoff||!handoff.permissionsConfirmedAt||!/^[a-f0-9]{64}$/.test(handoff.digest)||!/^[a-f0-9]{32}$/.test(handoff.backupId)||handoff.jsonAddress!==`/api/form-design-backups/${handoff.backupId}?handoff=true`)return false;return !integratedDesignRoute(release)})
+ const availableIntegration = (release:DesignRelease) => {
+  const destination = integratedDesignDestination(release)
+  return destination === 'commerce' && !purchasePublished ? undefined : destination
+ }
+ const latest=[...new Map(releases.map(release=>[release.formId,release])).values()].filter(release=>{if(!isDesignAvailable(localStorage,userId,release.formId))return false;const handoff=release.handoff;if(!handoff||!handoff.permissionsConfirmedAt||!/^[a-f0-9]{64}$/.test(handoff.digest)||!/^[a-f0-9]{32}$/.test(handoff.backupId)||handoff.jsonAddress!==`/api/form-design-backups/${handoff.backupId}?handoff=true`)return false;return !availableIntegration(release)})
  const fa=language==='fa',zh=language==='zh'
  const word=(faText:string,enText:string,zhText:string)=>fa?faText:zh?zhText:enText
  const openContextMenu=(release:DesignRelease,left:number,top:number)=>{
@@ -91,21 +95,22 @@ export function PendingFormDesignMenu({userId,onOpen,onOpenOperational,language=
   try{
    if(!current()||!await matchesBrowserDraft())throw Error()
    const document=await verifyCurrentServerDesign(release.formId,release.id,release.handoff!)
-   if(JSON.stringify(document.integrationTarget)!==JSON.stringify(target)||!current())throw Error()
+   if(!matchesHandoffIntegrationTarget(document.form.schema,document.integrationTarget)||
+      JSON.stringify(formIntegrationTarget(document.form.schema))!==JSON.stringify(target)||!current())throw Error()
    const source=operationalSource(release.snapshot.schema)
    const sourceBaselineDigest=kind==='replacement'&&source?await designDigest(source.baseline):undefined
    if(!current()||!await matchesBrowserDraft()||!current())throw Error()
    const response=await apiRequest<{id:string}>('/api/form-design-backups',{method:'POST',body:JSON.stringify({formId:release.formId,reason:'integration-request',releaseId:release.id,digest:release.handoff!.digest,snapshot:{artifact:'yarn-trade.integration-request',operation:kind==='replacement'?'replace-existing':'create-new',integrationTarget:target,sourceBaselineDigest,releaseId:release.id,formId:release.formId,digest:release.handoff!.digest,jsonAddress:release.handoff!.jsonAddress,menuPlacement:release.snapshot.schema.menuPlacement,status:'awaiting-developer-integration',requiresCurrentApproval:true,requestedAt:new Date().toISOString()}})})
    if(!response.id||!current())throw Error()
-   setContextMenu(null);setError('درخواست همان نسخه ثبت شد؛ اجرای خودکار اتصال هنوز در این پروژه پیاده نشده و فرم عملیاتی نشده است.')
+   setContextMenu(null);setError('درخواست همین نسخه ثبت شد. فرم در انتظار اتصال عملیاتی است.')
   }catch{setError('درخواست اتصال تأیید نشد؛ تغییر نسخه، تأیید ذخیره و اتصال سرور را بررسی کنید.')}
   finally{setRequesting(false)}
  }
  return latest.length?<section className="pending-form-design-menu" aria-label={word('تحویل فرم‌ها','Form handoffs','表单交接')} dir={fa?'rtl':'ltr'}>
   {error&&<small role="status">{error}</small>}
-  {latest.map(release=>{const route=integratedDesignRoute(release);const changed=invalidated[release.id];return <button key={release.formId} data-form-id={release.formId} data-release-id={release.id} data-handoff-json={changed?undefined:release.handoff!.jsonAddress} data-handoff-digest={release.handoff!.digest} type="button" data-design-status={changed?'changed':route?'operational':release.status} onClick={()=>{setContextMenu(null);if(route)onOpenOperational?.(route);else onOpen(release.formId)}} onContextMenu={event=>{event.preventDefault();event.stopPropagation();if(!route)openContextMenu(release,event.clientX,event.clientY)}} onKeyDown={event=>{if(!route&&(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')){event.preventDefault();const rect=event.currentTarget.getBoundingClientRect();openContextMenu(release,rect.left,rect.bottom)}}}>
+  {latest.map(release=>{const route=availableIntegration(release) ? integratedDesignRoute(release) : undefined;const changed=invalidated[release.id];return <button key={release.formId} data-form-id={release.formId} data-release-id={release.id} data-handoff-json={changed?undefined:release.handoff!.jsonAddress} data-handoff-digest={release.handoff!.digest} type="button" data-design-status={changed?'changed':route?'operational':release.status} onClick={()=>{setContextMenu(null);if(route)onOpenOperational?.(route);else onOpen(release.formId)}} onContextMenu={event=>{event.preventDefault();event.stopPropagation();if(!route)openContextMenu(release,event.clientX,event.clientY)}} onKeyDown={event=>{if(!route&&(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')){event.preventDefault();const rect=event.currentTarget.getBoundingClientRect();openContextMenu(release,rect.left,rect.bottom)}}}>
     <b>{laboratoryContentTitle(release.snapshot.schema.title[language]||release.snapshot.schema.title.fa)}{changed?word(' — تغییر کرده؛ نیازمند تأیید مجدد',' — Changed; approval required',' — 已更改，需要重新批准'):!route&&word(" — آزمایشی، در انتظار اتصال"," — Draft, awaiting integration"," — 草稿，等待集成")}</b>
    </button>})}
-  {contextMenu&&createPortal(<div className="pending-form-design-context-menu" role="menu" dir={fa?'rtl':'ltr'} style={{left:contextMenu.left,top:contextMenu.top}} onPointerDown={event=>event.stopPropagation()}><strong>{contextMenu.title}</strong><button type="button" role="menuitem" disabled={requesting||!!invalidated[contextMenu.releaseId]||contextTarget?.kind==='blocked'} onClick={()=>void requestIntegration(contextTarget?.kind==='replacement'?'replacement':'new')}>{contextTarget?.kind==='replacement'?'درخواست جایگزینی فرم اصلی':'درخواست اتصال API و دیتابیس'}</button><button ref={contextAction} type="button" role="menuitem" onClick={removeFromQueue}>{word('حذف از این فهرست','Remove from this list','从此列表移除')}</button></div>,document.body)}
+  {contextMenu&&createPortal(<div className="pending-form-design-context-menu" role="menu" dir={fa?'rtl':'ltr'} style={{left:contextMenu.left,top:contextMenu.top}} onPointerDown={event=>event.stopPropagation()}><strong>{contextMenu.title}</strong><button type="button" role="menuitem" disabled={requesting||!!invalidated[contextMenu.releaseId]||contextTarget?.kind==='blocked'} onClick={()=>void requestIntegration(contextTarget?.kind==='replacement'?'replacement':'new')}>{contextTarget?.kind==='replacement'?'درخواست جایگزینی فرم اصلی':'درخواست اتصال API و دیتابیس'}</button>{contextTarget?.kind==='blocked'&&<small>مسیر عملیاتی معتبر برای این نسخه پیدا نشد.</small>}<button ref={contextAction} type="button" role="menuitem" onClick={removeFromQueue}>{word('حذف از این فهرست','Remove from this list','从此列表移除')}</button></div>,document.body)}
  </section>:null
 }

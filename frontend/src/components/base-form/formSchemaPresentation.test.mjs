@@ -77,7 +77,7 @@ test('Canvas rendering positions the real label and input from validated geometr
   contains(laboratory, "scrollbarGutter: 'stable'")
   contains(laboratory, 'const renderCanvas = options.canvas')
   contains(laboratory, '...positionedRect(renderCanvas?.fields[id]?.label)')
-  contains(laboratory, '...positionedRect(renderCanvas?.fields[id]?.input)')
+  contains(laboratory, '...positionedRect(inputRect)')
   contains(laboratory, '...rectStyle(rect)')
   contains(laboratory, 'var(--lab-center-shift, 0px)')
   contains(contract, 'Canvas geometry differs from saved layout')

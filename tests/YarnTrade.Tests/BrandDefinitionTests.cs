@@ -17,28 +17,34 @@ namespace YarnTrade.Tests;
 public sealed partial class SecurityBaselineTests
 {
     [Fact]
-    public async Task Brand_case_preservation_digit_normalization_and_hidden_address_roundtrip()
+    public async Task Brand_new_numeric_codes_normalize_digits_and_legacy_code_can_still_be_edited()
     {
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var api = new BrandsController(db);
-        var created = Assert.IsType<BrandView>(Assert.IsType<CreatedAtActionResult>((await api.Create(new("aB-۲۰۰", "Brand", "Keep address", "Note"), default)).Result).Value);
-        Assert.Equal("aB-200", created.BrandCode);
-        Assert.IsType<BadRequestObjectResult>((await api.Create(new("Ab-200", "Duplicate", null), default)).Result);
-        var entity = await db.Brands.SingleAsync(); entity.RowVersion = new byte[8]; await db.SaveChangesAsync();
-        var updated = Assert.IsType<BrandView>(Assert.IsType<OkObjectResult>((await api.Update(entity.Id, new("aB-201", "Updated", created.Address, "Changed note"), Convert.ToBase64String(entity.RowVersion), default)).Result).Value);
-        Assert.Equal("Keep address", updated.Address); Assert.Equal("aB-201", updated.BrandCode);
+        var created = Assert.IsType<BrandView>(Assert.IsType<CreatedAtActionResult>((await api.Create(new("۰٢۵", "Brand", null), default)).Result).Value);
+        Assert.Equal("025", created.BrandCode);
+        Assert.IsType<BadRequestObjectResult>((await api.Create(new("025", "Duplicate", null), default)).Result);
+        var legacy = new Brand { BrandCode = "aB-200", BrandName = "Legacy", Address = "Keep address", RowVersion = new byte[8] };
+        db.Brands.Add(legacy); await db.SaveChangesAsync();
+        var updated = Assert.IsType<BrandView>(Assert.IsType<OkObjectResult>((await api.Update(legacy.Id, new("aB-200", "Updated", legacy.Address, "Changed note"), Convert.ToBase64String(legacy.RowVersion), default)).Result).Value);
+        Assert.Equal("Keep address", updated.Address); Assert.Equal("aB-200", updated.BrandCode);
+        Assert.IsType<BadRequestObjectResult>((await api.Update(legacy.Id, new("aB-201", "Invalid", null), Convert.ToBase64String(legacy.RowVersion), default)).Result);
         Assert.IsType<BadRequestObjectResult>((await api.Create(new("کد", "Invalid", null), default)).Result);
     }
 
     [Fact]
-    public async Task Brand_suggestion_uses_last_created_not_maximum_and_does_not_skip_collision()
+    public async Task Brand_suggestion_ignores_legacy_codes_and_detects_exhaustion()
     {
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         db.Brands.AddRange(new Brand { BrandCode="zZ-900", BrandName="Older", CreatedAtUtc=DateTime.UtcNow.AddDays(-2) }, new Brand { BrandCode="aB-200", BrandName="Latest", CreatedAtUtc=DateTime.UtcNow });
         await db.SaveChangesAsync(); var api = new SequenceSuggestionsController(db);
         var result = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>((await api.Brand(default)).Result).Value);
-        Assert.Equal("aB-201", result.GetProperty("suggestion").GetString());
-        db.Brands.Add(new Brand { BrandCode="AB-201", BrandName="Occupied", CreatedAtUtc=DateTime.UtcNow.AddDays(-1) }); await db.SaveChangesAsync();
+        Assert.Equal("001", result.GetProperty("suggestion").GetString());
+        Assert.Equal("aB-200", result.GetProperty("previous").GetString());
+        db.Brands.Add(new Brand { BrandCode="998", BrandName="Known" }); await db.SaveChangesAsync();
+        result = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>((await api.Brand(default)).Result).Value);
+        Assert.Equal("999", result.GetProperty("suggestion").GetString());
+        db.Brands.Add(new Brand { BrandCode="999", BrandName="Occupied" }); await db.SaveChangesAsync();
         result = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>((await api.Brand(default)).Result).Value);
         Assert.Equal("", result.GetProperty("suggestion").GetString()); Assert.False(string.IsNullOrEmpty(result.GetProperty("error").GetString()));
     }
@@ -49,9 +55,10 @@ public sealed partial class SecurityBaselineTests
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var api = new BrandsController(db);
         Assert.IsType<BadRequestObjectResult>((await api.Create(new("", "Name", null), default)).Result);
-        var created = Assert.IsType<BrandView>(Assert.IsType<CreatedAtActionResult>((await api.Create(new(" long-7000 ", " Name ", null), default)).Result).Value);
-        Assert.Equal("long-7000", created.BrandCode); Assert.Null(created.Address);
-        Assert.IsType<BadRequestObjectResult>((await api.Create(new("long-7000", "Duplicate", "Address"), default)).Result);
+        Assert.IsType<BadRequestObjectResult>((await api.Create(new("7000", "Invalid", null), default)).Result);
+        var created = Assert.IsType<BrandView>(Assert.IsType<CreatedAtActionResult>((await api.Create(new(" 699 ", " Name ", null), default)).Result).Value);
+        Assert.Equal("699", created.BrandCode); Assert.Null(created.Address);
+        Assert.IsType<BadRequestObjectResult>((await api.Create(new("699", "Duplicate", "Address"), default)).Result);
         var entity = await db.Brands.SingleAsync(); entity.RowVersion = new byte[8]; await db.SaveChangesAsync();
         var saved = Assert.IsType<BrandView>(Assert.IsType<OkObjectResult>((await api.Update(entity.Id, new("700", "Updated", "Address"), Convert.ToBase64String(entity.RowVersion), default)).Result).Value);
         Assert.Equal(created.Id, saved.Id); Assert.Equal("Updated", saved.BrandName);
@@ -158,7 +165,8 @@ public sealed partial class SecurityBaselineTests
         await migrator.MigrateAsync("20261009201818_AddBrandDefinition");
         await db.Database.ExecuteSqlRawAsync("INSERT INTO Brands (Id, BrandCode, BrandName, CreatedAtUtc) VALUES (NEWID(), 'BRAND-MIG', 'Existing brand', SYSUTCDATETIME())");
         await migrator.MigrateAsync(after); db.ChangeTracker.Clear();
-        var saved = await db.Persons.SingleAsync(x => x.Id == person.Id); Assert.Equal("Keep", saved.Notes); Assert.Null(saved.DefaultBrandId);
+        var saved = await db.Persons.Where(x => x.Id == person.Id).Select(x => new { x.Notes, x.DefaultBrandId }).SingleAsync();
+        Assert.Equal("Keep", saved.Notes); Assert.Null(saved.DefaultBrandId);
         var savedBrand = await db.Brands.SingleAsync(x => x.BrandCode == "BRAND-MIG"); Assert.Equal("Existing brand", savedBrand.BrandName); Assert.Null(savedBrand.Description);
         var layout = JsonSerializer.Deserialize<List<NavigationNode>>((await db.SystemSettings.SingleAsync(x => x.Key == "Navigation.Global.v1")).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.Equal(nodes, layout.Where(x => x.RouteId != "brands").ToList()); Assert.Equal("definitions", layout.Single(x => x.RouteId == "brands").ParentId);

@@ -73,7 +73,13 @@ public sealed class FieldValidationController(AppDbContext db) : ControllerBase
     {
         if(i.Field!="brandCode")return Result(null); // Brand names are not globally unique by the existing contract.
         var value=SerialCode.FormatCode(i.Value??"");
-        if(value.Length==0||SerialCode.ValidateCode(value,new CodeOptions{MaxLength=30,SuffixWidth=1}) is not null)return Result("کد برند معتبر وارد کنید.");
+        if (BrandsController.NewCodeError(value) is { } codeError)
+        {
+            var current = i.CurrentId.HasValue
+                ? await db.Brands.AsNoTracking().Where(brand => brand.Id == i.CurrentId).Select(brand => brand.BrandCode).SingleOrDefaultAsync(ct)
+                : null;
+            return Result(current is not null && string.Equals(i.Value?.Trim(), current, StringComparison.Ordinal) ? null : codeError);
+        }
         var upper=value.ToUpperInvariant();
         var duplicate=db.Database.IsSqlServer()?await db.Brands.AnyAsync(x=>x.Id!=i.CurrentId&&EF.Functions.Collate(x.BrandCode,"Latin1_General_100_CI_AS")==value,ct):await db.Brands.AnyAsync(x=>x.Id!=i.CurrentId&&x.BrandCode.ToUpper()==upper,ct);
         return Result(duplicate?"کد برند تکراری است.":null);

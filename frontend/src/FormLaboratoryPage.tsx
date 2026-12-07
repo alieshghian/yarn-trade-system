@@ -1,4 +1,9 @@
-import { DualCalendarInput } from './components/base-form/DualCalendarInput'
+import './components/base-form/centeredCheckboxPair.css'
+import { restoredPreview } from './restoredPreview'
+import { DualCalendarInput, DualCalendarRange } from './components/base-form/DualCalendarInput'
+import { ReportDateRange, sampleReportDateRange } from './components/base-form/ReportDateRange'
+import { reportDateRangeContract } from './components/base-form/reportDateRangeContract'
+import { fitStockMovementFilters, isStockMovementToggle, stockMovementFiltersCanvas, stockMovementPresentation } from './forms/stockMovementPresentation'
 import type { DemoGridSettings, InvoiceRowProblem } from './components/base-form/LaboratoryEntryGrid'
 import { InvoiceContainerIndicator } from './components/base-form/InvoiceContainerIndicator'
 import { ContainerLoadPreview } from './components/base-form/ContainerLoadPreview'
@@ -55,15 +60,16 @@ import { effectiveFieldRules, fieldRuleMarkers, validateRecordRules, formRuleStr
 import {behaviorIdFor,currentFormPolicy,resolveFormBehavior,readFormBehaviors,resolveColumnLinkBehavior,type FormBehaviorLibrary,formBehaviorEvent,formTestReducer,initialFormTest,formTestActionFor,formActionVisible,formFooterMode,validateTestRecord} from './components/base-form/formBehavior'
 import {ComponentLibraryEditor} from './components/base-form/ComponentLibraryEditor'
 import {evaluateDerivedFields,evaluateDerivedFieldParts} from './components/base-form/derivedField'
-import { moveToolbarPart, patchToolbarParts, toolbarHeaderFor, toolbarPartLabel, toolbarPartLabels, type GridToolbarPart, type GridToolbarPartStyle, type GridToolbarSettings } from './components/base-form/gridToolbarLayout'
+import { anchorToolbarColumnWidth, moveToolbarPart, patchToolbarParts, toolbarHeaderFor, toolbarPartLabel, toolbarPartLabels, type GridToolbarPart, type GridToolbarPartStyle, type GridToolbarSettings } from './components/base-form/gridToolbarLayout'
 import { editorViewport, fitAutomaticEditors } from './components/base-form/formEditorViewport'
 import { LaboratoryThemeEditor } from './components/base-form/ThemeDesignControls'
 import { GridToolbarControls } from './components/base-form/GridToolbarControls'
 import { FormCatalogList } from './components/base-form/FormCatalogList'
-import { designRegistrationTimeoutMs, recoverRegisteredDesign, writeServerDesignRegistration } from './components/base-form/formDesignServerReleases'
+import { integratedDesignDestination } from './components/base-form/formIntegrationRegistry'
+import { designRegistrationTimeoutMs, readRegisteredDesignRelease, recoverRegisteredDesign, writeServerDesignRegistration } from './components/base-form/formDesignServerReleases'
 import { FormMenuPlacement } from './components/base-form/PendingFormDesignMenu'
-import { createOperationalRedesign, operationalSource, operationalFormCatalog, type OperationalFormContract } from './components/base-form/operationalFormCatalog'
-import { invalidateChangedDesignReleases, approveSavedDesign, savedDesignApproval, designDigest, classifyRedesign, finalizeDesign, loadDesignReleases, type DesignHandoff } from './components/base-form/formDesignReleases'
+import { catalogSchema, createOperationalRedesign, operationalSource, operationalFormCatalog, type OperationalFormContract } from './components/base-form/operationalFormCatalog'
+import { invalidateChangedDesignReleases, invalidatedDesignReleases, designFormSignature, approveSavedDesign, savedDesignApproval, designDigest, classifyRedesign, finalizeDesign, loadDesignReleases, type DesignHandoff, type DesignRelease } from './components/base-form/formDesignReleases'
 import {readDesignLifecycles, setDesignLifecycle, isDesignAvailable, type DesignLifecycle} from './components/base-form/formDesignLifecycle'
 import {ManagedDesignList} from './components/base-form/ManagedDesignList'
 import {forkManagedDesign, managedDesignGroups} from './components/base-form/managedDesignVersions'
@@ -71,6 +77,7 @@ import { normalizeManagedLaboratoryForm } from './components/base-form/laborator
 import { laboratoryContentTitle, renameLaboratoryForm } from './components/base-form/formDocumentControls'
 import React, { useCallback, useReducer, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
 import { createPortal, flushSync } from 'react-dom'
+import {ownsFormShortcut} from './formInteraction'
 import { Field, Shortcut } from './DefinitionControls'
 import { DesignerActionMoveHandle } from './components/base-form/DesignerActionMoveHandle'
 import { NumberControl } from './components/base-form/NumberControl'
@@ -366,7 +373,7 @@ function LaboratoryPreviewFooter({subscribe, getSnapshot, children}: {
   return children(useSyncExternalStore(subscribe, getSnapshot))
 }
 
-export default function FormLaboratoryPage({ language, authenticatedUserId, requestedDesign, registerCloseGuard, operationalAdapter, isolatedTruckPreview=false, purchaseOrderRequired, purchasePackageLimits, onCreateModeChange }: { language: Language, authenticatedUserId?: string, requestedDesign?: { id: string; sequence: number }; registerCloseGuard?: (guard:(()=>Promise<boolean>)|null)=>void; operationalAdapter?: LaboratoryOperationalAdapter; isolatedTruckPreview?: boolean; purchaseOrderRequired?: boolean; purchasePackageLimits?: import("./components/base-form/purchasePackageWeights").PurchasePackageWeights; onCreateModeChange?: (creating:boolean)=>void }) {
+export default function FormLaboratoryPage({ language, authenticatedUserId, requestedDesign, registerCloseGuard, onOpenPublishedPurchase, operationalAdapter, isolatedTruckPreview=false, purchaseOrderRequired, purchasePackageLimits, onCreateModeChange }: { language: Language, authenticatedUserId?: string, requestedDesign?: { id: string; sequence: number }; registerCloseGuard?: (guard:(()=>Promise<boolean>)|null)=>void; onOpenPublishedPurchase?: () => void; operationalAdapter?: LaboratoryOperationalAdapter; isolatedTruckPreview?: boolean; purchaseOrderRequired?: boolean; purchasePackageLimits?: import("./components/base-form/purchasePackageWeights").PurchasePackageWeights; onCreateModeChange?: (creating:boolean)=>void }) {
   const lookupSamples=useRef(new Map<string,SystemLookupSource>())
   const fa = language === 'fa'
   const gridWord = (faText: string, enText: string, zhText: string) => fa ? faText : language === 'zh' ? zhText : enText
@@ -423,8 +430,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const entryDraftBaseline = useRef<typeof defaultPersonDraft | null>(null)
   const designerEntrySnapshot = useRef<typeof defaultPersonDraft | null>(null)
   const runActionRef = useRef<(id: string) => void>(() => {})
-  const [startupRecovery] = useState(() => readFormRecovery(browserFormStorage(), authenticatedUserId))
-  const recoveredStartup = operationalAdapter?.approved ?? (startupRecovery?.activeFormId && isDesignAvailable(browserFormStorage(), authenticatedUserId, startupRecovery.activeFormId) ? startupRecovery.documents[startupRecovery.activeFormId]?.current : undefined)
+  const [startupRecovery] = useState(() => operationalAdapter ? undefined : readFormRecovery(browserFormStorage(), authenticatedUserId))
+  const recoveredStartup = operationalAdapter?.approved ?? (startupRecovery?.activeFormId && !(onOpenPublishedPurchase && startupRecovery.activeFormId === yarnPurchasePrototypeId) && isDesignAvailable(browserFormStorage(), authenticatedUserId, startupRecovery.activeFormId) ? startupRecovery.documents[startupRecovery.activeFormId]?.current : undefined)
   const [recoveryStatus, setRecoveryStatus] = useState('')
   const [serverBackupVersions, setServerBackupVersions] = useState<Array<{id:string;formId:string;createdAt:string;reason:string}>>([])
   const [allServerBackupVersions, setAllServerBackupVersions] = useState<Array<{id:string;formId:string;createdAt:string;reason:string}>>([])
@@ -470,6 +477,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const handoffInProgress=useRef(false)
   const [handoffBusy,setHandoffBusy]=useState(false)
   const [preparedHandoff,setPreparedHandoff]=useState<{form:ManagedLaboratoryForm;id:string;metadata:DesignHandoff}|null>(null)
+  const [registeredHandoff, setRegisteredHandoff] = useState<DesignRelease>()
   const saveInProgress=useRef(false)
   const [managedFormStatus, setManagedFormStatus] = useState('')
   const [recycleBinOpen, setRecycleBinOpen] = useState(false)
@@ -550,14 +558,15 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   useLayoutEffect(()=>{if(structureDialog)structureDialogBaseline.current={history:structuredClone(historyRef.current),schema:structuredClone(documentSchema)};else structureDialogBaseline.current=null},[structureDialog])
   useLayoutEffect(()=>{if(!structureDialog?.issueMessage)return;const frame=requestAnimationFrame(()=>{const alert=document.querySelector<HTMLElement>('[data-handoff-error]');if(structureDialog.kind==='editField'){const rules=alert?.parentElement?.querySelector<HTMLDetailsElement>('.form-field-rules-disclosure');if(rules){rules.open=true;rules.scrollIntoView({block:'center'});rules.querySelector<HTMLElement>('input,select,button')?.focus({preventScroll:true});return}}if(!structureDialog.issueGroupId&&!structureDialog.fieldId){alert?.scrollIntoView({block:'nearest'});alert?.focus({preventScroll:true})}});return()=>cancelAnimationFrame(frame)},[structureDialog])
   useLayoutEffect(()=>{if(managedSaveDialogOpen)permissionsDialogBaseline.current=structuredClone(activeManagedForm?.customization)},[managedSaveDialogOpen])
-  const columnLinkDefaults = (() => { try { return resolveColumnLinkBehavior(readFormBehaviors(typeof localStorage === 'undefined' ? undefined : localStorage), behaviorIdFor(documentSchema)) } catch { return { allowMultipleSources: true, defaultComposition: 'space' as const, requireMismatchResolution: true } } })()
+  const [behaviorRevision,refreshBehavior]=useState(0)
+  const columnLinkDefaults = useMemo(() => { try { return resolveColumnLinkBehavior(readFormBehaviors(typeof localStorage === 'undefined' ? undefined : localStorage), behaviorIdFor(documentSchema)) } catch { return { allowMultipleSources: true, defaultComposition: 'space' as const, requireMismatchResolution: true } } },[documentSchema,behaviorRevision])
   useLayoutEffect(() => {
     if (!activeManagedForm || !history.document || managedFormDraft?.schema === history.document.present) return
     setManagedFormDraft(form => form ? { ...form, schema: history.document!.present } : form)
     setManagedStructureHistory({ present: history.document.present, past: history.document.past, future: history.document.future })
     setManagedFormSaved(false); setFrozenCanvas(null)
   }, [activeManagedForm?.id, history.document])
-  const fieldReviewIds = new Set(activeManagedForm ? [...unresolvedFormFields(documentSchema).map(field => field.id), ...(documentSchema.tables??[]).flatMap(table=>table.columns.flatMap(column=>columnLabelMismatch(documentSchema,column,language)))] : [])
+  const fieldReviewIds = useMemo(() => new Set(activeManagedForm ? [...unresolvedFormFields(documentSchema).map(field => field.id), ...(documentSchema.tables??[]).flatMap(table=>table.columns.flatMap(column=>columnLabelMismatch(documentSchema,column,language)))] : []), [activeManagedForm,documentSchema,language])
   const compositionEnabled = usesFormComposition(documentSchema)
   const editorSectionId = documentSchema.sections.some(section => section.id === activeEditorSectionId && section.kind === 'editor') ? activeEditorSectionId : documentSchema.sections.find(section => section.kind === 'editor')?.id
   const editorGeometryScoped = compositionEnabled || documentSchema.sections.some(section=>Boolean(section.tableHeaderFor))
@@ -821,7 +830,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const [applyToAll, setApplyToAll] = useState(false)
   const [saveStatus, setSaveStatus] = useState('')
   const formGridRef = useRef<HTMLDivElement | null>(null)
-  const [editorViewportWidth, setEditorViewportWidth] = useState(0)
+  const [editorViewportWidths, setEditorViewportWidths] = useState<Record<string, number>>({})
   // Keep each editor section's viewport projection independent. A shared
   // single-value ref lets another rendered section overwrite the projection
   // between pointer frames, which makes centered Canvas fields move only half
@@ -829,21 +838,26 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const canvasViewProjection = useRef(new Map<string, { width: number; shift: number; overflowing: boolean; originX: number }>())
   const canvasProjectionKey = (schema: FormSchemaDraft, sectionId?: string) => schema.id + ':' + (sectionId ?? 'editor') + ':' + schema.fields.map(field => field.id).join('|')
   useLayoutEffect(() => {
-    const grid = formGridRef.current
-    const editor = grid?.closest<HTMLElement>('.laboratory-editor')
-    if (!editor) return
+    const editors = Array.from(formFrameRef.current?.querySelectorAll<HTMLDivElement>('.laboratory-form-grid[data-section-id]') ?? [])
+      .flatMap(grid => {
+        const editor = grid.closest<HTMLElement>('.laboratory-editor'), id = grid.dataset.sectionId
+        return editor && id ? [{ id, editor }] : []
+      })
+    if (!editors.length) return
     const measure = () => {
-      const style = window.getComputedStyle(editor)
-      const padding = parseFloat(style.paddingLeft || '0') + parseFloat(style.paddingRight || '0')
-      const width = Math.max(0, editor.clientWidth - padding)
-      const stableWidth = Math.round(width * 4) / 4
-      setEditorViewportWidth(current => Math.abs(current - stableWidth) < 0.25 ? current : stableWidth)
+      const widths = Object.fromEntries(editors.map(({ id, editor }) => {
+        const style = getComputedStyle(editor)
+        const padding = parseFloat(style.paddingLeft || '0') + parseFloat(style.paddingRight || '0')
+        return [id, Math.round(Math.max(0, editor.clientWidth - padding) * 4) / 4]
+      }))
+      setEditorViewportWidths(current => Object.keys(current).length === Object.keys(widths).length &&
+        Object.entries(widths).every(([id, width]) => current[id] === width) ? current : widths)
     }
     const observer = new ResizeObserver(measure)
-    observer.observe(editor)
+    for (const { editor } of editors) observer.observe(editor)
     measure()
     return () => observer.disconnect()
-  }, [documentSchema.id, activeManagedForm?.id, activeEditorSectionId, activePreviewFrame.device, activePreviewFrame.width])
+  }, [documentSchema.id, documentSchema.sections, activeManagedForm?.id, activePreviewFrame.device, activePreviewFrame.width])
   const gestureCleanup = useRef<(() => void) | null>(null)
   const canvasViewOrigins=useRef(new Map<string,number>())
   const [layoutGuideStep,setLayoutGuideStep]=useState(0)
@@ -871,6 +885,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const [draftClose, setDraftClose] = useState<'choose'|'discard'|null>(null)
   const operationalOperation = useRef<AbortController | null>(null)
   const invoiceSaveReview = useRef<(()=>InvoiceRowProblem[])|null>(null)
+  type BrowseDirection=Parameters<NonNullable<LaboratoryOperationalAdapter['neighbor']>>[0]
+  const browseSteps=useRef<BrowseDirection[]|null>(null)
+  const browseAnchor=useRef(runtime.selectedId)
+  useLayoutEffect(()=>{browseAnchor.current=runtime.selectedId},[runtime.selectedId])
   const operationalPreviousRecord = useRef<string | null>(null)
   const draftStorage = operationalAdapter?.draftStorage
   useEffect(() => {
@@ -925,7 +943,6 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const [behaviorEditorOpen,setBehaviorEditorOpen]=useState(false)
   const [toolbarPropertyRequest,setToolbarPropertyRequest]=useState<{sequence:number;tableId:string;part:GridToolbarPart;property:string}>()
   const toolbarPropertySequence=useRef(0)
-  const [,refreshBehavior]=useState(0)
   useEffect(()=>{const refresh=()=>refreshBehavior(value=>value+1);window.addEventListener(formBehaviorEvent,refresh);window.addEventListener('storage',refresh);return()=>{window.removeEventListener(formBehaviorEvent,refresh);window.removeEventListener('storage',refresh)}},[])
   const [componentTestMode,setComponentTestMode]=useState(false)
   const [testActorRole,setTestActorRole]=useState<'admin'|'user'>('admin')
@@ -958,7 +975,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const readOperationalPreview = useCallback(() => operationalPreviewRef.current, [])
   const previewSurface = useRef<ReturnType<typeof captureLaboratoryPreview>>(undefined)
   const [componentTestValues,setComponentTestValues]=useState<Record<string,{value:string;options:string[];defaultValue?:string;batchItems?:BatchValueItem[]}>>({})
-  useEffect(()=>{setComponentTestMode(false);setFormRuntimeTesting(false);setRuntimeBehaviorPreview(null);dispatchRuntime({type:'reset'});setComponentTestValues({});setRuntimeErrors({})},[activeManagedForm?.id])
+  useEffect(()=>{setComponentTestMode(false);setFormRuntimeTesting(false);setRuntimeBehaviorPreview(null);dispatchRuntime({type:'loaded',records:activeManagedForm?.schema.settings?.demoInvoices??[]});setComponentTestValues({});setRuntimeErrors({})},[activeManagedForm?.id])
   const [frozenCanvas, setFrozenCanvas] = useState<DesignerCanvas | null>(null)
   const [panelReferences,setPanelReferences]=useState<Record<string,string>>({})
   const referenceKey=JSON.stringify([documentSchema.id,editorSectionId])
@@ -1166,7 +1183,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     }
     setActionSelection([])
     if (activeManagedForm?.schema.fields.some(field => field.id === id)) setManagedSelectedFieldId(id)
-    setSelection(current => selectDesignerPart(current, id, part, event.ctrlKey || event.metaKey))
+    const selectedPart = pairedMovementToggle(id) ? 'field' : part
+    setSelection(current => selectDesignerPart(current, id, selectedPart, event.ctrlKey || event.metaKey))
   }
   const mapDesignerPropertyTargets = (property: DesignerProperty, targets: string[], value: DesignerValue | undefined) => {
     if (property.startsWith('component')) return targets.filter(key => ['titleId', 'phone', 'mobile', 'address'].includes(key.split('::')[0])).map(key => `${key.split('::')[0]}::input`)
@@ -1424,7 +1442,12 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     setToolbarSelectionRequest(current=>current+1)
     setToolbarPropertyRequest(undefined)
     activateTable(tableId);setSelection([]);setActionSelection([]);setSelectedTableColumnIds([])
-    setToolbarSelection(current=>{const parts=toggle&&current?.tableId===tableId?(current.parts.includes(part)?current.parts.filter(item=>item!==part):[...current.parts,part]):[part];return parts.length?{tableId,parts}:null})
+    setToolbarSelection(current=>{
+      const previous = current?.tableId===tableId ? current.parts : []
+      const sameLevel = tableId === stockMovementPresentation.tableId ? previous.filter(item => (item === 'header') === (part === 'header')) : previous
+      const parts = !toggle ? [part] : sameLevel.includes(part) ? sameLevel.filter(item => item!==part) : [...sameLevel,part]
+      return parts.length ? {tableId,parts} : null
+    })
     if (!managedSidebarCollapsed) setManagedSettingsTab('design')
   }
   const requestToolbarProperty=(tableId:string,part:GridToolbarPart,property:string)=>{
@@ -1655,7 +1678,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     setSaveStatus('')
   }
   const saveDraft = async () => {
-    if (activeManagedForm) { finishPropertyChange(); setManagedSaveDialogOpen(true); return }
+    if (activeManagedForm) {
+      if (!saveDesignDisabled) { finishPropertyChange(); setManagedSaveDialogOpen(true) }
+      return
+    }
     const current=historyRef.current, schema=documentSchema, frame=activePreviewFrame
     if(!await backupDocumentToServer(laboratoryDefinition.id,{schema,designerHistory:current,frame},'ذخیرهٔ قالب آزمایشگاه'))return
     if(historyRef.current!==current){setSaveStatus(fa?'قالب هنگام پشتیبان‌گیری تغییر کرد؛ دوباره ذخیره کنید.':'The design changed during backup; save again.');return}
@@ -1766,20 +1792,44 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     }
     setLayoutStatus('')
   }
+  const applyToolbarLayout = (calculate: (canvas: DesignerCanvas) => { canvas: DesignerCanvas; blockedBy?: string }) => {
+    if (!toolbarSelection || toolbarSelection.parts.length < 2) return false
+    const { tableId, parts } = toolbarSelection
+    const table = documentSchema.tables?.find(item => item.id === tableId)
+    const grid = formFrameRef.current?.querySelector<HTMLElement>('[data-table-id="' + CSS.escape(tableId) + '"]')
+    const targets = parts.map(id => grid?.querySelector<HTMLElement>('[data-toolbar-part="' + id + '"]'))
+    const panel = targets[0]?.closest<HTMLElement>('.grid-toolbar')
+    if (!table || !panel || targets.some(node => !node?.getClientRects().length || node === panel || node.closest('.grid-toolbar') !== panel)) {
+      setLayoutStatus(fa ? 'اجزا را از یک پنل انتخاب کنید.' : 'Select parts in one panel.')
+      return true
+    }
+    const bounds = panel.getBoundingClientRect()
+    const fields: DesignerCanvas['fields'] = Object.fromEntries(parts.map((id, index) => {
+      const rect = targets[index]!.getBoundingClientRect()
+      const input = { left: rect.left - bounds.left + panel.scrollLeft, top: rect.top - bounds.top + panel.scrollTop, width: rect.width, height: rect.height }
+      return [id, { input, label: { ...input } }]
+    }))
+    const canvas = { width: panel.scrollWidth, height: panel.scrollHeight, fields }
+    const result = calculate(canvas)
+    if (result.blockedBy) { setLayoutStatus(blockedMessage(result.blockedBy)); return true }
+    let toolbar = (table.settings?.toolbar ?? {}) as GridToolbarSettings
+    for (const [index, id] of parts.entries()) {
+      const before = fields[id].input, after = result.canvas.fields[id]?.input
+      if (!after || (after.left === before.left && after.top === before.top && after.width === before.width && after.height === before.height)) continue
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(targets[index]!).transform)
+      toolbar = moveToolbarPart(toolbar, id, anchorToolbarColumnWidth(targets[index], {
+        x: matrix.m41 + after.left - before.left, y: matrix.m42 + after.top - before.top,
+        ...(after.width !== before.width ? { width: after.width } : {}),
+        ...(after.height !== before.height ? { height: after.height } : {}),
+      }))
+    }
+    if (toolbar !== table.settings?.toolbar) commitManagedStructure({ ...documentSchema, tables: documentSchema.tables?.map(item => item.id === tableId ? { ...item, settings: { ...item.settings, toolbar } } : item) })
+    setLayoutStatus('')
+    return true
+  }
   const applyAlignment = (direction: DesignerAlignment) => {
     if(layoutRegisteredTargets('align',direction==='top'||direction==='bottom'||direction==='verticalCenter'?'horizontal':'vertical',8,{alignment:direction}))return
-    if(toolbarSelection&&toolbarSelection.parts.length>1){
-      const table=documentSchema.tables?.find(item=>item.id===toolbarSelection.tableId)
-      const root=formFrameRef.current?.querySelector<HTMLElement>('[data-table-id="'+toolbarSelection.tableId+'"] .grid-toolbar-panels')
-      if(!table||!root)return
-      const bounds=root.getBoundingClientRect(),fields:DesignerCanvas['fields']={}
-      for(const part of toolbarSelection.parts){const rect=root.querySelector<HTMLElement>('[data-toolbar-part="'+part+'"]')?.getBoundingClientRect();if(rect){const box={left:rect.left-bounds.left+2400,top:rect.top-bounds.top+2400,width:rect.width,height:rect.height};fields[part]={input:box,label:{...box}}}}
-      const result=alignCanvasFields({width:7200,height:7200,fields},toolbarSelection.parts,toolbarSelection.parts[0],direction,[],0)
-      if(result.blockedBy){setLayoutStatus(blockedMessage(result.blockedBy));return}
-      let toolbar=(table.settings?.toolbar??{}) as GridToolbarSettings
-      for(const part of toolbarSelection.parts){const before=fields[part]?.input,after=result.canvas.fields[part]?.input;if(before&&after)toolbar=moveToolbarPart(toolbar,part,{x:(toolbar[part]?.x??0)+after.left-before.left,y:(toolbar[part]?.y??0)+after.top-before.top})}
-      commitManagedStructure({...documentSchema,tables:documentSchema.tables?.map(item=>item.id===table.id?{...item,settings:{...item.settings,toolbar}}:item)});return
-    }
+    if (applyToolbarLayout(canvas => alignCanvasFields(canvas, toolbarSelection!.parts, toolbarSelection!.parts[0], direction, [], 0))) return
     const canvas = currentLayoutCanvas()
     if (!canvas) { setLayoutStatus(fa ? 'ابتدا یک پنل ورودی در نمای دسکتاپ انتخاب کنید.' : 'Select an input panel in desktop view.'); return }
     const ids = selectedDesignerInputs(selection, geometryFieldIds)
@@ -1822,6 +1872,11 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const numericSizeInvalid = (options?.width !== undefined && (!Number.isFinite(options.width) || options.width < 48 || options.width > 1000)) || (options?.height !== undefined && (!Number.isFinite(options.height) || options.height < 24 || options.height > 600))
     if (!options?.preview) setBatchLayoutPreview(null)
     if (numericSizeInvalid) { if (!options?.preview) cancelBatchLayoutPreview(); setLayoutStatus(fa ? 'عرض معیار باید ۴۸ تا ۱۰۰۰ و ارتفاع معیار ۲۴ تا ۶۰۰ پیکسل باشد.' : 'Target width must be 48–1000px and height 24–600px.'); return }
+    if (operation !== 'align' && toolbarSelection?.parts && toolbarSelection.parts.length > 1) {
+      if (!options?.preview) applyToolbarLayout(canvas => layoutDesignerCanvasSelection(canvas, toolbarSelection.parts,
+        { operation, orientation, gap, rtl: fa, referenceId: toolbarSelection.parts[0], ...options }))
+      return
+    }
     if(operation!=='align'&&layoutRegisteredTargets(operation,orientation,gap,options))return
     const originalCanvas = currentLayoutCanvas()
     const canvas = originalCanvas && operation !== 'align' && operation !== 'arrange'
@@ -1937,18 +1992,48 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         if(saved&&input?.getClientRects().length){shift=input.getBoundingClientRect().left-grid.getBoundingClientRect().left-saved.left;break}
       }
     }
-    return designerCanvasInteractionBounds(source,grid?.clientWidth??source.width,shift)
+    const bounds = designerCanvasInteractionBounds(source,grid?.clientWidth??source.width,shift)
+    const toolbarRow = toolbarCanvasRow(grid)
+    const panel = toolbarRow?.closest<HTMLElement>('[data-toolbar-free-layout]')
+    if (panel && grid) {
+      const frame = panel.getBoundingClientRect(), origin = grid.getBoundingClientRect()
+      return { left: frame.left + panel.clientLeft - origin.left - shift - panel.scrollLeft,
+        top: frame.top + panel.clientTop - origin.top - panel.scrollTop, width: panel.clientWidth,
+        height: Math.max(panel.clientHeight, panel.scrollTop + panel.clientHeight) }
+    }
+    return toolbarRow ? { ...bounds, height: editorCanvasHeight(grid) } : bounds
   }
+  const toolbarCanvasRow = (grid: HTMLDivElement | null) => grid?.closest<HTMLElement>('.grid-toolbar[data-toolbar-resizable] [data-report-row-id]')
   const editorCanvasHeight = (grid: HTMLDivElement | null) => {
     const editor = grid?.closest<HTMLElement>('.laboratory-editor')
     if (!grid || !editor) return 0
+    const toolbarRow = toolbarCanvasRow(grid)
+    if (toolbarRow) return Math.max(0, toolbarRow.getBoundingClientRect().bottom - grid.getBoundingClientRect().top - 4)
     const padding = parseFloat(getComputedStyle(editor).paddingBottom) || 0
     return Math.max(0, editor.getBoundingClientRect().top + editor.clientTop + editor.clientHeight + editor.scrollTop - grid.getBoundingClientRect().top - padding)
   }
-  const manualCanvasMoveBounds = (source: DesignerCanvas, grid: HTMLDivElement | null) => ({
-    ...manualCanvasBounds(source, grid),
-    height: Math.max(source.height, editorCanvasHeight(grid))
-  })
+  const manualCanvasMoveBounds = (source: DesignerCanvas, grid: HTMLDivElement | null, ids: readonly string[] = []) => {
+    const bounds = manualCanvasBounds(source, grid)
+    if (!toolbarCanvasRow(grid)) return { ...bounds, height: Math.max(source.height, editorCanvasHeight(grid)) }
+    if (!grid || !ids.some(pairedMovementToggle)) return bounds
+
+    // A fitted toolbar can shift controls up in the view. Constrain the drag by
+    // the visible pair and convert those limits back to the saved coordinates.
+    const inputs = ids.flatMap(id => source.fields[id] ? [source.fields[id].input] : [])
+    const visible = Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-field-id]')).flatMap(field => {
+      const id = field.dataset.fieldId ?? ''
+      if (!ids.includes(id)) return []
+      return Array.from(field.querySelectorAll<HTMLElement>(pairedMovementToggle(id)
+        ? '.designer-input-part,.designer-label-part' : '.designer-input-part'))
+        .filter(part => part.getClientRects().length).map(part => part.getBoundingClientRect())
+    })
+    if (!inputs.length || !visible.length) return bounds
+    const origin = grid.getBoundingClientRect().top
+    const top = bounds.top + Math.min(...inputs.map(input => input.top)) - Math.min(...visible.map(rect => rect.top - origin))
+    const bottom = bounds.top + bounds.height + Math.max(...inputs.map(input => input.top + input.height))
+      - Math.max(...visible.map(rect => rect.bottom - origin))
+    return { ...bounds, top, height: Math.max(0, bottom - top) }
+  }
   const expandCanvasToEditorViewport = (source:DesignerCanvas,grid:HTMLDivElement|null,keepCenteredRowsStable=false):DesignerCanvas => {
     if(!grid)return source
     const editor=grid.closest<HTMLElement>('.laboratory-editor')
@@ -2239,17 +2324,22 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     let current = currentLayoutCanvas()
     if (ids.some(id => !current?.fields[id])) current = captureCurrentEditorCanvas(target?.closest<HTMLDivElement>('.laboratory-form-grid')) ?? current
     if (!current || ids.some(id => !current?.fields[id])) return false
-    const moved = moveLaboratoryCanvas(current,ids,dx,dy,manualCanvasMoveBounds(current,target?.closest<HTMLDivElement>('.laboratory-form-grid')??formGridRef.current))
+    const moved = moveLaboratoryCanvas(current,ids,dx,dy,manualCanvasMoveBounds(current,target?.closest<HTMLDivElement>('.laboratory-form-grid')??formGridRef.current,ids))
     updateDraftState(withCanvas(historyRef.current.present, moved, editorSectionId, false)); setFrozenCanvas(moved)
     return true
   }
   const usesCompactBounds=(id:string)=>isCompactContainerField(documentSchema.id,documentSchema.fields.find(field=>field.id===id))
   const dropAlignmentExclusions = () => [...geometryTextareaFieldIds, ...geometryCheckboxFieldIds, ...geometryFieldIds.filter(usesCompactBounds)]
-  const movesWithLabel=(id:string)=>usesCompactBounds(id)||attachmentFields.some(field=>field.id===id)
+  const pairedMovementToggle = (id: string) => {
+    const field = documentSchema.fields.find(field => field.id === id)
+    return isStockMovementToggle(field) || field?.kind === 'checkbox' && field.settings?.centeredCheckboxPair === true
+  }
+  const movesWithLabel=(id:string)=>usesCompactBounds(id)||attachmentFields.some(field=>field.id===id)||pairedMovementToggle(id)
   const moveLaboratoryCanvas=(initial:DesignerCanvas,targets:string[],dx:number,dy:number,bounds:DesignerRect)=>{
     // Keep the attached label inside the visible top edge alongside its input.
     const minY=Math.max(...targets.filter(movesWithLabel).map(id=>Math.min(0,-(initial.fields[id]?.label.top??0))))
-    return moveCanvasFields(initial,targets,dx,Math.max(minY,dy),bounds)
+    const minX = Math.max(...targets.filter(pairedMovementToggle).map(id => Math.min(0, -(initial.fields[id]?.label.left ?? 0))))
+    return moveCanvasFields(initial,targets,Math.max(minX,dx),Math.max(minY,dy),bounds)
   }
   const resizeLaboratoryCanvas=(initial:DesignerCanvas,targets:string[],edge:DesignerResizeHandle,dx:number,dy:number,start:DesignerDraft,bounds:DesignerRect)=>{
     const ordinary=targets.filter(id=>!usesCompactBounds(id))
@@ -2312,12 +2402,12 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     resizeInputByKey(fieldId,handle,event.key,event.shiftKey,event.currentTarget)
   }
   const clearDesignerSelection = () => {setSelection([]);setActionSelection([]);setActionBarSelected(false);setToolbarSelection(null);setSelectedTableColumnIds([]);setManagedSelectedFieldId(null);setApplyToAll(false)}
-  const beginFieldMove = (event: React.PointerEvent<HTMLElement>, targetId: string, part: 'label' | 'input', onTap?:()=>void) => {
+  const beginFieldMove = (event: React.PointerEvent<HTMLElement>, targetId: string, part: 'label' | 'input', onTap?:()=>void, moveSelection = true) => {
     if (!designerOpen || componentTestMode || event.button !== 0) return
     if (beginRegisteredGeometry(event, targetId.split('::')[0], undefined, part === 'input')) return
     gestureCleanup.current?.()
     const fieldId = targetId.split('::')[0], ids = selectedDesignerInputs(selection, geometryFieldIds)
-    const targets = part === 'input' && ids.includes(fieldId) ? ids : [fieldId]
+    const targets = moveSelection && part === 'input' && ids.includes(fieldId) ? ids : [fieldId]
     const startDraft=historyRef.current.present,sourceSection=documentSchema.fields.find(field=>field.id===fieldId)?.sectionId
     const grid=event.currentTarget.closest<HTMLDivElement>('.laboratory-form-grid')
     const candidateCanvas=designerDraftForEditor(startDraft,documentSchema,editorGeometryScoped?sourceSection:undefined).canvas??(sourceSection===editorSectionId&&canvas?.fields[fieldId]?canvas:null)??captureCurrentEditorCanvas(grid)
@@ -2326,7 +2416,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     // altered scrolling and the apparent placement of centered fields.
     const initialCanvas=candidateCanvas
     if(!initialCanvas?.fields[fieldId])return
-    const interactionBounds = manualCanvasMoveBounds(initialCanvas, grid)
+    const interactionBounds = manualCanvasMoveBounds(initialCanvas, grid, targets)
     const visual=createDesignerGeometryPreview(formFrameRef.current!,initialCanvas)
     let final=initialCanvas
     let didMove=false
@@ -2343,7 +2433,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       final=moved;visual.paint(moved)
     },visual.restore,()=>{
       if (!didMove) return
-      if (part === 'input' && targets.length === 1) {
+      if (part === 'input' && targets.length === 1 && !grid?.closest('[data-toolbar-free-layout]')) {
         final = snapDroppedCanvasInput(final, fieldId, initialCanvas.fields[fieldId].input, dropAlignmentExclusions())
       }
       flushSync(()=>dispatchHistory({type:'change',draft:withCanvas(startDraft,final,sourceSection,false)}))
@@ -2383,6 +2473,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     setLayoutStatus(fa ? 'همهٔ فیلدهای بوم انتخاب شدند.' : 'All fields in the form canvas are selected.')
   }
   const applySmartGeometryLayout = (keyboardTarget?: HTMLElement, wholePanel = false) => {
+    if (!wholePanel && applyToolbarLayout(canvas => levelDesignerInputRow(canvas, toolbarSelection!.parts, fa))) return
     const registeredSelection = selectedDesignerInputs(selection, activeFieldIds)
     if (!wholePanel && registeredSelection.length && layoutRegisteredTargets('arrange','horizontal',8,undefined,false,true)) return
     const selected = selectedDesignerInputs(selection, geometryFieldIds)
@@ -2453,10 +2544,17 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       ? edge === 'left' ? 'فیلدهای انتخاب‌شده با فاصلهٔ نیم سانتی‌متر از لبهٔ چپ تراز شدند.' : 'فیلدهای انتخاب‌شده با فاصلهٔ نیم سانتی‌متر از لبهٔ راست تراز شدند.'
       : edge === 'left' ? 'Selected fields aligned half a centimeter from the left edge.' : 'Selected fields aligned half a centimeter from the right edge.')
   }
+  const advanceDemoHeader = (id:string) => {
+    const ordered=documentSchema.fields.filter(field=>!field.readOnly&&field.sectionId===documentSchema.fields.find(item=>item.id===id)?.sectionId).sort((a,b)=>(a.focusOrder??999)-(b.focusOrder??999))
+    const next=ordered[ordered.findIndex(field=>field.id===id)+1]
+    const host=next?formFrameRef.current?.querySelector<HTMLElement>('[data-field-id="'+next.id+'"]'):formFrameRef.current?.querySelector<HTMLElement>('.base-grid-table tbody')
+    host?.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')?.focus({preventScroll:true})
+  }
   const handleDesignerKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (operationalPreviewRef.current) return
+    if (operationalPreviewRef.current && documentSchema.settings?.demoPrototype!==true) return
+    if(documentSchema.settings?.demoPrototype===true&&event.key==='Enter'&&!event.nativeEvent.isComposing){const target=event.target as HTMLElement;const field=target.closest<HTMLElement>('[data-field-id]');if(field&&target.closest('.laboratory-form-grid')&&!target.closest('.system-date-input,textarea')&&!target.matches('select:open')){event.preventDefault();event.stopPropagation();advanceDemoHeader(field.dataset.fieldId!);return}}
     if ((event.target as HTMLElement).closest('.cascading-tree-panels') && (formRuntimeTesting || !designerOpen || componentTestMode) && ['F3', 'Escape', ' '].includes(event.key)) return
-    if(formRuntimeTesting){
+    if(formRuntimeTesting || (operationalPreviewRef.current&&documentSchema.settings?.demoPrototype===true)){
       const target=event.target as HTMLElement
       if(target.closest('[role="dialog"],.person-number-list,.excel-color-picker'))return
       const copyAction=event.key==='F2'?'copyLast':event.key==='F4'?'copySelected':undefined
@@ -2502,6 +2600,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const selectedBeforeShortcut = selectedDesignerInputs(selection, geometryFieldIds)
     const canvasShortcutContext = Boolean(keyboardGrid && !outsideDesignerCanvas)
     const layoutShortcutContext = canvasShortcutContext || Boolean(geometryInspectorInput && selectedBeforeShortcut.length)
+      || Boolean(toolbarSelection && toolbarSelection.parts.length > 1 && keyboardTarget.closest('.grid-toolbar'))
     if ((event.ctrlKey || event.metaKey) && !event.altKey && isDesignerShortcutKey(event, 'a') && designerOpen && geometryEditable && !componentTestMode
       && canvasShortcutContext) {
       event.preventDefault(); event.stopPropagation()
@@ -2646,11 +2745,19 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const visibleValue = controlProps?.value ?? controlProps?.primary ?? controlProps?.items?.find(item=>item.id===controlProps.selectedId)?.value ?? controlProps?.items?.find(item=>item.isDefault)?.value
     const controlHasContent = (typeof visibleValue === 'string' && visibleValue.trim().length > 0) || (typeof visibleValue === 'number' && Number.isFinite(visibleValue)) || (visibleValue === undefined && controlProps?.children !== undefined && React.Children.toArray(controlProps.children).length > 0)
     const showFormattingSample = !id.includes('.tree.') && fieldDefinition?.componentId!==invoiceContainerIndicatorId && fieldDefinition?.kind !== 'custom' && designerOpen && !componentTestMode && !formRuntimeTesting && !dataEntryActive && fieldDefinition?.kind !== 'checkbox' && fieldDefinition?.kind !== 'file' && !controlHasContent
-    const selectorParts = [renderCanvas?.fields[id]?.label, renderCanvas?.fields[id]?.input].filter((rect): rect is DesignerRect => Boolean(rect))
+    const movementCheckbox = pairedMovementToggle(id)
+    const reportRange = fieldDefinition?.componentId === reportDateRangeContract.componentId
+    const toolbarField = documentSchema.sections.some(section => section.id === fieldDefinition?.sectionId && section.tableHeaderFor && section.settings?.toolbarPanelId)
+    const labelRect = renderCanvas?.fields[id]?.label
+    const baseInputRect = renderCanvas?.fields[id]?.input
+    const inputRect = movementCheckbox && baseInputRect && labelRect
+      ? { ...baseInputRect, top: labelRect.top + (labelRect.height - baseInputRect.height) / 2 }
+      : baseInputRect
+    const selectorParts = [reportRange ? undefined : labelRect, inputRect].filter((rect): rect is DesignerRect => Boolean(rect))
     const selectorStyle = selectorParts.length ? positionedRect({
       left: Math.min(...selectorParts.map(rect => rect.left)),
       // Regular selectors share the field-label row; the checkbox selector keeps its compact legacy anchor.
-      top: fieldDefinition?.kind === 'checkbox' ? Math.min(...selectorParts.map(rect => rect.top)) - 22 : renderCanvas?.fields[id]?.label?.top ?? Math.min(...selectorParts.map(rect => rect.top)) - 22,
+      top: reportRange ? (inputRect?.top ?? 0) : fieldDefinition?.kind === 'checkbox' ? Math.min(...selectorParts.map(rect => rect.top)) - 22 : renderCanvas?.fields[id]?.label?.top ?? Math.min(...selectorParts.map(rect => rect.top)) - 22,
       width: 19,
       height: 18
     }) : fieldDefinition?.kind === 'checkbox' ? { top: 3, left: 4, right: 'auto', width: 19, height: 18 } : undefined
@@ -2665,7 +2772,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const attachment = fieldDefinition?.componentId === invoiceAttachmentsComponentId
     const isDualCalendar = React.isValidElement(control) && control.type === DualCalendarInput
     const calendarCaptionStyle = isDualCalendar ? designerStyleForPart(renderDraft, id, 'label') : undefined
-    const fieldLabel = isDualCalendar
+    const ledgerDate = isDualCalendar && fieldDefinition?.sectionId === stockMovementPresentation.filtersSectionId
+    const fieldLabel = ledgerDate && (id === 'dateFrom' || id === 'dateTo')
+      ? (id === 'dateFrom' ? (fa ? 'از:' : language === 'zh' ? '从：' : 'From:') : (fa ? 'تا:' : language === 'zh' ? '到：' : 'To:'))
+      : isDualCalendar && !ledgerDate
       ? dualCalendarContract.labels[language].group
       : attachment ? fieldDefinition.label[language] : options.label ?? labels[id]?.[language] ?? id
     const alignmentException = renderCanvas?.alignmentExceptionFieldIds?.includes(id) === true
@@ -2737,15 +2847,15 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         event.currentTarget.focus({preventScroll:true})
         return
       }
-      const selectedPart=attachment?'input':part
+      const selectedPart=attachment || movementCheckbox ? 'input' : part
       const wasSelected=selection.includes(id+'::'+selectedPart)||selection.includes(id+'::field')
-      if(!wasSelected||event.ctrlKey||event.metaKey)selectField(id,event as unknown as React.MouseEvent,selectedPart)
+      if(!wasSelected||movementCheckbox||event.ctrlKey||event.metaKey)selectField(id,event as unknown as React.MouseEvent,selectedPart)
       event.currentTarget.focus({preventScroll:true})
-      if(fieldGeometryEditable&&!event.ctrlKey&&!event.metaKey)beginFieldMove(event,id+'::'+selectedPart,selectedPart,wasSelected&&!attachment?clearDesignerSelection:undefined)
+      if(fieldGeometryEditable&&!event.ctrlKey&&!event.metaKey)beginFieldMove(event,id+'::'+selectedPart,selectedPart,wasSelected&&!attachment&&!movementCheckbox?clearDesignerSelection:undefined,!movementCheckbox)
     }
-    return <div key={id} className={'laboratory-designer-field ' + layoutClass + ((fieldDesignerOpen && selection.some(key => key.startsWith(`${id}::`))) || structureSelected ? ' is-selected' : '')} data-field-id={id} data-designer-reference={referenceField||undefined} data-compact-container-field={isCompactContainerField(documentSchema.id,fieldDefinition)||undefined} data-invoice-loading-peer={truckPreviewEnabled ? (id==="paymentTerms" || id==="payer" ? id : fieldDefinition?.componentId===invoiceAttachmentsComponentId ? "attachments" : undefined) : undefined} data-designer-storage={options.geometry?.storage} data-designer-move={options.geometry?.move} data-designer-resize={options.geometry?.resize} data-designer-preserve-slot={options.geometry?.preserveSlot} data-focus-order={fieldDefinition?.focusOrder} data-enter-unavailable={fieldDefinition&&!canReceiveEntryFocus(fieldDefinition)||undefined} data-enter-enabled={fieldDefinition?.enterEnabled===false?false:undefined} data-structure-selected={structureSelected || undefined} data-field-review={fieldReviewIds.has(id) || undefined} data-form-behavior-id={String(fieldDefinition?.settings?.behaviorId??effectiveBehaviorId)} data-form-policy={previewPolicy(String(fieldDefinition?.settings?.behaviorId??effectiveBehaviorId))} data-enter-target={typeof fieldDefinition?.settings?.enterTarget==='string'?fieldDefinition.settings.enterTarget:undefined} data-auto-alignment-exception={alignmentException && fieldDesignerOpen || undefined} style={{ ...options.gridStyle, ...(options.geometry?.preserveSlot && renderDraft.flowSlots?.[id] ? { width: renderDraft.flowSlots[id].width, height: renderDraft.flowSlots[id].height, flex: '0 0 auto', alignSelf: 'center' } : {}), ...(structureSelected ? { outline: '2px solid var(--accent, #208579)', outlineOffset: 2 } : {}), ...(renderCanvas?.fields[id]?.error ? { '--canvas-error-left': renderCanvas.centeredFieldIds?.includes(id)?`calc(${renderCanvas.fields[id].error!.left}px + var(--lab-center-shift, 0px))`:renderCanvas.fields[id].error!.left + 'px', '--canvas-error-top': renderCanvas.fields[id].error!.top + 'px', '--canvas-error-width': renderCanvas.fields[id].error!.width + 'px', '--canvas-error-height': renderCanvas.fields[id].error!.height + 'px' } : {}) } as CSSProperties} role="group" aria-label={alignmentException && fieldDesignerOpen ? fieldLabel + (fa ? '؛ مستثنا از چینش خودکار' : '; excluded from automatic alignment') : fieldLabel} onPointerMoveCapture={event => { if ((event.target as Element).closest('[data-field-id]')?.getAttribute('data-field-id') !== id) return; const handle=(event.target as Element).closest<HTMLElement>('[data-field-resize-edge]'); const edge=(handle?.dataset.fieldResizeEdge as DesignerResizeHandle|undefined)??compositeResizeEdgeAt(event.clientX,event.clientY); const element=event.currentTarget.querySelector<HTMLElement>(':scope > div > .designer-input-part'); if(element){element.style.cursor=edge?previewCursorForEdge(edge):''; if(edge&&inputSelected&&fieldGeometryEditable)hoveredInputResize.current={fieldId:id,edge,element}} }} onPointerDownCapture={event => { const target=event.target as Element; if (!(id.includes('.tree.') || fieldDefinition?.componentId === 'base-form.cascading-tree-panels') || !fieldDesignerOpen || event.button !== 0 || target.closest('[data-field-id]')?.getAttribute('data-field-id') !== id || target.closest('.designer-edge-handle,.designer-move-handle,.designer-type-tools,.laboratory-field-select,.cascading-tree-panel-selector,.form-settings-button')) return; if (/\.tree\.[0-4]\.column$/.test(id) && !inputSelected) return; event.stopPropagation(); const edge=compositeResizeEdgeAt(event.clientX,event.clientY); if(edge){beginInputResize(event,id,edge);return} const wasSelected=selection.includes(id+'::input')||selection.includes(id+'::field'); if(!wasSelected||event.ctrlKey||event.metaKey)selectField(id,event,'input'); if(fieldGeometryEditable&&!event.ctrlKey&&!event.metaKey)beginFieldMove(event,id+'::input','input') }} onClickCapture={event => { if (id.includes('.tree.') && fieldDesignerOpen && (event.target as Element).closest('[data-field-id]')?.getAttribute('data-field-id') === id && !(event.target as Element).closest('.designer-edge-handle,.designer-move-handle,.designer-type-tools,.laboratory-field-select,.cascading-tree-panel-selector,.form-settings-button')) { event.preventDefault(); event.stopPropagation() } }}>
+    return <div key={id} className={'laboratory-designer-field ' + layoutClass + ((fieldDesignerOpen && selection.some(key => key.startsWith(`${id}::`))) || structureSelected ? ' is-selected' : '')} data-field-id={id} data-centered-checkbox-pair={movementCheckbox || undefined} data-paired-movement-toggle={movementCheckbox && fieldDesignerOpen || undefined} data-designer-reference={referenceField||undefined} data-compact-container-field={isCompactContainerField(documentSchema.id,fieldDefinition)||undefined} data-invoice-loading-peer={truckPreviewEnabled ? (id==="paymentTerms" || id==="payer" ? id : fieldDefinition?.componentId===invoiceAttachmentsComponentId ? "attachments" : undefined) : undefined} data-designer-storage={options.geometry?.storage} data-designer-move={options.geometry?.move} data-designer-resize={options.geometry?.resize} data-designer-preserve-slot={options.geometry?.preserveSlot} data-focus-order={fieldDefinition?.focusOrder} data-enter-unavailable={fieldDefinition&&!canReceiveEntryFocus(fieldDefinition)||undefined} data-enter-enabled={fieldDefinition?.enterEnabled===false?false:undefined} data-structure-selected={structureSelected || undefined} data-field-review={fieldReviewIds.has(id) || undefined} data-form-behavior-id={String(fieldDefinition?.settings?.behaviorId??effectiveBehaviorId)} data-form-policy={previewPolicy(String(fieldDefinition?.settings?.behaviorId??effectiveBehaviorId))} data-enter-target={typeof fieldDefinition?.settings?.enterTarget==='string'?fieldDefinition.settings.enterTarget:undefined} data-auto-alignment-exception={alignmentException && fieldDesignerOpen || undefined} style={{ ...options.gridStyle, ...(options.geometry?.preserveSlot && renderDraft.flowSlots?.[id] ? { width: renderDraft.flowSlots[id].width, height: renderDraft.flowSlots[id].height, flex: '0 0 auto', alignSelf: 'center' } : {}), ...(structureSelected && !toolbarField && !reportRange ? { outline: '2px solid var(--accent, #208579)', outlineOffset: 2 } : {}), ...(renderCanvas?.fields[id]?.error ? { '--canvas-error-left': renderCanvas.centeredFieldIds?.includes(id)?`calc(${renderCanvas.fields[id].error!.left}px + var(--lab-center-shift, 0px))`:renderCanvas.fields[id].error!.left + 'px', '--canvas-error-top': renderCanvas.fields[id].error!.top + 'px', '--canvas-error-width': renderCanvas.fields[id].error!.width + 'px', '--canvas-error-height': renderCanvas.fields[id].error!.height + 'px' } : {}) } as CSSProperties} role="group" aria-label={alignmentException && fieldDesignerOpen ? fieldLabel + (fa ? '؛ مستثنا از چینش خودکار' : '; excluded from automatic alignment') : fieldLabel} onPointerMoveCapture={event => { if ((event.target as Element).closest('[data-field-id]')?.getAttribute('data-field-id') !== id) return; const handle=(event.target as Element).closest<HTMLElement>('[data-field-resize-edge]'); const edge=(handle?.dataset.fieldResizeEdge as DesignerResizeHandle|undefined)??compositeResizeEdgeAt(event.clientX,event.clientY); const element=event.currentTarget.querySelector<HTMLElement>(':scope > div > .designer-input-part'); if(element){element.style.cursor=edge?previewCursorForEdge(edge):''; if(edge&&inputSelected&&fieldGeometryEditable)hoveredInputResize.current={fieldId:id,edge,element}} }} onPointerDownCapture={event => { const target=event.target as Element; if (!(id.includes('.tree.') || fieldDefinition?.componentId === 'base-form.cascading-tree-panels') || !fieldDesignerOpen || event.button !== 0 || target.closest('[data-field-id]')?.getAttribute('data-field-id') !== id || target.closest('.designer-edge-handle,.designer-move-handle,.designer-type-tools,.laboratory-field-select,.cascading-tree-panel-selector,.form-settings-button')) return; if (/\.tree\.[0-4]\.column$/.test(id) && !inputSelected) return; event.stopPropagation(); const edge=compositeResizeEdgeAt(event.clientX,event.clientY); if(edge){beginInputResize(event,id,edge);return} const wasSelected=selection.includes(id+'::input')||selection.includes(id+'::field'); if(!wasSelected||event.ctrlKey||event.metaKey)selectField(id,event,'input'); if(fieldGeometryEditable&&!event.ctrlKey&&!event.metaKey)beginFieldMove(event,id+'::input','input') }} onClickCapture={event => { if (id.includes('.tree.') && fieldDesignerOpen && (event.target as Element).closest('[data-field-id]')?.getAttribute('data-field-id') === id && !(event.target as Element).closest('.designer-edge-handle,.designer-move-handle,.designer-type-tools,.laboratory-field-select,.cascading-tree-panel-selector,.form-settings-button')) { event.preventDefault(); event.stopPropagation() } }}>
       {(!componentTestMode&&(!readOnly || options.designerSelectable || options.structureSelection)) && <button type="button" className="laboratory-field-select" onPointerDown={focusSelectionButton} style={selectionMarkerStyle} aria-label={(fa ? 'انتخاب فیلد ' : language === 'zh' ? '选择字段 ' : 'Select field ') + fieldLabel} aria-pressed={inputSelected || labelSelected || structureSelected} title={fa ? "انتخاب کل فیلد" : language === 'zh' ? "选择整个字段" : "Select the whole field"} onClick={event => { event.stopPropagation(); if (options.structureSelection) options.structureSelection.onSelect(event); else selectField(id, event) }}>{inputSelected || labelSelected || structureSelected ? '✓' : '+'}</button>}
-       <Field container={id.includes('.tree.') || fieldDefinition?.kind === 'custom' ? 'div' : undefined} className={fieldDefinition?.kind === 'checkbox' ? 'active-check' : undefined} label={fieldLabel} labelId={`laboratory-label-${id}`} labelContent={<span className={'designer-label-part' + (labelSelected ? ' designer-part-selected' : '')} style={{ ...designerStyleForPart(renderDraft, id, 'label'), ...positionedRect(renderCanvas?.fields[id]?.label) }} tabIndex={fieldDesignerOpen?0:undefined} onPointerDown={event=>partPointer(event,'label')} onClick={event => { if (fieldDesignerOpen) { event.stopPropagation(); if ((event.target as HTMLElement).closest('button,input')) { return } } }}>{isCompactContainerField(documentSchema.id,fieldDefinition) ? <span className="invoice-container-caption">{truckLoading ? (fa ? "حجم بارگیری تراک" : language==="zh" ? "卡车装载体积" : "Truck load volume") : fieldLabel}</span> : fieldLabel}{showRuleMarkers&&fieldDefinition&&fieldRuleMarkers(documentSchema,fieldDefinition).map(marker=><span key={marker.symbol} className="field-rule-marker" title={marker.description} aria-label={marker.description}>{marker.symbol}</span>)}{labelSelected && <>{fieldGeometryEditable && <button type="button" className="designer-move-handle" aria-label="Move label" onClick={stopDesignerHandleClick} onPointerDown={event => beginFieldMove(event, `${id}::label`, 'label')}>↕</button>}<span className="designer-type-tools"><button type="button" aria-label="Decrease label font size" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'fontSize', Math.max(8, Number((history.present.overrides[`${id}::label`]?.fontSize ?? 14)) - 1)) }}>A−</button><button type="button" aria-label="Increase label font size" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'fontSize', Math.min(40, Number((history.present.overrides[`${id}::label`]?.fontSize ?? 14)) + 1)) }}>A+</button><button type="button" aria-label="Toggle label bold" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'bold', !(history.present.overrides[`${id}::label`]?.bold ?? false)) }}>B</button><ExcelColorPicker language={language} label="Label color" value={String(designerEffectiveValues(renderDraft, id, 'label').textColor ?? getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() ?? '#71817e')} onPreview={value => previewColorProperty('labelColor', value, [`${id}::label`])} onCommit={value => commitColorProperty('labelColor', value, [`${id}::label`])} /></span></>}</span>} controlContent={<span className={'designer-input-part' + (inputSelected ? ' designer-part-selected' : '')} style={{ ...designerStyleForPart(renderDraft, id, 'input'), ...positionedRect(renderCanvas?.fields[id]?.input), ...registeredSizeStyle }} tabIndex={fieldDesignerOpen?0:undefined} onPointerDown={event=>partPointer(event,'input')} onClick={event => { const target=event.target as HTMLElement; if(fieldDesignerOpen&&(fieldDefinition?.componentId==='base-form.cascading-tree-panels'||/\.tree\.[0-4]\.column$/.test(id))&&target.closest('.cascading-tree-panels'))return; if (fieldDesignerOpen) { event.stopPropagation(); if (target.closest('button')) { return } event.preventDefault(); /* Pointer selection is owned by partPointer, including Ctrl toggles. */ } }}>{React.isValidElement(control) ? React.cloneElement(control as React.ReactElement<any>, { style: { ...inputDesignerStyle as CSSProperties, ...treeInputStyle, ...((control as React.ReactElement<{ style?: CSSProperties }>).props.style ?? {}) }, ...(calendarCaptionStyle ? { captionStyle: calendarCaptionStyle } : {}), ...(typeof control.type === 'string' ? { 'data-field': id, ...(required ? { required: !designerOpen, 'aria-required': !designerOpen, onInput: (event: React.FormEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => event.currentTarget.setCustomValidity(''), onBlur: (event: React.FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => { if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.laboratory-designer-toggle, .laboratory-designer-pane'))) validateRequiredField(id, event.currentTarget) } } : {}) } : { required: control.type === SystemLookup ? (control.props as { required?: boolean }).required ?? required : required, designerMode: fieldDesignerOpen }) }) : control}{referenceField&&<span className="designer-reference-badge">{fa?'مرجع':'Reference'}</span>}{showFormattingSample && <span className="designer-input-sample" aria-hidden="true">{fa ? 'نمونه متن' : language === 'zh' ? '示例文本' : 'Sample text'}</span>}{inputSelected && fieldGeometryEditable && <><button type="button" className="designer-move-handle" aria-label="Move input" onClick={stopDesignerHandleClick} onPointerDown={event=>beginFieldMove(event, `${id}::input`, 'input')}>↕</button>{designerResizeHandles.filter(edge=>options.geometry?.resize!=='vertical'||edge==='top'||edge==='bottom').map(edge=><button key={edge} type="button" className={`designer-edge-handle designer-edge-${edge}`} aria-label={`Resize input ${edge}`} title={fa?`تغییر اندازه ${edge}؛ کلیدهای جهت‌دار، Shift برای ۱۰ پیکسل`:`Resize ${edge}: arrows; Shift for 10 pixels`} data-field-resize-edge={edge} onKeyDown={event=>handleInputResizeKey(event,id,edge)} onClick={stopDesignerHandleClick} onPointerDown={event=>beginInputResize(event,id,edge)}/>)}</>}</span>} error={error} style={designerStyleForPart(renderDraft, id, 'field') as CSSProperties}>{control}</Field>
+       <Field container={id.includes('.tree.') || fieldDefinition?.kind === 'custom' ? 'div' : undefined} className={fieldDefinition?.kind === 'checkbox' ? 'active-check' : undefined} label={fieldLabel} labelId={`laboratory-label-${id}`} labelContent={<span dir={ledgerDate ? (fa ? 'rtl' : 'ltr') : undefined} className={'designer-label-part' + (labelSelected ? ' designer-part-selected' : '')} style={{ ...designerStyleForPart(renderDraft, id, 'label'), ...positionedRect(renderCanvas?.fields[id]?.label) }} tabIndex={fieldDesignerOpen?0:undefined} onPointerDown={event=>partPointer(event,'label')} onClick={event => { if (fieldDesignerOpen) { event.stopPropagation(); if ((event.target as HTMLElement).closest('button,input')) { return } } }}>{isCompactContainerField(documentSchema.id,fieldDefinition) ? <span className="invoice-container-caption">{truckLoading ? (fa ? "حجم بارگیری تراک" : language==="zh" ? "卡车装载体积" : "Truck load volume") : fieldLabel}</span> : fieldLabel}{showRuleMarkers&&fieldDefinition&&fieldRuleMarkers(documentSchema,fieldDefinition).map(marker=><span key={marker.symbol} className="field-rule-marker" title={marker.description} aria-label={marker.description}>{marker.symbol}</span>)}{labelSelected && !movementCheckbox && <>{fieldGeometryEditable && <button type="button" className="designer-move-handle" aria-label="Move label" onClick={stopDesignerHandleClick} onPointerDown={event => beginFieldMove(event, `${id}::label`, 'label')}>↕</button>}<span className="designer-type-tools"><button type="button" aria-label="Decrease label font size" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'fontSize', Math.max(8, Number((history.present.overrides[`${id}::label`]?.fontSize ?? 14)) - 1)) }}>A−</button><button type="button" aria-label="Increase label font size" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'fontSize', Math.min(40, Number((history.present.overrides[`${id}::label`]?.fontSize ?? 14)) + 1)) }}>A+</button><button type="button" aria-label="Toggle label bold" onClick={event => { event.stopPropagation(); updateDirectProperty(`${id}::label`, 'bold', !(history.present.overrides[`${id}::label`]?.bold ?? false)) }}>B</button><ExcelColorPicker language={language} label="Label color" value={String(designerEffectiveValues(renderDraft, id, 'label').textColor ?? getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() ?? '#71817e')} onPreview={value => previewColorProperty('labelColor', value, [`${id}::label`])} onCommit={value => commitColorProperty('labelColor', value, [`${id}::label`])} /></span></>}</span>} controlContent={<span className={'designer-input-part' + (inputSelected ? ' designer-part-selected' : '') + (structureSelected && (toolbarField || reportRange) ? ' designer-structure-input-selected' : '')} style={{ ...designerStyleForPart(renderDraft, id, 'input'), ...positionedRect(inputRect), ...registeredSizeStyle }} tabIndex={fieldDesignerOpen?0:undefined} onPointerDown={event=>partPointer(event,'input')} onClick={event => { const target=event.target as HTMLElement; if(fieldDesignerOpen&&(fieldDefinition?.componentId==='base-form.cascading-tree-panels'||/\.tree\.[0-4]\.column$/.test(id))&&target.closest('.cascading-tree-panels'))return; if (fieldDesignerOpen) { event.stopPropagation(); if (target.closest('button')) { return } event.preventDefault(); /* Pointer selection is owned by partPointer, including Ctrl toggles. */ } }}>{React.isValidElement(control) ? React.cloneElement(control as React.ReactElement<any>, { style: { ...inputDesignerStyle as CSSProperties, ...treeInputStyle, ...((control as React.ReactElement<{ style?: CSSProperties }>).props.style ?? {}) }, ...(calendarCaptionStyle ? { captionStyle: calendarCaptionStyle } : {}), ...(typeof control.type === 'string' ? { 'data-field': id, ...(required ? { required: !designerOpen, 'aria-required': !designerOpen, onInput: (event: React.FormEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => event.currentTarget.setCustomValidity(''), onBlur: (event: React.FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => { if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.laboratory-designer-toggle, .laboratory-designer-pane'))) validateRequiredField(id, event.currentTarget) } } : {}) } : { required: control.type === SystemLookup ? (control.props as { required?: boolean }).required ?? required : required, designerMode: fieldDesignerOpen }) }) : control}{referenceField&&<span className="designer-reference-badge">{fa?'مرجع':'Reference'}</span>}{showFormattingSample && <span className="designer-input-sample" aria-hidden="true">{fa ? 'نمونه متن' : language === 'zh' ? '示例文本' : 'Sample text'}</span>}{inputSelected && fieldGeometryEditable && <><button type="button" className="designer-move-handle" aria-label="Move input" onClick={stopDesignerHandleClick} onPointerDown={event=>beginFieldMove(event, `${id}::input`, 'input')}>↕</button>{designerResizeHandles.filter(edge=>options.geometry?.resize!=='vertical'||edge==='top'||edge==='bottom').map(edge=><button key={edge} type="button" className={`designer-edge-handle designer-edge-${edge}`} aria-label={`Resize input ${edge}`} title={fa?`تغییر اندازه ${edge}؛ کلیدهای جهت‌دار، Shift برای ۱۰ پیکسل`:`Resize ${edge}: arrows; Shift for 10 pixels`} data-field-resize-edge={edge} onKeyDown={event=>handleInputResizeKey(event,id,edge)} onClick={stopDesignerHandleClick} onPointerDown={event=>beginInputResize(event,id,edge)}/>)}</>}</span>} error={error} style={designerStyleForPart(renderDraft, id, 'field') as CSSProperties}>{control}</Field>
     </div>
   }
   const title = fa ? 'آزمایشگاه فرم‌ها' : language === 'zh' ? '表单实验室' : 'Form Laboratory'
@@ -2916,6 +3026,15 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const renderLaboratoryEditor = (readOnly = false, sourceDesignerDraft: DesignerDraft = visibleDraft, schema?: FormSchemaDraft, structureSelection?: { selectedFieldId: string | null; onSelect: (id: string, event: React.MouseEvent) => void }, designerSelectable = false, sectionId?: string) => {
     // Both the Laboratory and independent forms resolve Canvas first, then Schema grid placement.
     const layoutSchema = schema ?? documentSchema
+    // All editors looking at the same runtime draft share its validation pass.
+    let draftErrors: Record<string,string> | undefined
+    const displayedFieldError = (id:string,value:string) => {
+      if (formRuntimeTesting && (runtime.draft[id] ?? '') === value) {
+        draftErrors ??= validateRecordRules(documentSchema,runtime.draft,runtime.records,runtime.mode==='edit'?runtime.selectedId:null)
+        return draftErrors[id]
+      }
+      return validateRecordRules(documentSchema,{...runtime.draft,[id]:value},formRuntimeTesting?runtime.records:[],runtime.mode==='edit'?runtime.selectedId:null)[id]
+    }
     const storedDesignerDraft = designerDraftForEditor(designerOpen && !formRuntimeTesting && sourceDesignerDraft === visibleDraft && batchLayoutPreview?.formId === sourceDesignerDraft.formId ? batchLayoutPreview : sourceDesignerDraft, documentSchema, sectionId)
     const treeOnly = layoutSchema.fields.some(field => field.componentId === 'base-form.cascading-tree-panels') && layoutSchema.fields.every(field => field.componentId === 'base-form.cascading-tree-panels' || field.kind === 'hidden')
     // The tree shell is a full-width layout host. Keep its legacy geometry in
@@ -2929,8 +3048,11 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     })) } : storedDesignerDraft
     const viewKey=canvasProjectionKey(layoutSchema,sectionId)
     if(!canvasViewOrigins.current.has(viewKey))canvasViewOrigins.current.set(viewKey,designerDraft.canvas?designerCanvasViewOrigin(designerDraft.canvas):0)
-    const resolvedLayout = resolveFormLayout(layoutSchema, designerDraft, activePreviewFrame.device, activePreviewFrame.width, {cropEmptyCanvas:Boolean(activeManagedForm),originX:canvasViewOrigins.current.get(viewKey)})
-    const layout = resolvedLayout.canvas && purchaseTransportHeader && sectionId==='demo.header'
+    const reportPlacementOverride = layoutSchema.sections.find(section => section.id === sectionId)?.settings?.preserveManualPlacement
+    const preserveReportPlacement = typeof reportPlacementOverride === 'boolean' ? reportPlacementOverride : sectionId === stockMovementPresentation.filtersSectionId
+    const resolvedLayout = resolveFormLayout(layoutSchema, designerDraft, activePreviewFrame.device, activePreviewFrame.width,
+      {cropEmptyCanvas:Boolean(activeManagedForm) && !preserveReportPlacement, originX:canvasViewOrigins.current.get(viewKey)})
+    const layout = resolvedLayout.canvas && purchaseTransportHeader && !operationalAdapter?.preserveApprovedCanvas && sectionId==='demo.header'
       ? {...resolvedLayout,canvas:projectPurchaseTransportHeader(resolvedLayout.canvas)} : resolvedLayout
     const editorCanvas = layout.canvas
     const viewport = editorViewport(layoutSchema.sections.find(section => section.id === (sectionId ?? layoutSchema.sections.find(item => item.kind === 'editor')?.id)))
@@ -2943,14 +3065,21 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       const source = sourceCanvas.fields[id]
       return source && source.input.left !== field.input.left
     }) ? canvasViewOrigins.current.get(viewKey) ?? 0 : 0
+    const editorViewportWidth = editorViewportWidths[sectionId ?? layoutSchema.sections.find(section => section.kind === 'editor')?.id ?? ''] ?? 0
     const measuredCanvasViewport = editorCanvas && editorViewportWidth > 0
-      ? fitDesignerCanvasToViewportWithHysteresis(editorCanvas, editorViewportWidth, layoutSchema.fields.map(field => field.id), previousProjection?.overflowing)
+      ? sectionId === stockMovementPresentation.filtersSectionId
+        ? fitStockMovementFilters(editorCanvas, editorViewportWidth, fa, layoutSchema.fields.map(field => field.id))
+        : preserveReportPlacement
+        ? { canvas: { ...editorCanvas, centeredFieldIds: layoutSchema.fields.map(field => field.id) },
+          shift: fa ? Math.max(0, editorViewportWidth - editorCanvas.width) : 0,
+          overflowing: editorViewportWidth < editorCanvas.width }
+        : fitDesignerCanvasToViewportWithHysteresis(editorCanvas, editorViewportWidth, layoutSchema.fields.map(field => field.id), previousProjection?.overflowing)
       : undefined
     // Keep a manual geometry edit visible at the current viewport width. The
     // normal fit projection centers the entire group on every render; after a
     // one-pixel nudge that would cancel the movement on screen. A later resize
     // recomputes the projection and restores equal side margins as usual.
-    const canvasViewport = measuredCanvasViewport && editorCanvas?.preserveHorizontalBounds === true
+    const canvasViewport = measuredCanvasViewport && !preserveReportPlacement && editorCanvas?.preserveHorizontalBounds === true
       && previousProjection?.width === editorViewportWidth
       ? { ...measuredCanvasViewport, shift: previousProjection.shift + coordinateOriginX - previousProjection.originX }
       : measuredCanvasViewport
@@ -2966,14 +3095,25 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const fieldLabelFor = (id: string) => schema?.fields.find(field => field.id === id)?.label[language] ?? labels[id]?.[language] ?? id
     const renderEditorField = (id: string, layoutClass: string, control: React.ReactNode, error?: string) => ((formRuntimeTesting||Boolean(operationalSource(layoutSchema))) && layoutClass !== 'lab-custom-field') || schema && !schema.fields.some(field => field.id === id) ? null : <ComponentListProvider key={id} settings={normalizeListSettings(layoutSchema.fields.find(field=>field.id===id)?.settings?.listSettings)} behaviorOverrides={layoutSchema.fields.find(field=>field.id===id)?.settings?.behaviorOverrides as import('./components/base-form/componentBehavior').ListCapabilities|undefined} role={componentTestMode||formRuntimeTesting?testActorRole:'admin'}>{renderField(id, layoutClass, control, error, { readOnly, designerSelectable, designerDraft, canvas: displayCanvas, gridStyle: layout.fieldStyles[id], label: fieldLabelFor(id), structureSelection: structureSelection ? { selected: structureSelection.selectedFieldId === id, onSelect: event => structureSelection.onSelect(id, event) } : undefined })}</ComponentListProvider>
     const editorGuides=designerOpen&&!componentTestMode?(panelGuides[guidePanelKey(sectionId??layoutSchema.sections.find(section=>section.kind==='editor')?.id)]??[]):[]
+    const embeddedLedger = sectionId === stockMovementPresentation.filtersSectionId
+    const toolbarCanvas = layoutSchema.sections.some(section => section.id === sectionId && section.settings?.toolbarPanelId === 'header'
+      && documentSchema.tables?.some(table => table.id === section.tableHeaderFor && (table.settings?.toolbarSplitter || table.settings?.ledgerColumnTotals)))
+    // Reserve room only for visible parts; the saved Canvas still owns the coordinates.
+    const visibleCanvasHeight = displayCanvas && (toolbarCanvas ? Math.ceil(Math.max(0, ...layoutSchema.fields.flatMap(field => {
+      const rectangles = displayCanvas.fields[field.id]
+      if (!rectangles) return []
+      const { input, label } = rectangles
+      return field.componentId === reportDateRangeContract.componentId
+        ? [input.top + input.height] : [input.top + input.height, label.top + label.height]
+    }))) : displayCanvas.height)
     const values = readOnly ? defaultPersonDraft : draft
     const disabled = readOnly || !dataEntryActive
-    return <div className="person-editor panel laboratory-editor" data-tree-editor={treeOnly || undefined} onClick={event=>{if(designerOpen&&!componentTestMode&&(!readOnly||designerSelectable)&&!(event.target as Element).closest('[data-field-id],button,input,select,textarea,[role="menu"]'))clearDesignerSelection()}} style={{ ...designerAppearanceStyle(designerDraft), ...(treeOnly ? { '--lab-tree-body-fill': treeBodyFill, '--lab-tree-body-radius': treeBodyRadius, '--lab-tree-header-radius': treeHeaderRadius, backgroundColor: 'var(--surface,#fff)' } : {}), overflowX: canvasViewport && displayCanvas!.width > editorViewportWidth ? 'auto' : viewport.overflowX, overflowY: viewport.overflowY, ...(editorCanvas ? { scrollbarGutter: 'stable' } : {}) } as CSSProperties}><div ref={node => {
+    const editor = <div className="person-editor panel laboratory-editor" data-tree-editor={treeOnly || undefined} onClick={event=>{if(designerOpen&&!componentTestMode&&(!readOnly||designerSelectable)&&!(event.target as Element).closest('[data-field-id],button,input,select,textarea,[role="menu"]'))clearDesignerSelection()}} style={{ ...designerAppearanceStyle(designerDraft), ...(treeOnly ? { '--lab-tree-body-fill': treeBodyFill, '--lab-tree-body-radius': treeBodyRadius, '--lab-tree-header-radius': treeHeaderRadius, backgroundColor: 'var(--surface,#fff)' } : {}), overflowX: toolbarCanvas ? 'visible' : canvasViewport && displayCanvas!.width > editorViewportWidth ? 'auto' : viewport.overflowX, overflowY: toolbarCanvas ? 'visible' : viewport.overflowY, ...(editorCanvas && !toolbarCanvas ? { scrollbarGutter: 'stable' } : {}) } as CSSProperties}><div ref={node => {
       if (!node) return
-      renderedLayoutRoots.current.set(node, layout)
+      renderedLayoutRoots.current.set(node, embeddedLedger && displayCanvas ? { ...layout, canvas: displayCanvas } : layout)
       if (!(readOnly && !designerSelectable || sectionId && sectionId !== editorSectionId)) formGridRef.current = node
       return () => { renderedLayoutRoots.current.delete(node); if (formGridRef.current === node) formGridRef.current = null }
-    }} className={'person-form-grid laboratory-form-grid' + (editorCanvas ? ' has-fixed-geometry' : '')} data-layout-guides={designerOpen&&!componentTestMode&&layoutGuideStep>0||undefined} data-manual-guides={editorGuides.length>0||undefined} data-layout-form-id={layout.formId} data-layout-kind={layout.kind} data-layout-device={layout.device} data-layout-columns={layout.columns} data-canvas-view-shift={canvasViewport?.shift} data-canvas-coordinate-origin={coordinateOriginX} data-canvas-overflowing={canvasViewport?.overflowing ? 'true' : undefined} data-canvas-stored-width={editorCanvas?.width ?? ''} style={{ ...(layoutGuideStep>0?{'--designer-guide-step':layoutGuideStep+'px'}:{}), ...(displayCanvas ? { width: canvasViewport ? displayCanvas.width : displayCanvas.centeredFieldIds?.length?'100%':displayCanvas.width, '--lab-center-shift': canvasViewport ? `${canvasViewport.shift}px` : displayCanvas.centeredFieldIds?.length?`calc(50% - ${displayCanvas.width/2}px)`:'0px', height: displayCanvas.height, minWidth: canvasViewport ? displayCanvas.width : displayCanvas.centeredFieldIds?.length?0:displayCanvas.width, marginInlineStart: canvasViewport ? 0 : displayCanvas.centeredFieldIds?.length?'auto':0, marginInlineEnd: canvasViewport ? 0 : 'auto' } : {}), ...(layout.columns ? { '--form-schema-grid-columns': String(layout.columns) } : {}), ...(layout.minimumWidth ? { '--form-schema-grid-min-width': `${layout.minimumWidth}px` } : {}) } as CSSProperties} data-section-id={sectionId ?? layoutSchema.sections.find(section => section.kind === 'editor')?.id} tabIndex={designerOpen && geometryEditable ? -1 : undefined} onClick={event => {
+    }} className={'person-form-grid laboratory-form-grid' + (editorCanvas ? ' has-fixed-geometry' : '')} data-layout-guides={designerOpen&&!componentTestMode&&layoutGuideStep>0||undefined} data-manual-guides={editorGuides.length>0||undefined} data-layout-form-id={layout.formId} data-layout-kind={layout.kind} data-layout-device={layout.device} data-layout-columns={layout.columns} data-canvas-view-shift={canvasViewport?.shift} data-canvas-coordinate-origin={coordinateOriginX} data-canvas-overflowing={canvasViewport?.overflowing ? 'true' : undefined} data-canvas-stored-width={editorCanvas?.width ?? ''} style={{ ...(layoutGuideStep>0?{'--designer-guide-step':layoutGuideStep+'px'}:{}), ...(displayCanvas ? { width: canvasViewport ? displayCanvas.width : displayCanvas.centeredFieldIds?.length?'100%':displayCanvas.width, '--lab-center-shift': canvasViewport ? `${canvasViewport.shift}px` : displayCanvas.centeredFieldIds?.length?`calc(50% - ${displayCanvas.width/2}px)`:'0px', height: visibleCanvasHeight, minWidth: canvasViewport ? displayCanvas.width : displayCanvas.centeredFieldIds?.length?0:displayCanvas.width, marginInlineStart: canvasViewport ? 0 : displayCanvas.centeredFieldIds?.length?'auto':0, marginInlineEnd: canvasViewport ? 0 : 'auto' } : {}), ...(layout.columns ? { '--form-schema-grid-columns': String(layout.columns) } : {}), ...(layout.minimumWidth ? { '--form-schema-grid-min-width': `${layout.minimumWidth}px` } : {}) } as CSSProperties} data-section-id={sectionId ?? layoutSchema.sections.find(section => section.kind === 'editor')?.id} tabIndex={designerOpen && geometryEditable ? -1 : undefined} onClick={event => {
       if (designerOpen && (!readOnly || designerSelectable) && event.target === event.currentTarget) {
         setSelection([])
         if (geometryEditable) event.currentTarget.focus({ preventScroll: true })
@@ -3014,9 +3154,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         const operationalOptions = operationalAdapter?.fieldOptions?.[field.id]
         const OperationalControl = operationalAdapter?.fieldControls?.[field.id]
         const listProps = { componentDefinitionId:typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId,field: field.id, label: field.label[language], primary: sample.value, numbers: sample.options, disabled: !testing, fa, onChange: (value:string,options:string[]) => setSample(value,options,value) }
-        const codeSettings=fieldCodeSettings(field)
-
-        const codeError=(testing || effectiveFieldRules(field).code) ? validateRecordRules(documentSchema,{...runtime.draft,[field.id]:sample.value},formRuntimeTesting?runtime.records:[],runtime.mode==='edit'?runtime.selectedId:null)[field.id] : undefined
+        const codeError=(testing || effectiveFieldRules(field).code) ? displayedFieldError(field.id,sample.value) : undefined
         const changeCode=(value:string)=>{suggestedCodeFields.current.delete(field.id);setSample(formatComponentCode(value))}
         const lookupKey=documentSchema.id+':'+String((field.settings?.lookupSettings as {sourceId?:string}|undefined)?.sourceId??'')
         if(field.componentId==='base-form.system-lookup'&&!lookupSamples.current.has(lookupKey))lookupSamples.current.set(lookupKey,createSampleLookupSource(lookupKey))
@@ -3025,18 +3163,56 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           return renderEditorField(field.id,'lab-custom-field',<CascadingTreePanels title={laboratoryContentTitle(documentSchema.title[language])} onEntryChange={active => setTreeEntry(current => current?.formId === documentSchema.id && current.active === active ? current : { formId: documentSchema.id, active })} settingsAction={<FormSettingsButton language={language} onClick={openFormSettings}/>} key={field.id + ':' + (treeSettings.nodes?.map(node => node.id).join('|') ?? 'default')} onNodesChange={nodes => setTreeReportRows(current => ({ ...current, [documentSchema.id + ':' + field.id]: productGroupReportRows(field.id, nodes) }))} selectionRequest={treeRowSelection?.formId === documentSchema.id && treeRowSelection.fieldId === field.id ? treeRowSelection : undefined} maxSubgroups={treeSettings.maxSubgroups} initialNodes={treeSettings.nodes} initialPath={treeSettings.initialPath} createRequest={treeCreateRequest?.formId === documentSchema.id && treeCreateRequest.fieldId === field.id ? treeCreateRequest.sequence : 0} columnTitles={treeSettings.columnTitles} renderColumnSelector={designerOpen && !componentTestMode && !formRuntimeTesting ? (depth, title) => { const id = field.id + '.tree.' + depth + '.column'; const selected = selection.some(key => key.split('::')[0] === id); return <button type="button" className="cascading-tree-panel-selector" aria-label={`${selected ? 'لغو انتخاب' : 'انتخاب'} پنل ${title}`} aria-pressed={selected} title="برای انتخاب یا لغو انتخاب کلیک کنید؛ پس از انتخاب، دستگیره‌های استاندارد جابه‌جایی و تغییر اندازه فعال می‌شوند" onPointerDown={event => { if(event.button===0){event.preventDefault();event.stopPropagation();event.currentTarget.focus({preventScroll:true})} }} onClick={event => { event.preventDefault(); event.stopPropagation(); selectField(id,{ctrlKey:selected||event.ctrlKey,metaKey:event.metaKey},'input') }}>{selected ? '✓' : '+'}</button> } : undefined} renderPart={(partId, partLabel, content) => renderField(field.id + '.tree.' + partId, 'lab-tree-part', content, undefined, { readOnly, designerSelectable, designerDraft, label: partLabel, geometry: { storage: 'flow', preserveSlot: ['back','all','path','status','limit'].includes(partId), ...(['header','body'].includes(partId) ? { move: 'none', resize: 'vertical' } as const : {}) } })} />)
         }
         const legacyAttachmentId=typeof field.settings?.legacyAttachmentFieldId==='string'?field.settings.legacyAttachmentFieldId:''
+        if (field.componentId === reportDateRangeContract.componentId) {
+          return renderEditorField(field.id, 'lab-custom-field', <ReportDateRange fitField={Boolean(displayCanvas?.fields[field.id])} value={sampleReportDateRange(sample.value)}
+            onChange={value => setSample(JSON.stringify(value))} language={language} userId={authenticatedUserId} disabled={!testing} />)
+        }
+        if (embeddedLedger && field.kind === 'date' && field.settings?.dualCalendar === true) {
+          const toggle = layoutSchema.fields.find(candidate => candidate.id === 'dateRangeEnabled')
+          const rangeEnabled = !toggle || (recordValues[toggle.id] || toggle.settings?.demoValue) === 'true'
+          return renderEditorField(field.id, 'lab-custom-field', <DualCalendarInput rangeMember reportCaptions showCaptions={field.id !== 'dateTo'}
+            language={language} userId={authenticatedUserId} value={field.id === 'dateTo' && !formRuntimeTesting && !componentTestValues[testKey] && !sample.value ? localTodayIso() : sample.value}
+            onChange={setSample} disabled={!testing || !rangeEnabled} entryActive={testing && rangeEnabled} />)
+        }
+        if (embeddedLedger && field.kind === 'checkbox') {
+          return renderEditorField(field.id, 'lab-custom-field', <input type="checkbox"
+            aria-label={field.label[language]} checked={sample.value === 'true'} disabled={!testing}
+            onChange={event => {
+              const { checked } = event.currentTarget
+              setSample(String(checked))
+              if (!checked || field.id !== 'dateRangeEnabled') return
+              const row = event.currentTarget.closest('[data-report-row-id]')
+              requestAnimationFrame(() => {
+                const daySelector = ' [data-calendar-entry="active"] .system-date-segment.day:enabled'
+                const day = row?.querySelector<HTMLInputElement>('[data-field-id="dateFrom"]' + daySelector)
+                  ?? row?.querySelector<HTMLInputElement>('[data-field-id="dateTo"]' + daySelector)
+                day?.focus({ preventScroll: true })
+                day?.select()
+              })
+            }} />)
+        }
+        if (field.kind === 'button' && operationalSource(layoutSchema)?.route === 'stockMovement') {
+          return renderEditorField(field.id, 'lab-custom-field', <button type="button" disabled={!testing} onClick={event => {
+            const table = event.currentTarget.closest('.laboratory-form-frame')?.querySelector('[data-table-id="trade-stock-movements"]')
+            const header = [...(table?.querySelectorAll<HTMLTableCellElement>('th[data-column]') ?? [])].find(cell => cell.dataset.column === field.id)
+            header?.querySelector<HTMLButtonElement>('.excel-filter-trigger')?.click()
+          }}>{field.label[language]}</button>)
+        }
         const legacyAttachments=legacyAttachmentId
           ? formRuntimeTesting ? runtime.draft[legacyAttachmentId]??runtimeRecord?.values[legacyAttachmentId] :
             componentTestValues[documentSchema.id+':'+legacyAttachmentId]?.value??String(documentSchema.fields.find(item=>item.id===legacyAttachmentId)?.settings?.demoValue??'')
           : ''
         const control = field.componentId===invoiceAttachmentsComponentId ? <InvoiceAttachments key={formRuntimeTesting?(runtime.selectedId??runtime.mode):documentSchema.id}
           fieldId={attachmentActionOwner(field.id)} title={field.label[language]} value={sample.value||legacyAttachments||''} onChange={setSample}
-          editable={formRuntimeTesting?runtime.mode!=='view'&&!field.readOnly&&!operationalBusy:testing} language={language} draft={sourceDesignerDraft}/> : field.componentId===invoiceContainerIndicatorId ? renderInvoiceContainerField(field) : field.kind==='custom'&&field.componentId==='base-form.custom-field' ? <div className="laboratory-composite-sample" aria-label={field.label[language]}><span>پیش‌نمایش بخش ترکیبی</span></div> : field.componentId==='base-form.packaging-volume' ? <PackagingVolumeControl componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} language={language} items={(sample.batchItems??[]) as PackagingVolumeItem[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} settings={field.settings?.packagingVolumeSettings} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)}/> : field.componentId==='base-form.batch-values' ? <BatchValueList componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} items={sample.batchItems??[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} fa={fa} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)} /> : (operationalAdapter?.fieldLookups?.[field.id] || field.componentId==='base-form.system-lookup') ? <SystemLookup field={field.id} label={field.label[language]} value={sample.value} onChange={value=>setSample(value)} language={language} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} settings={operationalAdapter?.fieldLookups?.[field.id] ?? field.settings?.lookupSettings} listSettings={normalizeListSettings(field.settings?.listSettings)} sourceOverride={operationalAdapter ? undefined : lookupSamples.current.get(lookupKey)} componentDefinitionId={operationalAdapter?.fieldLookups?.[field.id] ? 'base-form.system-lookup' : typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId}/> : field.componentId==='base-form.derived-display' ? <output aria-label={field.label[language]} aria-readonly="true" data-derived-field="true" dir={fa?'rtl':'ltr'} style={{userSelect:'none',WebkitUserSelect:'none'}}><span data-derived-text style={{display:'block',width:'100%',minWidth:0,whiteSpace:'pre-wrap',textAlign:'inherit'}}>{derivedParts.parts.map((part,index)=><React.Fragment key={index}>{index>0&&<bdi dir="auto">{derivedParts.separator}</bdi>}<bdi dir="auto">{part}</bdi></React.Fragment>)}</span></output> : field.componentId==='base-form.date-input' && field.settings?.dualCalendar===true ? <DualCalendarInput key={authenticatedUserId} userId={authenticatedUserId} language={language} value={sample.value} onChange={setSample} disabled={!testing} entryActive={formRuntimeTesting ? runtime.mode!=='view' : componentTestMode || (dataEntryActive&&!designerOpen)}/> : (field.componentId==='base-form.date-input'||field.kind==='date') ? <SystemDateInput value={sample.value} onChange={setSample} disabled={!testing} required={field.required} language={language} ariaLabel={field.label[language]} suggestToday={field.settings?.suggestToday===true}/> : field.componentId==='base-form.code-input'||field.componentId==='base-form.incremental-code' ? <div className="laboratory-code-control"><input {...common} {...codeInputProps(sample.value,codeSettings,changeCode)} onFocus={event=>{if(formRuntimeTesting&&suggestedCodeFields.current.has(field.id))event.currentTarget.select()}} required={effectiveFieldRules(field).required} aria-invalid={Boolean(codeError)||undefined}/></div> : (field.componentId === 'persons.title-control'||field.componentId === 'form-laboratory.titleId') ? <PersonTitleControl label={field.label[language]} field={field.id} componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} defaultValue={sample.defaultValue??sample.value} onCommit={async(primary,names)=>{setSample(primary,names,primary);return {options:names.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const})),defaultId:primary}}} value={sample.value} options={sample.options.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const}))} disabled={!testing} canCreate={testing} fa={fa} language={language} onChange={value=>setSample(value)} onCreate={async name=>{setSample(name,[...sample.options,name]);return {id:name,nameFa:name,nameEn:name,personType:'Individual'}}} /> : field.componentId === 'base-form.number-control' ? <NumberControl {...listProps} /> : field.kind === 'valueList' || isListComponentField(field)&&Boolean(field.settings?.listSettings) ? <FormValueList {...listProps} listPrimary={sample.defaultValue??sample.value} onSelectValue={value=>setSample(value)} multiline={field.settings?.multiline === true} /> : OperationalControl ? <OperationalControl field={field.id} label={field.label[language]} language={language} value={sample.value} disabled={!testing} onChange={setSample} /> : ['select','lookup','multiSelect'].includes(field.kind) ? <select aria-label={field.label[language]} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} value={sample.value} onChange={event=>setSample(event.target.value)}><option value="">{field.placeholder?.[language] ?? ''}</option>{!testing && sample.value && operationalOptions && !operationalOptions.includes(sample.value) && <option>{sample.value}</option>}{(operationalOptions ?? (operationalAdapter ? sample.options : ['نمونهٔ یک','نمونهٔ دو',...sample.options])).map(value=><option key={value}>{value}</option>)}</select> : field.kind === 'textarea' ? <textarea {...common} /> : field.kind==='number'||field.valueType==='number' ? <NumericFieldInput {...common} {...numericFieldInputProps(field)} onValueChange={setSample} options={[...sample.options,...runtime.records.map(row=>row.values[field.id]??'')]} /> : <input {...common} {...numericFieldInputProps(field)} type={field.kind === 'checkbox' ? 'checkbox' : field.kind === 'file' ? 'file' : 'text'} />
+          editable={formRuntimeTesting?runtime.mode!=='view'&&!field.readOnly&&!operationalBusy:testing} language={language} draft={sourceDesignerDraft}/> : field.componentId===invoiceContainerIndicatorId ? renderInvoiceContainerField(field) : field.kind==='custom'&&field.componentId==='base-form.custom-field' ? <div className="laboratory-composite-sample" aria-label={field.label[language]}><span>پیش‌نمایش بخش ترکیبی</span></div> : field.componentId==='base-form.packaging-volume' ? <PackagingVolumeControl componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} language={language} items={(sample.batchItems??[]) as PackagingVolumeItem[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} settings={field.settings?.packagingVolumeSettings} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)}/> : field.componentId==='base-form.batch-values' ? <BatchValueList componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} items={sample.batchItems??[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} fa={fa} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)} /> : (operationalAdapter?.fieldLookups?.[field.id] || field.componentId==='base-form.system-lookup') ? <SystemLookup field={field.id} label={field.label[language]} value={sample.value} onChange={value=>setSample(value)} language={language} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} settings={operationalAdapter?.fieldLookups?.[field.id] ?? field.settings?.lookupSettings} listSettings={normalizeListSettings(field.settings?.listSettings)} sourceOverride={operationalAdapter ? undefined : lookupSamples.current.get(lookupKey)} componentDefinitionId={operationalAdapter?.fieldLookups?.[field.id] ? 'base-form.system-lookup' : typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId}/> : field.componentId==='base-form.derived-display' ? <output aria-label={field.label[language]} aria-readonly="true" data-derived-field="true" dir={fa?'rtl':'ltr'} style={{userSelect:'none',WebkitUserSelect:'none'}}><span data-derived-text style={{display:'block',width:'100%',minWidth:0,whiteSpace:'pre-wrap',textAlign:'inherit'}}>{derivedParts.parts.map((part,index)=><React.Fragment key={index}>{index>0&&<bdi dir="auto">{derivedParts.separator}</bdi>}<bdi dir="auto">{part}</bdi></React.Fragment>)}</span></output> : field.componentId==='base-form.date-input' && field.settings?.dualCalendar===true ? <DualCalendarInput key={authenticatedUserId} userId={authenticatedUserId} language={language} value={sample.value} onChange={setSample} disabled={!testing} entryActive={formRuntimeTesting ? runtime.mode!=='view' : componentTestMode || (dataEntryActive&&!designerOpen)}/> : (field.componentId==='base-form.date-input'||field.kind==='date') ? <SystemDateInput value={sample.value} onChange={setSample} disabled={!testing} required={field.required} language={language} ariaLabel={field.label[language]} suggestToday={field.settings?.suggestToday===true}/> : field.componentId==='base-form.code-input'||field.componentId==='base-form.incremental-code' ? <div className="laboratory-code-control"><input {...common} {...codeInputProps(sample.value,fieldCodeSettings(field),changeCode)} onFocus={event=>{if(formRuntimeTesting&&suggestedCodeFields.current.has(field.id))event.currentTarget.select()}} required={effectiveFieldRules(field).required} aria-invalid={Boolean(codeError)||undefined}/></div> : (field.componentId === 'persons.title-control'||field.componentId === 'form-laboratory.titleId') ? <PersonTitleControl label={field.label[language]} field={field.id} componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} defaultValue={sample.defaultValue??sample.value} onCommit={async(primary,names)=>{setSample(primary,names,primary);return {options:names.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const})),defaultId:primary}}} value={sample.value} options={sample.options.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const}))} disabled={!testing} canCreate={testing} fa={fa} language={language} onChange={value=>setSample(value)} onCreate={async name=>{setSample(name,[...sample.options,name]);return {id:name,nameFa:name,nameEn:name,personType:'Individual'}}} /> : field.componentId === 'base-form.number-control' ? <NumberControl {...listProps} /> : field.kind === 'valueList' || isListComponentField(field)&&Boolean(field.settings?.listSettings) ? <FormValueList {...listProps} listPrimary={sample.defaultValue??sample.value} onSelectValue={value=>setSample(value)} multiline={field.settings?.multiline === true} /> : OperationalControl ? <OperationalControl field={field.id} label={field.label[language]} language={language} value={sample.value} disabled={!testing} onChange={setSample} /> : ['select','lookup','multiSelect'].includes(field.kind) ? <select aria-label={field.label[language]} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} value={sample.value} onChange={event=>setSample(event.target.value)}><option value="">{field.placeholder?.[language] ?? ''}</option>{!testing && sample.value && operationalOptions && !operationalOptions.includes(sample.value) && <option>{sample.value}</option>}{(operationalOptions ?? (operationalAdapter ? sample.options : ['نمونهٔ یک','نمونهٔ دو',...sample.options])).map(value=><option key={value}>{value}</option>)}</select> : field.kind === 'textarea' ? <textarea {...common} /> : field.kind==='number'||field.valueType==='number' ? <NumericFieldInput {...common} {...numericFieldInputProps(field)} onValueChange={setSample} options={[...sample.options,...runtime.records.map(row=>row.values[field.id]??'')]} /> : <input {...common} {...numericFieldInputProps(field)} type={field.kind === 'checkbox' ? 'checkbox' : field.kind === 'file' ? 'file' : 'text'} />
 
         return renderEditorField(field.id, 'lab-custom-field', control,runtimeErrors[field.id]||(testing?codeError:undefined))
       })}
 
     </div>{!readOnly && !editorCanvas && geometryEditable && <div className="designer-canvas-spacer" aria-hidden="true" style={canvasStyle} />}</div>
+    return embeddedLedger
+      ? <DualCalendarRange key={documentSchema.id} userId={authenticatedUserId}>{editor}</DualCalendarRange>
+      : editor
   }
   const renderLaboratoryFooter = (readOnly = false, designerDraft: DesignerDraft = visibleDraft, actions: BaseFormAction[] = activeActions, designerSelectable = false) => {
     const footerActions = treeEntryActive && !actions.some(action => formTestActionFor(action) === 'save')
@@ -3047,11 +3223,14 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       operationalPreview, runtimeMode: formRuntimeTesting ? runtime.mode : undefined,
       entryActive: treeEntryActive || dataEntryActive, designing: designerOpen && !componentTestMode,
     })
-    const isActionAvailable = (action: BaseFormAction) => formActionVisible(actionMode,action)
+    const isActionAvailable = (action: BaseFormAction) => formActionVisible(actionMode,action) &&
+      (!operationalAdapter?.viewOnly || ['close','first','last','previous','next'].includes(formTestActionFor(action) ?? ''))
     const visibleActions = orderedDesignerActions(designerDraft, footerActions).filter(action => !('hidden' in action && action.hidden) && designerActionVisible(designerDraft, action) && isActionAvailable(action))
     const canSelectBar = actionMode === 'design' && (!readOnly || designerSelectable) && geometryEditable
     const barHeight = dockedActionBarHeight(designerDraft)
-    return <div className="laboratory-footer-stack" dir={fa ? 'rtl' : 'ltr'}><div className={`shortcut-bar laboratory-footer${!readOnly && dataEntryActive ? ' is-entry-active' : ''}${actionBarSelected && canSelectBar ? ' designer-action-bar-selected' : ''}`} dir={fa ? 'rtl' : 'ltr'} data-runtime-actions={formRuntimeTesting||undefined} role="group" aria-label={fa ? 'دکمه‌های پایین فرم' : 'Form actions'} aria-live="polite" onPointerDownCapture={canSelectBar ? beginActionBarMove : undefined} onClickCapture={event => { if (!canSelectBar) return; const target = event.target as HTMLElement; if (target.closest('[data-action-id],.designer-edge-handle,.designer-action-bar-select,button,input,select,textarea,a')) return; setActionBarSelected(true); setSelection([]); setActionSelection([]); setSelectedTableColumnIds([]) }} style={{ ...designerAppearanceStyle(designerDraft), '--lab-action-bar-height': barHeight === undefined ? undefined : `${barHeight}px` } as CSSProperties}>{canSelectBar && <button type="button" className="designer-action-bar-select" aria-label={actionBarSelected ? 'لغو انتخاب نوار کلیدها' : 'انتخاب نوار کلیدها'} aria-pressed={actionBarSelected} title={actionBarSelected ? 'لغو انتخاب نوار کلیدها' : 'انتخاب کل نوار کلیدها'} onPointerDown={event => { event.stopPropagation() }} onClick={event => { event.preventDefault(); event.stopPropagation(); const next = !actionBarSelected; setActionBarSelected(next); if(next){setSelection([]);setActionSelection([]);setSelectedTableColumnIds([])} }}>
+    return <div className="laboratory-footer-stack" dir={fa ? 'rtl' : 'ltr'}><div className={`shortcut-bar laboratory-footer${!readOnly && dataEntryActive ? ' is-entry-active' : ''}${actionBarSelected && canSelectBar ? ' designer-action-bar-selected' : ''}`} dir={fa ? 'rtl' : 'ltr'} data-runtime-actions={formRuntimeTesting||undefined} role="group" aria-label={fa ? 'دکمه‌های پایین فرم' : 'Form actions'} aria-live="polite" onPointerDownCapture={canSelectBar ? beginActionBarMove : undefined} onClickCapture={event => { if (!canSelectBar) return; const target = event.target as HTMLElement; if (target.closest('[data-action-id],.designer-edge-handle,.designer-action-bar-select,button,input,select,textarea,a')) return; setActionBarSelected(true); setSelection([]); setActionSelection([]); setSelectedTableColumnIds([]) }} style={{ ...designerAppearanceStyle(designerDraft), '--lab-action-bar-height': barHeight === undefined ? undefined : `${barHeight}px` } as CSSProperties}>{Directory && runtime.mode==='view'&&<Shortcut code="F6" label="جست‌وجوی فاکتور" onClick={()=>setDirectoryOpen(true)}/>}
+    {Directory && directoryOpen && <Directory choose={chooseFromDirectory} close={()=>setDirectoryOpen(false)}/>}
+    {canSelectBar && <button type="button" className="designer-action-bar-select" aria-label={actionBarSelected ? 'لغو انتخاب نوار کلیدها' : 'انتخاب نوار کلیدها'} aria-pressed={actionBarSelected} title={actionBarSelected ? 'لغو انتخاب نوار کلیدها' : 'انتخاب کل نوار کلیدها'} onPointerDown={event => { event.stopPropagation() }} onClick={event => { event.preventDefault(); event.stopPropagation(); const next = !actionBarSelected; setActionBarSelected(next); if(next){setSelection([]);setActionSelection([]);setSelectedTableColumnIds([])} }}>
       {actionBarSelected ? '✓' : '+'}
     </button>}{visibleActions.map(action => {
     const runtimeAction=formRuntimeTesting?formTestActionFor(action):undefined
@@ -3167,12 +3346,39 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     finally { setServerBackupBusy(false) }
   }
   recoverySnapshotRef.current = activeManagedForm && !operationalAdapter ? { form: { ...activeManagedForm, schema: documentSchema }, designerHistory: history, structureHistory: history.document ? { present: history.document.present, past: history.document.past, future: history.document.future } : managedStructureHistory ? { ...mapFormSchemaTimeline(managedStructureHistory, normalizeOptionalCopyActions), present: documentSchema } : createManagedFormStructureHistory(documentSchema) } : null
-  const currentHandoffForm=useMemo(()=>activeManagedForm?normalizeManagedLaboratoryForm(managedFormWithDesigner({...activeManagedForm,schema:documentSchema},history.present)):null,[activeManagedForm,documentSchema,history.present])
-  const handoffSignature=useMemo(()=>JSON.stringify(currentHandoffForm),[currentHandoffForm])
-  const canFinalizeDesign=Boolean(preparedHandoff&&JSON.stringify(preparedHandoff.form)===handoffSignature)
+  const currentHandoffForm=useMemo(()=>activeManagedForm&&!operationalAdapter?normalizeManagedLaboratoryForm(managedFormWithDesigner({...activeManagedForm,schema:documentSchema},history.present)):null,[activeManagedForm,documentSchema,history.present,operationalAdapter])
+  const handoffSignature = useMemo(() => designFormSignature(currentHandoffForm), [currentHandoffForm])
+  const canFinalizeDesign = Boolean(preparedHandoff && designFormSignature(preparedHandoff.form) === handoffSignature)
+  const registeredHandoffSignature = useMemo(() => designFormSignature(registeredHandoff?.snapshot ?? null), [registeredHandoff])
+  const awaitingDesignIntegration = Boolean(!canFinalizeDesign && registeredHandoff && currentHandoffForm &&
+    registeredHandoff.formId === currentHandoffForm.id && registeredHandoffSignature === handoffSignature &&
+    !invalidatedDesignReleases(browserFormStorage(), authenticatedUserId)[registeredHandoff.id])
+  const designRegistrationLabel = awaitingDesignIntegration && registeredHandoff && integratedDesignDestination(registeredHandoff)
+    ? (fa ? 'عملیاتی' : 'Operational') : (fa ? 'در انتظار اتصال' : 'Awaiting integration')
+  const saveDesignDisabled = handoffBusy || canFinalizeDesign || awaitingDesignIntegration
+  const activeHandoffFormId = currentHandoffForm?.id
+  useEffect(() => {
+    setRegisteredHandoff(undefined)
+    if (!activeHandoffFormId) return
+    let request: AbortController | undefined
+    const refresh = () => {
+      request?.abort()
+      const pending = new AbortController()
+      request = pending
+      void readRegisteredDesignRelease(activeHandoffFormId, pending.signal).then(release => {
+        if (!pending.signal.aborted) setRegisteredHandoff(release)
+      }).catch(() => {})
+    }
+    refresh()
+    window.addEventListener('form-design-releases-updated', refresh)
+    return () => {
+      request?.abort()
+      window.removeEventListener('form-design-releases-updated', refresh)
+    }
+  }, [activeHandoffFormId, authenticatedUserId])
   useLayoutEffect(()=>{if(preparedHandoff&&!canFinalizeDesign)setPreparedHandoff(null)},[preparedHandoff,canFinalizeDesign])
   useEffect(()=>{setPreparedHandoff(null)},[activeManagedForm?.id,authenticatedUserId])
-  useLayoutEffect(()=>{const snapshot=recoverySnapshotRef.current;if(!snapshot)return;try{if(invalidateChangedDesignReleases(browserFormStorage(),authenticatedUserId,managedFormWithDesigner(snapshot.form,snapshot.designerHistory.present)))window.dispatchEvent(new Event('form-design-releases-updated'))}catch{window.dispatchEvent(new CustomEvent('form-design-release-unsafe',{detail:{formId:snapshot.form.id}}))}},[activeManagedForm,history,authenticatedUserId])
+  useLayoutEffect(()=>{const snapshot=recoverySnapshotRef.current;if(!snapshot)return;try{if(invalidateChangedDesignReleases(browserFormStorage(),authenticatedUserId,managedFormWithDesigner(snapshot.form,snapshot.designerHistory.present),registeredHandoff))window.dispatchEvent(new Event('form-design-releases-updated'))}catch{window.dispatchEvent(new CustomEvent('form-design-release-unsafe',{detail:{formId:snapshot.form.id}}))}},[activeManagedForm,history,authenticatedUserId,registeredHandoff])
   useEffect(() => {
     if (operationalAdapter) return
     const snapshot = recoverySnapshotRef.current
@@ -3268,6 +3474,56 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     else { setMotherStructureHistory(nextHistory); setMotherSchema(nextHistory.present) }
     setFrozenCanvas(null); setManagedFormStatus('')
   }
+  const legacyLedgerRange = activeManagedForm && operationalSource(documentSchema)?.route === 'stockMovement'
+    ? documentSchema.fields.find(field => field.id === 'dateRange' && field.componentId === reportDateRangeContract.componentId)
+    : undefined
+  const splitLegacyLedgerRange = () => {
+    if (!legacyLedgerRange || documentSchema.fields.some(field => ['dateFrom', 'dateTo', 'dateRangeEnabled'].includes(field.id))) return
+    const contract = operationalFormCatalog.find(item => item.route === 'stockMovement')
+    if (!contract) return
+    const { sectionId } = legacyLedgerRange
+    const oldSample = legacyLedgerRange.settings?.demoValue
+    const savedRange = typeof oldSample === 'string' && oldSample ? sampleReportDateRange(oldSample) : undefined
+    const splitFields = catalogSchema(contract).fields.filter(field => ['dateFrom', 'dateTo', 'dateRangeEnabled'].includes(field.id))
+      .map(field => savedRange ? { ...field, settings: { ...field.settings, demoValue: field.id === 'dateFrom'
+        ? savedRange.from : field.id === 'dateTo' ? savedRange.to : String(savedRange.enabled) } } : field)
+    const prior = historyRef.current.present
+    const grid = formFrameRef.current?.querySelector<HTMLDivElement>('[data-report-row-id="stock-ledger-filters"] .laboratory-form-grid')
+    const captured = grid ? captureCurrentEditorCanvas(grid) : undefined
+    const stored = designerDraftForEditor(prior, documentSchema, sectionId).canvas
+    const source = stored ?? captured ?? stockMovementFiltersCanvas
+    const { dateRange: _old, ...fields } = source.fields
+    const range = grid?.querySelector('[data-field-id="dateRange"] .report-date-range')
+    const origin = grid?.getBoundingClientRect()
+    const shift = Number(grid?.dataset.canvasViewShift ?? 0)
+    const renderedRect = (node: Element | null | undefined) => {
+      if (!node || !origin) return undefined
+      const rect = node.getBoundingClientRect()
+      return rect.width && rect.height
+        ? { left: Math.max(0, rect.left - origin.left - shift), top: Math.max(0, rect.top - origin.top), width: rect.width, height: rect.height }
+        : undefined
+    }
+    const dates = range?.querySelectorAll('.laboratory-dual-date')
+    for (const [index, id] of ['dateFrom', 'dateTo'].entries()) {
+      const input = renderedRect(dates?.[index])
+      fields[id] = input
+        ? { input, label: { left: input.left, top: Math.max(0, input.top - 39), width: input.width, height: 18 } }
+        : stockMovementFiltersCanvas.fields[id]
+    }
+    const checkbox = renderedRect(range?.querySelector('input[type="checkbox"]'))
+    fields.dateRangeEnabled = checkbox
+      ? { input: checkbox, label: { left: checkbox.left, top: Math.max(0, checkbox.top - 24), width: 75, height: 20 } }
+      : stockMovementFiltersCanvas.fields.dateRangeEnabled
+    const parts = Object.values(fields).flatMap(field => Object.values(field))
+    const nextCanvas = { ...source, fields, width: Math.max(source.width, ...parts.map(part => part.left + part.width)),
+      height: Math.max(source.height, ...parts.map(part => part.top + part.height)),
+      centeredFieldIds: source.centeredFieldIds?.filter(id => id !== legacyLedgerRange.id) }
+    finishPropertyChange()
+    commitManagedStructure({ ...documentSchema, fields: documentSchema.fields.flatMap(field => field.id === legacyLedgerRange.id
+      ? splitFields.map(replacement => ({ ...replacement, sectionId })) : [field]) },
+    { ...prior, layoutMode: 'canvas', sectionCanvases: { ...prior.sectionCanvases, [sectionId]: nextCanvas } })
+    clearDesignerSelection()
+  }
   const removeDocumentActions = (ids: readonly string[]) => {
     const removableIds = [...new Set(ids)].filter(id => documentSchema.actions?.some(action => action.id === id && !action.required))
     const removableSummaries = summaryActions.filter(action => ids.includes(action.id) && designerActionVisible(historyRef.current.present, action))
@@ -3355,7 +3611,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     }catch{setManagedFormStatus('تحویل تأیید نشد؛ فرم را نبندید. اتصال سرور یا تغییر هم‌زمان فرم را بررسی و دوباره ثبت کنید.');return}
   }
   const saveManagedFormDraft = async () => {
-    if(saveInProgress.current||handoffInProgress.current)return false
+    if(saveDesignDisabled||saveInProgress.current||handoffInProgress.current)return false
     saveInProgress.current=true
     setHandoffBusy(true)
     setPreparedHandoff(null)
@@ -3425,14 +3681,16 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     } catch { setTemplateRegistrationStatus(fa ? 'ثبت نسخه ممکن نشد؛ فرم باز را نبندید.' : 'Registration failed; keep the current form open.'); return false }
   }
   const openManagedForm = async (formId: string) => {
-    if (!isDesignAvailable(browserFormStorage(), authenticatedUserId, formId)) {setRecoveryStatus('این نسخه بایگانی یا از فهرست حذف شده است؛ ابتدا از مدیریت فرم‌ها آن را بازگردانید.'); return}
-    if (activeManagedForm?.id === formId) { setManagedFormsListOpen(false); setManagedSidebarCollapsed(false); setDesignerOpen(true); return }
+    const publishedPurchase = formId === yarnPurchasePrototypeId && onOpenPublishedPurchase
+    if (!publishedPurchase && !isDesignAvailable(browserFormStorage(), authenticatedUserId, formId)) {setRecoveryStatus('این نسخه بایگانی یا از فهرست حذف شده است؛ ابتدا از مدیریت فرم‌ها آن را بازگردانید.'); return}
+    if (!publishedPurchase && activeManagedForm?.id === formId) { setManagedFormsListOpen(false); setManagedSidebarCollapsed(false); setDesignerOpen(true); return }
     finishPropertyChange()
     const leaving = latestRecoverySnapshot()
     if (leaving && !persistRecoverySnapshot(leaving, fa ? 'تغییر فرم فعال' : 'Switch active form')) return
     if (leaving && !await backupToServer(leaving, 'تغییر فرم فعال')) return
     if (!leaving && !await backupLaboratoryBeforeSwitch('پیش از تغییر فرم فعال')) return
     if (leaving && JSON.stringify(recoverySnapshotRef.current) !== JSON.stringify(leaving)) { setRecoveryStatus(fa?'فرم هنگام پشتیبان‌گیری تغییر کرد؛ دوباره اقدام کنید.':'The form changed during backup; try again.'); return }
+    if (publishedPurchase) { publishedPurchase(); return }
     let recovered = readFormRecovery(browserFormStorage(), authenticatedUserId)?.documents[formId]?.current
     const storedForm = managedForms.forms.find(item => item.id === formId)
     if (!recovered && !storedForm) {
@@ -3546,7 +3804,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       prepareManagedFormDesigner();setManagedFormEditorOpen(true)
     }finally{designOpening.current=false}
   }
-  const beginOperationalRedesign = async (contract: OperationalFormContract, newVersion = false) => {
+  const beginOperationalRedesign = async (contract: OperationalFormContract, newVersion = false, useMenuLayout = false) => {
     if (designOpening.current) return
     designOpening.current = true
     try {
@@ -3556,7 +3814,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const routeForms = allForms.filter(form=>(operationalSource(form.schema)?.route===contract.route||form.schema.id==='operational.'+contract.route)&&isDesignAvailable(browserFormStorage(),authenticatedUserId,form.id))
     const dates = Object.fromEntries(Object.entries(documents).map(([id,document])=>[id,document.editedAt??document.updatedAt]))
     const existing = managedDesignGroups(routeForms,dates,activeManagedForm?.id)[0]?.[0]
-    if(existing && !newVersion){await openManagedForm(existing.id);return}
+    if(existing && !newVersion && !useMenuLayout){await openManagedForm(existing.id);return}
     if(newVersion && !window.confirm('نسخهٔ مستقل جدید ساخته شود؟ نسخهٔ قبلی محفوظ می‌ماند و بازکردن عادی طراحی، نسخهٔ دیگری ایجاد نمی‌کند.'))return
     finishPropertyChange()
     const leaving = latestRecoverySnapshot()
@@ -3568,10 +3826,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const activeRouteForm=activeManagedForm&&isRouteForm(activeManagedForm)
       ? managedFormWithDesigner({...activeManagedForm,schema:historyRef.current.document?.present??activeManagedForm.schema},historyRef.current.present)
       : undefined
-    const sourceForm=activeRouteForm??existing
-    const pin = managedForms.catalogTemplates?.[contract.route] ?? managedForms.templateRevision
+    const sourceForm=useMenuLayout?undefined:activeRouteForm??existing
+    const pin = useMenuLayout ? undefined : managedForms.catalogTemplates?.[contract.route] ?? managedForms.templateRevision
     const currentDesigner = sourceForm ? activeRouteForm ? historyRef.current.present : resolveManagedLaboratoryDesigner(sourceForm) : activeManagedForm ? loadLaboratoryColorBaseline(authenticatedUserId) : historyRef.current.present
-    const sourceSchema = sourceForm?.schema ?? pin?.schema ?? motherSchema ?? createLaboratorySchemaTemplate(currentDesigner)
+    const sourceSchema = useMenuLayout ? undefined : sourceForm?.schema ?? pin?.schema ?? motherSchema ?? createLaboratorySchemaTemplate(currentDesigner)
     const template = sourceForm ? currentDesigner : pin?.designer ?? currentDesigner
     const frame = sourceForm?.frame ?? pin?.frame ?? (activeManagedForm ? initialPreviewFrame : activePreviewFrame)
     const version = sourceForm?.template.version ?? pin?.version ?? 1
@@ -3593,7 +3851,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const form = normalizeManagedLaboratoryForm(managedFormWithDesigner(snapshot.form, snapshot.designerHistory.present))
     if(!form){setManagedFormStatus('ساختار فرم برای ذخیره معتبر نیست.');return}
     const approval=await savedDesignApproval(browserFormStorage(),authenticatedUserId,form)
-    if(!approval){setManagedFormStatus('ابتدا مجوزهای کاربران را مشخص کنید و «تأیید مجوزها و ذخیره» را بزنید؛ تغییرات ذخیره‌نشده قابل تحویل نیستند.');setManagedSaveDialogOpen(true);return}
+    if(!approval){setPreparedHandoff(null);setManagedFormStatus('ابتدا مجوزهای کاربران را مشخص کنید و «تأیید مجوزها و ذخیره» را بزنید؛ تغییرات ذخیره‌نشده قابل تحویل نیستند.');setManagedSaveDialogOpen(true);return}
     const handoff=preparedHandoff
     if(!handoff||JSON.stringify(handoff.form)!==JSON.stringify(form)){setManagedFormStatus('ابتدا همین نسخه را ذخیره کنید تا JSON کامل آماده شود.');return}
     const signal = AbortSignal.timeout(designRegistrationTimeoutMs)
@@ -3622,7 +3880,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       setManagedFormStatus(signal.aborted ? 'سرور در مهلت ثبت پاسخ نداد. پیش از تکرار، فهرست انتظار آزمایشگاه را بررسی کنید.' : 'ثبت نسخهٔ جاری روی سرور تأیید نشد. آخرین نسخهٔ ذخیره‌شده و اتصال سرور را بررسی کنید.')
       return
     }
-    finalizeDesign(browserFormStorage(), authenticatedUserId, form, handoff.id, undefined, handoff.metadata)
+    const release = finalizeDesign(browserFormStorage(), authenticatedUserId, form, handoff.id, undefined, handoff.metadata)
+    if (release) setRegisteredHandoff(release)
     setManagedForms(loadManagedLaboratoryForms(browserFormStorage(), authenticatedUserId)!)
     setManagedFormStatus('آخرین نسخهٔ ذخیره‌شده با مجوزهای تأییدشده تحویل شد؛ اطلاعات JSON به همان فرم در منوی انتظار پیوست است.')
     setRecoveryRevision(value => value + 1)
@@ -3747,11 +4006,11 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       <div className="designer-guide-actions" role="group" aria-label={fieldAlignmentTitle[axis]}>{fieldAlignmentButtons(axis)}</div>
     </div>)}
   </fieldset>
-  const sharedDesignerPanel = designerOpen && <FormLaboratoryDesignerPanel selectionLabel={toolbarSelection?'انتخاب نوار جدول: '+toolbarSelection.parts.map(part=>toolbarPartLabel(part)).join('، '):selectedTableColumnIds.length?'سرستون انتخاب‌شده: '+selectedTableColumnIds.map(id=>activeDesignerColumns.find(column=>column.id===id)?.label??id).join('، '):selection.length?'فیلد انتخاب‌شده: '+selection.map(id=>activeFieldLabels[id.split('::')[0]]??id).join('، '):undefined} toolbarControls={<><button type="button" onClick={()=>setBehaviorEditorOpen(true)}>مدیریت رفتار و قرارداد فرم‌ها</button><button type="button" title="اجرای فرم کامل با دادهٔ آزمایشی، اعتبارسنجی و کلیدهای فرم" onClick={startFullFormTest}>آزمایش فرم کامل</button><button type="button" title="آزمایش فهرست و رفتار یک کامپوننت در کتابخانه" onClick={()=>setComponentLibraryOpen(true)}>کتابخانه و آزمایش کامپوننت‌ها</button><label className="designer-guide-control"><input type="checkbox" aria-label="نمایش خطوط راهنمای چیدمان" checked={layoutGuideStep>0} onChange={event=>setLayoutGuideStep(event.target.checked?20:0)}/>نمایش خطوط راهنمای چیدمان</label>{layoutGuideStep>0&&<label>گام خطوط راهنما (px)<input type="number" aria-label="گام خطوط راهنما" min="4" max="100" value={layoutGuideStep} onChange={event=>setLayoutGuideStep(Math.max(4,Math.min(100,Number(event.target.value)||20)))}/></label>}{designerGuideControls}{toolbarSelection&&documentSchema.tables?.filter(table=>table.id===toolbarSelection.tableId).map(table=><GridToolbarControls key={table.id} schema={documentSchema} table={table} onPreview={(part,patch)=>setToolbarColorPreview(patch?{tableId:table.id,part,patch,parts:toolbarSelection.parts}:null)} onChange={commitManagedStructure} selectedParts={toolbarSelection.parts} selectionRequest={toolbarSelectionRequest} propertyRequest={toolbarPropertyRequest?.tableId===table.id?toolbarPropertyRequest:undefined} onSelect={part=>selectToolbar(table.id,part)} onFont={part=>openToolbarFont(table.id,part)} onAlign={applyAlignment}/>)}</>} externalFormManagement neighborResize={neighborResizeFor(visibleDraft)} onNeighborResizeChange={changeNeighborResize} layoutMetrics={layoutMetrics} documentLibrary={activeManagedForm ? { blueprints: fieldBlueprints, onCreate: sourceId => setStructureDialog({ kind: 'addField', sectionId: editorSectionId, sourceId }), onManageForms: () => setManagedFormsListOpen(true) } : undefined} geometryEditable={geometryEditable} propertyRequest={propertyRequest} onElementAppearanceCommit={commitElementAppearance} onElementAppearancePreview={previewElementAppearance} onFinishPropertyChange={finishPropertyChange} language={language} draft={tableDesignerDraft} onTableFontChange={updateTableFont} selectedTableColumn={selectedTableColumn ? { id: selectedTableColumn.id, label: selectedTableColumn.label, style: tableDesignerDraft.tableColumns?.[selectedTableColumn.id] } : undefined} selectedTableHeader={selectedTableHeader ? { id: selectedTableHeader.id, label: selectedTableHeader.label, style: tableDesignerDraft.tableHeaders?.[selectedTableHeader.id] } : undefined} tableHeaderScope={headerStyleScope} onTableHeaderScopeChange={setHeaderStyleScope} tableHeaderHeight={tableDesignerDraft.tableHeaderHeight ?? 42} onTableHeaderHeightChange={setTableHeaderHeight} onTableColumnStyleChange={updateTableColumnStyle} onTableHeaderStyleChange={updateTableHeaderStyle} onTableColumnColorCommit={(id, color) => commitTableStyleColor('column', id, color)} onTableColumnColorPreview={(id, color) => previewTableStyleColor('column', id, color)} onTableColumnBackgroundColorCommit={commitTableColumnBackgroundColor} onTableColumnBackgroundColorPreview={previewTableColumnBackgroundColor} onTableHeaderColorCommit={(id, property, color) => commitTableStyleColor('header', id, color, property)} onTableHeaderColorPreview={(id, property, color) => previewTableStyleColor('header', id, color, property)} filterPopupFontSize={tableDesignerDraft.filterPopupFontSize ?? 16} onFilterPopupFontSizeChange={updateFilterPopupFontSize} gridSearchPosition={tableDesignerDraft.gridSearchPosition ?? 'right'} onGridSearchPositionChange={updateGridSearchPosition} buttonPressEffectEnabled={history.present.buttonPressEffect !== false} onButtonPressEffectChange={updateButtonPressEffect} onBeginFilterPopupFontSizeChange={() => dispatchHistory({ type: 'beginTransaction' })} onCommitFilterPopupFontSizeChange={() => dispatchHistory({ type: 'commitTransaction' })} selectedFieldIds={selection} selectedActionIds={actionSelection} actions={designerActions} actionBarHeight={dockedActionBarHeight(visibleDraft)} onActionBarHeightChange={updateActionBarHeight} onActionVisibilityChange={changeActionVisibility} onSelectAction={(id, extend = false) => { setSelection([]); setActionSelection(current => extend ? current.includes(id) ? current.filter(item => item !== id) : [...current, id] : [id]); setApplyToAll(false) }} onRemoveSelectedActions={removeSelectedActions} onActionTextChange={updateActionText} actionTranslationStatus={actionTranslationStatus} onActionAutoTranslate={(id, locale) => { const action = designerActions.find(item => item.id === id); if (action) updateActionText(id, language, designerActionLabel(historyRef.current.present, action, language), locale) }} onActionTextPropertyChange={updateActionTextProperty} onActionColorCommit={commitActionColor} onActionColorPreview={previewActionColor} onClearSelection={() => { setSelection([]); setActionSelection([]);setToolbarSelection(null);setSelectedTableColumnIds([]);setActionBarSelected(false) }} fieldIds={activeFieldIds} listComponentFieldIds={componentPopupFieldIds} fieldLabels={activeFieldLabels} applyToAll={applyToAll} canSave={Boolean(authenticatedUserId || activeManagedForm)} saveStatus={saveStatus} onApplyToAllChange={setApplyToAll} onChange={updateProperty} onOpenFontFormatDialog={part => openSelectedTextFormatDialog(part)} onColorCommit={commitColorProperty} onColorPreview={previewColorProperty} onAppearanceColorCommit={commitAppearanceColor} onAppearanceColorPreview={previewAppearanceColor} onBeginColorChange={() => dispatchHistory({ type: 'beginTransaction' })} onCommitColorChange={() => dispatchHistory({ type: 'commitTransaction' })} onUndo={undo} onRedo={redo} canUndo={history.past.length > 0} canRedo={history.future.length > 0} onResetSelected={resetSelected} onResetAll={resetAll} onSave={saveDraft} onCancel={cancelDesigner} onSelectAll={selectAllGeometryFields} onSmartLayout={applySmartGeometryLayout} onLayout={applyLayout} onCancelLayoutPreview={cancelBatchLayoutPreview} onAlign={direction=>!toolbarSelection&&(!measuredLayoutGeometry||pinnedReferenceId)?applyFieldAlignment(direction):applyAlignment(direction)} referenceFieldId={referenceId} onReferenceChange={setLayoutReference} pinnedReferenceId={pinnedReferenceId}  managedStructure={activeManagedForm ? { enabled: managedStructureEditing, onEnabledChange: enabled => setManagedStructureEditing(enabled), selectedFieldId: managedSelectedFieldId, selectedFieldCount: selectedDesignerInputs(selection, documentSchema.fields.map(field => field.id)).length, onRemoveSelectedFields: removeSelectedManagedFields, selectedFieldLabel: selectedManagedField?.label[language], onRename: label => selectedManagedField && renameManagedField(selectedManagedField.id, label), onRemove: removeSelectedManagedField, canUndo: Boolean(history.past.length), canRedo: Boolean(history.future.length), onUndo: undoManagedStructure, onRedo: redoManagedStructure } : undefined} layoutStatus={layoutStatus} />
+  const sharedDesignerPanel = designerOpen && <FormLaboratoryDesignerPanel selectionLabel={toolbarSelection?'انتخاب نوار جدول: '+toolbarSelection.parts.map(part=>toolbarPartLabel(part)).join('، '):selectedTableColumnIds.length?'سرستون انتخاب‌شده: '+selectedTableColumnIds.map(id=>activeDesignerColumns.find(column=>column.id===id)?.label??id).join('، '):selection.length?'فیلد انتخاب‌شده: '+selection.map(id=>activeFieldLabels[id.split('::')[0]]??id).join('، '):undefined} toolbarControls={<><button type="button" onClick={()=>setBehaviorEditorOpen(true)}>مدیریت رفتار و قرارداد فرم‌ها</button><button type="button" title="اجرای فرم کامل با دادهٔ آزمایشی، اعتبارسنجی و کلیدهای فرم" onClick={startFullFormTest}>آزمایش فرم کامل</button><button type="button" title="آزمایش فهرست و رفتار یک کامپوننت در کتابخانه" onClick={()=>setComponentLibraryOpen(true)}>کتابخانه و آزمایش کامپوننت‌ها</button><label className="designer-guide-control"><input type="checkbox" aria-label="نمایش خطوط راهنمای چیدمان" checked={layoutGuideStep>0} onChange={event=>setLayoutGuideStep(event.target.checked?20:0)}/>نمایش خطوط راهنمای چیدمان</label>{layoutGuideStep>0&&<label>گام خطوط راهنما (px)<input type="number" aria-label="گام خطوط راهنما" min="4" max="100" value={layoutGuideStep} onChange={event=>setLayoutGuideStep(Math.max(4,Math.min(100,Number(event.target.value)||20)))}/></label>}{designerGuideControls}{toolbarSelection&&documentSchema.tables?.filter(table=>table.id===toolbarSelection.tableId).map(table=><GridToolbarControls key={table.id} schema={documentSchema} table={table} onPreview={(part,patch)=>setToolbarColorPreview(patch?{tableId:table.id,part,patch,parts:toolbarSelection.parts}:null)} onChange={commitManagedStructure} selectedParts={toolbarSelection.parts} selectionRequest={toolbarSelectionRequest} propertyRequest={toolbarPropertyRequest?.tableId===table.id?toolbarPropertyRequest:undefined} onSelect={part=>selectToolbar(table.id,part)} onFont={part=>openToolbarFont(table.id,part)} onAlign={applyAlignment}/>)}</>} externalFormManagement neighborResize={neighborResizeFor(visibleDraft)} onNeighborResizeChange={changeNeighborResize} layoutMetrics={layoutMetrics} documentLibrary={activeManagedForm ? { blueprints: fieldBlueprints, onCreate: sourceId => setStructureDialog({ kind: 'addField', sectionId: editorSectionId, sourceId }), onManageForms: () => setManagedFormsListOpen(true) } : undefined} geometryEditable={geometryEditable} propertyRequest={propertyRequest} onElementAppearanceCommit={commitElementAppearance} onElementAppearancePreview={previewElementAppearance} onFinishPropertyChange={finishPropertyChange} language={language} draft={tableDesignerDraft} onTableFontChange={updateTableFont} selectedTableColumn={selectedTableColumn ? { id: selectedTableColumn.id, label: selectedTableColumn.label, style: tableDesignerDraft.tableColumns?.[selectedTableColumn.id] } : undefined} selectedTableHeader={selectedTableHeader ? { id: selectedTableHeader.id, label: selectedTableHeader.label, style: tableDesignerDraft.tableHeaders?.[selectedTableHeader.id] } : undefined} tableHeaderScope={headerStyleScope} onTableHeaderScopeChange={setHeaderStyleScope} tableHeaderHeight={tableDesignerDraft.tableHeaderHeight ?? 42} onTableHeaderHeightChange={setTableHeaderHeight} onTableColumnStyleChange={updateTableColumnStyle} onTableHeaderStyleChange={updateTableHeaderStyle} onTableColumnColorCommit={(id, color) => commitTableStyleColor('column', id, color)} onTableColumnColorPreview={(id, color) => previewTableStyleColor('column', id, color)} onTableColumnBackgroundColorCommit={commitTableColumnBackgroundColor} onTableColumnBackgroundColorPreview={previewTableColumnBackgroundColor} onTableHeaderColorCommit={(id, property, color) => commitTableStyleColor('header', id, color, property)} onTableHeaderColorPreview={(id, property, color) => previewTableStyleColor('header', id, color, property)} filterPopupFontSize={tableDesignerDraft.filterPopupFontSize ?? 16} onFilterPopupFontSizeChange={updateFilterPopupFontSize} gridSearchPosition={tableDesignerDraft.gridSearchPosition ?? 'right'} onGridSearchPositionChange={updateGridSearchPosition} buttonPressEffectEnabled={history.present.buttonPressEffect !== false} onButtonPressEffectChange={updateButtonPressEffect} onBeginFilterPopupFontSizeChange={() => dispatchHistory({ type: 'beginTransaction' })} onCommitFilterPopupFontSizeChange={() => dispatchHistory({ type: 'commitTransaction' })} selectedFieldIds={selection} selectedActionIds={actionSelection} actions={designerActions} actionBarHeight={dockedActionBarHeight(visibleDraft)} onActionBarHeightChange={updateActionBarHeight} onActionVisibilityChange={changeActionVisibility} onSelectAction={(id, extend = false) => { setSelection([]); setActionSelection(current => extend ? current.includes(id) ? current.filter(item => item !== id) : [...current, id] : [id]); setApplyToAll(false) }} onRemoveSelectedActions={removeSelectedActions} onActionTextChange={updateActionText} actionTranslationStatus={actionTranslationStatus} onActionAutoTranslate={(id, locale) => { const action = designerActions.find(item => item.id === id); if (action) updateActionText(id, language, designerActionLabel(historyRef.current.present, action, language), locale) }} onActionTextPropertyChange={updateActionTextProperty} onActionColorCommit={commitActionColor} onActionColorPreview={previewActionColor} onClearSelection={() => { setSelection([]); setActionSelection([]);setToolbarSelection(null);setSelectedTableColumnIds([]);setActionBarSelected(false) }} fieldIds={activeFieldIds} listComponentFieldIds={componentPopupFieldIds} fieldLabels={activeFieldLabels} applyToAll={applyToAll} canSave={Boolean(authenticatedUserId || activeManagedForm) && !saveDesignDisabled} saveStatus={awaitingDesignIntegration ? designRegistrationLabel : canFinalizeDesign ? (fa ? 'نسخه تأیید شد و آمادهٔ ثبت اتصال است.' : 'The approved version is ready for menu registration.') : saveStatus} onApplyToAllChange={setApplyToAll} onChange={updateProperty} onOpenFontFormatDialog={part => openSelectedTextFormatDialog(part)} onColorCommit={commitColorProperty} onColorPreview={previewColorProperty} onAppearanceColorCommit={commitAppearanceColor} onAppearanceColorPreview={previewAppearanceColor} onBeginColorChange={() => dispatchHistory({ type: 'beginTransaction' })} onCommitColorChange={() => dispatchHistory({ type: 'commitTransaction' })} onUndo={undo} onRedo={redo} canUndo={history.past.length > 0} canRedo={history.future.length > 0} onResetSelected={resetSelected} onResetAll={resetAll} onSave={saveDraft} onCancel={cancelDesigner} onSelectAll={selectAllGeometryFields} onSmartLayout={applySmartGeometryLayout} onLayout={applyLayout} onCancelLayoutPreview={cancelBatchLayoutPreview} onAlign={direction=>!toolbarSelection&&(!measuredLayoutGeometry||pinnedReferenceId)?applyFieldAlignment(direction):applyAlignment(direction)} referenceFieldId={referenceId} onReferenceChange={setLayoutReference} pinnedReferenceId={pinnedReferenceId}  managedStructure={activeManagedForm ? { enabled: managedStructureEditing, onEnabledChange: enabled => setManagedStructureEditing(enabled), selectedFieldId: managedSelectedFieldId, selectedFieldCount: selectedDesignerInputs(selection, documentSchema.fields.map(field => field.id)).length, onRemoveSelectedFields: removeSelectedManagedFields, selectedFieldLabel: selectedManagedField?.label[language], onRename: label => selectedManagedField && renameManagedField(selectedManagedField.id, label), onRemove: removeSelectedManagedField, canUndo: Boolean(history.past.length), canRedo: Boolean(history.future.length), onUndo: undoManagedStructure, onRedo: redoManagedStructure } : undefined} layoutStatus={layoutStatus} />
   const shipmentEnabled = documentSchema.id === yarnPurchasePrototypeId && documentSchema.settings?.demoPrototype === true
   const truckPreviewEnabled = import.meta.env.DEV && shipmentEnabled &&
     (!operationalAdapter || operationalAdapter.previewOnly || isolatedTruckPreview)
-  const purchaseTransportHeader = truckPreviewEnabled && location.port==='5175' &&
+  const purchaseTransportHeader = truckPreviewEnabled && restoredPreview &&
     (isolatedTruckPreview || (!operationalAdapter && (!designerOpen || formRuntimeTesting || componentTestMode || laboratoryTransportPreview)))
   const shipmentInvoices = useMemo(() => {
     if (!shipmentEnabled || !formRuntimeTesting) return []
@@ -3765,8 +4024,27 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     })
   },[shipmentEnabled,formRuntimeTesting,runtime.records])
   const otherShipmentInvoices = runtime.mode === 'create' ? shipmentInvoices : shipmentInvoices.filter(record => record.id !== runtime.selectedId)
-  const runRuntimeAction=async(action:'create'|'copyLast'|'copySelected'|'save'|'close'|'edit'|'delete'|'first'|'last'|'previous'|'next')=>{
-    if (operationalAdapter && (operationalBusy || operationalOperation.current)) return
+  const [directoryOpen,setDirectoryOpen]=useState(false)
+  const Directory=operationalAdapter?.directory
+  const chooseFromDirectory=async(id:string)=>{
+    if(!operationalAdapter?.readDetail || operationalOperation.current)return
+    const request=new AbortController()
+    operationalOperation.current=request
+    setOperationalBusy(true)
+    try{
+      const record=await operationalAdapter.readDetail(id,request.signal)
+      if(!request.signal.aborted){dispatchRuntime({type:'loaded',records:[record],selectedId:id});setDirectoryOpen(false)}
+    }catch(error){if(!request.signal.aborted)setOperationalError(String(error))}
+    finally{if(operationalOperation.current===request){operationalOperation.current=null;setOperationalBusy(false)}}
+  }
+  const runRuntimeAction=async(action:'create'|'copyLast'|'copySelected'|'save'|'close'|'edit'|'delete'|'first'|'last'|'previous'|'next', reviewFreight = false)=>{
+    if (operationalAdapter?.viewOnly && !['close','first','last','previous','next'].includes(action)) return
+    const stepping=Boolean(operationalAdapter?.neighbor && runtime.mode==='view' && ['first','last','previous','next'].includes(action))
+    if(stepping && browseSteps.current){
+      browseSteps.current.push(action as BrowseDirection)
+      return
+    }
+    if (operationalAdapter && (operationalOperation.current || operationalBusy && !stepping)) return
     if (operationalAdapter?.previewOnly && (action === 'save' || action === 'delete')) return
     if (operationalAdapter && action === 'close' && runtime.mode === 'view') { operationalAdapter.onClose?.(); return }
     if (draftStorage && action === 'close' && runtime.mode !== 'view') {
@@ -3804,6 +4082,25 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       if (treeEntry) { treeEntry.requestSubmit(); return }
     }
     if(['first','last','previous','next'].includes(action)){
+      if(operationalAdapter?.neighbor){
+        const navigate=operationalAdapter.neighbor
+        const pending:BrowseDirection[]=[action as BrowseDirection]
+        browseSteps.current=pending
+        persistOperation(async signal=>{
+          try{
+            let anchor=browseAnchor.current
+            while(pending.length && !signal.aborted){
+              const row=await navigate(pending.shift()!,anchor,signal)
+              if(row&&!signal.aborted){
+                anchor=row.id
+                browseAnchor.current=row.id
+                dispatchRuntime({type:'loaded',records:[row],selectedId:row.id})
+              }
+            }
+          }finally{if(browseSteps.current===pending)browseSteps.current=null}
+        })
+        return
+      }
       const current=runtime.records.findIndex(row=>row.id===runtime.selectedId),index=action==='first'?0:action==='last'?runtime.records.length-1:Math.max(0,Math.min(runtime.records.length-1,current+(action==='previous'?-1:1)))
       const row=runtime.records[index]
       if (row?.values.__deferred && operationalAdapter?.readDetail) {
@@ -3936,7 +4233,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       if (operationalAdapter) {
         const mode = runtime.mode
         persistOperation(async signal => {
-          const record = await operationalAdapter.save({mode, recordId:runtime.selectedId, values:draft}, signal)
+          const record = await operationalAdapter.save({mode, recordId:runtime.selectedId, values:draft, reviewFreight}, signal)
           if (signal.aborted) return
           const records = runtime.records.some(item => item.id === record.id)
             ? runtime.records.map(item => item.id === record.id ? record : item) : [record, ...runtime.records]
@@ -3961,6 +4258,17 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     setRuntimeErrors({})
     if (action==='edit' && runtime.selectedId) focusRuntimeEntry()
   }
+  useLayoutEffect(()=>{
+    if(!operationalAdapter?.neighbor||runtime.mode!=='view')return
+    const handle=(event:globalThis.KeyboardEvent)=>{
+      if(directoryOpen||!ownsFormShortcut(formFrameRef.current,event)||!['PageUp','PageDown','F6'].includes(event.key))return
+      event.preventDefault();event.stopPropagation()
+      if(event.key==='F6')setDirectoryOpen(true)
+      else void runRuntimeAction(event.key==='PageUp'?'previous':'next')
+    }
+    window.addEventListener('keydown',handle,true)
+    return ()=>window.removeEventListener('keydown',handle,true)
+  })
   const finishDraftClose = async (discard: boolean) => {
     if (!draftStorage || !operationalAdapter || runtime.mode === 'view' || operationalOperation.current) return
     const request = new AbortController()
@@ -4196,10 +4504,15 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const renderDocumentEditor = (section: import('./components/base-form/formSchema').FormSchemaSection) =>
     activeManagedForm && section === primaryEditorSection ? activeEditor : renderSectionEditor(section)
   const renderDocumentFooter = (section: import('./components/base-form/formSchema').FormSchemaSection) => renderLaboratoryFooter(Boolean(activeManagedForm), visibleDraft, presentationActions.filter(action => action.sectionId === section.id || !action.sectionId && section.id === activePresentationSchema.sections.find(item => item.kind === 'footer')?.id), Boolean(activeManagedForm))
-  const persistDesignerColumnWidth = (tableId: string, columnId: string, width: number) => {
-    const column = documentSchema.tables?.find(table => table.id === tableId)?.columns.find(item => item.id === columnId)
-    if (!column || column.width === width) return
-    commitManagedStructure(updateDocumentColumn(documentSchema, tableId, columnId, { width }))
+  const persistDesignerColumnWidth = (tableId: string, columnId: string, width: number, measured?: Record<string, number>) => {
+    const table = documentSchema.tables?.find(item => item.id === tableId)
+    const column = table?.columns.find(item => item.id === columnId)
+    if (!table || !column || (!measured && column.width === width)) return
+    if (!measured) { commitManagedStructure(updateDocumentColumn(documentSchema, tableId, columnId, { width })); return }
+    const columns = table.columns.map(item => item.id === columnId ? { ...item, width }
+      : measured[item.id] === undefined ? item : { ...item, width: measured[item.id] })
+    commitManagedStructure({ ...documentSchema, tables: documentSchema.tables?.map(item => item.id === tableId
+      ? { ...table, columns, settings: { ...table.settings, contentWidth: true } } : item) })
   }
   const persistDesignerColumnOrder = (tableId: string, sourceColumnId: string, targetColumnId: string, position: 'before' | 'after') => {
     const next = moveDocumentColumn(documentSchema, tableId, sourceColumnId, targetColumnId, position)
@@ -4218,7 +4531,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     ...(!table.settings?.demoEntries&&containerSources.some(source=>source.tableId===table.id)?{onCellPointerEnter:(row:SyntheticPerson,columnId:string)=>{
       if (containerSources.some(source=>source.tableId===table.id&&source.containerColumnId===columnId)) setInvoiceContainerFocus({formId:documentSchema.id,tableId:table.id,rowId:row.id})
     }}:{}),
-    ...(designerOpen&&!formRuntimeTesting?{onDesignerColumnWidthChange:(columnId:string,width:number)=>persistDesignerColumnWidth(table.id,columnId,width),onDesignerColumnOrderChange:(source:string,target:string,position:'before'|'after')=>persistDesignerColumnOrder(table.id,source,target,position)}:{}),
+    ...(designerOpen&&!formRuntimeTesting?{onDesignerColumnWidthChange:(columnId:string,width:number,measured?:Record<string,number>)=>persistDesignerColumnWidth(table.id,columnId,width,measured),onDesignerColumnOrderChange:(source:string,target:string,position:'before'|'after')=>persistDesignerColumnOrder(table.id,source,target,position)}:{}),
     ...(table.id === documentSchema.id + '.report' && documentSchema.fields.some(field => field.componentId === 'base-form.cascading-tree-panels') ? {onRowSelectionChange:(row:SyntheticPerson|null)=>selectTreeReportRow(table.id,row)} : formRuntimeTesting?{onRowSelectionChange:(row:SyntheticPerson|null)=>row&&dispatchRuntime({type:'select',id:String((row as unknown as {__parentId?:string}).__parentId??row.id),values:(row as unknown as {__runtimeValues?:Record<string,string>}).__runtimeValues})}:{}),
     ...(!formRuntimeTesting&&!activeManagedForm && table.id === 'laboratory.synthetic-persons' ? { rows: [], remoteQuery: remoteGridQuery, remoteQueryScope: datasetSize, resetRequest: gridResetRequest, navigationRequest, onRowSelectionChange: setSelectedPerson, onTotalChange: setGridRecordCount } : {})
   }]))
@@ -4245,7 +4558,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const observer = new ResizeObserver(check)
     observer.observe(frameElement)
     return () => { cancelAnimationFrame(frame); observer.disconnect() }
-  }, [documentSchema, visibleDraft, activePreviewFrame.device, activePreviewFrame.width, designerOpen, managedSidebarCollapsed, managedSettingsTab])
+  }, [documentSchema, visibleDraft, activePreviewFrame.device, activePreviewFrame.width, editorViewportWidths, designerOpen, managedSidebarCollapsed, managedSettingsTab])
   const recoveryCollection = useMemo(() => operationalAdapter ? undefined : readFormRecovery(browserFormStorage(), authenticatedUserId), [Boolean(operationalAdapter), authenticatedUserId, recoveryRevision])
   const activeRecovery = activeManagedForm ? recoveryCollection?.documents[activeManagedForm.id] : undefined
   const recoveryVersions = activeRecovery?.versions ?? []
@@ -4342,7 +4655,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     {managedFormStatus && <p role="status">{managedFormStatus}</p>}
     {!activeManagedForm && import.meta.env.DEV && <details onToggle={event=>setThemeEditorOpen(event.currentTarget.open)}><summary>تم و ظاهر مشترک کل برنامه</summary>{themeEditorOpen && <LaboratoryThemeEditor />}</details>}
     {templateRegistrationStatus && !activeManagedForm && <p role="status">{templateRegistrationStatus}</p>}
-    {activeManagedForm ? <div className="form-document-settings-buttons" data-design-save-actions><button type="button" disabled={handoffBusy} onClick={() => setManagedSaveDialogOpen(true)}>{fa ? 'تأیید و ذخیرهٔ فرم' : 'Confirm and save form'}</button>{canFinalizeDesign&&<button type="button" disabled={handoffBusy} onClick={finalizeActiveDesign}>{handoffBusy?(fa?'در حال ثبت…':'Registering…'):(fa?'ثبت اتصال به منو':'Register menu handoff')}</button>}</div> : <button type="button" onClick={() => { setTemplateTargetIds([]); setTemplateRegistrationOpen(true) }}>{fa ? 'ثبت نسخهٔ قالب مادر' : 'Register master template version'}</button>}
+    {activeManagedForm ? <div className="form-document-settings-buttons" data-design-save-actions>{awaitingDesignIntegration ? <span role="status">{designRegistrationLabel}</span> : <button type="button" disabled={saveDesignDisabled} onClick={() => setManagedSaveDialogOpen(true)}>{fa ? 'تأیید و ذخیرهٔ فرم' : 'Confirm and save form'}</button>}{canFinalizeDesign&&<button type="button" disabled={handoffBusy} onClick={finalizeActiveDesign}>{handoffBusy?(fa?'در حال ثبت…':'Registering…'):(fa?'ثبت اتصال به منو':'Register menu handoff')}</button>}</div> : <button type="button" onClick={() => { setTemplateTargetIds([]); setTemplateRegistrationOpen(true) }}>{fa ? 'ثبت نسخهٔ قالب مادر' : 'Register master template version'}</button>}
   </div>
   const sharedSidebar = activeManagedForm || designerOpen ? <aside className="managed-form-workspace-sidebar" aria-label={activeManagedForm ? (fa ? 'تنظیمات و طراحی فرم مستقل' : 'Independent form design and settings') : (fa ? 'تنظیمات قالب اصلی آزمایشگاه' : 'Laboratory template settings')} dir={fa ? 'rtl' : 'ltr'}>
         {import.meta.env.DEV && <button type="button" className="laboratory-form-manager" hidden={managedSidebarCollapsed} onClick={() => setManagedFormsListOpen(true)}>{fa ? 'مدیریت فرم‌ها و انتخاب فرم فعال' : 'Manage forms and active document'}</button>}
@@ -4368,18 +4681,20 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const frame=formFrameRef.current, root=frame?.closest<HTMLElement>('[data-form-laboratory]')
     if(!frame||!root)return
     if (!operationalPreviewRef.current) {
-      previewSurface.current = captureLaboratoryPreview(frame)
+      if(documentSchema.settings?.demoPrototype===true){setFormRuntimeTesting(true);setComponentTestMode(true)}
+      previewSurface.current = captureLaboratoryPreview(frame,{interactive:documentSchema.settings?.demoPrototype===true,preserveFrame:documentSchema.settings?.invoiceVisual!==true})
       operationalPreviewRef.current=true
       root.dataset.operationalPreview='true'
       previewSurface.current?.apply()
     } else {
+      if(documentSchema.settings?.demoPrototype===true){if(runtime.mode!=='view'&&!window.confirm('ورود آزمایشی باز بماند و به طراحی برگردید؟'))return;setFormRuntimeTesting(false);setComponentTestMode(false)}
       operationalPreviewRef.current=false
       delete root.dataset.operationalPreview
       previewSurface.current?.restore()
       previewSurface.current=undefined
     }
     for (const notify of previewFooterListeners.current) notify()
-    if (truckPreviewEnabled && location.port==='5175') setLaboratoryTransportPreview(operationalPreviewRef.current)
+    if (truckPreviewEnabled && restoredPreview) setLaboratoryTransportPreview(operationalPreviewRef.current)
     const toggle=root.querySelector<HTMLButtonElement>('.laboratory-operational-preview-toggle')
     for (const button of frame.querySelectorAll<HTMLButtonElement>('.invoice-compact-40hq[data-compact-design], .invoice-transport-open[data-compact-design], [data-attachment-design] [data-attachment-action="open"]')) button.tabIndex=operationalPreviewRef.current?0:-1
     if(toggle){toggle.setAttribute('aria-pressed',String(operationalPreviewRef.current));toggle.textContent=operationalPreviewRef.current?'بازگشت به طراحی':'نمای عملیاتی'}
@@ -4408,8 +4723,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     <div className={activeManagedForm ? "laboratory-independent-environment" + (managedSidebarCollapsed ? " managed-form-sidebar-collapsed" : "") : "laboratory-environment"}>
     {activeManagedForm && !operationalAdapter && <div ref={setExternalSidebarHost} className="laboratory-external-sidebar" />}
     <div ref={formFrameAreaRef} className="laboratory-form-frame-area" dir={fa ? 'rtl' : 'ltr'} role="region" aria-label={activeManagedForm ? (fa ? 'فضای طراحی فرم مستقل' : 'Independent form design workspace') : (fa ? 'فضای فرم؛ برای تغییر اندازه موس را به لبه‌های بیرونی ببرید و برای جابه‌جایی نوار عنوان را بکشید.' : 'Form workspace. Move the pointer to an outer edge to resize; drag the title bar to move.')} tabIndex={0} onPointerMove={handlePreviewPointerMove} onPointerLeave={event => { if (!previewInteractionRef.current) event.currentTarget.style.cursor = '' }} onPointerDown={beginPreviewPointer} onKeyDown={handlePreviewKeyDown}>
-    <div ref={formFrameRef} className="laboratory-form-frame" data-invoice-visual={documentSchema.settings?.invoiceVisual===true||undefined} data-preview-device={activePreviewFrame.device} data-preview-width={activePreviewFrame.width} dir={fa ? 'rtl' : 'ltr'} style={activeManagedForm ? { width: activePreviewFrame.fitToPage && activePreviewFrame.device === 'desktop' ? '100%' : activePreviewFrame.width, minWidth: activePreviewFrame.fitToPage && activePreviewFrame.device === 'desktop' ? 0 : activePreviewFrame.width, height: activePreviewFrame.height ?? undefined, minHeight: activePreviewFrame.height ?? undefined, left: activePreviewOffset.x, top: activePreviewOffset.y } : { width: previewFitToPage && previewDevice === 'desktop' ? '100%' : previewWidth, height: previewHeight ?? undefined, minHeight: previewHeight ?? undefined, left: previewOffset.x, top: previewOffset.y }}>
-    <header ref={formBannerRef} className="form-laboratory-banner" data-document-mode={activeManagedForm ? "independent" : "laboratory"}><div className="laboratory-banner-title"><strong>{activeManagedForm?.schema.title[language] ?? motherSchema?.title[language] ?? title}</strong><span className="laboratory-document-mode" title={activeManagedForm?.id}>{activeManagedForm ? (fa ? 'ساخت/ویرایش فرم مستقل' : 'Independent form design') : (fa ? 'ویرایش قالب اصلی آزمایشگاه' : 'Original Laboratory template')}</span></div><div className="laboratory-banner-actions"><div className="laboratory-banner-variable-controls">{activeManagedForm&&<button type="button" aria-label="آزمایش کامپوننت‌ها" aria-pressed={componentTestMode} onClick={()=>{setComponentTestMode(value=>!value);setSelection([]);setToolbarSelection(null)}}>{componentTestMode?'بازگشت به طراحی':'آزمایش کامپوننت‌ها'}</button>}<div className="laboratory-device-toolbar" role="group" aria-label={fa ? 'پیش‌نمایش دستگاه' : 'Device preview'}>{(Object.keys(previewWidths) as PreviewDevice[]).map(device => <button key={device} type="button" aria-label={activeManagedForm ? (fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]) : undefined} aria-pressed={activePreviewFrame.device === device} onClick={() => { updateActivePreviewFrame({ device, fitToPage: device === 'desktop', width: previewWidths[device], height: null }); setActivePreviewOffset({ x: 0, y: 0 }) }} title={previewWidths[device] + 'px'}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">{device === 'desktop' ? <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10" /></> : <><rect x={device === 'tablet' ? 5 : 7} y="2" width={device === 'tablet' ? 14 : 10} height="20" rx="2" /><path d="M11 19h2" /></>}</svg><span className="laboratory-device-label">{fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]}</span></button>)}{activePreviewFrame.device === 'mobile' && <select aria-label={fa ? 'عرض موبایل' : 'Mobile width'} value={activePreviewFrame.width === 320 || activePreviewFrame.width === 390 ? activePreviewFrame.width : 'custom'} onChange={event => { const width = Number(event.target.value); if (width) { updateActivePreviewFrame({ fitToPage: false, width }); setActivePreviewOffset(current => ({ ...current, x: 0 })) } }}><option value="custom">{fa ? 'اندازهٔ دلخواه' : 'Custom width'}</option><option value="390">390px</option><option value="320">320px</option></select>}</div>{!activeManagedForm && <label>{fa ? 'اندازهٔ داده' : language === 'zh' ? '数据量' : 'Dataset size'}<select value={datasetSize} onChange={event => setDatasetSize(Number(event.target.value) as typeof datasetSize)}>{laboratoryDatasetSizes.map(size => <option key={size} value={size}>{size.toLocaleString()}</option>)}</select></label>}<button type="button" className="laboratory-history-button" aria-label={fa ? 'واگرد' : 'Undo'} title="Ctrl+Z" disabled={!history.past.length} onClick={undo}>↶</button><button type="button" className="laboratory-history-button" aria-label={fa ? 'ازنو' : 'Redo'} title="Ctrl+Y" disabled={!history.future.length} onClick={redo}>↷</button>{renderRecycleBin()}</div>{activeManagedForm && <><button type="button" className="laboratory-history-button laboratory-managed-save" aria-label={fa ? 'ذخیرهٔ فرم' : 'Save form'} onClick={() => setManagedSaveDialogOpen(true)}><span className="laboratory-toolbar-icon" aria-hidden="true">✓</span><span className="laboratory-toolbar-label">{fa ? 'ذخیرهٔ فرم' : 'Save form'}</span></button><button type="button" className="laboratory-history-button laboratory-managed-close" aria-label={fa ? 'بستن فرم' : 'Close form'} onClick={() => closeManagedFormEditor()}><span className="laboratory-toolbar-icon" aria-hidden="true">×</span><span className="laboratory-toolbar-label">{fa ? 'بستن فرم' : 'Close form'}</span></button></>}{import.meta.env.DEV && !activeManagedForm && <button type="button" className="laboratory-history-button" aria-label={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} title={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} style={{ width: 'auto', paddingInline: 10, fontSize: 12, whiteSpace: 'nowrap' }} disabled={designerOpen} onClick={() => setSharedTemplatePreviewOpen(true)}>{fa ? 'پیش‌نمایش قالب مشترک' : language === 'zh' ? '共享模板预览' : 'Shared template preview'}</button>}{import.meta.env.DEV && !activeManagedForm && <><button type="button" onClick={createManagedFormFromLaboratory}>{fa ? 'ایجاد فرم از قالب آزمایشگاه' : language === 'zh' ? '从实验室模板创建表单' : 'Create form from Laboratory template'}</button><button type="button" onClick={() => setManagedFormsListOpen(true)}>{fa ? 'فرم‌های مستقل' : language === 'zh' ? '独立表单' : 'Independent forms'}</button></>}{!activeManagedForm && !documentSchema.fields.some(field => field.componentId === 'base-form.cascading-tree-panels') && <FormSettingsButton language={language} label={activeManagedForm ? (fa ? "تنظیمات فرم" : "Form settings") : settingsLabel} expanded={designerOpen} className="laboratory-designer-toggle" onClick={openFormSettings} />}</div></header>
+    <div ref={formFrameRef} className="laboratory-form-frame" data-invoice-visual={documentSchema.settings?.invoiceVisual===true||undefined} data-preview-device={activePreviewFrame.device} data-preview-width={activePreviewFrame.width} data-preview-fit={activePreviewFrame.device === "desktop" && activePreviewFrame.fitToPage || undefined} dir={fa ? 'rtl' : 'ltr'} style={activeManagedForm ? { width: activePreviewFrame.fitToPage && activePreviewFrame.device === 'desktop' ? '100%' : activePreviewFrame.width, minWidth: activePreviewFrame.fitToPage && activePreviewFrame.device === 'desktop' ? 0 : activePreviewFrame.width, height: activePreviewFrame.height ?? undefined, minHeight: activePreviewFrame.height ?? undefined, left: activePreviewOffset.x, top: activePreviewOffset.y } : { width: previewFitToPage && previewDevice === 'desktop' ? '100%' : previewWidth, height: previewHeight ?? undefined, minHeight: previewHeight ?? undefined, left: previewOffset.x, top: previewOffset.y }}>
+    <header ref={formBannerRef} className="form-laboratory-banner" data-document-mode={activeManagedForm ? "independent" : "laboratory"}><div className="laboratory-banner-title"><strong>{activeManagedForm?.schema.title[language] ?? motherSchema?.title[language] ?? title}</strong><span className="laboratory-document-mode" title={activeManagedForm?.id}>{activeManagedForm ? (fa ? 'ساخت/ویرایش فرم مستقل' : 'Independent form design') : (fa ? 'ویرایش قالب اصلی آزمایشگاه' : 'Original Laboratory template')}</span></div><div className="laboratory-banner-actions"><div className="laboratory-banner-variable-controls">{activeManagedForm&&<button type="button" aria-label="آزمایش کامپوننت‌ها" aria-pressed={componentTestMode} onClick={()=>{setComponentTestMode(value=>!value);setSelection([]);setToolbarSelection(null)}}>{componentTestMode?'بازگشت به طراحی':'آزمایش کامپوننت‌ها'}</button>}<div className="laboratory-device-toolbar" role="group" aria-label={fa ? 'پیش‌نمایش دستگاه' : 'Device preview'}>{(Object.keys(previewWidths) as PreviewDevice[]).map(device => <button key={device} type="button" aria-label={activeManagedForm ? (fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]) : undefined} aria-pressed={activePreviewFrame.device === device} onClick={() => { updateActivePreviewFrame({ device, fitToPage: device === 'desktop', width: previewWidths[device], height: null }); setActivePreviewOffset({ x: 0, y: 0 }) }} title={previewWidths[device] + 'px'}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">{device === 'desktop' ? <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10" /></> : <><rect x={device === 'tablet' ? 5 : 7} y="2" width={device === 'tablet' ? 14 : 10} height="20" rx="2" /><path d="M11 19h2" /></>}</svg><span className="laboratory-device-label">{fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]}</span></button>)}{activePreviewFrame.device === 'mobile' && <select aria-label={fa ? 'عرض موبایل' : 'Mobile width'} value={activePreviewFrame.width === 320 || activePreviewFrame.width === 390 ? activePreviewFrame.width : 'custom'} onChange={event => { const width = Number(event.target.value); if (width) { updateActivePreviewFrame({ fitToPage: false, width }); setActivePreviewOffset(current => ({ ...current, x: 0 })) } }}><option value="custom">{fa ? 'اندازهٔ دلخواه' : 'Custom width'}</option><option value="390">390px</option><option value="320">320px</option></select>}</div>{!activeManagedForm && <label>{fa ? 'اندازهٔ داده' : language === 'zh' ? '数据量' : 'Dataset size'}<select value={datasetSize} onChange={event => setDatasetSize(Number(event.target.value) as typeof datasetSize)}>{laboratoryDatasetSizes.map(size => <option key={size} value={size}>{size.toLocaleString()}</option>)}</select></label>}<button type="button" className="laboratory-history-button" aria-label={fa ? 'واگرد' : 'Undo'} title="Ctrl+Z" disabled={!history.past.length} onClick={undo}>↶</button><button type="button" className="laboratory-history-button" aria-label={fa ? 'ازنو' : 'Redo'} title="Ctrl+Y" disabled={!history.future.length} onClick={redo}>↷</button>{renderRecycleBin()}</div>{activeManagedForm && <><button type="button" className="laboratory-history-button laboratory-managed-save" disabled={saveDesignDisabled} aria-label={fa ? 'ذخیرهٔ فرم' : 'Save form'} onClick={() => setManagedSaveDialogOpen(true)}><span className="laboratory-toolbar-icon" aria-hidden="true">✓</span><span className="laboratory-toolbar-label">{fa ? 'ذخیرهٔ فرم' : 'Save form'}</span></button><button type="button" className="laboratory-history-button laboratory-managed-close" aria-label={fa ? 'بستن فرم' : 'Close form'} onClick={() => closeManagedFormEditor()}><span className="laboratory-toolbar-icon" aria-hidden="true">×</span><span className="laboratory-toolbar-label">{fa ? 'بستن فرم' : 'Close form'}</span></button></>}{import.meta.env.DEV && !activeManagedForm && <button type="button" className="laboratory-history-button" aria-label={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} title={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} style={{ width: 'auto', paddingInline: 10, fontSize: 12, whiteSpace: 'nowrap' }} disabled={designerOpen} onClick={() => setSharedTemplatePreviewOpen(true)}>{fa ? 'پیش‌نمایش قالب مشترک' : language === 'zh' ? '共享模板预览' : 'Shared template preview'}</button>}{import.meta.env.DEV && !activeManagedForm && <><button type="button" onClick={createManagedFormFromLaboratory}>{fa ? 'ایجاد فرم از قالب آزمایشگاه' : language === 'zh' ? '从实验室模板创建表单' : 'Create form from Laboratory template'}</button><button type="button" onClick={() => setManagedFormsListOpen(true)}>{fa ? 'فرم‌های مستقل' : language === 'zh' ? '独立表单' : 'Independent forms'}</button></>}{!activeManagedForm && !documentSchema.fields.some(field => field.componentId === 'base-form.cascading-tree-panels') && <FormSettingsButton language={language} label={activeManagedForm ? (fa ? "تنظیمات فرم" : "Form settings") : settingsLabel} expanded={designerOpen} className="laboratory-designer-toggle" onClick={openFormSettings} />}</div></header>
     <section className="laboratory-form-access" aria-label={fa ? 'دسترسی مستقیم و آزمایش فرم' : 'Form access and testing'} onPointerDown={event=>event.stopPropagation()} style={{display:'flex',flexWrap:'wrap',gap:8,padding:10,alignItems:'center',borderBottom:'1px solid #cbdad7'}}>
       <button type="button" disabled={formRuntimeTesting} onClick={startFullFormTest}>{fa?'ورود اطلاعات آزمایشی':'Test data entry'}</button>
       {(componentTestMode||formRuntimeTesting)&&<label data-laboratory-test-role style={{display:'inline-flex',alignItems:'center',gap:6}}>{fa?'نقش آزمایش':'Test role'}<select aria-label={fa?'نقش ورود آزمایشی':'Test entry role'} value={testActorRole} onChange={event=>setTestActorRole(event.target.value as 'admin'|'user')}><option value="admin">{fa?'مدیر':'Administrator'}</option><option value="user">{fa?'کاربر عادی':'Regular user'}</option></select></label>}
@@ -4420,14 +4735,20 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       <span>{fa?'آزمایش با دادهٔ موقت؛ نشانی مربوط به همین مرورگر و حساب است.':'Temporary test data; address uses this browser and account.'}</span>
     </section>
     {import.meta.env.DEV && layoutWarningMessages.length > 0 && <div role="alert" className="form-document-layout-warning">{fa ? 'هشدار چیدمان فرم — داده‌های ذخیره‌شده تغییر نکرده‌اند.' : 'Form layout warning — saved data was not changed.'}{layoutWarningMessages.map(message => <div key={message} dir="ltr">{message}</div>)}</div>}
-    {activeManagedForm && !documentSchema.fields.some(field=>field.componentId==='base-form.cascading-tree-panels') && <FormDocumentHeader title={laboratoryContentTitle(documentSchema.title[language])} style={designerAppearanceStyle(visibleDraft) as CSSProperties} actions={<FormSettingsButton language={language} expanded={designerOpen} onClick={openFormSettings}/>} />}
+    {activeManagedForm && !documentSchema.fields.some(field=>field.componentId==='base-form.cascading-tree-panels') && <FormDocumentHeader title={laboratoryContentTitle(documentSchema.title[language])} style={{ ...designerAppearanceStyle(visibleDraft), ...(operationalSource(documentSchema)?.route === 'stockMovement' ? { backgroundColor: visibleDraft.appearance?.tableTitleBackground ?? stockMovementPresentation.colors.title } : {}) } as CSSProperties} actions={<>
+      {operationalAdapter?.invoiceFreightReview && formRuntimeTesting && runtime.mode !== 'view' &&
+        <button type="button" onClick={()=>void runRuntimeAction('save',true)}>{fa?'ذخیره با بررسی کرایه':'Save with freight review'}</button>}
+      {legacyLedgerRange && !operationalAdapter && !componentTestMode && !formRuntimeTesting &&
+        <button type="button" onClick={splitLegacyLedgerRange}>{fa ? 'جداکردن تاریخ‌های این طرح' : language === 'zh' ? '拆分此设计的日期字段' : 'Split this design’s date fields'}</button>}
+      <FormSettingsButton language={language} expanded={designerOpen} onClick={openFormSettings}/>
+    </>} />}
     <div className={"laboratory-workspace" + (activeManagedForm ? " has-external-sidebar" + (designerOpen ? " has-designer" : "") : designerOpen ? " has-designer" : "") + (activeManagedForm || designerOpen ? " managed-form-workspace" : "") + ((activeManagedForm || designerOpen) && managedSidebarCollapsed ? " managed-form-sidebar-collapsed" : "")}>
       {activeManagedForm ? externalSidebarHost && createPortal(sharedSidebar, externalSidebarHost) : sharedSidebar}
 
-    <FormSchemaPresentation schema={activePresentationSchema} designerDraft={visibleDraft} laboratoryColumnVisibilityUser={authenticatedUserId ?? 'local'} validationMode={formRuntimeTesting||dataEntryActive&&!designerOpen?"local":"off"} presentationMode={formRuntimeTesting||componentTestMode?"operational":"design"} toolbarSelection={toolbarSelection??undefined} onToolbarSelect={selectToolbar} onToolbarContextMenu={(tableId,part,left,top)=>{if(toolbarSelection?.tableId!==tableId||!toolbarSelection.parts.includes(part))selectToolbar(tableId,part);setContextMenu({left,top,part:'toolbar',toolbarPart:part})}} language={language} initialHeaderRef={formBannerRef}
+    <FormSchemaPresentation schema={activePresentationSchema} designerDraft={visibleDraft} laboratoryColumnVisibilityUser={authenticatedUserId ?? 'local'} validationMode={formRuntimeTesting||dataEntryActive&&!designerOpen?"local":"off"} presentationMode={formRuntimeTesting||componentTestMode?"operational":"design"} toolbarSelection={toolbarSelection??undefined} onToolbarSelect={selectToolbar} onToolbarContextMenu={(tableId,part,left,top,additive)=>{if(toolbarSelection?.tableId!==tableId||!toolbarSelection.parts.includes(part))selectToolbar(tableId,part,additive);setContextMenu({left,top,part:'toolbar',toolbarPart:part})}} language={language} initialHeaderRef={formBannerRef}
       columnReview={activeManagedForm ? Object.fromEntries((documentSchema.tables ?? []).map(table => [table.id, unresolvedTableColumns(documentSchema, table.id).map(column => column.id)])) : undefined} onToolbarChange={(tableId,part,patch,related)=>commitManagedStructure({...documentSchema,tables:documentSchema.tables?.map(table=>table.id===tableId?{...table,settings:{...table.settings,toolbar:patchToolbarParts((table.settings?.toolbar??{}) as GridToolbarSettings,part,patch,related)}}:table)})} onTableStructure={tableId => setStructureDialog({ kind: 'table', tableId })}
       onTableDemoChange={onInvoiceItemsChange} invoiceProductLookup={operationalAdapter?.invoiceProductLookup} shipmentContext={shipmentContext} invoiceTabDesign={embeddedButtonDesign} editableDemoTables={editableInvoiceItems} invoicePrintDocument={invoicePrintFields?{title:documentSchema.title[language],fields:invoicePrintFields}:undefined} invoiceLoading={invoiceLoading?{onOpen:openInvoiceLoading,openNumber:requestedContainer,invoiceId:invoiceLoading.invoiceId,truckPreview:truckPreviewEnabled,cargoSelection:invoiceCargoSelection?.formId===documentSchema.id&&invoiceCargoSelection.invoiceId===invoiceLoading.invoiceId?invoiceCargoSelection:undefined}:undefined} onInvoiceContainerHover={(tableId,row)=>setInvoiceContainerFocus(current=>current?.formId===documentSchema.id && current.tableId===tableId && current.rowId===row.id ? current : {formId:documentSchema.id,tableId,rowId:row.id})} editor={activeEditor} renderEditor={renderDocumentEditor} renderFooter={renderDocumentFooter} grids={presentationGrids} onGridActivate={activateTable} onSectionExpandedChange={(sectionId,expanded)=>commitManagedStructure({...documentSchema,sections:documentSchema.sections.map(section=>section.id===sectionId?{...section,settings:{...section.settings,expanded}}:section)})}
-      grid={{ rows: activeManagedForm ? sharedPresentationRows : [], columns: activeDesignerColumns, remoteQuery: activeManagedForm ? undefined : remoteGridQuery, remoteQueryScope: activeManagedForm ? undefined : datasetSize, resetRequest: activeManagedForm ? undefined : gridResetRequest, navigationRequest: activeManagedForm ? undefined : navigationRequest, designerMode: designerOpen, onDesignerHeaderHeightChange: updateTableHeaderHeight, ...(designerOpen&&!formRuntimeTesting?{onDesignerColumnWidthChange:(columnId:string,width:number)=>persistDesignerColumnWidth(activeTableId,columnId,width),onDesignerColumnOrderChange:(source:string,target:string,position:'before'|'after')=>persistDesignerColumnOrder(activeTableId,source,target,position)}:{}), designerSelectedColumnIds: selectedTableColumnIds, onDesignerColumnSelect: selectGridDesignerColumn, onDesignerContextMenu: openGridDesignerContextMenu, onRowSelectionChange: activeManagedForm ? undefined : setSelectedPerson, onTotalChange: activeManagedForm ? undefined : setGridRecordCount }}
+      grid={{ rows: activeManagedForm ? sharedPresentationRows : [], columns: activeDesignerColumns, remoteQuery: activeManagedForm ? undefined : remoteGridQuery, remoteQueryScope: activeManagedForm ? undefined : datasetSize, resetRequest: activeManagedForm ? undefined : gridResetRequest, navigationRequest: activeManagedForm ? undefined : navigationRequest, designerMode: designerOpen, onDesignerHeaderHeightChange: updateTableHeaderHeight, ...(designerOpen&&!formRuntimeTesting?{onDesignerColumnWidthChange:(columnId:string,width:number,measured?:Record<string,number>)=>persistDesignerColumnWidth(activeTableId,columnId,width,measured),onDesignerColumnOrderChange:(source:string,target:string,position:'before'|'after')=>persistDesignerColumnOrder(activeTableId,source,target,position)}:{}), designerSelectedColumnIds: selectedTableColumnIds, onDesignerColumnSelect: selectGridDesignerColumn, onDesignerContextMenu: openGridDesignerContextMenu, onRowSelectionChange: activeManagedForm ? undefined : setSelectedPerson, onTotalChange: activeManagedForm ? undefined : setGridRecordCount }}
       footer={activeManagedForm ? renderLaboratoryFooter(true, visibleDraft, activeActions, true) : renderLaboratoryFooter()}
       readOnly={Boolean(activeManagedForm)&&!formRuntimeTesting}
     />
@@ -4466,7 +4787,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     {import.meta.env.DEV && managedSaveDialogOpen && activeManagedForm && <FormDocumentDialog language={language} title={fa ? 'مجوزهای کاربر و ذخیرهٔ فرم' : 'User permissions and save form'} onClose={()=>setManagedSaveDialogOpen(false)} dirty={JSON.stringify(activeManagedForm.customization)!==JSON.stringify(permissionsDialogBaseline.current)} onSave={()=>{void saveManagedFormDraft();return false}} onDiscard={()=>{if(permissionsDialogBaseline.current)updateManagedForm(form=>({...form,customization:permissionsDialogBaseline.current!}))}}>
       <FormCustomizationPermissions language={language} value={activeManagedForm.customization} onChange={permissions => updateManagedForm(form => ({ ...form, customization: permissions }))} />
       <p>{fa ? 'ساختار، فیلدها، تعداد و ستون‌های جدول و منطق عملیاتی برای کاربر عادی قابل تغییر نیست.' : 'Structure, fields, table schema and business behavior remain developer-owned.'}</p>
-      <div className="form-document-settings-buttons"><>{managedFormStatus && <p role="status">{managedFormStatus}</p>}<button type="button" disabled={handoffBusy} onClick={saveManagedFormDraft}>{fa ? 'تأیید مجوزها و ذخیره' : 'Confirm permissions and save'}</button></><DocumentDialogCloseButton>{fa ? 'بازگشت به طراحی' : 'Back to design'}</DocumentDialogCloseButton></div>{managedFormStatus && <p role="status">{managedFormStatus}</p>}
+      <div className="form-document-settings-buttons"><>{managedFormStatus && <p role="status">{managedFormStatus}</p>}<button type="button" disabled={saveDesignDisabled} onClick={saveManagedFormDraft}>{fa ? 'تأیید مجوزها و ذخیره' : 'Confirm permissions and save'}</button></><DocumentDialogCloseButton>{fa ? 'بازگشت به طراحی' : 'Back to design'}</DocumentDialogCloseButton></div>{managedFormStatus && <p role="status">{managedFormStatus}</p>}
     </FormDocumentDialog>}
     {import.meta.env.DEV && templateRegistrationOpen && !activeManagedForm && <FormDocumentDialog language={language} title={fa ? 'ثبت نسخهٔ قالب مادر' : 'Register master template version'} onClose={()=>setTemplateRegistrationOpen(false)} dirty={templateTargetIds.length>0} onSave={()=>{void registerMotherTemplate();return false}}>
       <p>{fa ? 'این تغییرات به کدام فرم‌ها اعمال شود؟ تصمیم‌های اختصاصی حفظ می‌شوند و فرم‌های انتخاب‌نشده تغییر نمی‌کنند.' : 'Which forms should receive the changes? Form-specific decisions are preserved and unselected forms remain unchanged.'}</p>
@@ -4490,7 +4811,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           if (existing) void openManagedForm(existing.id)
           else void createConfiguredLaboratoryForm(purchaseInvoiceLaboratorySchema(), activePreviewFrame, false, true)
         }}>{fa ? 'فاکتور خرید نخ — طرح مستقل' : 'Purchase invoice — independent design'}</button>
-        <button type="button" onClick={()=>{const existing=managedForms.forms.find(form=>form.id===yarnPurchasePrototypeId);if(existing)void openManagedForm(existing.id);else void createConfiguredLaboratoryForm(yarnPurchasePrototype(),{...activePreviewFrame,width:1390,fitToPage:true,height:null},false,true)}}>ثبت خرید نخ — دموی جدید</button>
+        <button type="button" onClick={()=>{const existing=managedForms.forms.find(form=>form.id===yarnPurchasePrototypeId);if(onOpenPublishedPurchase||existing)void openManagedForm(yarnPurchasePrototypeId);else void createConfiguredLaboratoryForm(yarnPurchasePrototype(),{...activePreviewFrame,width:1390,fitToPage:true,height:null},false,true)}}>{onOpenPublishedPurchase ? 'مشاهدهٔ نسخهٔ عملیاتی ثبت خرید نخ' : 'ثبت خرید نخ — دموی جدید'}</button>
         <button type="button" className="laboratory-select-master" aria-pressed={!activeManagedForm} onClick={switchToLaboratory}>{fa ? 'کار روی قالب اصلی آزمایشگاه' : 'Edit original Laboratory template'}</button>
         <ManagedDesignList
           forms={Array.from(new Map([...managedForms.forms, ...Object.values(recoveryCollection?.documents ?? {}).map(document => document.current.form), ...(activeManagedForm ? [{ ...activeManagedForm, schema: documentSchema }] : [])].map(form => [form.id, form])).values())}
@@ -4500,7 +4821,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           onOpen={id => {void openManagedForm(id)}} onClose={() => {void closeManagedFormEditor(true)}}
           onNewVersion={id => {void beginIndependentDesignVersion(id)}}
           onStateChange={(id, state) => {void changeDesignLifecycle(id, state)}}>
-        <FormCatalogList onRedesign={beginOperationalRedesign} onOpenOriginal={async contract => { const leaving = latestRecoverySnapshot(); if (leaving && !persistRecoverySnapshot(leaving, 'بازکردن مسیر عملیاتی')) return; if(leaving&&!await backupToServer(leaving,'بازکردن مسیر عملیاتی'))return; if(!leaving&&!await backupLaboratoryBeforeSwitch('بازکردن مسیر عملیاتی'))return; if(leaving&&JSON.stringify(recoverySnapshotRef.current)!==JSON.stringify(leaving)){setRecoveryStatus(fa?'فرم هنگام پشتیبان‌گیری تغییر کرد؛ دوباره اقدام کنید.':'The form changed during backup; try again.');return} setManagedFormsListOpen(false); window.dispatchEvent(new CustomEvent('open-operational-form', { detail: contract.route })) }} />
+        <FormCatalogList onRedesign={beginOperationalRedesign} onOpenOriginal={async contract => { const leaving = latestRecoverySnapshot(); if (leaving && !persistRecoverySnapshot(leaving, 'بازکردن مسیر عملیاتی')) return; if(leaving&&!await backupToServer(leaving,'بازکردن مسیر عملیاتی'))return; if(!leaving&&!await backupLaboratoryBeforeSwitch('بازکردن مسیر عملیاتی'))return; if(leaving&&JSON.stringify(recoverySnapshotRef.current)!==JSON.stringify(leaving)){setRecoveryStatus(fa?'فرم هنگام پشتیبان‌گیری تغییر کرد؛ دوباره اقدام کنید.':'The form changed during backup; try again.');return} setManagedFormsListOpen(false); window.dispatchEvent(new CustomEvent('open-operational-form', { detail: contract.parentRoute ?? contract.route })) }} />
         <p>{fa ? 'فرم‌های مستقل — انتخاب هر فرم فقط سند فعال را تغییر می‌دهد.' : 'Independent forms — choose the active document.'}</p>
         <fieldset><legend>{fa?'بازیابی فرم‌های موجود در سرور':'Recover server forms'}</legend><button type="button" disabled={serverBackupBusy} onClick={()=>void refreshAllServerBackups()}>{fa?'دریافت نسخه‌های سرور':'Load server backups'}</button><button type="button" disabled={serverBackupBusy} onClick={()=>void refreshAllServerBackups(true)}>{fa?'دریافت بایگانی':'Load archive'}</button><label>{fa?'بازیابی فرم غایب از مرورگر':'Restore a missing form'}<select value="" disabled={serverBackupBusy} onChange={event=>{if(event.target.value)void recoverMissingServerForm(event.target.value)}}><option value="">{fa?'انتخاب نسخه…':'Choose version…'}</option>{allServerBackupVersions.filter(version=>version.formId!==laboratoryDefinition.id).map(version=><option key={version.id} value={version.id}>{version.formId} · {version.reason} · {new Date(version.createdAt).toLocaleString(fa?'fa-IR':'en-US')}</option>)}</select></label></fieldset>
         {!managedForms.forms.length && !Object.keys(recoveryCollection?.documents ?? {}).length && <p>{fa ? 'هنوز پیش‌نویس مستقلی ذخیره نشده است. با «ایجاد فرم از قالب آزمایشگاه» یک پیش‌نویس بسازید.' : 'No independent drafts saved yet. Use “Create form from Laboratory template” to start one.'}</p>}
@@ -4538,7 +4859,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         <strong>{toolbarPartLabel(contextMenu.toolbarPart!)}</strong>
         {contextGroup('text',fa?'متن و قلم':'Text and font',<><button type="button" role="menuitem" onClick={()=>openToolbarFont(activeTableId,contextMenu.toolbarPart!)}>تنظیم فونت</button>{appearanceColors.filter(command=>command.property==='textColor').map(command=><button key={command.property} type="button" role="menuitem" onClick={()=>requestToolbarProperty(activeTableId,contextMenu.toolbarPart!,command.property)}>{command.label}</button>)}</>)}
         {contextGroup('appearance',fa?'ظاهر و حاشیه':'Appearance and border',<>{appearanceColors.filter(command=>command.property!=='textColor').map(command=><button key={command.property} type="button" role="menuitem" onClick={()=>requestToolbarProperty(activeTableId,contextMenu.toolbarPart!,command.property)}>{command.label}</button>)}{appearanceBoxCommands.filter(command=>command.property!=='width').map(command=><button key={command.property} type="button" role="menuitem" onClick={()=>requestToolbarProperty(activeTableId,contextMenu.toolbarPart!,command.property)}>{command.label}</button>)}</>)}
-        {contextGroup('layout',fa?'اندازه و چیدمان':'Size and layout',<>{appearanceBoxCommands.filter(command=>command.property==='width').map(command=><button key={command.property} type="button" role="menuitem" onClick={()=>requestToolbarProperty(activeTableId,contextMenu.toolbarPart!,command.property)}>{command.label}</button>)}<button type="button" role="menuitem" onClick={()=>requestToolbarProperty(activeTableId,contextMenu.toolbarPart!,'textAlign')}>تراز</button>{contextMenu.toolbarPart?.startsWith('header')&&<><button type="button" role="menuitem" onClick={()=>addHeaderPanel('beside')}>افزودن هدر کنار این هدر</button><button type="button" role="menuitem" onClick={()=>addHeaderPanel('below')}>افزودن هدر زیر این هدر</button><button type="button" role="menuitem" onClick={()=>{setContextMenu(null);selectToolbar(activeTableId,toolbarHeaderFor(contextMenu.toolbarPart!, (documentSchema.tables?.find(table=>table.id===activeTableId)?.settings?.toolbar??{}) as GridToolbarSettings))}}>انتخاب کل پنل هدر</button></>}</>)}
+        {contextGroup('layout',fa?'اندازه و چیدمان':'Size and layout',<>{appearanceBoxCommands.filter(command=>command.property==='width').map(command=><button key={command.property} type="button" role="menuitem" onClick={()=>requestToolbarProperty(activeTableId,contextMenu.toolbarPart!,command.property)}>{command.label}</button>)}<button type="button" role="menuitem" onClick={()=>requestToolbarProperty(activeTableId,contextMenu.toolbarPart!,'textAlign')}>تراز متن</button>{toolbarSelection && toolbarSelection.parts.length > 1 && <>{(['right','left','top','bottom','horizontalCenter','verticalCenter'] as const).map(direction => <button key={direction} type="button" role="menuitem" onClick={() => {setContextMenu(null);applyAlignment(direction)}}>{({right:'تراز راست',left:'تراز چپ',top:'تراز بالا',bottom:'تراز پایین',horizontalCenter:'تراز مرکز افقی',verticalCenter:'تراز مرکز عمودی'})[direction]}</button>)}<button type="button" role="menuitem" onClick={() => {setContextMenu(null);applySmartGeometryLayout()}}>چیدمان هوشمند انتخاب (Ctrl+L)</button></>}{contextMenu.toolbarPart?.startsWith('header')&&<><button type="button" role="menuitem" onClick={()=>addHeaderPanel('beside')}>افزودن هدر کنار این هدر</button><button type="button" role="menuitem" onClick={()=>addHeaderPanel('below')}>افزودن هدر زیر این هدر</button><button type="button" role="menuitem" onClick={()=>{setContextMenu(null);selectToolbar(activeTableId,toolbarHeaderFor(contextMenu.toolbarPart!, (documentSchema.tables?.find(table=>table.id===activeTableId)?.settings?.toolbar??{}) as GridToolbarSettings))}}>انتخاب کل پنل هدر</button></>}</>)}
         {contextMenu.toolbarPart?.startsWith('header')&&gridSubmenuTriggers}
        </>:contextMenu.part==='structure'?null:contextMenu.part==='grid'?<>
          {contextMenu.columnId&&['header','row'].includes(contextMenu.gridTarget??'')&&<button type="button" role="menuitem" onClick={openGridTextAlignment}>{fa?'تراز متن ستون…':'Column text alignment…'}</button>}

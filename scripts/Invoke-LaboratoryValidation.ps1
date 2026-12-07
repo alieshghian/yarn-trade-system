@@ -1,4 +1,4 @@
-param([switch]$Force, [switch]$FingerprintOnly)
+param([switch]$Force, [switch]$FingerprintOnly, [string]$FormTestUrl = 'http://127.1.0.1:5173')
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $taskFrontend = Join-Path $taskRoot 'frontend'
@@ -37,6 +37,17 @@ function Get-ValidationFingerprint {
 try {
     $taskFingerprint = Get-ValidationFingerprint
     if ($FingerprintOnly) { Write-Output $taskFingerprint; exit 0 }
+    $taskSource = (& node (Join-Path $taskFrontend 'tools/quality-identity.mjs') | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or !$taskSource) { throw 'Unable to identify the validation checkout.' }
+    $taskUri = [Uri]$FormTestUrl
+    if (!$taskUri.IsLoopback -or $taskUri.Scheme -ne 'http') { throw 'Laboratory validation requires a local HTTP server.' }
+    $taskOrigin = $taskUri.GetLeftPart([UriPartial]::Authority)
+    $taskUi = (Invoke-WebRequest -UseBasicParsing "$taskOrigin/__yarntrade/source" -TimeoutSec 5).Content
+    $taskApi = (Invoke-WebRequest -UseBasicParsing "$taskOrigin/health/source" -TimeoutSec 5).Content
+    if ($taskUi -cne $taskSource -or $taskApi -cne $taskSource) {
+        throw 'Laboratory validation targets must match the test checkout and each other.'
+    }
+
     $taskNode = (& node --version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Node is unavailable.' }
     $taskResultPath = Join-Path $taskArtifacts 'result.json'
@@ -44,23 +55,31 @@ try {
         $taskPrior = Get-Content -LiteralPath $taskResultPath -Raw | ConvertFrom-Json
         $taskLogPath = Join-Path $taskArtifacts $taskPrior.log
         if ($taskPrior.status -eq 'PASS' -and $taskPrior.fingerprint -eq $taskFingerprint -and
-            $taskPrior.node -eq $taskNode -and (Test-Path -LiteralPath $taskLogPath) -and
+            $taskPrior.node -eq $taskNode -and $taskPrior.source -ceq $taskSource -and $taskPrior.origin -ceq $taskOrigin -and (Test-Path -LiteralPath $taskLogPath) -and
             (Get-FileHash -LiteralPath $taskLogPath -Algorithm SHA256).Hash -eq $taskPrior.logSha256) {
             Write-Output "PASS: unchanged Laboratory validation; evidence: $taskResultPath"
             exit 0
         }
     }
     $taskLogName = 'validation-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff') + '.log'
-    $taskResult = [ordered]@{ version=1; status='RUNNING'; fingerprint=$taskFingerprint; node=$taskNode; command='npm run validate:form-designer'; log=$taskLogName; startedAt=[DateTime]::UtcNow.ToString('o') }
+    $taskResult = [ordered]@{ version=1; status='RUNNING'; fingerprint=$taskFingerprint; node=$taskNode; source=$taskSource; origin=$taskOrigin; command='npm run validate:form-designer'; log=$taskLogName; startedAt=[DateTime]::UtcNow.ToString('o') }
     $taskResult | ConvertTo-Json | Set-Content -LiteralPath $taskResultPath -Encoding utf8
     Push-Location $taskFrontend
     $taskNpm = if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') { 'npm.cmd' } else { 'npm' }
-    try { & $taskNpm run validate:form-designer *> (Join-Path $taskArtifacts $taskLogName); $taskExit = $LASTEXITCODE }
-    finally { Pop-Location }
+    $taskPreviousURL = $env:FORM_TEST_URL
+    try {
+        $env:FORM_TEST_URL = $taskOrigin
+        & $taskNpm run validate:form-designer *> (Join-Path $taskArtifacts $taskLogName)
+        $taskExit = $LASTEXITCODE
+    } finally {
+        $env:FORM_TEST_URL = $taskPreviousURL
+        Pop-Location
+    }
     $taskResult.finishedAt = [DateTime]::UtcNow.ToString('o')
     $taskResult.exitCode = $taskExit
     $taskResult.logSha256 = (Get-FileHash -LiteralPath (Join-Path $taskArtifacts $taskLogName) -Algorithm SHA256).Hash
-    $taskResult.status = if ($taskExit -eq 0 -and (Get-ValidationFingerprint) -eq $taskFingerprint) { 'PASS' } else { 'FAIL' }
+    $taskFinalSource = (& node (Join-Path $taskFrontend 'tools/quality-identity.mjs') | Out-String).Trim()
+    $taskResult.status = if ($taskExit -eq 0 -and $taskFinalSource -ceq $taskSource -and (Get-ValidationFingerprint) -eq $taskFingerprint) { 'PASS' } else { 'FAIL' }
     $taskResult | ConvertTo-Json | Set-Content -LiteralPath $taskResultPath -Encoding utf8
     if ($taskResult.status -ne 'PASS') { throw "Validation failed or source changed during the run. See $taskResultPath" }
     Write-Output "PASS: $taskResultPath"

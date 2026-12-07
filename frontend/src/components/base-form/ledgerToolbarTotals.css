@@ -1,0 +1,327 @@
+.grid-toolbar:has(.stock-ledger-summary-strip) > :is([data-grid-tool],.grid-columns-slot,.grid-expand-slot,.grid-title-row) {
+  align-self: start;
+}
+
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar:has(.stock-ledger-summary-strip) > .grid-search-panel {
+  grid-area: 2 / 1 / 3 / -1;
+  justify-self: right;
+  width: min(100%, 28rem);
+}
+
+.grid-toolbar > .grid-toolbar-field-content:has(> .stock-ledger-summary-strip) {
+  grid-area: 3 / 1 / 4 / -1;
+}
+
+.stock-ledger-summary-strip {
+  position: relative;
+  min-block-size: 3.25rem;
+  overflow: hidden;
+}
+
+[data-editable-totals] {
+  overflow: visible;
+}
+
+.stock-ledger-total-part {
+  direction: ltr;
+  text-align: right;
+}
+
+.stock-ledger-total-part > output {
+  display: block;
+  padding-inline: .35rem;
+  overflow: hidden;
+}
+
+.stock-ledger-column-totals > [data-toolbar-part] {
+  overflow: visible;
+}
+
+.stock-ledger-column-totals {
+  position: absolute;
+  inset-block-start: 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: repeat(2, 1.4rem);
+  direction: rtl;
+  gap: .15rem;
+  padding-inline: .35rem;
+  text-align: start;
+  font-size: max(18px, 1.2em);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-ledger-column-totals[hidden] {
+  display: none;
+}
+
+.stock-ledger-column-totals > * {
+  padding-inline: .35rem;
+  border: 1px solid var(--line, #ceded7);
+  border-radius: .25rem;
+  background: var(--paper, #fff);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.stock-ledger-column-totals output {
+  direction: ltr;
+  text-align: right;
+}
+
+.stock-ledger-total-labels {
+  align-items: center;
+  font-size: .75rem;
+  font-weight: 400;
+  color: var(--muted, #526a66);
+}
+
+.stock-ledger-total-labels > * {
+  border: 0;
+  background: transparent;
+}
+
+
+.base-grid-boundary[data-toolbar-layout="laboratory"] .grid-toolbar:has(.stock-ledger-filters, [data-report-row-id="stock-ledger-filters"]) {
+  grid-template-rows: auto auto minmax(min-content, 1fr) auto;
+  align-content: stretch;
+  background-color: #f7e18a;
+}
+
+.grid-toolbar > .grid-toolbar-field-content:has(> .stock-ledger-filters, > [data-report-row-id="stock-ledger-filters"]) {
+  display: contents;
+}
+
+.stock-ledger-filters, [data-report-row-id="stock-ledger-filters"] {
+  grid-area: 2 / 1 / 3 / -1;
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  min-width: 0;
+}
+
+.base-grid-boundary[data-toolbar-layout="laboratory"] .grid-toolbar[data-toolbar-resizable]:not([data-toolbar-free-layout]):has([data-report-row-id="stock-ledger-filters"]) {
+  grid-template-rows: auto minmax(min-content, 1fr) auto auto;
+}
+
+[data-report-row-id="stock-ledger-filters"] {
+  display: block;
+  align-self: stretch;
+  max-height: none;
+  overflow: visible;
+  border: 0;
+}
+
+.form-laboratory-page [data-report-row-id="stock-ledger-filters"] :is(.laboratory-editor, .laboratory-form-grid) {
+  min-height: 0;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+}
+
+[data-report-row-id="stock-ledger-filters"] .laboratory-editor {
+  height: auto;
+  padding: 0;
+  overflow: visible;
+}
+
+[data-report-row-id="stock-ledger-filters"] .laboratory-form-grid {
+  min-height: 0;
+  padding-block: .25rem;
+}
+
+[data-report-row-id="stock-ledger-filters"] .laboratory-form-grid:not(.has-fixed-geometry) {
+  min-width: 0;
+  width: 100%;
+}
+
+.grid-toolbar:has([data-report-row-id="stock-ledger-filters"]) .grid-title-area {
+  background-color: transparent;
+}
+
+[data-report-row-id="stock-ledger-filters"] [data-field-id="dateRange"] .designer-label-part {
+  display: none;
+}
+
+[data-report-row-id="stock-ledger-filters"] :is([data-field-id="dateFrom"], [data-field-id="dateTo"]) .designer-label-part {
+  visibility: visible;
+}
+
+[data-report-row-id="stock-ledger-filters"] .has-fixed-geometry .designer-input-part > .laboratory-dual-date,
+[data-report-row-id="stock-ledger-filters"] .has-fixed-geometry .laboratory-calendar-slot,
+[data-report-row-id="stock-ledger-filters"] .has-fixed-geometry .laboratory-calendar-slot > .system-date-input,
+[data-report-row-id="stock-ledger-filters"] .has-fixed-geometry .laboratory-calendar-slot .system-date-field {
+  height: 100%;
+  min-height: 0;
+}
+
+.form-laboratory-page [data-report-row-id="stock-ledger-filters"] .has-fixed-geometry .designer-input-part > .laboratory-dual-date .system-date-segment {
+  height: 100% !important;
+  min-height: 0 !important;
+}
+
+[data-report-row-id="stock-ledger-filters"] .has-fixed-geometry .designer-input-part > .laboratory-dual-date .laboratory-date-conversion {
+  max-height: 100%;
+  min-height: 0;
+  padding-block: 0;
+}
+
+/* The generic Laboratory checkbox keeps its intrinsic 14 px size in
+   ordinary forms. These canvas controls use the authored input rectangle. */
+.form-laboratory-page [data-report-row-id="stock-ledger-filters"] .has-fixed-geometry .active-check .designer-input-part > input[type="checkbox"] {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+[data-paired-movement-toggle] .designer-input-part > input:disabled {
+  pointer-events: none;
+}
+
+.laboratory-form-frame:has([data-table-id="trade-stock-movements"]) .form-document-composition > .form-document-grid {
+  flex: 1 1 0 !important;
+  min-height: 0;
+}
+
+.stock-ledger-filters small {
+  flex-basis: 100%;
+}
+
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar:has(.stock-ledger-filters, [data-report-row-id="stock-ledger-filters"]) > .grid-search-panel {
+  grid-area: 3 / 1 / 4 / -1;
+  align-self: end;
+  justify-self: right;
+}
+
+/* The report header is the viewport for its canvas. Grid tracks follow the
+   reading direction and the canvas fits the visible report width. */
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable]:has([data-report-row-id="stock-ledger-filters"]) {
+  container: report-toolbar / inline-size;
+  grid-template-columns: repeat(6, max-content) minmax(0, 1fr);
+  grid-template-areas: "reset columns expand pdf print export title";
+}
+
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable][data-toolbar-direction="rtl"]:has([data-report-row-id="stock-ledger-filters"]) {
+  direction: rtl !important;
+  grid-template-columns: minmax(0, 1fr) repeat(6, max-content);
+  grid-template-areas: "title export print pdf expand columns reset";
+}
+
+/* The panel selector stays on the physical right of the report. */
+.base-grid-boundary[data-toolbar-layout="laboratory"] .grid-toolbar[data-toolbar-direction="rtl"]:has([data-report-row-id="stock-ledger-filters"]) > .grid-toolbar-panel-select {
+  inset-inline-end: auto;
+  inset-inline-start: 4px;
+}
+
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable]:has([data-report-row-id="stock-ledger-filters"]) > [data-report-row-id],
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable]:has([data-report-row-id="stock-ledger-filters"]) > .grid-toolbar-field-content > [data-report-row-id] {
+  overflow: visible;
+  max-height: none;
+}
+
+
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable]:has([data-report-row-id="stock-ledger-filters"]) {
+  overflow: clip var(--toolbar-overflow, auto);
+}
+
+@container report-toolbar (min-width: 800px) {
+  .base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar:has([data-report-row-id="stock-ledger-filters"]) > .grid-search-panel {
+    width: min(45%, 28rem);
+  }
+  .base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar:not([data-report-stack-search]):has([data-report-row-id="stock-ledger-filters"]) > .grid-search-panel {
+    grid-area: 4 / 1 / 5 / -1;
+  }
+}
+
+.form-laboratory-page .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable][data-designer-tool-selected="true"]:has([data-report-row-id="stock-ledger-filters"]) {
+  outline: 2px solid #208579;
+  outline-offset: -2px;
+}
+
+.form-laboratory-page .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable][data-designer-tool-selected="true"]:has([data-report-row-id="stock-ledger-filters"])::before {
+  content: none;
+}
+
+.grid-toolbar:has(.stock-ledger-filters, [data-report-row-id="stock-ledger-filters"]) .stock-ledger-summary-strip {
+  grid-area: 4 / 1 / 5 / -1;
+}
+
+.stock-movement-types,
+.stock-movement-types label {
+  display: flex;
+  gap: .25rem;
+  align-items: center;
+}
+
+.stock-movement-types { gap: .75rem; min-height: 34px; }
+
+.grid-toolbar .stock-movement-types input[type="checkbox"] {
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  accent-color: var(--teal, #187567);
+}
+
+.stock-ledger-filters [role=alert] {
+  color: #a12626;
+}
+
+
+/* The row provides an initial position. Only the controls occupy hit areas in
+   the panel, so a field moved over another row stays editable. */
+.base-grid-boundary[data-toolbar-layout="laboratory"] .grid-toolbar[data-toolbar-free-layout] {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+
+.grid-toolbar[data-toolbar-free-layout] :is(.grid-title-row, .grid-title-area, .form-table-report-row,
+  .laboratory-editor, .laboratory-form-grid, .stock-ledger-summary-strip, .stock-ledger-column-totals) {
+  pointer-events: none;
+}
+
+.grid-toolbar[data-toolbar-free-layout] :is(.grid-title-area > [data-toolbar-part], .stock-ledger-column-totals > [data-toolbar-part],
+  .laboratory-form-grid .designer-input-part, .laboratory-form-grid .designer-label-part, .laboratory-field-select, .designer-edge-handle, .designer-move-handle) {
+  pointer-events: auto;
+}
+
+.grid-toolbar[data-toolbar-free-layout] :is(.grid-title-area > [data-toolbar-part], .stock-ledger-column-totals > [data-toolbar-part]) {
+  z-index: 2;
+}
+
+[data-report-row-id="stock-ledger-filters"] :is([data-field-id="dateFrom"], [data-field-id="dateTo"]) .designer-label-part {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+
+
+.grid-toolbar[data-toolbar-direction="rtl"] [data-report-row-id="stock-ledger-filters"] :is([data-field-id="dateFrom"], [data-field-id="dateTo"]) .designer-label-part {
+  justify-content: center;
+}
+
+/* Width changes only the horizontal room in the shared search/totals row. */
+.base-grid-boundary[data-report-view] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-free-layout]:has(.stock-ledger-summary-strip) {
+  overflow-anchor: none;
+  scrollbar-gutter: auto;
+  grid-template-rows: auto minmax(0, 1fr) 0 auto;
+}
+
+.base-grid-boundary[data-report-view] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-free-layout]:has(.stock-ledger-summary-strip) > .grid-search-panel {
+  grid-area: 4 / 1 / 5 / -1;
+  width: min(45%, 28rem, var(--report-search-room, 100%));
+}
+
+.base-grid-boundary[data-report-view] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-free-layout]:has(.stock-ledger-summary-strip) :is(.grid-title-area > h2, .grid-title-area > span, .grid-search-options label) {
+  white-space: nowrap;
+}
+
+.base-grid-boundary[data-report-view] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-free-layout]:has(.stock-ledger-summary-strip) .grid-search-options {
+  flex-wrap: nowrap;
+  min-height: 1.5em;
+  overflow: clip;
+}
+
+.base-grid-boundary[data-report-view] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-free-layout]:has(.stock-ledger-summary-strip):not([data-report-content-overflow]) {
+  overflow-y: clip;
+}

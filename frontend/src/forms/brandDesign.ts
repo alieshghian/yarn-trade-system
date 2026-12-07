@@ -17,6 +17,6 @@ export const brandDesigner=exported.designerDraft as unknown as DesignerDraft
 export const brandFrame=exported.form.frame
 export const brandCustomization=exported.form.customization
 export const brandOperationalBehavior=exported.operationalBehaviorContract as typeof defaultOperationalBehavior
-export const brandCodeSettings=normalizeCodeComponentSettings({mode:'alphanumeric',required:true,unique:true,incremental:true,suffixWidth:1,maxLength:30,format:'legacy'})
+export const brandCodeSettings=normalizeCodeComponentSettings({mode:'number',required:true,unique:true,incremental:true,suffixWidth:3,fixedLength:3,maxLength:3,format:'legacy'})
 export type BrandValues={brandCode:string;brandName:string;address:string;description:string}
 export function brandPayload(values:BrandValues):BrandValues {return {...values}}

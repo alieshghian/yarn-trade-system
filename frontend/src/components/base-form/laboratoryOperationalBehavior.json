@@ -1143,7 +1143,7 @@
     "authentication": "single-flight server refresh on explicit 401; retry once; do not retry network-failed writes",
     "expiry": "keep-workspace-mounted-inert-and-require-same-user-reauthentication; never-bypass-revocation-or-permissions",
     "manualExit": "confirm-sign-out-and-tab-close-or-Escape; preserve-existing-unsaved-form-guard",
-    "browserExit": "native-beforeunload-warning-when-forms-open; browser-controls-final-wording",
+    "browserExit": "manual-browser-reload; no-native-unload-confirmation; flush-recoverable-drafts-without-canceling-navigation",
     "scope": "operational-forms-and-laboratory",
     "modalPriority": "session-recovery overlay suspends component outside-click, focus and keyboard traps; staged component text remains mounted",
     "bootstrapFailure": "never logout on access-bootstrap network/503 error; show retry without restarting",

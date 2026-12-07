@@ -65,7 +65,7 @@ export function addFormSection(schema: FormSchemaDraft, kind: FormSectionKind, i
   const sourceTable = schema.tables?.[0]
   const tableId = `${id}.table`
   const tables = kind === 'grid' ? [...schema.tables ?? [], { ...(sourceTable ? structuredClone(sourceTable) : { dataSourceId: 'local.synthetic', columns: [] }), id: tableId, sectionId: id, title }] : schema.tables
-  const roots = schema.sections.filter(item => !item.parentId).sort((a, b) => (a.order ?? schema.sections.indexOf(a)) - (b.order ?? schema.sections.indexOf(b)))
+  const roots = formSectionChildren(schema)
   const before = roots.findIndex(item => kind === 'editor' ? item.kind !== 'editor' : item.kind === 'footer')
   roots.splice(before < 0 ? roots.length : before, 0, section)
   const positions = new Map(roots.map((item, order) => [item.id, order]))
@@ -74,10 +74,10 @@ export function addFormSection(schema: FormSchemaDraft, kind: FormSectionKind, i
 
 export function moveFormSection(schema: FormSchemaDraft, id: string, delta: -1 | 1): FormSchemaDraft {
   const section = schema.sections.find(item => item.id === id)
-  if (!section) return schema
-  const siblings = schema.sections.filter(item => (item.parentId ?? null) === (section.parentId ?? null)).sort((a, b) => (a.order ?? schema.sections.indexOf(a)) - (b.order ?? schema.sections.indexOf(b)))
+  if (!section || section.tableHeaderFor) return schema
+  const siblings = formSectionChildren(schema, section.parentId ?? undefined)
   const index = siblings.findIndex(item => item.id === id)
-  if (index + delta < 0 || index + delta >= siblings.length) return schema
+  if (index < 0 || index + delta < 0 || index + delta >= siblings.length) return schema
   ;[siblings[index], siblings[index + delta]] = [siblings[index + delta], siblings[index]]
   const order = new Map(siblings.map((item, position) => [item.id, position]))
   return { ...schema, sections: schema.sections.map(item => order.has(item.id) ? { ...item, order: order.get(item.id) } : item) }

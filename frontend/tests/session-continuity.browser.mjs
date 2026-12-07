@@ -13,7 +13,7 @@ const temporaryRoot = resolve(tmpdir())
 const profile = resolve(await mkdtemp(join(temporaryRoot, 'yarn-focus-test-')))
 assert.ok(profile.startsWith(temporaryRoot + sep), 'Browser profile must remain in the temporary directory')
 const browser = spawn(executable, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1600,1000', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
-let socket, session, sequence = 0
+let socket, session, sequence = 0, unloadDialogs = 0
 const pending = new Map(), errors = []
 const pause = ms => new Promise(resolveDelay => setTimeout(resolveDelay, ms))
 
@@ -33,7 +33,9 @@ try {
   await new Promise((resolveOpen, reject) => { socket.addEventListener('open', resolveOpen, { once: true }); socket.addEventListener('error', reject, { once: true }) })
   socket.addEventListener('message', event => {
     const data = JSON.parse(event.data)
-    if(data.method==='Page.javascriptDialogOpening'&&data.params.type==='beforeunload')void send('Page.handleJavaScriptDialog',{accept:true})
+    if(data.method==='Page.javascriptDialogOpening'&&data.params.type==='beforeunload'){
+      unloadDialogs++;void send('Page.handleJavaScriptDialog',{accept:true})
+    }
     if (data.method === 'Runtime.exceptionThrown') errors.push(data.params.exceptionDetails.exception?.description || data.params.exceptionDetails.text)
     const call = pending.get(data.id)
     if (call) { pending.delete(data.id); data.error ? call.reject(new Error(JSON.stringify(data.error))) : call.resolve(data.result) }
@@ -162,6 +164,11 @@ try {
  await until("!document.querySelector('[data-session-recovery]')",'same user restored');assert.ok(await evaluate("window.preservedInput.isConnected&&window.preservedInput.value==='ocean'&&!document.querySelector('.app-shell').inert"),'reauth resumes same unsaved controls');
  assert.ok(await evaluate("window.preservedPopupInput.isConnected&&window.preservedPopupInput.value==='ریسندگی ثبت نشده'"),'open component draft survives real mouse/keyboard reauthentication');await evaluate('window.removePendingComponent()');
  assert.ok(await evaluate("!document.querySelector('[data-field=sessionTimeoutMinutes]')"),'obsolete idle setting removed');
+ const beforeRefresh=await evaluate('performance.timeOrigin');
+ await press('.app-refresh');
+ await until('performance.timeOrigin > '+beforeRefresh+" && document.querySelector('.settings-page')",'manual refresh returns to the active form');
+ assert.equal(unloadDialogs,0,'manual refresh shows no browser confirmation with open forms');
+ console.log('PASS manual refresh reloads an open workspace without a native warning');
  await send('Page.navigate',{url:base+'/?sessionHarness=1&bootstrapFailure=1'});await until("document.querySelector('.app-language-loading button')",'bootstrap failure recovery');assert.ok(await evaluate("!document.querySelector('.login-page')&&sessionStorage.getItem('accessToken')==='test-session'"),'temporary access load failure must not sign user out');await evaluate("window.failBootstrap=false;document.querySelector('.app-language-loading button').click()");await until("document.querySelector('.settings-page')",'retry restores app without restart');
  assert.deepEqual(errors,[]);console.log('PASS real App: no timed logout, confirmation on signout/Escape, expired session preserves unsaved form and resumes same user');
 } finally {

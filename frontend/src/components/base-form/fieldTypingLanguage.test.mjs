@@ -12,5 +12,7 @@ test('Persian and English physical keys, shift, caps, digits and ZWNJ', () => {
     for (const digit of '0123456789') assert.equal(typingCharacter('Digit' + digit, mode), digit)
   }
   assert.equal(typingCharacter('Space','fa',true),'\u200c')
+  assert.equal(typingCharacter('Digit9','fa',true),')')
+  assert.equal(typingCharacter('Digit0','fa',true),'(')
   for (const key of ['Enter','F3','ArrowLeft','Backspace','Delete','Tab']) assert.equal(typingCharacter(key,'fa'),undefined)
 })

@@ -1,0 +1,16 @@
+.shipment-workspace { width: min(94vw, 1400px); max-width: 94vw; }
+.shipment-surface { display: flex; flex-direction: column; min-height: 0; gap: .65rem; height: min(70vh,740px); padding: .5rem; }
+.shipment-surface > .base-grid-boundary { flex: 1; min-height: 0; }
+.shipment-actions,.shipment-header-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.shipment-actions button[aria-pressed=true] { color: white; background: #186c62; }
+.shipment-header-fields label { display: grid; gap: .2rem; }
+.shipment-loading-entry { overflow: auto; }
+.shipment-loading-entry > * { margin-block-end: .65rem; }
+.shipment-lines { overflow-x: auto; }
+.shipment-lines table { border-collapse: collapse; width: 100%; }
+.shipment-lines th,.shipment-lines td { padding: .25rem; border: 1px solid #bacfc7; }
+.shipment-lines input { width: 8rem; }
+.shipment-loading-entry :is(input, select):enabled { background: #d8d8d8; }
+.shipment-loading-entry :is(input, select):focus { background: #ffffe0; }
+.shipment-review { max-height: 40vh; overflow: auto; }
+.shipment-surface [role=alert] { color: #a42622; }

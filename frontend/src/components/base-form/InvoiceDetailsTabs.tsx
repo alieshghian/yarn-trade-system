@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ContainerLoadPreview, type DemoContainer } from './ContainerLoadPreview'
+import { invoiceDemoContainers, defaultDemoContainer } from './container-loading/demoContainers'
+import type { LoadingHistory } from './container-loading/InvoiceBlockPreview'
 import type { DemoGridSettings } from './LaboratoryEntryGrid'
 import {designerActionLabel,designerActionStyle,designerActionTextStyle,designerResizeHandles,type DesignerDraft,type DesignerResizeHandle} from './designer'
 import type {FormSchemaSection} from './formSchema'
@@ -85,9 +87,9 @@ export function InvoiceDetailsTabs({ tabs, renderContent, gridSectionId, languag
   </div>
 }
 
-export function InvoiceContainerDetails({demo,onChange,language,readOnly=false}:{demo:DetailsDemo;onChange:(value:DetailsDemo)=>void;language:'fa'|'en'|'zh';readOnly?:boolean}) {
-  const containers=demo.containers??[{number:'CNU 482193-4',type:'40HC' as const,capacity:68,priorCbm:31.2}]
-  const numbers=[...new Set([...containers.map(item=>item.number),...demo.rows.map(row=>String(row.containerNumber??'')).filter(Boolean)])]
+export function InvoiceContainerDetails({demo,onChange,language,readOnly=false,loadingHistory}:{demo:DetailsDemo;loadingHistory?:LoadingHistory;onChange:(value:DetailsDemo)=>void;language:'fa'|'en'|'zh';readOnly?:boolean}) {
+  const containers=invoiceDemoContainers(demo.containers)
+  const numbers=[...new Set([...containers.map(item=>item.number),...demo.rows.map(row=>String(row.containerNumber??'').trim()).filter(Boolean)])]
   const [selection,setSelection]=useState('')
   const number=numbers.includes(selection)?selection:numbers[0]
   if(!number)return <p>هنوز کانتینری انتخاب نشده است.</p>

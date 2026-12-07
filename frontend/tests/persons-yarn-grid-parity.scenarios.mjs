@@ -30,7 +30,7 @@ export async function checkPersonsYarnGridParity({ base, send, evaluate, until }
         const title=get('[data-toolbar-part=title]'), counter=get('[data-toolbar-part=counter]'), input=get('input[type=search]')
         return {
           viewport:innerWidth,
-          shared:root.dataset.toolbarLayout==='laboratory'&&toolbar.dataset.toolbarContract==='2',
+          shared:root.dataset.toolbarLayout==='laboratory'&&toolbar.dataset.toolbarContract==='4',
           modes:toolbar.querySelectorAll('[data-toolbar-part^="searchOption:"] input[type=radio]').length,
           ordered:controls.every((r,i)=>i===0||r.x>controls[i-1].x),
           sizes:controls.map(r=>[r.width,r.height]),
@@ -43,7 +43,7 @@ export async function checkPersonsYarnGridParity({ base, send, evaluate, until }
         }
       })()`)
       assert.equal(measurement.viewport, width)
-      assert.ok(measurement.shared && measurement.filter, name + ' shared toolbar and column-header contract')
+      assert.ok(measurement.shared && measurement.filter, name + ' shared toolbar v4 and column-header contract: ' + JSON.stringify(measurement))
       assert.equal(measurement.modes, 3)
       assert.ok(measurement.ordered && measurement.visible, name + ' toolbar controls remain in shared order and bounds')
       // A fractional CSS pixel can separate independently rounded center lines.

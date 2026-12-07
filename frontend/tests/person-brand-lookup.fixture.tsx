@@ -1,6 +1,8 @@
 import {createRoot} from 'react-dom/client'
 import {lazy,createElement} from 'react'
-import {getSystemLookupSource} from '../src/components/base-form/systemLookupSources'
+import {getSystemLookupSource, rolePersonCreator} from '../src/components/base-form/systemLookupSources'
+import {receiptBuyers} from '../src/forms/CustomerReceiptApi'
+import {SystemLookup} from '../src/components/base-form/SystemLookup'
 import PersonsPage, { type Person } from '../src/PersonsPage'
 import BrandsPage from '../src/BrandsPage'
 import {installFormInteraction} from '../src/formInteraction'
@@ -12,6 +14,13 @@ if(!import.meta.env.DEV)throw Error('Development fixture only')
 const params = new URLSearchParams(location.search)
 const toolbarFixture = params.has('toolbar')
 const company = params.has('company')
+const rolesFixture = params.has('roles')
+const jobs = [
+  {code:'CUSTOMER', nameFa:'مشتری', nameEn:'Customer', suggestion:'10012'},
+  {code:'SUPPLIER', nameFa:'تأمین‌کننده', nameEn:'Supplier', suggestion:'1042'},
+  {code:'SELLER', nameFa:'فروشنده', nameEn:'Seller', suggestion:'S012'},
+  {code:'EMPLOYEE', nameFa:'پرسنل', nameEn:'Employee', suggestion:'P003'},
+]
 if (toolbarFixture) document.documentElement.style.scrollbarGutter = 'stable'
 const actor = toolbarFixture ? sessionStorage.getItem('currentUser') ?? 'toolbar-owner' : undefined
 setAccessPermissions(actor === 'toolbar-denied' ? [] : actor === 'toolbar-other-viewer' ? ['persons.view'] :
@@ -20,7 +29,7 @@ installFormInteraction()
 // Deliberately cold source: no empty dialog may be mounted while code loads.
 const brandSource=getSystemLookupSource('brands')!,originalCreate=brandSource.Create!
 brandSource.Create=lazy(async()=>{await new Promise(resolve=>setTimeout(resolve,350));return {default:(props:React.ComponentProps<typeof originalCreate>)=>createElement(originalCreate,props)}})
-Object.assign(window,{lookupRequests:[],personSaves:0})
+Object.assign(window,{lookupRequests:[],personSaves:0,savedRolePerson:null})
 const records=[{id:'brand-existing',brandCode:'995',brandName:'برند موجود'},{id:'brand-second',brandCode:'997',brandName:'برند دوم'}]
 const savedPersonKey = 'persons-toolbar-fixture-record'
 const savedPerson = toolbarFixture ? JSON.parse(sessionStorage.getItem(savedPersonKey) ?? 'null') as Person | null : null
@@ -42,7 +51,17 @@ window.fetch=async(input,options)=>{
  if(url.includes('/api/master-data/brands/')&&options?.method==='PUT'){const id=url.split('/').pop().split('?')[0];const i=records.findIndex(b=>b.id===id);records[i]={...records[i],...JSON.parse(String(options.body))};return json(records[i])}
  if(url.includes('/api/master-data/brands/'))return json(records.find(b=>url.endsWith(b.id)))
  if(url.includes('/api/master-data/brands'))return json({items:records,total:records.length})
- if(url.includes('/api/master-data/parameters'))return json([{id:'title',parameterType:'Title',code:'MR',nameFa:'آقای',nameEn:'Mr',personType:'Individual'}, {id:'company-title',parameterType:'Title',code:'CO',nameFa:'شرکت',nameEn:'Company',personType:'Company'}])
+ if(url.includes('/api/master-data/parameters'))return json([{id:'title',parameterType:'Title',code:'MR',nameFa:'آقای',nameEn:'Mr',personType:'Individual'}, {id:'company-title',parameterType:'Title',code:'CO',nameFa:'شرکت',nameEn:'Company',personType:'Company'}, ...jobs.map(job=>({...job,id:job.code,parameterType:'Job'}))])
+ if(url.includes('/api/sequence-suggestions/person/role')){
+   const job = jobs.find(job=>job.code===new URL(url,location.origin).searchParams.get('job'))
+   return json({suggestion:job?.suggestion})
+ }
+ if(rolesFixture && url.endsWith('/api/master-data/persons') && options?.method==='POST'){
+   const person={...JSON.parse(String(options.body)),id:'person-created',displayName:'Fixture person'}
+   Object.assign(window,{savedRolePerson:person})
+   return json(person)
+ }
+ if(rolesFixture && url.includes('/api/field-validation'))return json({valid:true,errors:{}})
  if(url.includes('/api/sequence-suggestions'))return json({value:'996',suggestion:'996',code:'996'})
  const requestUrl = new URL(url, location.origin)
  if(toolbarFixture && options?.method === 'PUT' && /\/api\/master-data\/persons\/person-\d+$/.test(requestUrl.pathname)){
@@ -68,7 +87,18 @@ window.fetch=async(input,options)=>{
 const toolbarHost = toolbarFixture ? { height: 'calc(100dvh - 110px)', overflow: 'auto' } : undefined
 const embedded = new URLSearchParams(location.search).has('embedded')
 const lookupCreation = embedded ? {
+  lockedJob: 'CUSTOMER' as const,
   onSaved: () => { document.documentElement.dataset.personReturned = 'save' },
   onCancel: () => { document.documentElement.dataset.personReturned = 'cancel' },
 } : undefined
-createRoot(document.getElementById('root')!).render(<><div className="form-tab-pane active" style={toolbarHost}><PersonsPage language="fa" authenticatedUserId={actor} lookupCreation={lookupCreation}/></div><div className="form-tab-pane" style={{display:'none'}}><BrandsPage language="fa"/></div></>)
+const roleSources = {
+  receipt: receiptBuyers,
+  purchase: getSystemLookupSource('purchase-suppliers')!,
+  seller: {...getSystemLookupSource('persons')!,Create:rolePersonCreator('SELLER')},
+}
+const source = roleSources[params.get('source') as keyof typeof roleSources]
+createRoot(document.getElementById('root')!).render(<>
+  {rolesFixture&&source ? <SystemLookup field="role-picker" language="fa" label="شخص" sourceOverride={source} value="" onChange={id=>{document.documentElement.dataset.createdPerson=id}}/> :
+  <div className="form-tab-pane active" style={toolbarHost}><PersonsPage language="fa" authenticatedUserId={actor} lookupCreation={lookupCreation}/></div>}
+  <div className="form-tab-pane" style={{display:'none'}}><BrandsPage language="fa"/></div>
+</>)

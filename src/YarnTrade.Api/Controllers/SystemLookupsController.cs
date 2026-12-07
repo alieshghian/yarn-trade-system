@@ -36,10 +36,55 @@ public sealed class SystemLookupsController(AppDbContext db) : ControllerBase
     public Task<object> Persons(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
         Search(db.Persons.AsNoTracking().Where(x => x.IsActive).Select(x => new Item { Id = x.Id, Code = x.PersonCode, Name = x.DisplayName }), q, fields, page, ct);
 
+    [HttpGet("buyers"), RequirePermission("persons.view")]
+    public Task<object> Buyers(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
+        Search(BuyerItems(), q, fields, page, ct);
+
+    private IQueryable<Item> BuyerItems() => db.Persons.AsNoTracking()
+        .Where(x => x.IsActive && (x.Job!.Code == "CUSTOMER" || x.Roles.Any(role => role.Role == "Customer")))
+        .Select(x => new Item { Id = x.Id, Code = x.Roles.Where(role => role.Role == "Customer").Select(role => role.Code).FirstOrDefault() ?? x.PersonCode, Name = x.DisplayName });
+
+    [HttpGet("buyers/{id:guid}"), RequirePermission("persons.view")]
+    public async Task<IActionResult> Buyer(Guid id, CancellationToken ct) =>
+        await BuyerItems().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
+
+    private IQueryable<Item> SupplierItems() => db.Persons.AsNoTracking()
+        .Where(x => x.IsActive && (x.Job!.Code == "SUPPLIER" || x.Job.Code == "PARTNER" || x.PartnerKind != PartnerKind.None
+            || x.Roles.Any(role => role.Role == "Supplier" || role.Role == "ForeignSupplier" || role.Role == "Partner")))
+        .Select(x => new Item { Id = x.Id, Code = x.Roles.Where(role => role.Role == "Supplier").Select(role => role.Code).FirstOrDefault() ?? x.PersonCode, Name = x.DisplayName });
+
+    [HttpGet("purchase-suppliers"), RequirePermission("persons.view")]
+    public Task<object> PurchaseSuppliers(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
+        Search(SupplierItems(), q, fields, page, ct);
+
+    [HttpGet("purchase-suppliers/{id:guid}"), RequirePermission("persons.view")]
+    public async Task<IActionResult> PurchaseSupplier(Guid id, CancellationToken ct) =>
+        await SupplierItems().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
+
+    [HttpGet("receipt-buyers"), RequirePermission("finance.view")]
+    public Task<object> ReceiptBuyers(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
+        Search(BuyerItems(), q, fields, page, ct);
+
+    [HttpGet("receipt-buyers/{id:guid}"), RequirePermission("finance.view")]
+    public async Task<IActionResult> ReceiptBuyer(Guid id, CancellationToken ct) =>
+        await BuyerItems().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
+
     [HttpGet("brands"), RequirePermission("brands.view")]
     public Task<object> Brands(string? q, string? fields, int page = 1, CancellationToken ct = default, Guid? ownerPersonId = null) =>
         Search(db.Brands.AsNoTracking().Where(x => ownerPersonId == null || !db.PersonBrands.Any(link => link.BrandId == x.Id && link.PersonId != ownerPersonId))
             .Select(x => new Item { Id = x.Id, Code = x.BrandCode, Name = x.BrandName }), q, fields, page, ct);
+
+    [HttpGet("sellers"),RequirePermission("persons.view")]
+    public Task<object> Sellers(string? q,string? fields,int page=1,CancellationToken ct=default)=>
+        Search(SellerItems(),q,fields,page,ct);
+
+    private IQueryable<Item> SellerItems() => db.Persons.AsNoTracking()
+        .Where(x => x.IsActive && (x.Job!.Code == "SELLER" || x.Roles.Any(role => role.Role == "Seller" || role.Role == "InternalSeller")))
+        .Select(x => new Item { Id = x.Id, Code = x.Roles.Where(role => role.Role == "Seller").Select(role => role.Code).FirstOrDefault() ?? x.PersonCode, Name = x.DisplayName });
+
+    [HttpGet("sellers/{id:guid}"), RequirePermission("persons.view")]
+    public async Task<IActionResult> Seller(Guid id, CancellationToken ct) =>
+        await SellerItems().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
 
     // This source exposes all saved nodes. Assignment restrictions belong to the consuming operational write.
     private IQueryable<Item> ProductGroupItems() {
@@ -61,6 +106,17 @@ public sealed class SystemLookupsController(AppDbContext db) : ControllerBase
         .Where(x => !activeOnly || x.IsActive)
         .Select(x => new Item { Id = x.Id, Code = x.Code, Name = x.ComprehensiveName == "" ? x.NameFa : x.ComprehensiveName });
 
+    private IQueryable<Item> AvailableGoods(Guid warehouseId) => YarnItems(true).Where(item =>
+        db.InventoryLayers.Any(layer => layer.WarehouseId == warehouseId && layer.YarnItemId == item.Id && layer.RemainingQuantity > 0));
+
+    [HttpGet("sale-stock"), RequirePermission("sales.create"), RequirePermission("yarns.view")]
+    public Task<object> SaleStock(Guid warehouseId,string? q,string? fields,int page=1,CancellationToken ct=default) =>
+        Search(AvailableGoods(warehouseId),q,fields,page,ct);
+
+    [HttpGet("sale-stock/by-code"), RequirePermission("sales.create"), RequirePermission("yarns.view")]
+    public Task<IActionResult> StockByCode(Guid warehouseId,string code,CancellationToken ct) =>
+        MatchCode(AvailableGoods(warehouseId),code,ct);
+
     [HttpGet("yarns"), RequirePermission("yarns.view")]
     public Task<object> Yarns(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
         Search(YarnItems(activeOnly: true), q, fields, page, ct);
@@ -70,21 +126,58 @@ public sealed class SystemLookupsController(AppDbContext db) : ControllerBase
         await YarnItems(activeOnly: false).SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
 
     [HttpGet("yarns/by-code"), RequirePermission("yarns.view")]
-    public async Task<IActionResult> YarnByCode(string code, CancellationToken ct)
+    public Task<IActionResult> YarnByCode(string code, CancellationToken ct) => MatchCode(YarnItems(true),code,ct);
+
+    private async Task<IActionResult> MatchCode(IQueryable<Item> active,string code,CancellationToken ct)
     {
         var term = code.Trim();
         if (term.Length is 0 or > 120) return NotFound();
-        var active = YarnItems(activeOnly: true);
-        var matches = await active.Where(item => item.Code == term).Take(2).ToListAsync(ct);
+        var normalized = NormalizeLookupCode(term);
+        var literal = active.Where(item => item.Code == term);
+        var changedScript = !term.Equals(normalized, StringComparison.OrdinalIgnoreCase);
+        var sqlServer = db.Database.IsSqlServer();
+        var matches = sqlServer && changedScript ? await MatchNormalizedSql(literal, active, normalized, ct) : await literal.Take(2).ToListAsync(ct);
         if (matches.Count == 0)
         {
-            var normalized = NormalizeLookupCode(term);
-            matches = await active.Where(item =>
-                AppDbContext.TranslateLookupCharacters(item.Code.ToLower().Replace("\u200c", ""), LookupSourceCharacters, LookupTargetCharacters) == normalized)
-                .Take(2).ToListAsync(ct);
+            if (sqlServer && !changedScript)
+            {
+                matches = await MatchNormalizedSql(null, active, normalized, ct);
+            }
+            else if (!sqlServer)
+                matches = await active.Where(item =>
+                    AppDbContext.TranslateLookupCharacters(item.Code.ToLower().Replace("\u200c", ""), LookupSourceCharacters, LookupTargetCharacters) == normalized)
+                    .Take(2).ToListAsync(ct);
         }
         return matches.Count == 1 ? Ok(matches[0]) : NotFound();
     }
+
+    private Task<List<Item>> MatchNormalizedSql(IQueryable<Item>? literal, IQueryable<Item> active, string normalized, CancellationToken ct)
+        => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await db.Database.OpenConnectionAsync(ct);
+            try
+            {
+                // SQL Server ignores indexes on computed columns unless the session options match.
+                await db.Database.ExecuteSqlRawAsync("""
+                    SET ANSI_NULLS ON;
+                    SET ANSI_PADDING ON;
+                    SET ANSI_WARNINGS ON;
+                    SET ARITHABORT ON;
+                    SET CONCAT_NULL_YIELDS_NULL ON;
+                    SET QUOTED_IDENTIFIER ON;
+                    SET NUMERIC_ROUNDABORT OFF;
+                    """, ct);
+                // Match the index expression and remain compatible with databases awaiting that index migration.
+                var ids = db.Database.SqlQuery<Guid>($"""
+                    SELECT Id AS Value FROM dbo.YarnItems
+                    WHERE TRANSLATE(REPLACE(LOWER(Code), N'‌', N''), N'يىك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', N'ییک01234567890123456789') = {normalized}
+                    """);
+                var variants = active.Where(item => ids.Contains(item.Id));
+                var candidates = literal is null ? variants.Take(2) : literal.Take(2).Concat(variants.Where(_ => !literal.Any()).Take(2));
+                return await candidates.ToListAsync(ct);
+            }
+            finally { await db.Database.CloseConnectionAsync(); }
+        });
 
     private IQueryable<Item> YarnVariants(bool activeOnly) =>
         from yarn in YarnItems(activeOnly)
@@ -96,6 +189,25 @@ public sealed class SystemLookupsController(AppDbContext db) : ControllerBase
     public Task<object> SearchYarnVariants(string? q, int page = 1, Guid? yarnId = null, CancellationToken ct = default) =>
         Search(yarnId is null ? YarnVariants(activeOnly: true) : YarnVariants(activeOnly: true).Where(item => item.Id == yarnId && item.ColorId != null),
             q, "code,name,color", page, ct, variants: true);
+
+    [HttpGet("yarnVariants/{id:guid}/colors"), RequirePermission("yarns.view")]
+    public async Task<object> SearchYarnColors(Guid id, string? q, int page = 1, CancellationToken ct = default)
+    {
+        const int pageSize = 40;
+        page = Math.Clamp(page, 1, 100000);
+        var term = ProductGroupsController.NormalizeName(q ?? "");
+        var colors = from color in db.Set<YarnColor>().AsNoTracking()
+                     where color.YarnId == id
+                     join yarn in db.YarnItems.AsNoTracking().Where(yarn => yarn.IsActive) on color.YarnId equals yarn.Id
+                     select color;
+        if (term.Length > 0) colors = colors.Where(color => color.NormalizedValue.Contains(term));
+        var total = await colors.CountAsync(ct);
+        var items = await colors.OrderBy(color => color.NormalizedValue).ThenBy(color => color.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(color => new Item { Id = color.YarnId, ColorId = color.Id, ColorCode = color.Value })
+            .ToListAsync(ct);
+        return new { items, total, page, pageSize };
+    }
 
     [HttpGet("yarnVariants/{id:guid}"), RequirePermission("yarns.view")]
     public async Task<IActionResult> YarnVariant(Guid id, string? color, CancellationToken ct = default)

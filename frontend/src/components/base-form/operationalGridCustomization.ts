@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 
-export type OperationalGridLayout = { columnWidths?: Record<string, number>; headerHeight?: number; toolbarHeight?: number }
+export type OperationalGridLayout = { columnWidths?: Record<string, number>; headerHeight?: number; toolbarHeight?: number; contentWidth?: boolean }
 
 export type OperationalGridCustomization = {
   settingsOpen: boolean

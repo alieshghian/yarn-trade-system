@@ -1,5 +1,5 @@
 export const systemDateInputContract = {
-  version: 4,
+  version: 5,
   componentId: 'base-form.date-input',
   popupSurface: 'component-overlay',
   numberingSystems: { persian: 'arabext', gregorian: 'latn' },
@@ -12,6 +12,7 @@ export const systemDateInputContract = {
   selectionHighlight: 'digits-only',
   newRecordFocus: 'day',
   enterOrder: ['day', 'month', 'year'],
+  segmentAdvance: 'valid-complete-or-no-valid-second-digit',
   latestEntryDate: 'local-today',
   futurePickerJumps: 'disabled-with-the-same-future-date-error'
 } as const

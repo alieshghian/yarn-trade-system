@@ -48,8 +48,10 @@ BEGIN TRANSACTION;
 "@
 
 $migrations = foreach ($file in (Get-ChildItem $PSScriptRoot -Filter '*.up.sql' | Sort-Object Name)) {
+    # Loading, FOB and packing-detail changes remain on the verified restore.
+    if ($Target -eq 'Local' -and [int]($file.Name.Split('-')[0]) -ge 13) { continue }
     $source = Get-Content -LiteralPath $file.FullName -Raw
-    $batch = [regex]::Match($source, "(?is)THROW 51000, 'Use the verified Phase 1 restore\.', 1;\s*BEGIN TRANSACTION;\s*(.+)\s*COMMIT(?: TRANSACTION)?;\s*$")
+    $batch = [regex]::Match($source, "(?is)THROW 51000, 'Use the verified (?:Phase 1|local purchase) restore\.', 1;\s*BEGIN TRANSACTION;\s*(.+)\s*COMMIT(?: TRANSACTION)?;\s*$")
     if (-not $batch.Success) { throw "Unexpected migration structure in $($file.Name)." }
     $batch.Groups[1].Value
     'GO'

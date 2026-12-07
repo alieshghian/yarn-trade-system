@@ -10,11 +10,14 @@ public sealed partial class YarnPurchasePhaseOneController
 {
     private const string RequirePurchaseOrderKey = "YarnPurchase.RequireOrder";
     private const string PackageWeightsKey = "YarnPurchase.PackageWeights";
+    private const string MixedTransportKey = "YarnPurchase.AllowMixedTransport";
     private static readonly DateOnly PurchaseSettingsDate = new(2000, 1, 1);
 
     [HttpGet("form-settings"), RequirePermission("commerce.view"), RequirePermission("purchases.view")]
     public async Task<IActionResult> ReadFormSettings(CancellationToken ct) =>
-        !Enabled || !runtime.Restored ? NotFound() : Ok(new PurchaseFormSettings(await IsPurchaseOrderRequired(ct), await ReadPackageWeights(ct)));
+        !Enabled || !runtime.Restored ? NotFound() : Ok(new PurchaseFormSettings(await IsPurchaseOrderRequired(ct), await ReadPackageWeights(ct),
+            await db.SystemSettings.AsNoTracking().AnyAsync(x => x.Key == FreightTaxSettingKey && x.ValidFrom == PurchaseSettingsDate && x.Value == "true", ct),
+            await AllowMixedTransport(ct)));
 
     [HttpPut("form-settings"), RequirePermission("settings.edit")]
     public async Task<IActionResult> SaveFormSettings(PurchaseFormSettings input, CancellationToken ct)
@@ -37,6 +40,22 @@ public sealed partial class YarnPurchasePhaseOneController
                     db.SystemSettings.Add(new SystemSetting { Key = PackageWeightsKey, ValidFrom = PurchaseSettingsDate, Value = serialized });
                 else weightSetting.Value = serialized;
             }
+            if (input.FobWithTax is bool withTax)
+            {
+                var taxSetting = await db.SystemSettings.SingleOrDefaultAsync(x => x.Key == FreightTaxSettingKey && x.ValidFrom == PurchaseSettingsDate, ct);
+                var value = withTax ? "true" : "false";
+                if (taxSetting is null)
+                    db.SystemSettings.Add(new SystemSetting { Key = FreightTaxSettingKey, ValidFrom = PurchaseSettingsDate, Value = value });
+                else taxSetting.Value = value;
+            }
+            if (input.AllowMixedTransport is bool allowMixed)
+            {
+                var transportSetting = await db.SystemSettings.SingleOrDefaultAsync(x => x.Key == MixedTransportKey && x.ValidFrom == PurchaseSettingsDate, ct);
+                var value = allowMixed ? "true" : "false";
+                if (transportSetting is null)
+                    db.SystemSettings.Add(new SystemSetting { Key = MixedTransportKey, ValidFrom = PurchaseSettingsDate, Value = value });
+                else transportSetting.Value = value;
+            }
             await db.SaveChangesAsync(ct);
             return Ok(input);
         }, ct);
@@ -48,6 +67,14 @@ public sealed partial class YarnPurchasePhaseOneController
     private async Task<bool> IsPurchaseOrderRequired(CancellationToken ct) =>
         !runtime.Restored || await PurchaseOrderSetting().Select(x => x.Value).SingleOrDefaultAsync(ct) != "false";
 
+    private async Task<bool> AllowMixedTransport(CancellationToken ct) =>
+        !runtime.Restored || await db.SystemSettings.AsNoTracking().AnyAsync(x =>
+            x.Key == MixedTransportKey && x.ValidFrom == PurchaseSettingsDate && x.Value == "true", ct);
+
+    private ConflictObjectResult MixedTransportConflict() => Conflict(new {
+        code = "PURCHASE_MIXED_TRANSPORT", error = "برای حمل دریایی، زمینی و ریلی سند جدا ثبت کنید. ترکیب روش‌های حمل در تنظیمات خرید غیرفعال است."
+    });
+
     private async Task<PackageWeights> ReadPackageWeights(CancellationToken ct)
     {
         var stored = await db.SystemSettings.AsNoTracking().Where(x => x.Key == PackageWeightsKey && x.ValidFrom == PurchaseSettingsDate)
@@ -57,7 +84,8 @@ public sealed partial class YarnPurchasePhaseOneController
 
     public sealed record PackageWeight(decimal Min, decimal Max);
     public sealed record PackageWeights(PackageWeight Sack, PackageWeight Carton, PackageWeight Pallet);
-    public sealed record PurchaseFormSettings([property: System.Text.Json.Serialization.JsonRequired] bool RequireOrder, PackageWeights? PackageWeights = null);
+    public sealed record PurchaseFormSettings([property: System.Text.Json.Serialization.JsonRequired] bool RequireOrder,
+        PackageWeights? PackageWeights = null, bool? FobWithTax = null, bool? AllowMixedTransport = null);
 
     [HttpPost("reserve-invoice-number"), RequirePermission("commerce.edit"), RequirePermission("purchases.create")]
     public async Task<IActionResult> ReserveInvoiceNumber(CancellationToken ct)
@@ -65,6 +93,12 @@ public sealed partial class YarnPurchasePhaseOneController
         if (!Enabled || !runtime.Restored) return NotFound();
         return await InTransaction(async () =>
         {
+            return Ok(new {number = await NextPurchaseInvoiceNumber(ct)});
+        }, ct);
+    }
+
+    private async Task<string> NextPurchaseInvoiceNumber(CancellationToken ct)
+    {
             const string counter = "YarnPurchase.InvoiceNumber";
             await db.Database.ExecuteSqlRawAsync("""
                 DECLARE @result int;
@@ -82,8 +116,7 @@ public sealed partial class YarnPurchasePhaseOneController
                 db.SystemSettings.Add(new SystemSetting { Key = counter, ValidFrom = PurchaseSettingsDate, Value = next.ToString(System.Globalization.CultureInfo.InvariantCulture) });
             else setting.Value = next.ToString(System.Globalization.CultureInfo.InvariantCulture);
             await db.SaveChangesAsync(ct);
-            return Ok(new { number = FormattableString.Invariant($"K{next}") });
-        }, ct);
+            return FormattableString.Invariant($"K{next}");
     }
 
     [HttpGet("invoice-price-suggestion"), RequirePermission("commerce.view"), RequirePermission("purchases.view")]

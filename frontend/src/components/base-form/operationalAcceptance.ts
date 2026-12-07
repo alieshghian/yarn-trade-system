@@ -11,7 +11,8 @@ export type OperationalAcceptanceEvidence = {
   tables: Record<string, Partial<Record<typeof operationalTableChecks[number], AcceptanceCheck>>>
   hierarchy?: Partial<Record<'lazy-branches' | 'search-path-loading' | 'copy-without-full-tree', AcceptanceCheck>>
 }
-type Schema = Pick<FormSchemaDraft, 'id' | 'tables' | 'fields'>
+type Schema = { id: string; tables?: readonly Pick<NonNullable<FormSchemaDraft['tables']>[number], 'id'>[];
+  fields: readonly Pick<FormSchemaDraft['fields'][number], 'componentId'>[] }
 export function operationalAcceptanceRequirements(schema: Schema) {
   return {
     version: operationalAcceptanceVersion,

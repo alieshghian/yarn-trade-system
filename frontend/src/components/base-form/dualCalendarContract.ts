@@ -1,5 +1,8 @@
+const gregorianCaption = 'Date' as const
+
 export const dualCalendarContract = {
-  version: 9,
+  version: 10,
+  gregorianCaption,
   componentId: 'base-form.date-input',
   settingsFlag: 'dualCalendar',
   value: 'shared-date-only-iso',
@@ -27,8 +30,8 @@ export const dualCalendarContract = {
   lockScope: 'user-in-current-browser',
   lockedClick: 'ignore',
   labels: {
-    fa: { group: 'تاریخ', fa: 'تاریخ شمسی', en: 'تاریخ میلادی' },
-    en: { group: 'Date', fa: 'Jalali date', en: 'Gregorian date' },
-    zh: { group: '日期', fa: '波斯历日期', en: '公历日期' }
+    fa: { group: 'تاریخ', fa: 'تاریخ شمسی', en: gregorianCaption },
+    en: { group: 'Date', fa: 'Jalali date', en: gregorianCaption },
+    zh: { group: '日期', fa: '波斯历日期', en: gregorianCaption }
   }
 } as const

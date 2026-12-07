@@ -21,13 +21,18 @@ export type OperationalRecordSave = {
   mode: 'create' | 'edit'
   recordId: string | null
   values: Readonly<Record<string, string>>
+  reviewFreight?: boolean
 }
 
 /** An explicitly mounted operational form owns all access to persistent records. */
 export type LaboratoryOperationalAdapter = {
   approved: RecoverableForm
   previewOnly?: boolean
+  viewOnly?: boolean
+  preserveApprovedCanvas?: boolean
   read: (signal: AbortSignal) => Promise<readonly FormTestRecord[]>
+  neighbor?: (direction:'first'|'last'|'previous'|'next',id:string|null,signal:AbortSignal)=>Promise<FormTestRecord|null>
+  directory?: ComponentType<{choose:(id:string)=>void;close:()=>void}>
   readDetail?: (id: string, signal: AbortSignal) => Promise<FormTestRecord>
   fieldOptions?: Readonly<Record<string, string[]>>
   requiredFields?: readonly string[]
@@ -42,6 +47,7 @@ export type LaboratoryOperationalAdapter = {
   findEquipment?: (number: string, signal: AbortSignal) => Promise<import('./invoiceShipments').EquipmentMatch>
   validateShipmentRoster?: (roster: import('./invoiceShipments').BillRoster, signal: AbortSignal) => Promise<void>
   openFormSettings?: () => void
+  invoiceFreightReview?: boolean
   invoiceOrderSource?: (yarnId: string, supplierId: string) => import('./systemLookupSources').SystemLookupSource
   invoicePriceSuggestion?: (yarnId: string, color: string, date: string, signal: AbortSignal) => Promise<{price: string; exactColor: boolean} | null>
   draftStorage?: OperationalDraftStorage

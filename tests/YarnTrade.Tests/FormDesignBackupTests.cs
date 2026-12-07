@@ -39,6 +39,11 @@ public sealed class FormDesignBackupTests
             var handoffResponse=Assert.IsType<OkObjectResult>(await first.Create(handoff, default));
             var handoffId=JsonSerializer.SerializeToElement(handoffResponse.Value).GetProperty("id").GetString()!;
             var exported=Assert.IsType<ContentResult>(first.Read(handoffId,true));
+            var tag = first.Response.Headers.ETag.ToString();
+            Assert.NotEmpty(tag);
+            first.Request.Headers.IfNoneMatch = tag;
+            Assert.Equal(304, Assert.IsType<StatusCodeResult>(first.Read(handoffId, true)).StatusCode);
+            another.Request.Headers.IfNoneMatch = tag;
             Assert.Equal(handoff.GetProperty("snapshot").GetRawText(),exported.Content);
             Assert.IsType<NotFoundResult>(another.Read(handoffId,true));
         }

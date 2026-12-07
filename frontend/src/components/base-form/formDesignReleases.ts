@@ -12,18 +12,19 @@ export type DesignHandoff = { digest:string; backupId:string; jsonAddress:string
 export type DesignRelease = { id:string; formId:string; createdAt:string; status:'awaiting-integration'; change:'appearance'|'fundamental'; snapshot:ManagedLaboratoryForm; behavior?:ReturnType<typeof behaviorManifest>; requirements:string[]; handoff?:DesignHandoff }
 export const designReleaseKey=(userId?:string)=>'yarn-trade:form-design-releases:v1:'+encodeURIComponent(userId||'developer-local')
 const canonical=(value:unknown):string=>JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a.localeCompare(b))):item)
+export const designFormSignature=(form:ManagedLaboratoryForm|null)=>canonical(form&&normalizeManagedLaboratoryForm(form))
 const approvalKey=(userId?:string)=>designReleaseKey(userId)+':save-approvals'
 const invalidationKey=(userId?:string)=>designReleaseKey(userId)+':invalidated'
 export function invalidatedDesignReleases(storage:FormStorage|undefined,userId?:string):Record<string,true>{
  try{const value=JSON.parse(storage?.getItem(invalidationKey(userId))??'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}
 }
 /** Latch invalidation. Undo and an ordinary save cannot approve a changed release. */
-export function invalidateChangedDesignReleases(storage:FormStorage|undefined,userId:string|undefined,form:ManagedLaboratoryForm):boolean{
+export function invalidateChangedDesignReleases(storage:FormStorage|undefined,userId:string|undefined,form:ManagedLaboratoryForm,registered?:DesignRelease):boolean{
  if(!storage)return false
  const changes=invalidatedDesignReleases(storage,userId),current=normalizeManagedLaboratoryForm(form)
  if(!current)return false
  let changed=false
- for(const release of loadDesignReleases(storage,userId)??[]){if(release.formId===form.id&&release.handoff&&!changes[release.id]&&canonical(normalizeManagedLaboratoryForm(release.snapshot))!==canonical(current)){changes[release.id]=true;changed=true}}
+ for(const release of [...(loadDesignReleases(storage,userId)??[]),...(registered?[registered]:[])]){if(release.formId===form.id&&release.handoff&&!changes[release.id]&&canonical(normalizeManagedLaboratoryForm(release.snapshot))!==canonical(current)){changes[release.id]=true;changed=true}}
  if(!changed)return false
  storage.setItem(invalidationKey(userId),JSON.stringify(changes))
  const approvals=JSON.parse(storage.getItem(approvalKey(userId))??'{}');delete approvals[form.id];storage.setItem(approvalKey(userId),JSON.stringify(approvals));return true

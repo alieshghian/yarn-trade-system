@@ -10,7 +10,7 @@ using System.Text.Json;
 namespace YarnTrade.Api.Controllers;
 
 [ApiController, Route("api/master-data"), Authorize]
-public sealed class MasterDataController(AppDbContext db, PersonAccountService personAccounts) : ControllerBase
+public sealed partial class MasterDataController(AppDbContext db, PersonAccountService personAccounts) : ControllerBase
 {
     [RequirePermission("persons.view")]
     [HttpGet("persons")]
@@ -18,7 +18,8 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
     {
         var query = db.Persons.AsNoTracking().Include(x => x.Job).Include(x => x.Title).Include(x => x.Nationality).Include(x => x.Roles).Include(x => x.BrandLinks).Include(x => x.CapitalInvestor).AsQueryable();
         if (!includeInactive) query = query.Where(x => x.IsActive);
-        if (purchaseSuppliersOnly) query = query.Where(x => x.Job == null || x.Job.Code == "SUPPLIER" || x.Job.Code == "PARTNER");
+        if (purchaseSuppliersOnly) query = query.Where(x => x.Job == null || x.Job.Code == "SUPPLIER" || x.Job.Code == "PARTNER"
+            || x.Roles.Any(role => role.Role == "Supplier" || role.Role == "ForeignSupplier"));
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
@@ -110,7 +111,7 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
             return Conflict(new { code = "INVESTOR_IDENTITY_MANAGED_BY_CONTRACT" });
         var concurrency = AggregateConcurrency.Apply(db, person, rowVersion);
         if (concurrency is not null) return concurrency;
-        var error = await ValidatePersonAsync(input, id, ct, contractWorkflow);
+        var error = await ValidatePersonAsync(input, id, ct, contractWorkflow, person);
         if (error is not null) return BadRequest(new { error });
         Apply(person, input);
         try { await db.SaveChangesAsync(ct); }
@@ -298,7 +299,7 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
     public async Task<ActionResult<ExchangeRate>> CreateRate(ExchangeRate item, CancellationToken ct)
     { item.Id = Guid.NewGuid(); db.ExchangeRates.Add(item); await db.SaveChangesAsync(ct); return Ok(item); }
 
-    private async Task<string?> ValidatePersonAsync(PersonInput input, Guid? currentId, CancellationToken ct, bool contractWorkflow = false)
+    private async Task<string?> ValidatePersonAsync(PersonInput input, Guid? currentId, CancellationToken ct, bool contractWorkflow = false, Person? current = null)
     {
         if (input.BrandIds is not null)
         {
@@ -311,8 +312,36 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
                 return "برند پیش‌فرض باید از برندهای انتخاب‌شدهٔ شخص باشد.";
         }
         else if (input.DefaultBrandId is not null) return "برای تغییر برند پیش‌فرض، برندهای انتخاب‌شده را نیز ارسال کنید.";
-        input.PersonCode = input.PersonCode.Trim().ToUpperInvariant();
+        var keepPrimaryCode = current is not null && input.PersonCode.Trim() == current.PersonCode;
+        input.PersonCode = keepPrimaryCode ? current!.PersonCode : SerialCode.NormalizeCode(input.PersonCode);
         if (string.IsNullOrWhiteSpace(input.PersonCode) || input.PersonCode.Length > 30) return "کد شخص الزامی و حداکثر ۳۰ کاراکتر است.";
+        var job = await db.ParameterValues.Where(x => x.Id == input.JobId && x.ParameterType == ParameterType.Job).Select(x => x.Code).SingleOrDefaultAsync(ct);
+        if (input.JobId.HasValue && job is null) return "شغل انتخاب‌شده معتبر نیست.";
+        var coding = PersonRoleCoding.ForJob(job);
+        var previousRole = PersonRoleCoding.ForJob(current?.Job?.Code)?.Role;
+        if (coding is not null && (!keepPrimaryCode || coding.Role != previousRole) && !coding.Matches(input.PersonCode))
+            return "کد شخص با قالب نقش انتخاب‌شده مطابقت ندارد.";
+        if (input.AdditionalRole is { } additional)
+        {
+            var extra = PersonRoleCoding.ForJob(additional.Job);
+            if (current is null || contractWorkflow || extra is null || extra.Role == coding?.Role || extra.Role == previousRole
+                || current.Roles.Any(role => role.Role == extra.Role && role.Code != null))
+                return "نقش جدید برای این پرونده قابل افزودن نیست.";
+            additional.Code = SerialCode.NormalizeCode(additional.Code);
+            if (!extra.Matches(additional.Code)) return "کد نقش جدید با قالب آن مطابقت ندارد.";
+            if (additional.Code == input.PersonCode || await PersonCodeOccupied(additional.Code, null, ct))
+                return "کد نقش جدید تکراری است.";
+        }
+        var addingCustomer = PersonRoleCoding.ForJob(input.AdditionalRole?.Job)?.Role == "Customer"
+            || coding?.Role == "Customer" && previousRole != "Customer" && current?.Roles.Any(role => role.Role == "Customer") != true;
+        var customer = addingCustomer || coding?.Role == "Customer" || current?.Roles.Any(role => role.Role == "Customer") == true;
+        if (input.NationalCode is not null)
+        {
+            input.NationalCode = SerialCode.FormatCode(input.NationalCode);
+            if (!PersonRoleCoding.IsNationalCode(input.NationalCode)) return "کد ملی باید دقیقاً ۱۰ رقم باشد.";
+        }
+        if (customer && (addingCustomer || current is null) && input.NationalCode is null && current?.NationalCode is null)
+            return "کد ملی مشتری الزامی است و باید دقیقاً ۱۰ رقم باشد.";
         if (input.CreditLimitIRR < 0) return "مبلغ اعتبار نمی‌تواند منفی باشد.";
         if (input.PreferredLanguage is not ("fa" or "en" or "zh")) return "زبان باید فارسی، انگلیسی یا چینی باشد.";
         input.LastName = Clean(input.LastName) ?? Clean(input.CompanyName);
@@ -320,17 +349,21 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
         if (input.DirectorName?.Length > 200) return "نام مدیر حداکثر ۲۰۰ کاراکتر است.";
         if (input.PhoneNumbers?.Any(string.IsNullOrWhiteSpace) == true) return "شمارهٔ تلفن نمی‌تواند خالی باشد.";
         if (input.MobileNumbers?.Any(string.IsNullOrWhiteSpace) == true) return "شمارهٔ موبایل نمی‌تواند خالی باشد.";
-        if (await db.Persons.AnyAsync(x => x.PersonCode == input.PersonCode && x.Id != currentId, ct)) return "کد شخص تکراری است.";
-        if (await db.Investors.AnyAsync(x => x.InvestorCode == input.PersonCode, ct)) return "کد شخص برای سرمایه‌گذار رزرو شده است.";
-        if (!await IsParameterAsync(input.JobId, ParameterType.Job, ct)) return "شغل انتخاب‌شده معتبر نیست.";
-        if (!contractWorkflow && await db.ParameterValues.AnyAsync(x => x.Id == input.JobId && x.ParameterType == ParameterType.Job && x.Code == "PARTNER", ct))
+        if (await PersonCodeOccupied(input.PersonCode, currentId, ct)) return "کد شخص تکراری یا رزروشده است.";
+        if (!contractWorkflow && job == "PARTNER")
             return "نقش شریک فقط از مسیر مجاز قرارداد قابل تخصیص است.";
         if (!contractWorkflow && currentId is null && input.TitleId is null) return "عنوان الزامی است.";
         if (!await IsParameterAsync(input.TitleId, ParameterType.Title, ct)) return "عنوان انتخاب‌شده معتبر نیست.";
         var title = await db.ParameterValues.AsNoTracking().SingleOrDefaultAsync(x => x.Id == input.TitleId, ct);
         var titleCode = title?.Code;
         input.PersonType = title?.TitlePersonType ?? (titleCode switch { "MR" or "MRS" => PersonType.Individual, "COMPANY" or "OFFICE" or "INSTITUTE" or "ORGANIZATION" => PersonType.Company, _ => input.PersonType });
-        var candidates = await db.Persons.AsNoTracking().Where(x => x.Id != currentId && x.PersonType == input.PersonType)
+        var candidatePeople = db.Persons.AsNoTracking().Where(x => x.Id != currentId && x.PersonType == input.PersonType);
+        if (coding is not null)
+        {
+            var role = coding.Role;
+            candidatePeople = candidatePeople.Where(x => x.JobId == input.JobId || x.Roles.Any(item => item.Role == role));
+        }
+        var candidates = await candidatePeople
             .Select(x => new { x.FirstName, x.LastName, x.CompanyName, TitleCode = x.Title == null ? null : x.Title.Code }).ToListAsync(ct);
         var name = PersianTextNormalizer.NormalizeName(input.LastName!);
         if (candidates.Any(x => PersianTextNormalizer.NormalizeName(x.LastName ?? x.CompanyName ?? "") == name
@@ -339,8 +372,14 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
                 : (x.TitleCode == "OFFICE") == (titleCode == "OFFICE"))))
             return "نام شخص، شرکت یا اداره تکراری است.";
         if (!await IsParameterAsync(input.NationalityId, ParameterType.Nationality, ct)) return "ملیت انتخاب‌شده معتبر نیست.";
+        input.ResolvedRole = coding;
         return null;
     }
+
+    private async Task<bool> PersonCodeOccupied(string code, Guid? currentId, CancellationToken ct) =>
+        await db.Persons.AnyAsync(x => x.PersonCode == code && x.Id != currentId, ct)
+        || await db.PersonRoles.AnyAsync(x => x.Code == code && x.PersonId != currentId, ct)
+        || await db.Investors.AnyAsync(x => x.InvestorCode == code, ct);
 
     private Task<bool> IsParameterAsync(Guid? id, ParameterType type, CancellationToken ct) => id is null
         ? Task.FromResult(true)
@@ -357,7 +396,14 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
                 person.BrandLinks.Add(new PersonBrand { PersonId = person.Id, BrandId = id });
             person.DefaultBrandId = input.DefaultBrandId;
         }
-        person.PersonCode = input.PersonCode.Trim();
+        var previousCode = person.PersonCode;
+        person.PersonCode = input.PersonCode;
+        if (input.ResolvedRole is { } role && role.Matches(person.PersonCode)
+            && (previousCode != person.PersonCode || person.JobId != input.JobId))
+            SaveRoleCode(role.Role, person.PersonCode);
+        if (input.AdditionalRole is { } additional)
+            SaveRoleCode(PersonRoleCoding.ForJob(additional.Job)!.Role, additional.Code);
+        if (input.NationalCode is not null) person.NationalCode = input.NationalCode;
         person.AccountingCode = string.IsNullOrWhiteSpace(input.AccountingCode) ? person.PersonCode : input.AccountingCode.Trim();
         person.PersonType = input.PersonType;
         person.FirstName = input.PersonType == PersonType.Individual ? Clean(input.FirstName) : null;
@@ -381,6 +427,19 @@ public sealed class MasterDataController(AppDbContext db, PersonAccountService p
         if (input.Addresses is not null || person.AddressesJson is not null) person.AddressesJson = JsonSerializer.Serialize(addresses);
         person.Notes = Clean(input.Notes);
         person.IsActive = input.IsActive;
+
+        void SaveRoleCode(string role, string code)
+        {
+            var existing = person.Roles.FirstOrDefault(x => x.Role == role);
+            if (existing is not null)
+            {
+                existing.Code = code;
+                return;
+            }
+            var added = new PersonRole { PersonId = person.Id, Role = role, Code = code };
+            person.Roles.Add(added);
+            if (db.Entry(person).State != EntityState.Detached) db.PersonRoles.Add(added);
+        }
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -394,6 +453,9 @@ public sealed class PersonInput
     public Guid[]? BrandIds { get; set; }
     public Guid? DefaultBrandId { get; set; }
     public string PersonCode { get; set; } = string.Empty;
+    public string? NationalCode { get; set; }
+    public PersonRoleInput? AdditionalRole { get; set; }
+    internal PersonRoleCoding? ResolvedRole { get; set; }
     public string? AccountingCode { get; set; }
     public PersonType PersonType { get; set; }
     public string? FirstName { get; set; }
@@ -414,6 +476,12 @@ public sealed class PersonInput
     public string? Notes { get; set; }
     public bool IsActive { get; set; } = true;
 }
+public sealed class PersonRoleInput
+{
+    public string Job { get; set; } = "";
+    public string Code { get; set; } = "";
+}
+public sealed record PersonRoleCodeView(string Role, string Code);
 
 public sealed record TitleInput(string? Name, PersonType? PersonType);
 public sealed record ParameterView(Guid Id, ParameterType ParameterType, string Code, string NameFa, string NameEn, PersonType? PersonType = null);
@@ -430,12 +498,17 @@ public sealed record PersonView(Guid Id, string PersonCode, string? AccountingCo
     public string[] Addresses { get; init; } = [];
     public bool IsContractPartner { get; init; }
     public bool IsShareholder { get; init; }
+    public string? NationalCode { get; init; }
+    public string[] Roles { get; init; } = [];
+    public PersonRoleCodeView[] RoleCodes { get; init; } = [];
     public static PersonView From(Person x) => From(x, false);
     public static PersonView From(Person x, bool linked) => new(x.Id, x.PersonCode, x.AccountingCode, x.PersonType, x.FirstName, x.LastName ?? x.CompanyName, x.CompanyName,
         x.DisplayName, x.JobId, Map(x.Job), x.TitleId, Map(x.Title), x.NationalityId, Map(x.Nationality), x.PreferredLanguage,
         x.CreditLimitIRR, x.Phone, x.Mobile, x.Address, x.Notes, x.IsActive, x.RowVersion) { DirectorName = x.DirectorName, PhoneNumbers = PersonNumberList.Read(x.PhoneNumbersJson, x.Phone), MobileNumbers = PersonNumberList.Read(x.MobileNumbersJson, x.Mobile),
             IsContractPartner = linked || x.PartnerKind != PartnerKind.None || x.Job?.Code == "PARTNER" || x.Roles.Any(role => role.Role == "Partner"),
-            IsShareholder = x.CapitalInvestor?.InvestorCode == x.PersonCode,
+            IsShareholder = x.CapitalInvestor?.InvestorCode == x.PersonCode, NationalCode = x.NationalCode,
+            Roles = x.Roles.Select(role => role.Role).ToArray(),
+            RoleCodes = x.Roles.Where(role => role.Code != null).Select(role => new PersonRoleCodeView(role.Role, role.Code!)).ToArray(),
             Addresses = PersonNumberList.Read(x.AddressesJson, x.Address), BrandIds = x.BrandLinks.Select(b => b.BrandId).ToArray(), DefaultBrandId = x.DefaultBrandId };
     private static ParameterView? Map(ParameterValue? x) => x is null ? null : new(x.Id, x.ParameterType, x.Code, x.NameFa, x.NameEn, x.TitlePersonType);
 }

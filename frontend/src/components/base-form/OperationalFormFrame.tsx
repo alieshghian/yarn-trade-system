@@ -18,9 +18,9 @@ type BehaviorContract = { personalCustomization: Pick<typeof behaviorDefaults.pe
 type TargetRule = { id: string; selector: string; backgroundSelector?: string; borderSelector?: string; label: { fa: string; en: string }; positionEditable: boolean; resize?: 'headerHeight' | 'toolbarHeight' | 'editorRatio' | 'formHeaderHeight' | 'actionBarHeight' }
 type TargetMatch = { key: string; node: HTMLElement; label: string; gridId?: string }
 export type OperationalSettingsControls = { actions: ReactNode; tools: ReactNode; editing: boolean; headerStyle?: CSSProperties }
-type Props = { formId: string; title: string; language: 'fa' | 'en' | 'zh'; permissions: ManagedFormCustomization; height?: number | null; notice?: ReactNode; fieldIds?: Record<string, string>; behaviorContract?: BehaviorContract; userId?: string; settingsDisabled?: boolean }
-  & ({ nativeLayout: true; children: (controls: OperationalSettingsControls) => ReactNode; width?: never; designerDraft?: never }
-    | { nativeLayout?: false; width: number; designerDraft: DesignerDraft; children: (draft: DesignerDraft, controls: OperationalSettingsControls) => ReactNode })
+type Props = { formId: string; title: string; language: 'fa' | 'en' | 'zh'; permissions: ManagedFormCustomization; height?: number | null; notice?: ReactNode; fieldIds?: Record<string, string>; behaviorContract?: BehaviorContract; userId?: string; settingsDisabled?: boolean; gridBodyActionsFirst?: boolean }
+  & ({ nativeLayout: true; frameNativeLayout?: boolean; children: (controls: OperationalSettingsControls) => ReactNode; width?: never; designerDraft?: never }
+    | { nativeLayout?: false; frameNativeLayout?: never; width: number; designerDraft: DesignerDraft; children: (draft: DesignerDraft, controls: OperationalSettingsControls) => ReactNode })
 
 const fontKeys = ['fontFamily', 'fontSize', 'bold', 'italic', 'underline', 'strikeThrough', 'script']
 const colorKeys = ['backgroundColor', 'textColor', 'borderColor']
@@ -76,8 +76,8 @@ function permitted(value: Preferences, permissions: ManagedFormCustomization, co
       return /^[a-zA-Z0-9_.:-]{1,100}$/.test(columnId) && safeWidth !== undefined ? [[columnId, safeWidth]] : []
     }))
     const headerHeight = n(candidate.headerHeight, 28, 120)
-    const toolbarHeight = n(candidate.toolbarHeight, 56, 260)
-    return [[id, { ...(Object.keys(columnWidths).length ? { columnWidths } : {}), ...(headerHeight !== undefined ? { headerHeight } : {}), ...(toolbarHeight !== undefined ? { toolbarHeight } : {}) }]]
+    const toolbarHeight = n(candidate.toolbarHeight, 56, 600)
+    return [[id, { ...(Object.keys(columnWidths).length ? { columnWidths } : {}), ...(headerHeight !== undefined ? { headerHeight } : {}), ...(toolbarHeight !== undefined ? { toolbarHeight } : {}), ...(candidate.contentWidth === true ? { contentWidth: true } : {}) }]]
   })) : undefined
   return { ...(permissions.formSize ? { width: n(value.width, 320, 1920), height: n(value.height, 600, 1200), offsetX: n(value.offsetX, -1920, 1920), offsetY: n(value.offsetY, -1200, 1200), formHeaderHeight: n(value.formHeaderHeight, 48, 180) } : {}), ...(permissions.tablePresentation || permissions.formSize ? { editorRatio: n(value.editorRatio, 0.08, 12), actionBarHeight: n(value.actionBarHeight, 36, 160) } : {}), ...(permissions.typography ? { fontSize: n(value.fontSize, 8, 72), fontFamily: typeof value.fontFamily === 'string' && fontValues.has(value.fontFamily) ? value.fontFamily : undefined } : {}), ...(permissions.colors && hexColor.test(value.backgroundColor ?? '') ? { backgroundColor: value.backgroundColor } : {}), overrides, regions, ...(gridLayouts ? { gridLayouts } : {}) }
 }
@@ -302,8 +302,12 @@ export function OperationalFormFrame(p: Props) {
   const openElementMenu = (event: MouseEvent<HTMLDivElement>) => {
     if (!editing || !(p.permissions.colors || p.permissions.typography || p.permissions.tablePresentation || p.permissions.formSize) || !(event.target instanceof Element)) return
     if (event.target.closest('.operational-settings-tools, .operational-settings-header-actions')) return
+    if (p.gridBodyActionsFirst && !event.altKey && event.target.closest('.base-grid-table tbody td[data-column]')) {
+      setContextMenu(null)
+      setContextGroup(null)
+      return
+    }
     const match = resolveTarget(event.target)
-    if (!match) return
     if (!match) return
     const canStyle = p.permissions.colors || p.permissions.typography
     const canResize = match.key.startsWith('region:') && Boolean(targetRule(match.key.slice('region:'.length), contract)?.resize)
@@ -330,8 +334,10 @@ export function OperationalFormFrame(p: Props) {
   }
   const exitWithoutSaving = () => { setEditing(null); setContextMenu(null); setContextGroup(null); setFont(null); setColor(null); colorPreviewBase.current = null; clearSelection(); setError('') }
   const resize = (event: PointerEvent<HTMLButtonElement>, edge: typeof resizeHandles[number]) => {
-    if (p.nativeLayout) return
-    const width = preferences.width ?? p.width, height = preferences.height ?? p.height ?? 760
+    if (p.nativeLayout && !p.frameNativeLayout) return
+    const rectangle = frameRef.current?.getBoundingClientRect()
+    if (!rectangle) return
+    const width = rectangle.width, height = rectangle.height
     captureDesignerPointer(event, (dx, dy) => {
       const x = edge.includes('left') ? resizeDesignerEdge(width, dx, 'left', 320, 1920) : edge.includes('right') ? resizeDesignerEdge(width, dx, 'right', 320, 1920) : { size: width, positionDelta: 0 }
       const y = edge.includes('top') ? resizeDesignerEdge(height, dy, 'top', 600, 1200) : edge.includes('bottom') ? resizeDesignerEdge(height, dy, 'bottom', 600, 1200) : { size: height, positionDelta: 0 }
@@ -429,16 +435,17 @@ export function OperationalFormFrame(p: Props) {
   const gridCustomization: OperationalGridCustomization = { settingsOpen: Boolean(editing), canResize: p.permissions.tablePresentation, canResizeSplit: p.permissions.tablePresentation || p.permissions.formSize, editorRatio: preferences.editorRatio, layouts: preferences.gridLayouts ?? {}, updateLayout: updateGridLayout, updateEditorRatio }
 
   const settingsActions = editing ? <div className="operational-settings-header-actions"><button type="button" onClick={saveSettings}>{fa ? 'ذخیره تنظیمات' : 'Save settings'}</button><button type="button" onClick={exitWithoutSaving}>{fa ? 'خروج بدون ذخیره' : 'Exit without saving'}</button></div> : !p.settingsDisabled && <FormSettingsButton language={p.language} onClick={() => { setError(''); clearSelection(); setEditing({ ...saved }) }} />
-  const settingsTools = editing && <div className="operational-settings-tools" role="toolbar" aria-label={fa ? 'تنظیمات مجاز فرم' : 'Available form settings'}><span>{fa ? 'بخش یا فیلد موردنظر را با موس انتخاب کنید.' : 'Select a section or field with the mouse.'}</span><button type="button" onClick={() => setEditing({})}>{fa ? 'بازنشانی به طرح اصلی' : 'Reset to designed settings'}</button>{error && <span role="alert">{error}</span>}</div>
+  const settingsTools = editing && <div className="operational-settings-tools" role="toolbar" aria-label={fa ? 'تنظیمات مجاز فرم' : 'Available form settings'}><span>{fa ? 'بخش یا فیلد موردنظر را با موس انتخاب کنید.' : 'Select a section or field with the mouse.'}</span>{p.gridBodyActionsFirst && <span>{fa ? 'برای تنظیم ظاهر ستون، Alt را نگه دارید و روی سلول راست‌کلیک کنید.' : 'To format a column, hold Alt and right-click a cell.'}</span>}<button type="button" onClick={() => setEditing({})}>{fa ? 'بازنشانی به طرح اصلی' : 'Reset to designed settings'}</button>{error && <span role="alert">{error}</span>}</div>
   const headerStyle = preferences.formHeaderHeight ? { height: preferences.formHeaderHeight, minHeight: preferences.formHeaderHeight } : undefined
   const controls = { actions: settingsActions, tools: settingsTools, editing: Boolean(editing), headerStyle }
-  const frameStyle = p.nativeLayout ? { display: 'contents' } : { width: preferences.width ?? p.width, height: preferences.height ?? p.height ?? 760, maxWidth: '100%', marginInline: 'auto', left: preferences.offsetX ?? 0, top: preferences.offsetY ?? 0 }
+  const framed = !p.nativeLayout || p.frameNativeLayout
+  const frameStyle = framed ? { width: preferences.width ?? p.width ?? '100%', height: preferences.height ?? p.height ?? (p.nativeLayout ? '100%' : 760), maxWidth: '100%', marginInline: 'auto', left: preferences.offsetX ?? 0, top: preferences.offsetY ?? 0 } : { display: 'contents' }
   const actionBarStyle = preferences.actionBarHeight ? { '--operational-action-bar-height': preferences.actionBarHeight + 'px' } : {}
-  return <div ref={frameRef} className={p.nativeLayout ? 'operational-personal-host' : 'laboratory-form-frame operational-form-frame'} data-operational-personal-scope={scopeId} data-preview-device={p.nativeLayout ? undefined : 'desktop'} data-custom-action-bar-height={preferences.actionBarHeight !== undefined || undefined} data-personal-edit={Boolean(editing)} onPointerDownCapture={select} onContextMenuCapture={openElementMenu} onKeyDownCapture={handleFrameKeyDown} style={{ ...frameStyle, ...actionBarStyle } as CSSProperties}>
+  return <div ref={frameRef} className={framed ? 'laboratory-form-frame operational-form-frame' : 'operational-personal-host'} data-operational-personal-scope={scopeId} data-preview-device={p.nativeLayout ? undefined : 'desktop'} data-custom-action-bar-height={preferences.actionBarHeight !== undefined || undefined} data-personal-edit={Boolean(editing)} onPointerDownCapture={select} onContextMenuCapture={openElementMenu} onKeyDownCapture={handleFrameKeyDown} style={{ ...frameStyle, ...actionBarStyle } as CSSProperties}>
     {styleSheet && <style data-operational-personal-styles>{styleSheet}</style>}
     {!p.nativeLayout && <><FormDocumentHeader title={p.title} style={headerStyle} actions={settingsActions} />{settingsTools}<div className="operational-form-notice">{p.notice}</div></>}
     <OperationalGridCustomizationContext.Provider value={gridCustomization}>{p.nativeLayout ? p.children(controls) : p.children(draft, controls)}</OperationalGridCustomizationContext.Provider>
-    {editing && !p.nativeLayout && p.permissions.formSize && resizeHandles.map(edge => <button key={edge} type="button" className={'designer-edge-handle designer-edge-' + edge} aria-label={'Resize form ' + edge} onPointerDown={event => resize(event, edge)} />)}
+    {editing && framed && p.permissions.formSize && resizeHandles.map(edge => <button key={edge} type="button" className={'operational-frame-edge designer-edge-handle designer-edge-' + edge} aria-label={'Resize form ' + edge} onPointerDown={event => resize(event, edge)} />)}
     {editing && selectedRule?.resize && selectedNode && ((['toolbarHeight','headerHeight'].includes(selectedRule.resize) && p.permissions.tablePresentation && targetGridId) || (selectedRule.resize === 'editorRatio' && (p.permissions.tablePresentation || p.permissions.formSize)) || (selectedRule.resize === 'formHeaderHeight' && p.permissions.formSize)) && (['editorRatio','formHeaderHeight'].includes(selectedRule.resize) ? (p.nativeLayout ? ['bottom'] as const : ['left','right','bottom'] as const).map(edge => createPortal(<button key={edge} ref={edge === 'bottom' ? resizeHandleRef : undefined} type="button" className={'operational-region-resize-handle is-' + edge} data-resize-kind={selectedRule.resize} aria-label={fa ? 'تغییر اندازه ' + selectedRule.label.fa : 'Resize ' + selectedRule.label.en} aria-keyshortcuts={edge === 'bottom' ? 'ArrowUp ArrowDown' : undefined} title={fa ? 'برای کوچک یا بزرگ کردن بکشید' : 'Drag to resize'} onPointerDown={edge === 'bottom' ? resizeSelectedRegion : event => resize(event, edge)} />, selectedRule.resize === 'formHeaderHeight' ? selectedNode.closest('.form-laboratory-banner') ?? selectedNode : selectedRule.resize === 'editorRatio' ? selectedNode.closest('.base-form-editor') ?? selectedNode : selectedNode, edge)) : createPortal(<button ref={resizeHandleRef} type="button" className="operational-region-resize-handle is-bottom" data-resize-kind={selectedRule.resize} aria-keyshortcuts="ArrowUp ArrowDown" aria-label={fa ? 'تغییر ارتفاع ' + selectedRule.label.fa : 'Resize height of ' + selectedRule.label.en} title={fa ? 'برای تغییر ارتفاع بکشید؛ با کلیدهای بالا و پایین هم تنظیم می‌شود' : 'Drag to resize; Arrow Up and Down also adjust height'} onPointerDown={resizeSelectedRegion} />, selectedNode))}
     {editing && regionId === 'action-bar' && selectedNode && (p.permissions.tablePresentation || p.permissions.formSize) && createPortal(
       <button ref={resizeHandleRef} type="button" className="operational-region-resize-handle is-top" data-resize-kind="actionBarHeight" aria-keyshortcuts="ArrowUp ArrowDown" aria-label={fa ? 'تغییر ارتفاع نوار پایین فرم' : 'Resize form action bar'} onPointerDown={resizeSelectedRegion} />, selectedNode

@@ -1,0 +1,321 @@
+{
+  "format": 1,
+  "entries": [
+    {
+      "file": "frontend/src/components/base-form/excelGrid.test.mjs",
+      "revision": 1,
+      "sha256": "e0dcfb4ad439b7c4576e8f8063eb2db091de8e033911a0ad8d07ee59103bbfa7"
+    },
+    {
+      "file": "frontend/src/components/base-form/personsGolden.test.mjs",
+      "revision": 1,
+      "sha256": "dd3970d6f50e197d803fa16332af4e1e41c757a73d0fbc60d08d84e01fc9a633"
+    },
+    {
+      "file": "frontend/src/dateEntry.test.mjs",
+      "revision": 1,
+      "sha256": "ab0f51090f2632b1bea760e5599dee7633026884b0a248ed6bbc477d84c2451c"
+    },
+    {
+      "file": "frontend/tests/app-lazy-loading.browser.mjs",
+      "revision": 1,
+      "sha256": "575d9a5e4e5f31f4a8f8ee2b91218084c315e0d59f1a81b457c15cce244c02c1"
+    },
+    {
+      "file": "frontend/tests/approved-contract-integrity.test.mjs",
+      "revision": 1,
+      "sha256": "246b6eacef968bd2a6c6d01b9f00f875a8dc8a09abf667e748c6a6c402c541d9"
+    },
+    {
+      "file": "frontend/tests/approved-grid-stress.test.mjs",
+      "revision": 1,
+      "sha256": "63d5dabe837bcf3b8844396e6d036980f40f3a2964826d8865e789285de0c7af"
+    },
+    {
+      "file": "frontend/tests/approved-yarns.browser.mjs",
+      "revision": 1,
+      "sha256": "b97f754dacbfa38b93a4a2f701e350e845cd954211005bfe68f83890bab081a8"
+    },
+    {
+      "file": "frontend/tests/brand-owner-provenance.test.mjs",
+      "revision": 1,
+      "sha256": "54407390ba057da54fa5ece92fb4790b65ffa90926daa261c58b68e66a7f4100"
+    },
+    {
+      "file": "frontend/tests/brands-operational.browser.mjs",
+      "revision": 1,
+      "sha256": "798bb8c2313b0165e991d84501335f71bbbca021bcdf461dd9bc3fdef1a8134f"
+    },
+    {
+      "file": "frontend/tests/person-brand-lookup.browser.mjs",
+      "revision": 1,
+      "sha256": "700214068343154957a67ebcbf3563bb0c3a2d1e791cec2ce1120aa7da66c83d"
+    },
+    {
+      "file": "frontend/tests/product-group-operational.browser.mjs",
+      "revision": 1,
+      "sha256": "b13bce5336d7eed68fab8fa42cdb94cc02bc1081b7d78dcd9d3142d38fec4794"
+    },
+    {
+      "file": "frontend/tests/warehouses.browser.mjs",
+      "revision": 1,
+      "sha256": "04346edd3822a6578b30ad70d23ebff31d5c02687e40dd99673a6e7fd92874a3"
+    },
+    {
+      "file": "frontend/tests/40hq-viewer.fixture.tsx",
+      "revision": 1,
+      "sha256": "616379a04591edc58feadf2982c3f51fe86e41821a2164a1ee8b7111b61187ad"
+    },
+    {
+      "file": "frontend/tests/approved-operational-tools.scenarios.mjs",
+      "revision": 1,
+      "sha256": "879b51d830a6cbdd1b3c25c9fb0ff2bf719ac13c629e828579d685c559579399"
+    },
+    {
+      "file": "frontend/tests/approved-yarns.fixture.tsx",
+      "revision": 1,
+      "sha256": "5a34829d0456c0680ff1e2f5eb75b063f00d20d077c6b3aafa6de5bfbc0a4437"
+    },
+    {
+      "file": "frontend/tests/batch-values.fixture.tsx",
+      "revision": 1,
+      "sha256": "b1314210a0525b8568253c3cd0ce3b133f10783e71c3b4ee234692e1546ffba9"
+    },
+    {
+      "file": "frontend/tests/brands-operational.fixture.tsx",
+      "revision": 1,
+      "sha256": "981529603b6b0039c0c04f6b8e87cb596e118a3954b5cb26295af00574d3953e"
+    },
+    {
+      "file": "frontend/tests/business-contract-coverage.fixture.tsx",
+      "revision": 1,
+      "sha256": "7bc0f9296ec304330ffe5a251eb0ea4a73af04bee5e61cbed8ad5354dbc95abb"
+    },
+    {
+      "file": "frontend/tests/column-link-visibility.fixture.tsx",
+      "revision": 1,
+      "sha256": "51e3e6d1f6267c5e9f0bbd2c46403dcbfe90e9f9dfa8aea836f33d64a1100f6f"
+    },
+    {
+      "file": "frontend/tests/component-identity.fixture.tsx",
+      "revision": 1,
+      "sha256": "ed37dcd5ede373b499fb0140265caf9b724f1fc2a7c10b23a4589b21058ffe40"
+    },
+    {
+      "file": "frontend/tests/component-settings.fixture.tsx",
+      "revision": 1,
+      "sha256": "7d151491e73e71c6bff2e6f8f23fe9914bf2e4705f707b6c98614bd20ed8c32a"
+    },
+    {
+      "file": "frontend/tests/design-handoff.scenarios.mjs",
+      "revision": 1,
+      "sha256": "f1c47376fc206c9c09ea6b0926f631204b3e5f900b65076da31816d4662394ad"
+    },
+    {
+      "file": "frontend/tests/design-management-color.fixture.tsx",
+      "revision": 1,
+      "sha256": "ad0821c67767cc26f4526aebc2d66e6bbe24ecbf54ec2079cd4d394362890be3"
+    },
+    {
+      "file": "frontend/tests/design-reopen.fixture.tsx",
+      "revision": 1,
+      "sha256": "c35a2817364387c0c6ace2bba1e78fbf4b9e19c83eadf70481ee3160c9f1537b"
+    },
+    {
+      "file": "frontend/tests/editor-content-scroll.fixture.tsx",
+      "revision": 1,
+      "sha256": "16606eea8072ce5c4d94993a32e4fb839c6fd724a9669ce957f924957c1d18d5"
+    },
+    {
+      "file": "frontend/tests/form-designer.fixture.tsx",
+      "revision": 1,
+      "sha256": "658012208fd16bb2b57de6a05aca740122c578b35aed2e1f78b96693a03bd628"
+    },
+    {
+      "file": "frontend/tests/form-manual-bounds.scenarios.mjs",
+      "revision": 1,
+      "sha256": "cc9f450ccb02af8def5ae052bd04ab5278f64b7d6a0e6d21715238ae3e9e8a11"
+    },
+    {
+      "file": "frontend/tests/form-neighbor.scenarios.mjs",
+      "revision": 1,
+      "sha256": "9513cf00be49ae1028b56a367b8c1f98cbaa7afcef6af0e30d9146bc550cfaf0"
+    },
+    {
+      "file": "frontend/tests/form-presentation-runtime.fixture.tsx",
+      "revision": 1,
+      "sha256": "0179c117b3dda27b4e6eb091f3ea540d8574b42ee4982b8f2cc37efd649e812f"
+    },
+    {
+      "file": "frontend/tests/form-smart-layout.scenarios.mjs",
+      "revision": 1,
+      "sha256": "365c5b63d9685c6121f788d57332ec46060ec531b884248b8b239bc97ad536ee"
+    },
+    {
+      "file": "frontend/tests/grid-reset-validation.fixture.tsx",
+      "revision": 1,
+      "sha256": "7765680fb029a64ea6313ae20a563572b2bf087e0fd32b3223831bacfe883156"
+    },
+    {
+      "file": "frontend/tests/handoff-errors.fixture.tsx",
+      "revision": 1,
+      "sha256": "27c99e47dfe0d5035ba69c014e8f49a3b94f0e7d68a5aa6631a0e748d421b64a"
+    },
+    {
+      "file": "frontend/tests/label-translation.scenarios.mjs",
+      "revision": 1,
+      "sha256": "f695037e77925ee68c687abc4f383add8d7d8654572223c94036f8ac6104cba2"
+    },
+    {
+      "file": "frontend/tests/lookup-geometry.fixture.tsx",
+      "revision": 1,
+      "sha256": "8435528902ed65993705463d11bbfc9561404f68728e416e21a842a53a520ecb"
+    },
+    {
+      "file": "frontend/tests/lookup-sources.fixture.tsx",
+      "revision": 1,
+      "sha256": "085ddf37771c53e69dd52bcf51f5ca325e8e19cd0ff4f8f7e6184f66ffc6a4ef"
+    },
+    {
+      "file": "frontend/tests/numeric-derived.fixture.tsx",
+      "revision": 1,
+      "sha256": "fbedcc4c456d138b223587c9cc2e1146a4f5575c20333436c763794176864403"
+    },
+    {
+      "file": "frontend/tests/operational-header-sizing.scenarios.mjs",
+      "revision": 1,
+      "sha256": "2ae6c593647451be7799094a30a21bbb9b70206d5dce1afebf8a0012591791f4"
+    },
+    {
+      "file": "frontend/tests/packaging-volume.fixture.tsx",
+      "revision": 1,
+      "sha256": "284eb7fb09e0757d758eca9af64fbf74e6b7eb21e27a651e54fa134aebb19f75"
+    },
+    {
+      "file": "frontend/tests/person-brand-lookup.fixture.tsx",
+      "revision": 1,
+      "sha256": "9e6d770e20fbd4864e4444e846b1a6895c76830e4c23e72cd57f180c484258a3"
+    },
+    {
+      "file": "frontend/tests/persons-editor-geometry.scenarios.mjs",
+      "revision": 1,
+      "sha256": "6c0bf9627ff453c5cf2502895d194ce52c43c6e311af8f49e21c322487a0467f"
+    },
+    {
+      "file": "frontend/tests/persons-toolbar.scenarios.mjs",
+      "revision": 1,
+      "sha256": "181fe95530cd4e09bd0e37c6bf201575df489d684f94174fa08e7c3cc24d9bfe"
+    },
+    {
+      "file": "frontend/tests/persons-yarn-grid-parity.scenarios.mjs",
+      "revision": 1,
+      "sha256": "41a6411dbb84cdc301a8132d6a05707070aba232ec62dc49106dd1443bc523c1"
+    },
+    {
+      "file": "frontend/tests/product-group-operational.fixture.tsx",
+      "revision": 1,
+      "sha256": "1d89200b4cbbebd46355e0c7c6e37823244da2d3eb0513664cdd133bd423e773"
+    },
+    {
+      "file": "frontend/tests/registered-geometry.scenarios.mjs",
+      "revision": 1,
+      "sha256": "77e1e2c42fdcf7be0c934fee0cbdb2106fe8676d45e09fd52ef372f5c715fb0f"
+    },
+    {
+      "file": "frontend/tests/session-popup.fixture.tsx",
+      "revision": 1,
+      "sha256": "cdf1969f4e111ee52cba5dd0fdd4fc569cfadfd56dc50d342f6945e8f0a1feb7"
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.fixture.tsx",
+      "revision": 1,
+      "sha256": "62d3e174dd1e0cadf7d3ab848882592f8acdcfe35e05274a7ed99a3fdffa2967"
+    },
+    {
+      "file": "frontend/tests/toolbar-contract.scenarios.mjs",
+      "revision": 1,
+      "sha256": "809386768c4e1a8d796edb41d11eb3e5624704ae03b0a0203cc27869fba195aa"
+    },
+    {
+      "file": "frontend/tests/trade-balances.scenarios.mjs",
+      "revision": 1,
+      "sha256": "73796ae6ff310544fcbf635f9680144c768cb1897f0a987972a04fb2b9df88ac"
+    },
+    {
+      "file": "frontend/tests/tree-edge-keyboard.scenarios.mjs",
+      "revision": 1,
+      "sha256": "af6d2abeab0ce7f9ccef6e88eb90a729e2113a6716514b7806b49994d710cb2d"
+    },
+    {
+      "file": "frontend/tests/tree-persistence.fixture.tsx",
+      "revision": 1,
+      "sha256": "c60237bc3ff85860c23467585bf97f4e5bd471c1284797441b143b8a7d6d0788"
+    },
+    {
+      "file": "frontend/tests/truck-loading-laboratory.fixture.tsx",
+      "revision": 1,
+      "sha256": "a1d0d042cc8858b4af9eec9682ae6e39e689872506823217ccf4f7439b5f0883"
+    },
+    {
+      "file": "frontend/tests/truck-purchase.scenarios.mjs",
+      "revision": 1,
+      "sha256": "a99ba8f11d9654057979659d0beba512f849493993a7cd6a8305b75e965bee85"
+    },
+    {
+      "file": "frontend/tests/warehouses.fixture.tsx",
+      "revision": 1,
+      "sha256": "9218b6bd7fbd8f21ab28c13ab262a3ea53fa3236e47e852c76af07335f2f2808"
+    },
+    {
+      "file": "frontend/tests/workspace-recovery.fixture.tsx",
+      "revision": 1,
+      "sha256": "75d04a7d40a4527c1e9c30eb846c7f09de211a6eab18345469cccf2d2a8404df"
+    },
+    {
+      "file": "frontend/tests/yarn-approved-local.fixture.tsx",
+      "revision": 1,
+      "sha256": "aa1f9e9a507f7f24a8e3c14896fccb32332fb0d43ca3cc40585ccaea76ae72de"
+    },
+    {
+      "file": "frontend/tests/yarn-partner-report.fixture.tsx",
+      "revision": 1,
+      "sha256": "83d8a015319ee44bde6488b705cf2aa556584a2a5aef804e376e3b4493aa383b"
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-release.fixture.tsx",
+      "revision": 1,
+      "sha256": "e47f4333b583efe7d56a03129f7c0ad0f1e20e545238e1c530975cddda81614c"
+    },
+    {
+      "file": "frontend/tests/zone-batch.fixture.tsx",
+      "revision": 1,
+      "sha256": "67d1bc4635988069df2f980b47f59614b4ff10995c53fa4de9b434c4441a179a"
+    },
+    {
+      "file": "frontend/tests/persons-yarn-grid-parity.scenarios.mjs",
+      "revision": 2,
+      "previousSha256": "41a6411dbb84cdc301a8132d6a05707070aba232ec62dc49106dd1443bc523c1",
+      "sha256": "12f3baa06842636ac3cd9f581821c160dd560671cec81cdfd83bbfb6072eec1c",
+      "change": "Assert the existing Laboratory toolbar version 4 and retain all geometry and interaction checks."
+    },
+    {
+      "file": "frontend/tests/focus-navigation.browser.mjs",
+      "revision": 1,
+      "sha256": "9018ab33ac5934c3f27ecd79017bee76889f0fa6072c4b4462ea294342461f76"
+    },
+    {
+      "file": "frontend/tests/approved-operational-tools.scenarios.mjs",
+      "revision": 2,
+      "previousSha256": "879b51d830a6cbdd1b3c25c9fb0ff2bf719ac13c629e828579d685c559579399",
+      "sha256": "5041857e310d1f757acfebeb114ea21c4529de53ef0dd7a8c0b6f43a0959bbf6",
+      "change": "Wait for actual focus ownership before sending Escape; preserve the return-focus assertion."
+    },
+    {
+      "file": "frontend/tests/person-brand-lookup.browser.mjs",
+      "revision": 2,
+      "previousSha256": "700214068343154957a67ebcbf3563bb0c3a2d1e791cec2ce1120aa7da66c83d",
+      "sha256": "e6cf6888a42915f4e9b2d9ba168b39e20c2bfd94f4fcc34057ad9666737dde97",
+      "change": "Allow isolated parity verification while keeping all default browser checks."
+    }
+  ]
+}

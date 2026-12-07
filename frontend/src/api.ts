@@ -6,6 +6,7 @@ export type EmailChallenge = { requiresVerification: true, challenge: string, re
 type Session = { accessToken: string; refreshToken?:string }
 type RequestSession = { refreshing?: Promise<boolean> }
 let activeSession: RequestSession = {}
+export function sessionIdentity():object { return activeSession }
 let expiryReported=false
 function storeSession(result: Session, email: string) {
   expiryReported=false
@@ -117,8 +118,8 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   return (response.status === 204 ? undefined : payload) as T
 }
 
-export async function downloadAttachment(id: string, fileName: string) {
-  const response = await authenticatedFetch(`/api/attachments/${id}`)
+export async function downloadAttachment(id: string, fileName: string, collection = '/api/attachments') {
+  const response = await authenticatedFetch(`${collection}/${encodeURIComponent(id)}`)
   if (!response.ok) throw new ApiError(response.status, null, `${response.status} ${response.statusText}`)
   // Blob downloads must retain the server's canonical type, even when CORS hides disposition.
   const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''

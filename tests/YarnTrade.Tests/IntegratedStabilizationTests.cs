@@ -256,6 +256,12 @@ public sealed partial class SecurityBaselineTests
             Assert.Equal(5m, layers.Sum(x => x.RemainingQuantity)); Assert.All(layers, x => { Assert.Equal(1m, x.UnitInternationalFreightUSD); Assert.Equal(1m, x.UnitIranianImportCostUSD); });
             Assert.Equal(2, await check.InventoryMovements.CountAsync(x => x.SourceDocumentId == invoice.Id));
             var ledger = await check.PartnerLedgerEntries.Where(x => x.SourceDocumentId == invoice.Id).ToListAsync(); Assert.Equal(2, ledger.Count); Assert.Equal(32m, ledger.Sum(x => x.CreditUSD));
+            using var partnerBalances = await f.Host.Client.PostAsJsonAsync("/api/reports/partner-balances/query", new { pageSize = 10 });
+            Assert.True(partnerBalances.IsSuccessStatusCode, await partnerBalances.Content.ReadAsStringAsync());
+            var balances = (await partnerBalances.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().ToArray();
+            Assert.Equal(2, balances.Length);
+            Assert.Equal(27m, balances.Sum(row => row.GetProperty("purchaseContributionUSD").GetDecimal()));
+            Assert.Equal(5m, balances.Sum(row => row.GetProperty("importContributionUSD").GetDecimal()));
             Assert.Equal(commerce ? 2 : 1, await check.AuditLogs.CountAsync(x => x.EntityId == invoice.Id.ToString()));
             if (order is not null) { var completed = (await check.PurchaseOrders.FindAsync(order.Id))!; Assert.Equal(PurchaseOrderStatus.Completed, completed.Status); Assert.NotNull(completed.CompletedAtUtc); }
         }
@@ -287,6 +293,11 @@ public sealed partial class SecurityBaselineTests
             Assert.Equal(settlement.RowVersion, timeout.FinalExpectedVersion); Assert.Equal(DocumentStatus.Posted, current.Status);
             var token = Convert.FromBase64String((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("rowVersion").GetString()!); Assert.Equal(current.RowVersion, token);
             var ledger = await check.PartnerLedgerEntries.SingleAsync(x => x.SourceDocumentId == settlement.Id); Assert.Equal(10m, ledger.DebitUSD);
+            using var partnerBalances = await f.Host.Client.PostAsJsonAsync("/api/reports/partner-balances/query", new { pageSize = 10 });
+            Assert.True(partnerBalances.IsSuccessStatusCode, await partnerBalances.Content.ReadAsStringAsync());
+            var balance = Assert.Single((await partnerBalances.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+            Assert.Equal(10m, balance.GetProperty("settlementUSD").GetDecimal());
+            Assert.Equal(-10m, balance.GetProperty("balanceUSD").GetDecimal());
             Assert.Equal(1, await check.AuditLogs.CountAsync(x => x.EntityId == settlement.Id.ToString()));
             await A4AssertCode(await f.Host.Client.PostAsync(A4Version($"/api/finance/settlements/{settlement.Id}/post", settlement.RowVersion), null), HttpStatusCode.Conflict, AggregateConcurrency.ConflictCode);
         }

@@ -65,3 +65,8 @@
 :is(.operational-form-frame,.operational-personal-host)[data-custom-action-bar-height] [data-operational-action-bar]{min-height:var(--operational-action-bar-height);box-sizing:border-box}
 :is(.operational-form-frame,.operational-personal-host) [data-operational-action-bar].personal-selected{position:relative;z-index:2}
 :is(.operational-form-frame,.operational-personal-host) [data-operational-action-bar]>.operational-region-resize-handle.is-top{top:0;bottom:auto;width:48px;height:10px;min-width:0;min-height:0;padding:0;background:#208579;box-shadow:0 1px 4px #102a2a45}
+.operational-form-frame > .operational-frame-edge:is(.designer-edge-left,.designer-edge-top-left,.designer-edge-bottom-left) { left: 0; }
+.operational-form-frame > .operational-frame-edge:is(.designer-edge-right,.designer-edge-top-right,.designer-edge-bottom-right) { right: 0; }
+.operational-form-frame > .operational-frame-edge:is(.designer-edge-top,.designer-edge-top-left,.designer-edge-top-right) { top: 0; }
+.operational-form-frame > .operational-frame-edge:is(.designer-edge-bottom,.designer-edge-bottom-left,.designer-edge-bottom-right) { bottom: 0; }
+.operational-form-frame > .operational-frame-edge:is(.designer-edge-left,.designer-edge-right) { top: 35%; }

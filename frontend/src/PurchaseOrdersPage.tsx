@@ -126,7 +126,6 @@ export default function PurchaseOrdersPage({ language, demoMode = false }: { lan
   }, [demoMode, loadDetail, applySelection])
   useEffect(() => { void load() }, [load])
   useEffect(() => { localStorage.setItem(columnKey, JSON.stringify(columns)) }, [columnKey, columns])
-  useEffect(() => { const fn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault() }; addEventListener('beforeunload', fn); return () => removeEventListener('beforeunload', fn) }, [dirty])
   useEffect(() => {
     if (mode === 'view') return
     const frame = requestAnimationFrame(() => {

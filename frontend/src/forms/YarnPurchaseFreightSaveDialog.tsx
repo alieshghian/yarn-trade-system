@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { FormDocumentDialog } from '../components/base-form/FormDocumentDialog'
 import { GroupedNumberInput } from '../components/base-form/GroupedNumberInput'
 import type { Language } from '../i18n'
+import './yarnPurchaseFreight.css'
 
 type Currency = 'IRR' | 'USD' | 'CNY' | 'EUR'
 const scale = 1_000_000n
@@ -15,11 +16,17 @@ const units = (value: string) => {
 const decimal = (value: bigint) => `${value / scale}.${(value % scale).toString().padStart(6, '0')}`.replace(/\.?0+$/, '') || '0'
 
 export type FreightContainerQuote = {
+  bill?: string; costs?: FreightCost[]; partial?: boolean
   tariff?: { bill: string; type: string; base: string | null; extra: string | null; partial: boolean }
   containerId: string; containerNumber: string; rowVersion?: string; amount: string | null; currency: Currency | null
   totalCbm: string; totalWeight: string; shared: boolean; frozen: boolean; reconfirmationRequired: boolean
-  items: { id: string; rowVersion: string; goods: string; invoiceNumber: string; cbm: string; weight: string; percent: string | null; suggestedPercent: string | null }[]
+  items: { id: string; rowVersion: string; goods: string; invoiceNumber: string; supplier?: string; cbm: string; weight: string
+    percent: string | null; suggestedPercent: string | null; amount?: string | null; usd?: string | null }[]
 }
+type CostScope = 'bill' | 'container' | 'supplier'
+export type FreightCost = { scope: CostScope; amount: string; currency: 'CNY' | 'USD'; withTax: boolean; payer: string
+  rowVersion?: string; isLocked?: boolean; rateDate?: string; referenceRate?: string; effectiveRate?: string; amountUsd?: string }
+export type FreightCostTarget = { containerId: string; costs: FreightCost[] }
 export type FreightContainerSave = {
   rate?: { baseUsd: string; extraUsd: string }
   containerId: string; rowVersion?: string; amount: string; currency: 'USD'
@@ -29,6 +36,15 @@ type Entry = { amount: string; manual: boolean; percentages: string[] }
 export type DraftFreightEquipment = { id: string; type: string; verifiedPayloadKg: string }
 
 const historicalCurrency = (quote: FreightContainerQuote) => quote.currency !== null && quote.currency !== 'USD'
+
+export function needsFreightReview(quotes: readonly FreightContainerQuote[], editingCosts: boolean, existingInvoice: boolean) {
+  return quotes.some(quote => quote.partial || quote.tariff?.partial ||
+    (!quote.frozen && !historicalCurrency(quote) && (
+      (editingCosts && Boolean(quote.bill || quote.tariff)) ||
+      quote.tariff?.base === null || quote.tariff === undefined && quote.amount === null ||
+      existingInvoice && (quote.amount === null || quote.reconfirmationRequired)
+    )))
+}
 
 function divide(amount: bigint, weights: readonly bigint[], ids: readonly string[]) {
   const sum = weights.reduce((total, weight) => total + weight, 0n)
@@ -58,11 +74,12 @@ function review(quote: FreightContainerQuote, entry: Entry) {
   return { shares, parts, save, valid: readOnly || pending || Boolean(parts) }
 }
 
-export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment, fixedEquipment, onConfirm, onCancel }: {
+export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment, fixedEquipment, payer, supplier, withTax, onConfirm, onCancel }: {
   language: Language; quotes: readonly FreightContainerQuote[]
   draftEquipment?: readonly DraftFreightEquipment[]
   fixedEquipment?: boolean
-  onConfirm: (inputs: FreightContainerSave[], equipment: DraftFreightEquipment[]) => void; onCancel: () => void
+  payer: string; supplier?: string; withTax: boolean
+  onConfirm: (inputs: FreightContainerSave[], equipment: DraftFreightEquipment[], costs: FreightCostTarget[]) => void; onCancel: () => void
 }) {
   const fa = language === 'fa'
   const [entries, setEntries] = useState<Entry[]>(() => quotes.map(quote => ({
@@ -81,42 +98,98 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment
     const stored = group.find(quote => quote.tariff!.base !== null)?.tariff
     return [key, { base: stored?.base ?? group.find(quote => quote.amount !== null)?.amount ?? '', extra: stored?.extra ?? '' }]
   })))
-  const partial = quotes.filter(quote => quote.tariff?.partial)
+  const partial = quotes.filter(quote => quote.partial || quote.tariff?.partial)
+  const [costEdits, setCostEdits] = useState<Record<string, FreightCost>>({})
+  const part = useRef<HTMLFormElement>(null)
+  useLayoutEffect(() => {
+    const form = part.current
+    const first = form?.querySelector<HTMLElement>('[data-freight-needed]:not(:disabled)')
+      ?? form?.querySelector<HTMLElement>('[data-freight-partial]:not(:disabled)')
+      ?? form?.querySelector<HTMLElement>('[data-freight-cost]:not(:disabled),button[type=submit]:not(:disabled)')
+    first?.focus()
+  }, [])
   const [partialConfirmed, setPartialConfirmed] = useState(false)
   const results = quotes.map((quote, index) => {
     if (!quote.tariff) return review(quote, entries[index])
+    if (quote.frozen) return { valid: true, save: undefined, parts: undefined, shares: undefined }
     const input = rates[rateKey(quote)]
     const base = units(input.base), extra = units(input.extra || '0')
     if (base === undefined || base <= 0n || extra === undefined)
       return { valid: false, save: undefined, parts: undefined, shares: undefined }
     const amount = decimal(base + extra)
-    const result = review(quote, { ...entries[index], manual: false, amount })
-    if (result.save) result.save.rate = { baseUsd: decimal(base), extraUsd: decimal(extra) }
-    return result
+    const distribution = quote.shared ? review(quote, { amount, manual: false, percentages: [] }) : undefined
+    if (draftEquipment === undefined && !quote.reconfirmationRequired && quote.amount !== null &&
+      units(quote.amount) === units(amount) && quote.tariff.base !== null)
+      return { valid: true, save: undefined, parts: undefined, shares: undefined }
+    const valid = units(amount) !== undefined && quote.items.length > 0 && quote.items.every(item => (units(item.cbm) ?? 0n) > 0n)
+    const save: FreightContainerSave | undefined = valid ? {
+      containerId: quote.containerId, rowVersion: quote.rowVersion, amount, currency: 'USD',
+      rows: quote.items.map(({id,rowVersion}) => ({ id, rowVersion })),
+      rate: { baseUsd: decimal(base), extraUsd: decimal(extra) },
+    } : undefined
+    return { valid, save, parts: distribution?.parts, shares: distribution?.shares }
   })
   const [equipment, setEquipment] = useState(() => [...(draftEquipment ?? [])])
   const equipmentValid = equipment.every(item => !!item.type && (units(item.verifiedPayloadKg) ?? 0n) > 0n)
+  const billOwners = new Map<string, FreightContainerQuote>()
+  for (const quote of quotes) {
+    const bill = quote.bill ?? quote.tariff?.bill
+    if (!bill) continue
+    const current = billOwners.get(bill)
+    if (!current || (current.frozen || historicalCurrency(current)) && !quote.frozen && !historicalCurrency(quote))
+      billOwners.set(bill, quote)
+  }
+  const costInputs = quotes.flatMap(quote => {
+    const bill = quote.bill ?? quote.tariff?.bill
+    if (!bill) return []
+    const scopes: CostScope[] = billOwners.get(bill) === quote ? ['bill', 'container', 'supplier'] : ['container', 'supplier']
+    return scopes.map(scope => ({
+      quote, scope, bill, key: scope === 'bill' ? JSON.stringify([scope,bill]) : JSON.stringify([scope,quote.containerId]),
+      initial: quote.costs?.find(cost => cost.scope === scope),
+    }))
+  })
+  const costsValid = Object.values(costEdits).every(cost => !cost.amount || units(cost.amount) !== undefined)
+  function collectCosts() {
+    const targets = new Map<string, FreightCost[]>()
+    for (const { key, quote, initial } of costInputs) {
+      const edit = costEdits[key]
+      if (!edit || !edit.amount && !initial) continue
+      const cost = { ...edit, amount: decimal(units(edit.amount || '0')!), rowVersion: initial?.rowVersion }
+      if (initial && cost.amount === decimal(units(initial.amount)!) && cost.currency === initial.currency &&
+        cost.payer === initial.payer && cost.withTax === initial.withTax) continue
+      const list = targets.get(quote.containerId) ?? []
+      list.push(cost)
+      targets.set(quote.containerId, list)
+    }
+    return [...targets].map(([containerId, costs]) => ({ containerId, costs }))
+  }
   const update = (index: number, patch: Partial<Entry>) => setEntries(current => current.map((entry, cursor) => cursor === index ? { ...entry, ...patch } : entry))
-  return <FormDocumentDialog language={language} title={fa ? 'کرایه حمل' : 'Freight'} onClose={onCancel}>
-    <form onSubmit={event => {
+  return <FormDocumentDialog language={language} title={fa ? 'کرایه حمل' : 'Freight'} onClose={onCancel} panelClassName="yarn-freight-dialog">
+    <form ref={part} onSubmit={event => {
       event.preventDefault()
-      if ((!partial.length || partialConfirmed) && equipmentValid && results.every(result => result.valid)) onConfirm(results.flatMap(result => result.save ? [result.save] : []),
-        equipment.map(item => ({ ...item, verifiedPayloadKg: decimal(units(item.verifiedPayloadKg)!) })))
+      if ((!partial.length || partialConfirmed) && equipmentValid && costsValid && results.every(result => result.valid)) onConfirm(results.flatMap(result => result.save ? [result.save] : []),
+        equipment.map(item => ({ ...item, verifiedPayloadKg: decimal(units(item.verifiedPayloadKg)!) })), collectCosts())
     }}>
       {[...groups].map(([key, group]) => {
         const tariff = group[0].tariff!
-        const change = (field: 'base' | 'extra', value: string) => setRates(current => ({...current, [key]: {...current[key], [field]: value}}))
-        return <fieldset key={key} disabled={group.some(quote => quote.tariff!.base !== null)}>
+        const fixed = tariff.base !== null || group.every(quote => quote.frozen)
+        return <fieldset key={key} className="yarn-freight-rate" disabled={fixed}>
           <legend>{fa ? 'بارنامه' : 'Waybill'} <bdi>{tariff.bill} · {tariff.type}</bdi></legend>
-          <label>{fa ? 'کرایهٔ قطعی هر وسیله (USD)' : 'Fixed freight per vehicle (USD)'} <GroupedNumberInput required value={rates[key].base} onValueChange={value => change('base', value)}/></label>
-          <label>{fa ? 'هزینهٔ اضافی هر وسیله (USD)' : 'Extra per vehicle (USD)'} <GroupedNumberInput value={rates[key].extra} onValueChange={value => change('extra', value)}/></label>
+          <label>{fa ? 'کرایهٔ قطعی هر وسیله (USD)' : 'Fixed freight per vehicle (USD)'} <GroupedNumberInput data-freight-needed={fixed ? undefined : ''} required value={rates[key].base}
+            onValueChange={base => setRates(current => ({...current, [key]: {...current[key], base}}))}/></label>
+          {!fixed && rates[key].base && (units(rates[key].base) ?? 0n) <= 0n && <small role="alert">
+            {fa ? 'کرایه باید مبلغ مثبت و معتبر باشد.' : 'Enter a valid positive freight rate.'}</small>}
+          {tariff.extra && Number(tariff.extra) !== 0 && <span>{fa ? 'هزینهٔ ثبت‌شدهٔ قبلی' : 'Previously recorded extra'} <bdi>{tariff.extra} USD</bdi></span>}
         </fieldset>
       })}
+      {quotes.some(quote => quote.tariff && !quote.frozen && quote.items.some(item => (units(item.cbm) ?? 0n) <= 0n)) &&
+        <p role="alert">{fa ? 'برای تقسیم کرایه، حجم همهٔ ردیف‌های بار را تکمیل کنید.' : 'Complete the volume of every cargo row to allocate freight.'}</p>}
       {quotes.map((quote, index) => {
         const entry = entries[index], result = results[index]
         const vehicle = equipment.find(item => item.id === quote.containerId)
         const changeVehicle = (patch: Partial<DraftFreightEquipment>) =>
           setEquipment(previous => previous.map(item => item.id === quote.containerId ? { ...item, ...patch } : item))
+        if (quote.tariff && (!vehicle || fixedEquipment) && !quote.shared) return null
         return <fieldset key={quote.containerId} disabled={quote.frozen || historicalCurrency(quote)}>
           <legend><bdi>{quote.containerNumber}</bdi> · <bdi>{quote.totalWeight} kg</bdi> · <bdi>{quote.totalCbm} CBM</bdi></legend>
           {vehicle && !fixedEquipment && <>
@@ -126,26 +199,50 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment
             <label>{fa ? 'ظرفیت بار تأییدشده (kg)' : 'Verified payload (kg)'} <GroupedNumberInput value={vehicle.verifiedPayloadKg}
               onValueChange={value => changeVehicle({ verifiedPayloadKg: value })}/></label>
           </>}
-          {quote.shared && <p>{fa ? 'کرایه یک‌بار برای کانتینر ثبت می‌شود و هر فاکتور سهم خودش را می‌گیرد.' : 'One charge for the container, with a separate share for each invoice.'}</p>}
-          {quote.frozen && <p>{fa ? 'کرایهٔ این کانتینر در قطعی‌سازی تثبیت شده است.' : 'This container freight is frozen.'}</p>}
-          {quote.reconfirmationRequired && !quote.frozen && <p>{fa ? 'ترکیب بارگیری یا مبنای تقسیم تغییر کرده است. سهم‌ها را دوباره بررسی کنید.' : 'Review the shares for the current cargo and allocation basis.'}</p>}
-          {historicalCurrency(quote) && <p>{fa ? 'کرایهٔ تاریخی با ارز ثبت‌شده نمایش داده می‌شود.' : 'Historical freight is shown in its original currency.'}</p>}
-          {!quote.tariff && <label>{fa ? 'مبلغ کرایه' : 'Freight amount'} <GroupedNumberInput value={entry.amount} onValueChange={amount => update(index, { amount })}/> <bdi>{quote.currency ?? 'USD'}</bdi></label>}
+          {!quote.tariff && <label>{fa ? 'مبلغ کرایه' : 'Freight amount'} <GroupedNumberInput data-freight-needed="" value={entry.amount} onValueChange={amount => update(index, { amount })}/> <bdi>{quote.currency ?? 'USD'}</bdi></label>}
           {!vehicle && !quote.tariff && <label><input type="checkbox" checked={entry.manual} onChange={event => update(index, { manual: event.target.checked })}/>{fa ? 'سهم دستی' : 'Manual split'}</label>}
-          <table><thead><tr>{(fa ? ['کالا', 'وزن (kg)', 'حجم (CBM)', 'سهم (%)', 'کرایه'] : ['Goods', 'Weight (kg)', 'Volume (CBM)', 'Share (%)', 'Freight']).map(label => <th key={label}>{label}</th>)}</tr></thead>
-            <tbody>{quote.items.map((item, row) => <tr key={item.id}><td>{item.goods}{quote.shared && <> · <bdi>{item.invoiceNumber}</bdi></>}</td><td>{item.weight}</td><td>{item.cbm}</td><td>{entry.manual && !quote.tariff
+          {(quote.shared || !quote.tariff && entry.manual) && <table><thead><tr>{(fa ? ['کالا', 'وزن (kg)', 'حجم (CBM)', 'سهم (%)', 'کرایه'] : ['Goods', 'Weight (kg)', 'Volume (CBM)', 'Share (%)', 'Freight']).map(label => <th key={label}>{label}</th>)}</tr></thead>
+            <tbody>{quote.items.map((item, row) => <tr key={item.id}><td>{item.goods}{quote.shared && <> · {item.supplier} <bdi>{item.invoiceNumber}</bdi></>}</td><td>{item.weight}</td><td>{item.cbm}</td><td>{entry.manual && !quote.tariff
               ? <GroupedNumberInput aria-label={`${item.goods} %`} value={entry.percentages[row]} onValueChange={percent => update(index, { percentages: entry.percentages.map((value, cursor) => cursor === row ? percent : value) })}/>
-              : result.shares ? decimal(result.shares[row]) : '—'}</td><td>{result.parts ? <bdi>{decimal(result.parts[row])}</bdi> : '—'}</td></tr>)}</tbody>
-          </table>
+              : !quote.frozen && result.shares ? decimal(result.shares[row]) : item.percent ?? item.suggestedPercent ?? '—'}</td>
+              <td><bdi>{!quote.frozen && result.parts ? decimal(result.parts[row]) : item.amount ?? '—'}</bdi></td></tr>)}</tbody>
+          </table>}
           {!result.valid && !quote.tariff && <p role="alert">{fa ? 'مبلغ و حجم را بررسی کنید یا سهم دستی با جمع ۱۰۰ درصد وارد کنید.' : 'Check the amount and volume, or enter manual shares totaling 100%.'}</p>}
         </fieldset>
       })}
-      {!quotes.length && <p>{fa ? 'هنوز کانتینری به این فاکتور تخصیص داده نشده است.' : 'No containers have been allocated to this invoice yet.'}</p>}
-      {partial.length > 0 && <label><input type="checkbox" checked={partialConfirmed} onChange={event => setPartialConfirmed(event.target.checked)}/>
+      {costInputs.length > 0 && <div className="yarn-freight-costs">
+        {costInputs.map(({quote,scope,bill,key,initial}) => {
+          const value = costEdits[key] ?? initial ?? { scope, amount: '', currency: 'USD', withTax: false, payer } as FreightCost
+          const disabled = Boolean(initial?.isLocked || quote.frozen || historicalCurrency(quote))
+          const change = (patch: Partial<FreightCost>) => setCostEdits(current => ({ ...current, [key]: { ...value, ...patch } }))
+          const title = scope === 'bill' ? (fa ? 'هزینهٔ مشترک بارنامه' : 'Waybill expense') :
+            scope === 'container' ? (fa ? 'FOB کانتینر / تراک' : 'Equipment FOB') : (fa ? 'FOB تأمین‌کننده' : 'Supplier FOB')
+          return <fieldset disabled={disabled} key={key}>
+            <legend>{title} <bdi>{scope === 'bill' ? bill : quote.containerNumber}</bdi>{scope === 'supplier' && supplier && <> · {supplier}</>}</legend>
+            <div className="yarn-freight-fields">
+              <label>{fa ? 'مبلغ' : 'Amount'}<GroupedNumberInput data-freight-cost="" value={value.amount} aria-label={title} min="0"
+                onValueChange={amount => change({ amount })}/></label>
+              <label>{fa ? 'ارز' : 'Currency'}<select value={value.currency} onChange={event => {
+                const currency = event.target.value as FreightCost['currency']
+                change({ currency, withTax: currency === 'CNY' && withTax })
+              }}><option>USD</option><option>CNY</option></select></label>
+              <label>{fa ? 'متعهد پرداخت' : 'Payer'}<select value={value.payer} onChange={event => change({ payer: event.target.value })}>
+                <option value="شریک چینی">{fa ? 'شریک چینی' : 'Chinese partner'}</option>
+                <option value="خریدار">{fa ? 'خریدار' : 'Buyer'}</option>
+              </select></label>
+              {value.currency === 'CNY' && <label className="yarn-freight-tax"><input type="checkbox" checked={value.withTax}
+                onChange={event => change({ withTax: event.target.checked })}/>{fa ? 'با مالیات' : 'With tax'}</label>}
+            </div>
+            {initial?.effectiveRate && <small>{fa ? 'نرخ ثبت‌شده' : 'Recorded rate'} <bdi>{initial.effectiveRate} CNY/USD · {initial.rateDate}</bdi></small>}
+          </fieldset>
+        })}
+      </div>}
+      {!costsValid && <p role="alert">{fa ? 'مبلغ هزینه باید حداکثر ۱۴ رقم صحیح و ۶ رقم اعشار داشته باشد.' : 'Use up to 14 whole digits and 6 decimal digits for the cost.'}</p>}
+      {partial.length > 0 && <label><input data-freight-partial="" type="checkbox" checked={partialConfirmed} onChange={event => setPartialConfirmed(event.target.checked)}/>
         {fa ? 'ثبت فاکتور را با این کانتینرهای نیمه‌پر تأیید می‌کنم' : 'Save this invoice with these partially loaded containers'} — {partial.map(q => q.containerNumber).join('، ')}
       </label>}
       <div className="form-document-settings-buttons">
-        <button type="submit" disabled={!equipmentValid || results.some(result => !result.valid) || Boolean(partial.length && !partialConfirmed)}>{fa ? 'تأیید و ذخیره' : 'Confirm and save'}</button>
+        <button type="submit" disabled={!equipmentValid || !costsValid || results.some(result => !result.valid) || Boolean(partial.length && !partialConfirmed)}>{fa ? 'تأیید و ذخیره' : 'Confirm and save'}</button>
         <button type="button" onClick={onCancel}>{fa ? 'انصراف' : 'Cancel'}</button>
       </div>
     </form>

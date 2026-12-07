@@ -256,7 +256,17 @@ public sealed class FormDesignBackupsController(IWebHostEnvironment environment)
                 try
                 {
                     using var json = JsonDocument.Parse(stream);
-                    if (json.RootElement.TryGetProperty("snapshot", out var snapshot) && snapshot.ValueKind == JsonValueKind.Object && snapshot.TryGetProperty("artifact", out var artifact) && artifact.ValueKind == JsonValueKind.String && artifact.GetString() == "yarn-trade.single-form-design-export") return Content(snapshot.GetRawText(), "application/json", System.Text.Encoding.UTF8);
+                    if (json.RootElement.TryGetProperty("snapshot", out var snapshot) && snapshot.ValueKind == JsonValueKind.Object && snapshot.TryGetProperty("artifact", out var artifact) && artifact.ValueKind == JsonValueKind.String && artifact.GetString() == "yarn-trade.single-form-design-export")
+                    {
+                        // IDs identify immutable revisions. Recheck ownership and permission on every revalidation.
+                        var tag = $"W/\"{id}-handoff\"";
+                        Response.Headers.ETag = tag;
+                        Response.Headers.CacheControl = "private, no-cache";
+                        Response.Headers.Append("Vary", "Authorization");
+                        if (Request.GetTypedHeaders().IfNoneMatch?.Any(value => value.ToString() == tag) == true)
+                            return StatusCode(StatusCodes.Status304NotModified);
+                        return Content(snapshot.GetRawText(), "application/json", System.Text.Encoding.UTF8);
+                    }
                     return NotFound();
                 }
                 catch (JsonException) { return NotFound(); }

@@ -569,6 +569,51 @@
       "required": [
         "Persons_SQL_grid_modes_reverse_filters_and_stable_pages_require_view_permission"
       ]
+    },
+    {
+      "id": "shared.date-entry",
+      "lane": "unit",
+      "file": "src/dateEntry.test.mjs",
+      "required": [
+        "smart day waits only when a valid next digit can follow",
+        "smart month distinguishes ambiguous and decisive input",
+        "short years resolve deterministically; one and three digits remain incomplete",
+        "Jalali month lengths and real leap Esfand validate without correction",
+        "Gregorian month lengths, leap years and equivalents share one date without drift"
+      ]
+    },
+    {
+      "id": "purchase.invoice-grid-api",
+      "lane": "integration",
+      "required": [
+        "InvoiceGridScopesRowsAndContainersAndAppliesFiltersBeforePaging",
+        "Purchase_pages_with_equal_dates_cover_every_matching_invoice_once"
+      ]
+    },
+    {
+      "id": "sales.release-api",
+      "lane": "integration",
+      "required": [
+        "Sale_entry_view_returns_the_saved_lines_and_release_in_one_read",
+        "Outbound_and_invoice_issue_stock_exactly_once"
+      ]
+    },
+    {
+      "id": "dispatch.prepare-and-post-api",
+      "lane": "integration",
+      "required": [
+        "Dispatch_order_is_independent_and_preparation_checks_each_line_and_restarts_the_release_year",
+        "Dispatch_sale_issues_and_reverses_the_exact_color_and_warehouse_once"
+      ]
+    },
+    {
+      "id": "persons.keyboard-panel",
+      "lane": "person-brand-lookup",
+      "file": "tests/focus-navigation.browser.mjs",
+      "required": [
+        "Persons separate keyboard settings retains all shortcut assignments",
+        "deleted designs view returns to active designs without deleting records"
+      ]
     }
   ],
   "forms": [
@@ -2471,6 +2516,249 @@
           "contract": "Persons and Yarn use the shared toolbar, with operational F1, search modes, server reverse and bounded RTL layout.",
           "checks": [
             "persons-yarn.toolbar-parity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yarn.purchase",
+      "revision": 1,
+      "status": "operational-evidence",
+      "provenance": "Existing operational workflow and checked-in regression cases",
+      "assets": [],
+      "dependencies": [
+        "src/forms/YarnPurchaseApprovedPage.tsx",
+        "src/forms/YarnPurchaseRegisteredPreview.tsx",
+        "src/components/base-form/DualCalendarInput.tsx",
+        "src/YarnTrade.Api/Controllers/YarnPurchasePhaseOneController.FreightCosts.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "scoped-grid-and-date-entry",
+          "contract": "Purchase rows and containers are scoped before paging; tied dates preserve every invoice and approved keyboard date entry.",
+          "status": "partial",
+          "gap": "Current release-bound browser geometry and interaction evidence is required.",
+          "checks": [
+            "purchase.invoice-grid-api",
+            "shared.date-entry"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sales.invoice",
+      "revision": 1,
+      "status": "operational-evidence",
+      "provenance": "Existing operational workflow and checked-in regression cases",
+      "assets": [],
+      "dependencies": [
+        "src/YarnTrade.Api/Controllers/SalesController.cs",
+        "src/YarnTrade.Api/Services/PostingService.SaleRelease.cs",
+        "src/forms/SaleEntryPage.tsx"
+      ],
+      "capabilities": [
+        {
+          "id": "invoice-and-release",
+          "contract": "Saved lines and warehouse release remain bound and affect stock exactly once",
+          "status": "partial",
+          "gap": "Current release-bound browser geometry and interaction evidence is required.",
+          "checks": [
+            "sales.release-api"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "warehouse.dispatch",
+      "revision": 1,
+      "status": "operational-evidence",
+      "provenance": "Existing operational workflow and checked-in regression cases",
+      "assets": [],
+      "dependencies": [
+        "src/YarnTrade.Api/Controllers/DispatchOrdersController.cs",
+        "src/YarnTrade.Api/Services/PostingService.DispatchInventory.cs",
+        "src/forms/DispatchOrderPage.tsx"
+      ],
+      "capabilities": [
+        {
+          "id": "preparation-and-stock",
+          "contract": "Preparation validates each line and posting and reversal affect the exact color and warehouse once",
+          "status": "partial",
+          "gap": "Current release-bound browser geometry and interaction evidence is required.",
+          "checks": [
+            "dispatch.prepare-and-post-api"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "persons.definition",
+      "revision": 4,
+      "status": "approved",
+      "provenance": "Existing approved Persons source and unchanged shortcut panel checks on the isolated Persons fixture.",
+      "dependencies": [
+        "PersonsPage",
+        "ExcelGridColumnHeader",
+        "OperationalFormFrame",
+        "FormValueList",
+        "formInteraction",
+        "styles.css"
+      ],
+      "assets": [
+        {
+          "file": "src/components/base-form/specs/persons.golden.v1.json",
+          "format": "json",
+          "sha256": "5f7608ba88b10b5d67b056c8bef045bcedb62e51cf4b75c03811d75257dee33a"
+        },
+        {
+          "file": "tests/persons-golden-geometry.json",
+          "format": "json",
+          "sha256": "175d68b1b884e55e29272b90fe367684fa423a7e60bab86d75ca1828f44036ec"
+        },
+        {
+          "file": "tests/persons-golden-grid.png",
+          "format": "bytes",
+          "sha256": "2124908ebd55a70ae4ea9b7b2100a22762a05b259fe0004be764dfd1e54b6e48"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "fields",
+          "status": "covered",
+          "contract": "Golden IDs, field types and editor track/size contract; split layout, controls and footer.",
+          "checks": [
+            "persons.saved-schema",
+            "persons.rendered-geometry"
+          ]
+        },
+        {
+          "id": "geometry",
+          "status": "covered",
+          "contract": "31px header and reference row, 42px toolbar, approved typography, header/editor/footer coordinates; known synthetic data and clipped raster.",
+          "checks": [
+            "persons.rendered-geometry"
+          ]
+        },
+        {
+          "id": "columns",
+          "status": "covered",
+          "contract": "Column chooser hides only the chosen field.",
+          "checks": [
+            "persons.columns"
+          ]
+        },
+        {
+          "id": "export",
+          "status": "covered",
+          "contract": "All pages and only visible columns in actual downloaded XLSX.",
+          "checks": [
+            "persons.xlsx"
+          ]
+        },
+        {
+          "id": "maximize",
+          "status": "covered",
+          "contract": "Expanded table returns to original geometry and retains selection.",
+          "checks": [
+            "persons.maximize"
+          ]
+        },
+        {
+          "id": "filter-sort",
+          "status": "covered",
+          "contract": "On-demand filter values; Clear Filters and F8 preserve sort and columns.",
+          "checks": [
+            "persons.filters"
+          ]
+        },
+        {
+          "id": "appearance",
+          "status": "covered",
+          "contract": "Colors, font and size persist for one viewer and respect permission.",
+          "checks": [
+            "persons.appearance"
+          ]
+        },
+        {
+          "id": "popup",
+          "status": "covered",
+          "contract": "Escape, outside click, trigger and application tab switches close shortcuts.",
+          "checks": [
+            "persons.popup",
+            "persons.switch-tab"
+          ]
+        },
+        {
+          "id": "keyboard",
+          "status": "covered",
+          "contract": "Configured F7 invokes Create; F3 commits an edit; preferences reload.",
+          "checks": [
+            "persons.shortcuts",
+            "persons.save-reload",
+            "persons.keyboard-panel"
+          ]
+        },
+        {
+          "id": "save-reload",
+          "status": "covered",
+          "contract": "Notes survive API save and full page reload; phone/title/legacy list contracts.",
+          "checks": [
+            "persons.save-reload",
+            "persons.data"
+          ]
+        },
+        {
+          "id": "brand-source",
+          "status": "covered",
+          "contract": "Lookup selection, keyboard/clipped popup, brand create/save-and-select and cancel.",
+          "checks": [
+            "persons.brand-lookup"
+          ]
+        },
+        {
+          "id": "authorization",
+          "status": "covered",
+          "contract": "Contract and person scopes enforced by API, separate from normal edit.",
+          "checks": [
+            "persons.authorization"
+          ]
+        },
+        {
+          "id": "performance",
+          "status": "covered",
+          "contract": "Client request paging and export across 102 items plus generic bounded grid filtering at 50000.",
+          "checks": [
+            "persons.xlsx",
+            "shared.grid-volume"
+          ]
+        },
+        {
+          "id": "full-editor-raster",
+          "status": "partial",
+          "contract": "Both actual desktop identity layouts satisfy Golden tracks; combined Brand occupies the union of historical controls.",
+          "checks": [
+            "persons.full-editor",
+            "persons.rendered-geometry",
+            "persons.brand-lookup"
+          ],
+          "gap": "No authenticated full-editor raster for the combined Brand and personalized fonts."
+        },
+        {
+          "id": "personal-font-rollback",
+          "status": "covered",
+          "contract": "The font and size affect the selected input only. Discarded font stays absent after reload; committed settings are isolated by field and account.",
+          "checks": [
+            "persons.personal-font",
+            "persons.appearance"
+          ]
+        },
+        {
+          "id": "shared-persons-yarn-toolbar",
+          "status": "covered",
+          "contract": "Persons and Yarn use the shared toolbar, with operational F1, search modes, server reverse and bounded RTL layout.",
+          "checks": [
+            "persons-yarn.toolbar-parity",
+            "persons.sql-search-parity"
           ]
         }
       ]

@@ -53,7 +53,7 @@ export function SystemLookup({field,label,value,onChange,language,disabled=false
    }).catch(e=>{if(!abort.signal.aborted&&generation.current===ticket)setError(e instanceof Error?e.message:String(e))}).finally(()=>{if(!abort.signal.aborted&&generation.current===ticket)setLoading(false)})},query?140:0)
    return()=>{clearTimeout(timer);abort.abort()}
  },[open,source,permitted,query,page,fieldsKey,retry,ownerId])
- const mayCreate=Boolean(source?.Create&&permitted&&(sourceOverride||canCreateLookup(source))&&componentAccessAllowed(rules.permissions.add,role))
+ const mayCreate=Boolean(source?.Create&&permitted&&(source.createPermission?canCreateLookup(source):Boolean(sourceOverride))&&componentAccessAllowed(rules.permissions.add,role))
  const refocus=()=>requestAnimationFrame(()=>host.current?.querySelector<HTMLElement>('[data-field]')?.focus({preventScroll:true}))
  const choose=(item:LookupItem, advanceImmediately=false)=>{
    resetCode()
@@ -135,7 +135,7 @@ export function SystemLookup({field,label,value,onChange,language,disabled=false
      if(draftText.current.trim())void codeEntry.commit(draftText.current.trim())
      else setCodeError(fa?'رنگ این کالا را انتخاب کنید.':'Select a color for this product.')
    }}>
-   <FormValueList field={field} label={label} primary={value} numbers={items.map(item=>item.id)} listPrimary="" disabled={disabled||!permitted||creating} required={required} fa={fa} multiline fitResults={fitResults} entryFocus={entryFocus} minListWidth={minListWidth} emptyChoiceLabel=" " codeEntry={codeEntry}
+   <FormValueList field={field} label={label} primary={value} numbers={items.map(item=>item.id)} listPrimary="" disabled={disabled||!permitted||creating} required={required} fa={fa} multiline fitResults={fitResults} entryFocus={entryFocus} minListWidth={minListWidth} inlineLookup={config.selectedDisplay!=='colorCode'} onAdvance={onSelected?()=>{const current=all.find(item=>item.id===value);if(current)onSelected(current)}:undefined} codeEntry={codeEntry}
      componentDefinitionId={componentDefinitionId} listSettings={{...rules,allowEmpty:!required&&rules.allowEmpty,searchEnabled:true,addPlacement:rules.addPlacement==='beside'?'popup':rules.addPlacement,permissions:{...rules.permissions,edit:'none',remove:'none',setDefault:'none'}}}
      addLabel={fa?`ایجاد ${source?.title.fa.replace(/^تعریف\s*/,'')??label} (Insert)`:`Create — ${source?.title.en??label} (Insert)`} actorRole={role} formatSelectedValue={rootNameOnly?id=>all.find(item=>item.id===id)?.name.split(' / ')[0].trim()??'':config.selectedDisplay&&config.selectedDisplay!=='codeAndName'?id=>all.find(item=>item.id===id)?.[config.selectedDisplay as 'name'|'code'|'colorCode']??'':undefined} formatValue={display} onSearchChange={resetSearch} onPopupChange={setOpen} canAdd={mayCreate} onCreateRequested={()=>{if(mayCreate&&!disabled){setCreating(true);setSaved(null);setOpen(false)}}}
      searchPending={loading} isOptionDisabled={id=>Boolean(items.find(item=>item.id===id)?.disabled)} onSelectValue={id=>{if(!id&&!required){setSelected(null);onChange('');onChoose?.(null)}else if(!loading){const item=items.find(item=>item.id===id);if(item&&!item.disabled)choose(item)}}} onChange={()=>false}

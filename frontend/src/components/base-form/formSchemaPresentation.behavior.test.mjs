@@ -20,6 +20,23 @@ const base = () => ({ id: 'form.render', schemaVersion: 1, version: 1, status: '
 const props = schema => ({ schema, designerDraft: emptyDesignerDraft(schema.id), language: 'fa', readOnly: true, editor: React.createElement('div', { 'data-original-editor': true }, 'Original editor'), footer: React.createElement('div', { 'data-original-actions': true }, 'Original actions'), grid: { rows: [{ name: 'Synthetic row' }], columns: [{ id: 'name', label: 'Name', width: 160, type: 'text', value: row => row.name }] } })
 const render = schema => renderToStaticMarkup(React.createElement(FormSchemaPresentation, props(schema)))
 
+test('opt-in entry grids retain only actual stable rows and hide view-only search and column actions',()=>{
+  const schema=base()
+  schema.tables[0].settings={demoEntries:{rows:[{id:'one',name:'First'},{id:'two',name:'Second'}],editors:{name:{type:'text'}}}}
+  const before=structuredClone(schema)
+  const html=render(schema)
+  const body=html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1]??''
+  assert.equal((body.match(/<tr\b/g)??[]).length,2)
+  assert.match(body,/value="First"/);assert.match(body,/value="Second"/)
+  assert.doesNotMatch(html,/type="search"/)
+  assert.doesNotMatch(html,/aria-label="فیلتر ستون/)
+  assert.deepEqual(schema,before)
+  schema.tables[0].settings.demoReadOnly=true
+  const view=render(schema)
+  assert.match(view,/type="search"/)
+  assert.match(view,/aria-label="فیلتر ستون/)
+})
+
 test('the shared settings entry remains available and hierarchy configuration preserves saved data and presentation',()=>{
   const button=renderToStaticMarkup(React.createElement(FormSettingsButton,{language:'fa',onClick:()=>{}}))
   assert.match(button,/aria-label="تنظیمات فرم"/);assert.match(button,/aria-expanded="false"/)

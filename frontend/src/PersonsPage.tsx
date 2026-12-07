@@ -17,6 +17,10 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ApiError, api, apiRequest, currentUserKey, hasPermission, isConcurrencyConflict, withRowVersion } from './api'
 import type { Language } from './i18n'
 import { suggestSerial } from './sequences'
+import { codeInputProps, formatComponentCode, normalizeCodeComponentSettings } from './components/base-form/serialCode'
+import type { LookupCreationProps } from './components/base-form/systemLookupSources'
+import { PersonIdentityReview } from './forms/PersonIdentityReview'
+import { restoredPreview } from './restoredPreview'
 import './personsToolbar.css'
 
 const personsAppearance = { colors: true, typography: true, formSize: true, tablePresentation: true }
@@ -30,6 +34,7 @@ type Parameter = { id: string, parameterType: ParameterType, code: string, nameF
 const titleOrder = ['MR', 'MRS', 'COMPANY', 'INSTITUTE', 'OFFICE', 'ORGANIZATION']
 const titlePersonType = (title?: Parameter) => title?.personType ?? (title?.code === 'MR' || title?.code === 'MRS' ? 'Individual' : title && titleOrder.includes(title.code) ? 'Company' : undefined)
 export type Person = {
+  nationalCode?: string | null, roles?: string[], roleCodes?: { role: string, code: string }[],
   brandIds?: string[], defaultBrandId?: string | null,
   rowVersion?: string,
   id: string, personCode: string, accountingCode?: string, personType: 'Individual' | 'Company', firstName?: string,
@@ -38,7 +43,25 @@ export type Person = {
   phone?: string, phoneNumbers?: string[], mobile?: string, mobileNumbers?: string[], address?: string, addresses?: string[], notes?: string, isActive: boolean, isContractPartner?: boolean, isShareholder?: boolean
 }
 type Mode = 'view' | 'new' | 'edit'
-type PersonDraft = Omit<Person, 'rowVersion' | 'id' | 'displayName' | 'job' | 'title' | 'nationality'>
+type PersonDraft = Omit<Person, 'rowVersion' | 'id' | 'displayName' | 'job' | 'title' | 'nationality' | 'roles' | 'roleCodes'> & {
+  roleJob?: string, roleCode?: string
+}
+export type PersonLookupJob = 'CUSTOMER' | 'SUPPLIER' | 'SELLER'
+const roleFormats = {
+  CUSTOMER: {role:'Customer', prefix:'', digits:5, start:'10001'},
+  SUPPLIER: {role:'Supplier', prefix:'', digits:4, start:'1001'},
+  SELLER: {role:'Seller', prefix:'S', digits:3, start:'S001'},
+  EMPLOYEE: {role:'Employee', prefix:'P', digits:3, start:'P001'},
+}
+const nationalCodeSettings = normalizeCodeComponentSettings({mode:'number', fixedLength:10, maxLength:10})
+function roleFormat(job?: string) {
+  if (job && ['MANAGEMENT', 'ORDERS', 'COMMERCE', 'WAREHOUSE', 'FINANCE'].includes(job)) return roleFormats.EMPLOYEE
+  return job && Object.hasOwn(roleFormats, job) ? roleFormats[job as keyof typeof roleFormats] : undefined
+}
+function editableRoleCode(raw: string, format: ReturnType<typeof roleFormat>) {
+  const code = formatComponentCode(raw).toUpperCase()
+  return !format || !code || new RegExp(`^${format.prefix}[0-9]{0,${format.digits}}$`).test(code) ? code : undefined
+}
 type ColumnKey = 'personCode' | 'displayName' | 'job' | 'nationality' | 'mobile' | 'phone' | 'isActive'
 type ColumnState = { key: ColumnKey, width: number, visible: boolean }
 type ShortcutAction = 'new' | 'edit' | 'delete' | 'save'
@@ -73,6 +96,7 @@ const emptyDraft = (): PersonDraft => ({
 })
 
 const copyDraft = (person: Person): PersonDraft => ({
+  nationalCode: person.nationalCode ?? '',
   brandIds: person.brandIds ?? [], defaultBrandId: person.defaultBrandId ?? null,
   personCode: person.personCode, accountingCode: person.accountingCode ?? '', personType: person.personType,
   firstName: person.firstName ?? '', lastName: person.lastName ?? person.companyName ?? '', companyName: '',
@@ -84,8 +108,9 @@ const copyDraft = (person: Person): PersonDraft => ({
   address: person.address ?? '', addresses: person.addresses ?? (person.address ? [person.address] : []), notes: person.notes ?? '', isActive: person.isActive
 })
 
-const personPayload = (draft: PersonDraft) => ({
-  ...draft,
+const personPayload = ({ roleJob, roleCode, ...draft }: PersonDraft) => ({
+  ...draft, nationalCode: draft.nationalCode || undefined,
+  additionalRole: roleJob ? { job:roleJob, code:roleCode ?? '' } : undefined,
   companyName: null,
   jobId: draft.jobId || null,
   titleId: draft.titleId || null,
@@ -105,6 +130,7 @@ const demoParameters: Parameter[] = [
   { id: 'j8', parameterType: 'Job', code: 'WAREHOUSE', nameFa: 'انباردار', nameEn: 'Warehouse keeper' },
   { id: 'j9', parameterType: 'Job', code: 'FINANCE', nameFa: 'مالی', nameEn: 'Finance' },
   { id: 'j10', parameterType: 'Job', code: 'OTHER', nameFa: 'سایر', nameEn: 'Other' },
+  { id: 'j11', parameterType: 'Job', code: 'EMPLOYEE', nameFa: 'پرسنل', nameEn: 'Employee' },
   { id: 't1', parameterType: 'Title', code: 'MR', nameFa: 'آقای', nameEn: 'Mr.' },
   { id: 't2', parameterType: 'Title', code: 'COMPANY', nameFa: 'شرکت', nameEn: 'Company' },
   { id: 'n1', parameterType: 'Nationality', code: 'IR', nameFa: 'ایرانی', nameEn: 'Iranian' },
@@ -122,7 +148,18 @@ const demoPersons: Person[] = [
 
 type ContractCreation = { personId?: string, onSaved: (person: Person) => void, onCancel: () => void,
   shareholder?: { seed: Partial<PersonDraft>, investorId?: string, personId?: string, reuseContractPartner?: boolean, onApply: (draft: PersonDraft) => void } }
-export default function PersonsPage({ language, demoMode = false, contractCreation, lookupCreation, authenticatedUserId, active = true }: { language: Language, demoMode?: boolean, contractCreation?: ContractCreation, lookupCreation?: Omit<ContractCreation, 'personId'>, authenticatedUserId?: string, active?: boolean }) {
+export type PersonLookupCreation = Pick<ContractCreation, 'onSaved' | 'onCancel'> & {
+  lockedJob?: PersonLookupJob, buyerOnly?: boolean, sellerOnly?: boolean
+}
+
+export function personLookupCreator(lockedJob: PersonLookupJob) {
+  return function PersonLookupCreator({language, onSaved, onCancel}: LookupCreationProps) {
+    return <PersonsPage language={language} lookupCreation={{lockedJob, onCancel,
+      onSaved:person=>onSaved({id:person.id, code:person.personCode, name:person.displayName})}} />
+  }
+}
+
+export default function PersonsPage({ language, demoMode = false, contractCreation, lookupCreation, authenticatedUserId, active = true, administrator = false }: { language: Language, demoMode?: boolean, contractCreation?: ContractCreation, lookupCreation?: PersonLookupCreation, authenticatedUserId?: string, active?: boolean, administrator?: boolean }) {
   const fa = language === 'fa'
   const standalone = !contractCreation && !lookupCreation
   const [persons, setPersons] = useState<Person[]>([])
@@ -130,6 +167,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   const [parameters, setParameters] = useState<Parameter[]>([])
   const [selectedId, setSelectedId] = useState<string>('')
   const [selectedGridPerson, setSelectedGridPerson] = useState<Person | null>(null)
+  const [identityReview, setIdentityReview] = useState<{id:string;name:string}>()
   const [gridRevision, setGridRevision] = useState(0)
   const [navigationRequest, setNavigationRequest] = useState<GridNavigationRequest>()
   const [mode, setMode] = useState<Mode>('view')
@@ -167,7 +205,11 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
 
   const selected = selectedGridPerson?.id === selectedId ? selectedGridPerson : persons.find(x => x.id === selectedId)
   const shareholder = contractCreation?.shareholder
-  const {validateFields}=useFieldValidation(formRef,{enabled:mode!=='view',entity:shareholder?'investors':'persons',demo:demoMode,context:{currentId:shareholder?.investorId??(mode==='edit'?selectedId:null),personType:draft.personType,titleId:draft.titleId||null,firstName:draft.firstName,lastName:draft.lastName,reuseContractPartner:shareholder?.reuseContractPartner},rules:{personCode:{required:true,maxLength:30,remote:true},lastName:{required:true,maxLength:200,remote:!shareholder},firstName:{maxLength:200,remote:!shareholder},titleId:{required:true},directorName:{maxLength:200},creditLimitIRR:{min:0}}})
+  const lockedJob = lookupCreation?.lockedJob ?? (lookupCreation?.sellerOnly ? 'SELLER' : lookupCreation?.buyerOnly ? 'CUSTOMER' : undefined)
+  const jobCode = parameters.find(item => item.id === draft.jobId)?.code
+  const coding = roleFormat(jobCode)
+  const customer = coding?.role === 'Customer' || draft.roleJob === 'CUSTOMER' || selected?.roles?.includes('Customer') && mode !== 'new'
+  const {validateFields}=useFieldValidation(formRef,{enabled:mode!=='view',entity:shareholder?'investors':'persons',demo:demoMode,context:{currentId:shareholder?.investorId??(mode==='edit'?selectedId:null),personType:draft.personType,titleId:draft.titleId||null,firstName:draft.firstName,lastName:draft.lastName,reuseContractPartner:shareholder?.reuseContractPartner},rules:{personCode:{required:true,maxLength:30,remote:true},lastName:{required:true,maxLength:200,remote:!shareholder&&!coding},firstName:{maxLength:200,remote:!shareholder&&!coding},titleId:{required:true},directorName:{maxLength:200},creditLimitIRR:{min:0}}})
   const dirty = mode !== 'view' && JSON.stringify(draft) !== original.current
   const jobs = parameters.filter(x => x.parameterType === 'Job' && x.code !== 'PARTNER')
   const titles = parameters.filter(x => x.parameterType === 'Title').sort((a, b) => (titleOrder.includes(a.code) ? titleOrder.indexOf(a.code) : 99) - (titleOrder.includes(b.code) ? titleOrder.indexOf(b.code) : 99))
@@ -229,11 +271,6 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     const value = copyDraft(selected); setDraft(value); original.current = JSON.stringify(value)
   }, [selectedId, selected, mode])
   useEffect(() => {
-    const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault() }
-    window.addEventListener('beforeunload', beforeUnload)
-    return () => window.removeEventListener('beforeunload', beforeUnload)
-  }, [dirty])
-  useEffect(() => {
     if (columnOwner.current === columnKey) return
     columnOwner.current = columnKey
     setColumns(loadColumns(columnKey, legacyColumnKey))
@@ -245,16 +282,31 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     return () => cancelAnimationFrame(frame)
   }, [mode])
   const validateField = useCallback((key: keyof PersonDraft, value = draft[key]): string => {
+    if (key === 'jobId' && mode === 'new' && !contractCreation && !value)
+      return fa ? 'ابتدا نقش شخص را انتخاب کنید.' : 'Select the person’s role first.'
     if (key === 'titleId' && !value) return fa ? 'عنوان الزامی است.' : 'Title is required.'
     if (key === 'personCode') {
       const code = String(value ?? '').trim()
       if (!code) return fa ? 'کد شخص الزامی است.' : 'Person code is required.'
       if (code.length > 30) return fa ? 'کد شخص حداکثر ۳۰ کاراکتر است.' : 'Person code must not exceed 30 characters.'
+      if (coding && (mode === 'new' || code !== selected?.personCode)
+        && (editableRoleCode(code,coding) === undefined || code.length !== coding.prefix.length + coding.digits))
+        return fa ? 'طول یا قالب کد با نقش انتخاب‌شده مطابقت ندارد.' : 'Use the exact code format for the selected role.'
+    }
+    if (key === 'nationalCode' && (value || customer && (mode === 'new' || draft.roleJob === 'CUSTOMER' || selected?.nationalCode))
+      && !/^[0-9]{10}$/.test(String(value ?? '')))
+      return fa ? 'کد ملی مشتری باید دقیقاً ۱۰ رقم باشد.' : 'Enter a 10-digit national code.'
+    if (key === 'roleCode' && draft.roleJob) {
+      const format = roleFormat(draft.roleJob)!
+      const code = String(value ?? '')
+      if (editableRoleCode(code, format) === undefined || code.length !== format.prefix.length + format.digits)
+        return fa ? 'کد نقش جدید را با طول و قالب تعیین‌شده وارد کنید.' : 'Enter the code in the format for the additional role.'
     }
     if (key === 'lastName' && !String(value ?? '').trim()) return fa ? 'نام خانوادگی، نام شرکت یا نام اداره الزامی است.' : 'Family, company or department name is required.'
     if (key === 'firstName' || key === 'lastName') {
       const department = titles.find(x => x.id === draft.titleId)?.code === 'OFFICE'
-      const duplicate = persons.some(person => person.id !== shareholder?.personId
+      const duplicate = persons.some(person => (!coding || roleFormat(person.job?.code ?? parameters.find(item => item.id === person.jobId)?.code)?.role === coding.role || person.roles?.includes(coding.role))
+        && person.id !== shareholder?.personId
         && !(shareholder?.reuseContractPartner && person.isContractPartner && person.personCode === draft.personCode.trim().toUpperCase())
         && (mode !== 'edit' || person.id !== selectedId)
         && person.personType === draft.personType
@@ -266,7 +318,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     }
     if (key === 'creditLimitIRR' && Number(value) < 0) return fa ? 'مبلغ اعتبار نمی‌تواند منفی باشد.' : 'Credit limit cannot be negative.'
     return ''
-  }, [draft, fa, titles, persons, mode, selectedId, shareholder?.personId, shareholder?.reuseContractPartner])
+  }, [draft, fa, titles, persons, parameters, mode, selectedId, selected?.personCode, selected?.nationalCode, coding, customer, contractCreation, shareholder?.personId, shareholder?.reuseContractPartner])
 
   const validateAndShow = useCallback((key: keyof PersonDraft) => {
     const validationError = validateField(key)
@@ -275,7 +327,7 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   }, [validateField])
 
   const validateAll = useCallback(() => {
-    const keys: (keyof PersonDraft)[] = ['personCode', 'titleId', 'lastName', 'creditLimitIRR']
+    const keys: (keyof PersonDraft)[] = ['jobId', 'personCode', 'titleId', 'lastName', 'nationalCode', 'roleCode', 'creditLimitIRR']
     const nextErrors: Partial<Record<keyof PersonDraft, string>> = {}
     keys.forEach(key => { const validationError = validateField(key); if (validationError) nextErrors[key] = validationError })
     setFieldErrors(nextErrors)
@@ -289,10 +341,29 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     value.titleId = parameters.find(x=>x.parameterType==='Title'&&x.id===titleDefaultId)?.id??parameters.find(x => x.parameterType === 'Title' && x.code === 'MR')?.id ?? ''
     value.nationalityId = parameters.find(x => x.parameterType === 'Nationality' && x.code === 'IR')?.id ?? ''
     if (contractCreation) value.jobId = parameters.find(x => x.parameterType === 'Job' && x.code === 'PARTNER')?.id ?? ''
-    try { value.personCode = await suggestSerial('person', demoMode, persons.at(-1)?.personCode, 'PER-0001') }
+    if (lockedJob) value.jobId = parameters.find(x => x.parameterType === 'Job' && x.code === lockedJob)?.id ?? ''
+    try { if (contractCreation) value.personCode = await suggestSerial('person', demoMode, persons.at(-1)?.personCode, 'PER-0001') }
     catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     setDraft(value); original.current = JSON.stringify(value); setMode('new'); setMessage(''); setFieldErrors({})
-  }, [demoMode, persons, parameters, contractCreation,titleDefaultId])
+  }, [demoMode, persons, parameters, contractCreation, lockedJob, titleDefaultId])
+
+  const suggestionJob = mode === 'new' && !contractCreation ? jobCode : mode === 'edit' ? draft.roleJob : undefined
+  const suggestionField = mode === 'edit' ? 'roleCode' : 'personCode'
+  useEffect(() => {
+    if (!suggestionJob) return
+    const controller = new AbortController()
+    const format = roleFormat(suggestionJob)
+    const request = demoMode ? Promise.resolve({suggestion:format?.start ?? 'PER-0001', error:undefined})
+      : apiRequest<{suggestion:string,error?:string}>(`/api/sequence-suggestions/person/role?job=${encodeURIComponent(suggestionJob)}`, {signal:controller.signal})
+    void request.then(({suggestion, error}) => {
+      if (controller.signal.aborted) return
+      if (error) setFieldErrors(current=>({...current, [suggestionField]:error}))
+      else setDraft(current => current[suggestionField] ? current : {...current, [suggestionField]:suggestion})
+    }).catch(error => {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : String(error))
+    })
+    return () => controller.abort()
+  }, [suggestionJob, suggestionField, demoMode])
   useEffect(() => {
     if ((contractCreation||lookupCreation) && !loading && !contractStarted.current && parameters.length) {
       contractStarted.current = true
@@ -324,9 +395,9 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
   }, [dirty, fa, selected, contractCreation,lookupCreation])
   const save = useCallback(async () => {
     if (mode === 'view') return
-    if (!await validateFields()) return
     setError(''); setMessage('')
     if (!validateAll()) return
+    if (!await validateFields()) return
     if (contractCreation?.shareholder) { contractCreation.shareholder.onApply(draft); return }
     try {
       const saved = mode === 'new'
@@ -436,6 +507,11 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
     if (mode === 'view' || event.altKey || event.ctrlKey || event.metaKey) return
     const target = event.target as HTMLElement
     if (event.key !== 'Enter') return
+    if (mode === 'new' && target.dataset.field === 'jobId') {
+      event.preventDefault(); event.stopPropagation()
+      if (validateAndShow('jobId')) formRef.current?.querySelector<HTMLElement>('[data-field="personCode"]')?.focus()
+      return
+    }
     if (target.dataset.field === 'nationalityId') {
       event.preventDefault(); event.stopPropagation()
       if (validateAndShow('nationalityId')) formRef.current?.querySelector<HTMLElement>('[data-field="phone"]')?.focus()
@@ -514,7 +590,25 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
 
   const gridTitle = fa ? 'فهرست اشخاص' : 'People'
   const shortcutLabel = fa ? 'میان‌برهای صفحه‌کلید' : 'Keyboard shortcuts'
-  const place = (id: string) => standalone ? personsFieldPlacement(id, organization) : undefined
+  const chooseRoleFirst = mode === 'new' && !contractCreation
+  const entryColumns: Record<string, string> = { jobId:'1 / span 5', personCode:'6 / span 2', titleId:'8 / span 3',
+    firstName:'11 / span 5', lastName:organization ? '11 / span 5' : '16 / span 5', directorName:'16 / span 5' }
+  const place = (id: string) => chooseRoleFirst && entryColumns[id]
+    ? {'--persons-field-column':entryColumns[id], '--persons-field-row':1} as React.CSSProperties
+    : standalone ? personsFieldPlacement(id, organization) : undefined
+  const addableJobs = jobs.filter(item => roleFormat(item.code) && roleFormat(item.code)?.role !== coding?.role
+    && !selected?.roleCodes?.some(role=>role.role === roleFormat(item.code)?.role))
+  const renderJob = () => <Field className="person-job-field" style={place('jobId')} compact label={fa ? 'نقش یا شغل' : 'Job'} error={fieldErrors.jobId}>
+    <select data-field="jobId" autoFocus={chooseRoleFirst && !lockedJob} disabled={disabled || Boolean(lockedJob) || mode === 'edit' && Boolean(coding)}
+      value={draft.jobId} onChange={event => {
+        set('jobId', event.target.value)
+        if (mode === 'new') set('personCode', '')
+      }}>
+      <option value="">—</option>
+      {jobCode === 'PARTNER' && <option value={draft.jobId} disabled>{parameterLabel(parameters.find(x => x.id === draft.jobId))}</option>}
+      {jobs.map(item => <option key={item.id} value={item.id}>{parameterLabel(item)}</option>)}
+    </select>
+  </Field>
   const detailsTitle = fa ? 'اطلاعات کامل شخص' : 'Person details'
   const formModeLabel = mode === 'new' ? (fa ? 'تعریف شخص جدید' : 'New person') : mode === 'edit' ? (fa ? 'اصلاح اطلاعات' : 'Edit person') : (fa ? 'حالت مشاهده' : 'View mode')
   const renderHeaderActions = (settings?: OperationalSettingsControls) => <div className="persons-settings-controls" onClickCapture={event => {
@@ -538,18 +632,48 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
       {settings?.tools}
       {error && <div className="form-message error-message">{error}</div>}{message && <div className="form-message success-message">{message}</div>}
       <div className={`person-form-grid ${mode !== 'view' ? 'editing' : ''}`} data-record-mode={mode === 'view' ? 'browse' : 'entry'} ref={formRef} style={standalone ? { '--persons-editor-tracks': personsEditorTrackSizing } as React.CSSProperties : undefined} onKeyDown={formKeyDown} onBlur={formBlur}>
-        <Field className="person-code-field" style={place('personCode')} label={fa ? 'کد شخص *' : 'Person code *'} error={fieldErrors.personCode}><input data-field="personCode" aria-invalid={Boolean(fieldErrors.personCode)} autoFocus={mode === 'new'} disabled={disabled || selected?.isContractPartner} maxLength={30} value={draft.personCode} onChange={e => set('personCode', e.target.value)} /></Field>
+        {chooseRoleFirst && renderJob()}
+        <Field className="person-code-field" style={place('personCode')} label={fa ? 'کد شخص *' : 'Person code *'} error={fieldErrors.personCode}>
+          <input data-field="personCode" aria-invalid={Boolean(fieldErrors.personCode)}
+            autoFocus={mode === 'new' && (!chooseRoleFirst || Boolean(lockedJob))} disabled={disabled || selected?.isContractPartner || chooseRoleFirst && !draft.jobId}
+            inputMode={coding && !coding.prefix ? 'numeric' : undefined} maxLength={coding ? Math.max(coding.prefix.length + coding.digits, mode === 'edit' ? selected?.personCode.length ?? 0 : 0) : 30}
+            value={draft.personCode} onChange={event => {
+              const next = editableRoleCode(event.target.value, coding)
+              if (next !== undefined) set('personCode', coding ? next : event.target.value)
+            }} />
+        </Field>
         <Field className="person-title-field" style={place('titleId')} label={fa ? 'عنوان *' : 'Title *'} error={fieldErrors.titleId}><PersonTitleControl label={fa?'عنوان':'Title'} defaultValue={titleDefaultId||draft.titleId} onSetDefault={id=>{localStorage.setItem(titleDefaultKey,id);setTitleDefaultId(id)}} onCommit={commitPersonTitleList} canEdit={option=>hasPermission('persons.edit')&&titleCanChange(option.id)} canRemove={option=>hasPermission('persons.delete')&&titleCanChange(option.id)} value={draft.titleId ?? ''} options={titles.map(title => ({ id: title.id, nameFa: title.nameFa, nameEn: title.nameEn, code: title.code, personType: titlePersonType(title) ?? 'Company' }))} disabled={disabled} required invalid={Boolean(fieldErrors.titleId)} canCreate={hasPermission('persons.create')} fa={fa} language={language} onChange={changeTitle} onCreate={createPersonTitle} /></Field>
         {!organization && <Field className="person-first-name-field" style={place('firstName')} compact label={fa ? 'نام' : 'First name'}><input data-field="firstName" disabled={disabled} value={draft.firstName} onChange={e => set('firstName', e.target.value)} /></Field>}
         <Field style={place('lastName')} className={organization ? 'person-organization-field' : 'person-family-name-field'} label={organization ? (fa ? `نام ${selectedTitle?.nameFa ?? 'شرکت'} *` : `${selectedTitle?.nameEn ?? 'Organization'} name *`) : (fa ? 'نام خانوادگی *' : 'Family name *')} wide={organization} compact={!organization} error={fieldErrors.lastName}><input data-field="lastName" required aria-invalid={Boolean(fieldErrors.lastName)} disabled={disabled} value={draft.lastName} onChange={e => set('lastName', e.target.value)} /></Field>
         {!shareholder && organization && <Field className="person-director-field" style={place('directorName')} label={fa ? `نام مدیر ${selectedTitle?.nameFa ?? 'شرکت'}` : `${selectedTitle?.nameEn ?? 'Organization'} director`}><input data-field="directorName" disabled={disabled} maxLength={200} value={draft.directorName} onChange={e => set('directorName', e.target.value)} /></Field>}
-        {!contractCreation && <Field className="person-job-field" style={place('jobId')} compact label={fa ? 'نقش یا شغل' : 'Job'}><select data-field="jobId" disabled={disabled} value={draft.jobId} onChange={e => set('jobId', e.target.value)}><option value="">—</option>{parameters.find(x => x.id === draft.jobId)?.code === 'PARTNER' && <option value={draft.jobId} disabled>{parameterLabel(parameters.find(x => x.id === draft.jobId))}</option>}{jobs.map(x => <option key={x.id} value={x.id}>{parameterLabel(x)}</option>)}</select></Field>}
+        {!contractCreation && !chooseRoleFirst && renderJob()}
         {!shareholder && <Field className="person-nationality-field" style={place('nationalityId')} compact label={fa ? 'ملیت' : 'Nationality'}><select data-field="nationalityId" disabled={disabled} value={draft.nationalityId} onChange={e => set('nationalityId', e.target.value)}><option value="">—</option>{nationalities.map(x => <option key={x.id} value={x.id}>{parameterLabel(x)}</option>)}</select></Field>}
         <Field className="person-phone-field" style={place('phone')} label={fa ? 'تلفن' : 'Phone'}><NumberControl field="phone" label={fa ? 'تلفن' : 'Phone'} primary={draft.phone ?? ''} numbers={draft.phoneNumbers ?? []} disabled={disabled} fa={fa} suggestedCode={dialingCode} onChange={(phone, phoneNumbers) => setDraft(current => ({ ...current, phone, phoneNumbers }))} /></Field>
         <Field className="person-mobile-field" style={place('mobile')} label={fa ? 'موبایل' : 'Mobile'}><NumberControl field="mobile" label={fa ? 'موبایل' : 'Mobile'} primary={draft.mobile ?? ''} numbers={draft.mobileNumbers ?? []} disabled={disabled} fa={fa} suggestedCode={dialingCode} onChange={(mobile, mobileNumbers) => setDraft(current => ({ ...current, mobile, mobileNumbers }))} /></Field>
         <Field label={fa ? 'آدرس' : 'Address'} wide className="person-address-field" style={place('address')}><NumberControl field="address" label={fa ? 'آدرس' : 'Address'} primary={draft.address ?? ''} numbers={draft.addresses ?? []} disabled={disabled} fa={fa} onChange={(address, addresses) => setDraft(current => ({ ...current, address, addresses }))} multiline /></Field>
         {!shareholder && <div className="person-notes-active" style={place('notes-active-group')}><Field label={fa ? 'توضیحات' : 'Notes'} className="person-notes-field"><input data-field="notes" disabled={disabled} value={draft.notes} onChange={e => set('notes', e.target.value)} /></Field><label className="active-check"><input data-field="isActive" type="checkbox" disabled={disabled} checked={draft.isActive} onChange={e => set('isActive', e.target.checked)} />{fa ? 'فعال' : 'Active'}</label></div>}
         {!shareholder && <Field label={fa ? 'کد و نام برند' : 'Brand code and name'} className="person-brands-field" style={place('brandIds')}><SystemLookup field="defaultBrandId" label={fa?'کد و نام برند':'Brand code and name'} value={draft.defaultBrandId??''} language={language} disabled={disabled} settings={{sourceId:'brands',returnMode:'saveAndSelect'}} ownerId={mode==='new'?'':selectedId} listSettings={{allowEmpty:true,searchEnabled:true,addPlacement:'popup'}} onCreationChange={setBrandCreation} onChange={id=>setDraft(current=>({...current,brandIds:id?[...new Set([...(current.brandIds??[]),id])]:[],defaultBrandId:id||null}))} onSelected={()=>formRef.current?.querySelector<HTMLElement>('[data-field="nationalityId"]')?.focus({preventScroll:true})}/></Field>}
+        {!shareholder && customer && <Field label={fa ? 'کد ملی مشتری *' : 'Customer national code *'} error={fieldErrors.nationalCode}>
+          <input {...codeInputProps(draft.nationalCode ?? '', nationalCodeSettings, code=>set('nationalCode',code))}
+            data-field="nationalCode" disabled={disabled} aria-invalid={Boolean(fieldErrors.nationalCode)} value={draft.nationalCode ?? ''} />
+        </Field>}
+        {mode !== 'new' && selected?.roleCodes?.filter(role => role.code !== selected.personCode).map(role =>
+          <Field key={role.role} label={parameterLabel(jobs.find(item=>roleFormat(item.code)?.role === role.role))}>
+            <input readOnly dir="ltr" value={role.code} />
+          </Field>)}
+        {mode === 'edit' && !contractCreation && addableJobs.length > 0 && <Field label={fa ? 'افزودن نقش' : 'Add role'}>
+          <select data-field="roleJob" value={draft.roleJob ?? ''} onChange={event => {
+            set('roleJob', event.target.value); set('roleCode', '')
+          }}><option value="">—</option>{addableJobs.map(item =>
+            <option key={item.id} value={item.code}>{parameterLabel(item)}</option>)}</select>
+        </Field>}
+        {mode === 'edit' && draft.roleJob && <Field label={fa ? 'کد نقش جدید' : 'Additional role code'} error={fieldErrors.roleCode}>
+          <input data-field="roleCode" dir="ltr" value={draft.roleCode ?? ''} aria-invalid={Boolean(fieldErrors.roleCode)}
+            maxLength={(roleFormat(draft.roleJob)?.prefix.length ?? 0) + (roleFormat(draft.roleJob)?.digits ?? 0)} onChange={event => {
+              const code = editableRoleCode(event.target.value,roleFormat(draft.roleJob))
+              if (code !== undefined) set('roleCode', code)
+            }} />
+        </Field>}
       </div>
     </section>
     <div className="split-handle" onPointerDown={resizeStart}><span /></div>
@@ -562,6 +686,10 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
           remoteQueryScope={gridRevision} autoSelectFirstRow readOnly={mode !== 'view'}
           selectedRowId={selectedId || null} navigationRequest={navigationRequest}
           onRowSelectionChange={selectGridPerson} onRowDoubleClick={beginEdit}
+          rowActions={restoredPreview && administrator && !demoMode && !contractCreation && !lookupCreation && mode === 'view' ? person => [{
+            id: 'review-similar-people', label: fa ? 'بررسی پرونده‌های مشابه' : language === 'zh' ? '查看相似档案' : 'Review similar records',
+            run: () => setIdentityReview({id: person.id, name: person.displayName}),
+          }] : undefined}
           onBulkDelete={!contractCreation && !demoMode && hasPermission('persons.delete') ? bulkDelete : undefined}
           renderCell={(person, columnId) => cell(person, columnId as ColumnKey)}
           operational={{...personsGridOptions, initialColumnPreferences:columns.map(({key,width,visible})=>({id:key,width,visible}))}}
@@ -584,11 +712,16 @@ export default function PersonsPage({ language, demoMode = false, contractCreati
 
       </div>
     </section>
+    {identityReview && active && mode === 'view' && administrator && <PersonIdentityReview key={identityReview.id}
+      id={identityReview.id} name={identityReview.name} language={language}
+      roleLabel={code => {const role = parameters.find(item => item.parameterType === 'Job' && item.code === code);return role ? parameterLabel(role) : code}}
+      onClose={() => setIdentityReview(undefined)}
+      onOpen={id => {setIdentityReview(undefined);void load(id)}}/>}
   </div>
   const owner = demoMode ? 'demo-persons' : authenticatedUserId ?? userKey
   if (!standalone || (!demoMode && !hasPermission('persons.view'))) return renderPage()
   return <OperationalFormFrame key={owner} formId="persons" title={gridTitle} language={language}
-    permissions={personsAppearance} nativeLayout userId={owner} settingsDisabled={mode !== 'view'}>
+    permissions={personsAppearance} nativeLayout frameNativeLayout userId={owner} settingsDisabled={mode !== 'view'}>
     {renderPage}
   </OperationalFormFrame>
 }

@@ -41,8 +41,42 @@ public sealed class PersonsGridController(AppDbContext db) : ControllerBase
                 person => person.Nationality == null ? "" : person.Nationality.NameFa,
                 person => person.Nationality == null ? "" : person.Nationality.NameEn
             ];
+            var term=request.Search.Trim();
+            var identifier=request.SearchMode=="exact"&&!request.ReverseSearch&&term.Length<250&&term.Any(char.IsDigit)&&term.All(c=>char.IsLetterOrDigit(c)||c=='-');
+            // Most identifier searches have no matching job or nationality. Checking
+            // that small catalogue once avoids joining it to every person twice.
+            if(identifier && db.Database.IsSqlServer())
+            {
+                var canonical=AppDbContext.TranslateLookupCharacters(term,AppDbContext.LookupSourceCharacters,AppDbContext.LookupTargetCharacters);
+                var referenceMatches=await db.ParameterValues.AnyAsync(v=>
+                    AppDbContext.TranslateLookupCharacters(v.NameFa,AppDbContext.LookupSourceCharacters,AppDbContext.LookupTargetCharacters)==canonical ||
+                    AppDbContext.TranslateLookupCharacters(v.NameEn,AppDbContext.LookupSourceCharacters,AppDbContext.LookupTargetCharacters)==canonical,ct);
+                if(!referenceMatches)
+                {
+                    values=values[..4];
+                    // Versioned operational restores may predate the lookup migration.
+                    var indexed=await db.Database.SqlQuery<int>($"SELECT CASE WHEN COL_LENGTH('dbo.Persons','LookupPhone') IS NULL THEN 0 ELSE 1 END AS Value").SingleAsync(ct);
+                    if(indexed==1)
+                    {
+                        var candidates=db.Database.SqlQuery<Guid>($"""
+                            SELECT Id AS Value FROM dbo.Persons WHERE LookupPersonCode={canonical}
+                            UNION SELECT Id FROM dbo.Persons WHERE LookupDisplayName={canonical}
+                            UNION SELECT Id FROM dbo.Persons WHERE LookupMobile={canonical}
+                            UNION SELECT Id FROM dbo.Persons WHERE LookupPhone={canonical}
+                            """);
+                        var firstMatches=await candidates.Take(2).ToArrayAsync(ct);
+                        if(firstMatches.Length==0)query=query.Where(p=>false);
+                        else if(firstMatches.Length==1)
+                        {
+                            var key=firstMatches[0];
+                            query=query.Where(p=>p.Id==key);
+                        }
+                        else query=query.Where(p=>candidates.Contains(p.Id));
+                    }
+                }
+            }
             var cells = values.Select(cell => new SearchRowParameter(cell.Parameters[0], row).Visit(cell.Body)).ToArray();
-            query = ServerReportQuery.ApplySearch(query, request.Search, request.SearchMode, request.ReverseSearch, row, cells);
+            query = ServerReportQuery.ApplySearch(query, request.Search, request.SearchMode, request.ReverseSearch, row, cells,sqlServerIdentifiers:db.Database.IsSqlServer());
         }
 
         var filters = request.Filters ?? new Dictionary<string, GridColumnFilterRequest>();
@@ -57,7 +91,19 @@ public sealed class PersonsGridController(AppDbContext db) : ControllerBase
         }
 
         query = ApplyFilters(query, filters, language);
-        var total = await query.CountAsync(ct);
+        int? exactCount=null;
+        if(request.SearchMode=="exact"&&!request.ReverseSearch&&!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var matches=await query.Select(p=>p.Id).Take(2).ToArrayAsync(ct);
+            if(matches.Length<2)
+            {
+                if(matches.Length==0||page>1)return Ok(new ServerGridPage<PersonView>([],matches.Length,page,pageSize));
+                var match=matches[0];
+                query=BaseQuery().Where(p=>p.Id==match);
+                exactCount=1;
+            }
+        }
+        var total = exactCount??await query.CountAsync(ct);
         IQueryable<Person> sorted = query;
         var first = true;
         foreach (var criterion in request.Sort ?? [])

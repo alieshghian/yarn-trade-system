@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Contracts\YarnApprovedDefinition.json" />
+    <EmbeddedResource Include="Contracts\IranianBankBranches.tsv.gz" LogicalName="YarnTrade.IranianBankBranches" />
     <EmbeddedResource Include="..\..\frontend\src\components\base-form\specs\container_types.stage1.json" LogicalName="YarnTrade.ContainerTypes.Stage1.json" />
   </ItemGroup>
 </Project>

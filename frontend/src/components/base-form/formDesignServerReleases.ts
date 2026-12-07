@@ -1,4 +1,4 @@
-import { apiRequest } from '../../api.ts'
+import { apiRequest, sessionIdentity } from '../../api.ts'
 import type { createFormDesignExport } from './formDesignExport.ts'
 import { classifyRedesign, designDigest, type DesignHandoff, type DesignRelease } from './formDesignReleases.ts'
 
@@ -95,6 +95,17 @@ export async function writeServerDesignRegistration(formId: string, releaseId: s
   return true
 }
 
+export async function readRegisteredDesignRelease(formId: string, signal?: AbortSignal): Promise<DesignRelease | undefined> {
+  const current = await lastRegistration(formId, signal)
+  if (current?.registration.state !== 'registered') return
+  const { releaseId, handoff } = current.registration
+  const [latest] = await listBackups('integration-handoff', formId, signal)
+  if (latest?.id !== handoff.backupId) return
+  const { form } = await readVerifiedDesignHandoff(formId, releaseId, handoff, signal)
+  return { id: releaseId, formId, createdAt: current.entry.createdAt, status: 'awaiting-integration',
+    snapshot: form, change: classifyRedesign(form.schema), requirements: [], handoff }
+}
+
 export async function loadServerDesigns(signal?: AbortSignal) {
   const entries = await listBackups(reason, undefined, signal)
   const heads = new Map<string, BackupEntry>()
@@ -115,6 +126,8 @@ export async function loadServerDesigns(signal?: AbortSignal) {
   return { releases: releases.filter((item): item is DesignRelease => Boolean(item)), formIds: [...heads.keys()] }
 }
 
+let verifiedSnapshot:{session:object;key:string;value:Awaited<ReturnType<typeof readVerifiedDesignHandoff>>['recoverySnapshot']}|undefined
+
 export async function recoverRegisteredDesign(formId: string, options?: {
   signal?: AbortSignal; expected?: { releaseId: string; digest: string }
 }) {
@@ -129,6 +142,10 @@ export async function recoverRegisteredDesign(formId: string, options?: {
       throw new Error('The server registration does not match the approved version.')
     if (latestHandoffs?.[0]?.id !== handoff.backupId) throw new Error('A newer approved design exists on the server.')
   }
+  const key=JSON.stringify([formId,releaseId,handoff.backupId,handoff.digest,handoff.permissionsConfirmedAt])
+  const session=sessionIdentity()
+  if(verifiedSnapshot?.session===session && verifiedSnapshot.key===key)return structuredClone(verifiedSnapshot.value)
   const design = await readVerifiedDesignHandoff(formId, releaseId, handoff, options?.signal)
+  if(session===sessionIdentity())verifiedSnapshot={session,key,value:structuredClone(design.recoverySnapshot)}
   return design.recoverySnapshot
 }

@@ -25,6 +25,36 @@ public sealed record YarnDefinitionRow {
 }
 public sealed partial class YarnsController
 {
+    private sealed record RecentKey(Guid YarnId,Guid Id);
+    private async Task<ActionResult<ServerGridPage<YarnDefinitionRow>>> ReadRecentPage(
+        IQueryable<YarnDefinitionRow> source,WarehouseGridRequest input,CancellationToken ct)
+    {
+        var take=input.Page*input.PageSize;
+        var skip=take-input.PageSize;
+        // Limit narrow keys in each branch before retrieving the wide display rows.
+        var keys=await db.Database.SqlQuery<RecentKey>($"""
+            SELECT ranked.YarnId,ranked.Id FROM (
+              SELECT * FROM (SELECT TOP({take}) y.Id YarnId,y.Id,COALESCE(y.UpdatedAtUtc,y.CreatedAtUtc) Changed
+                FROM dbo.YarnItems y WHERE NOT EXISTS (SELECT 1 FROM dbo.YarnColors c WHERE c.YarnId=y.Id)
+                ORDER BY COALESCE(y.UpdatedAtUtc,y.CreatedAtUtc) DESC,y.Id) plain
+              UNION ALL
+              SELECT * FROM (SELECT TOP({take}) c.YarnId,c.Id,COALESCE(y.UpdatedAtUtc,y.CreatedAtUtc) Changed
+                FROM dbo.YarnColors c JOIN dbo.YarnItems y ON y.Id=c.YarnId
+                ORDER BY COALESCE(y.UpdatedAtUtc,y.CreatedAtUtc) DESC,c.Id) colored
+            ) ranked ORDER BY Changed DESC,Id OFFSET {skip} ROWS FETCH NEXT {input.PageSize} ROWS ONLY
+            """).ToListAsync(ct);
+        var ids=keys.Select(x=>x.YarnId).Distinct().ToArray();
+        var keysForColors=keys.Select(x=>x.Id).ToArray();
+        var rows=await source.Where(row=>ids.Contains(row.YarnId) &&
+            (row.ColorId==null || keysForColors.Contains(row.Id))).ToListAsync(ct);
+        var indexed=rows.ToDictionary(x=>(x.YarnId,x.Id));
+        var total=await db.Database.SqlQuery<int>($"""
+            SELECT (SELECT COUNT(*) FROM dbo.YarnItems) + (SELECT COUNT(*)-COUNT(DISTINCT YarnId) FROM dbo.YarnColors) AS Value
+            """).SingleAsync(ct);
+        return new ServerGridPage<YarnDefinitionRow>(keys.Where(k=>indexed.ContainsKey((k.YarnId,k.Id)))
+            .Select(k=>indexed[(k.YarnId,k.Id)]).ToList(),total,input.Page,input.PageSize);
+    }
+
     // One real row per persisted color; legacy masters without colors remain visible.
     [HttpPost("definition-grid"),RequirePermission("yarns.view")]
     public Task<ActionResult<ServerGridPage<YarnDefinitionRow>>> DefinitionGrid(WarehouseGridRequest input,CancellationToken ct) {
@@ -43,6 +73,10 @@ public sealed partial class YarnsController
         var aliases=ApprovedDefinition.RootElement.GetProperty("schema").GetProperty("tables")[0].GetProperty("columns").EnumerateArray().ToDictionary(c=>c.GetProperty("id").GetString()!,c=>sources.GetValueOrDefault(c.GetProperty("sourceFieldIds")[0].GetString()!)??"ComprehensiveName");
         string Resolve(string id)=>aliases.GetValueOrDefault(id)??id;
         var request=input with {Filters=input.Filters?.ToDictionary(k=>Resolve(k.Key),v=>v.Value),Sort=input.Sort?.Select(s=>s with {Id=Resolve(s.Id)}).ToList(),OptionsColumn=input.OptionsColumn is null?null:Resolve(input.OptionsColumn)};
+        if (db.Database.IsSqlServer() && input.Page is >=1 and <=10 && input.PageSize is >=1 and <=200 &&
+            string.IsNullOrWhiteSpace(input.Search) && !input.ReverseSearch && input.OptionsColumn is null &&
+            !(input.Sort?.Any()??false) && !(input.Filters?.Any()??false))
+            return ReadRecentPage(query,input,ct);
         return ServerReportQuery.Run(query,request,ct,columns,nameof(YarnDefinitionRow.LastChangedAtUtc));
     }
 }

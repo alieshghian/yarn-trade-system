@@ -81,6 +81,7 @@ builder.Services.AddRateLimiter(options => options.AddPolicy("label-translations
     System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
         _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })));
 
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 var app = builder.Build();
 app.UseInternetSecurity();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
@@ -92,6 +93,10 @@ app.UseRequestLocalization(new RequestLocalizationOptions
 });
 app.UseRouting();
 app.UseCors("frontend");
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method)
+    && context.Request.Path.StartsWithSegments("/api/form-design-backups")
+    && context.Request.Query["handoff"] == "true",
+    branch => branch.UseResponseCompression());
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseMiddleware<AuthenticationSessionMiddleware>();
@@ -104,6 +109,9 @@ if (isolation is { } identity)
     app.MapGet("/health/yarn-phase1b", () => Results.Ok(identity)).AllowAnonymous();
 if (restoredPurchase && purchaseDatabase is { } restoreIdentity)
     app.MapGet("/health/yarn-purchase-restore", () => Results.Ok(restoreIdentity)).AllowAnonymous();
+if (app.Environment.IsDevelopment() && Environment.GetEnvironmentVariable("YARN_TRADE_SOURCE_ID") is { } sourceId &&
+    System.Text.RegularExpressions.Regex.IsMatch(sourceId, @"\A[0-9a-f]{40}\.[0-9a-f]{64}\.[0-9a-f]{64}\z"))
+    app.MapGet("/health/source", () => Results.Text(sourceId)).AllowAnonymous();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", utc = DateTime.UtcNow })).AllowAnonymous();
 
 PermissionAuthorization.ValidateEndpointDecisions(((Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)app).DataSources.SelectMany(x => x.Endpoints));

@@ -1,6 +1,7 @@
 import source from './specs/container_types.stage1.json'
 
 export type ContainerModelId = '40HC' | '40GP' | '20GP'
+export const containerModelLabel=(id:ContainerModelId)=>id==='40HC'?'40HQ':id
 const files: Readonly<Record<ContainerModelId,string>> = Object.freeze({
   '40HC':'40HC_APPROVED_MASTER.png',
   '40GP':'40GP_GREEN_CANDIDATE.png',

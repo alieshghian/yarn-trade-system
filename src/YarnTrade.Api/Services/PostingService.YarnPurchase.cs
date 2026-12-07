@@ -14,7 +14,7 @@ public sealed partial class PostingService
     private const string CargoCorrectionSource = "YarnPurchaseReceiptCorrection";
 
     public async Task<string> ReceiveYarnContainerAsync(Guid containerId, Guid warehouseId, Guid actorId,
-        byte[] expectedVersion, IReadOnlyList<YarnReceiptActual>? changes, CancellationToken ct)
+        byte[] expectedVersion, IReadOnlyList<YarnReceiptActual>? changes, CancellationToken ct,DateOnly? receiptDate=null)
     {
         if (!YarnPurchaseEnabled)
             throw new InvalidOperationException("The receipt route requires the isolated database.");
@@ -35,6 +35,11 @@ public sealed partial class PostingService
             if (prior != Guid.Empty)
             {
                 if (prior != warehouseId) return "DIFFERENT_WAREHOUSE";
+                if(receiptDate is {} requestedDate)
+                {
+                    var recordedDate=await db.Database.SqlQuery<DateOnly>($"SELECT CONVERT(date,ReceivedAtUtc) AS Value FROM dbo.YarnPurchaseContainerReceipts WHERE ContainerId={containerId}").SingleAsync(ct);
+                    if(requestedDate!=recordedDate)return "RECEIPT_ALREADY_DIFFERS";
+                }
                 var recorded = await db.Database.SqlQuery<YarnReceiptActual>($"""
                     SELECT d.AllocationId, d.ActualNetKg AS NetKg, d.ActualGrossKg AS GrossKg, d.ActualPackages AS Packages, d.Reason
                     FROM dbo.YarnPurchaseReceiptDiscrepancies d JOIN dbo.YarnPurchaseCargoAllocations a ON a.Id = d.AllocationId
@@ -70,21 +75,42 @@ public sealed partial class PostingService
                 if (!CanReceiveInvoice(invoice)) return "SOURCE_INVOICE_UNAVAILABLE";
                 if (await HasVerifiedYarnStockCost(invoice, ct)) stockable.Add(invoice.Id);
             }
+            // Loading summaries can be physically received before the supplier sends packing details.
+            // They cannot produce available stock until a verified invoice resolves their catalog identities and cost.
+            var unresolved = yarnPurchase?.Restored == true && sourceItems.Values.Any(item => item.YarnItemId is null);
+            var pendingLoading = unresolved ? (await db.Database.SqlQuery<Guid>($"""
+                SELECT InvoiceId AS Value FROM dbo.YarnLoadingInvoices
+                WHERE BillId=(SELECT BillOfLadingId FROM dbo.YarnPurchaseShipmentContainers WHERE Id={containerId})
+                """).ToListAsync(ct)).ToHashSet() : [];
+            var itemIds = lines.Select(line => line.PurchaseInvoiceItemId).Distinct().ToArray();
+            var previousReceipts = await db.InventoryMovements
+                .Where(m => m.PurchaseInvoiceItemId.HasValue && itemIds.Contains(m.PurchaseInvoiceItemId.Value)
+                    && m.MovementType == MovementType.PurchaseReceipt)
+                .GroupBy(m => m.PurchaseInvoiceItemId!.Value)
+                .Select(group => new { ItemId = group.Key, Quantity = group.Sum(m => m.Quantity) })
+                .ToDictionaryAsync(row => row.ItemId, row => row.Quantity, ct);
             foreach (var group in lines.GroupBy(x => x.PurchaseInvoiceItemId))
             {
                 var item = sourceItems[group.Key];
-                if (item.YarnItemId is null || item.NetWeight <= 0 || item.UnitPriceUSD < 0
+                if (item.YarnItemId is null && (stockable.Contains(item.PurchaseInvoiceId) || !pendingLoading.Contains(item.PurchaseInvoiceId))
+                    || item.NetWeight <= 0 || item.UnitPriceUSD < 0
                     || !string.Equals(item.Unit, "KG", StringComparison.OrdinalIgnoreCase)) return "INVALID_SOURCE_LINE";
-                var priorKg = await db.InventoryMovements.Where(x => x.PurchaseInvoiceItemId == item.Id
-                    && x.MovementType == MovementType.PurchaseReceipt).SumAsync(x => x.Quantity, ct);
+                var priorKg = previousReceipts.GetValueOrDefault(item.Id);
                 if (group.Sum(x => differences.GetValueOrDefault(x.Id)?.NetKg ?? x.NetWeightKg) + priorKg > item.NetWeight)
                     return "RECEIPT_EXCEEDS_INVOICE";
             }
 
             var now = DateTime.UtcNow;
+            var receivedAt=now;
+            if(receiptDate is {} date)
+            {
+                var cleared=await db.Database.SqlQuery<DateOnly?>($"SELECT ClearedOn AS Value FROM dbo.YarnShipmentJourney WHERE ContainerId={containerId}").SingleOrDefaultAsync(ct);
+                if(cleared==null || date<cleared.Value || date>DateOnly.FromDateTime(DateTime.Today))return "INVALID_RECEIPT_DATE";
+                receivedAt=date.ToDateTime(TimeOnly.MinValue,DateTimeKind.Utc);
+            }
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT dbo.YarnPurchaseContainerReceipts(ContainerId, WarehouseId, ReceivedBy, ReceivedAtUtc)
-                VALUES ({containerId}, {warehouseId}, {actorId}, {now});
+                VALUES ({containerId}, {warehouseId}, {actorId}, {receivedAt});
                 UPDATE dbo.YarnPurchaseShipmentContainers SET VerifiedPayloadKg = VerifiedPayloadKg WHERE Id = {containerId};
                 """, ct);
             foreach (var line in lines)
@@ -101,7 +127,7 @@ public sealed partial class PostingService
                 var receivedKg = actual?.NetKg ?? line.NetWeightKg;
                 if (receivedKg > 0 && stockable.Contains(line.PurchaseInvoiceId))
                     await AddPurchaseInventory(invoices[line.PurchaseInvoiceId], sourceItems[line.PurchaseInvoiceItemId],
-                        warehouseId, receivedKg, CargoSource, line.Id, line.Id, now, ct);
+                        warehouseId, receivedKg, CargoSource, line.Id, line.Id, receivedAt, ct);
             }
             foreach (var invoice in invoices.Values) invoice.UpdatedAtUtc = now;
             db.AuditLogs.Add(new AuditLog
@@ -185,7 +211,15 @@ public sealed partial class PostingService
             SELECT PurchaseInvoiceId AS Value FROM dbo.YarnPurchaseCurrencySnapshots
             WHERE PurchaseInvoiceId = {invoice.Id} AND FinalizedAtUtc IS NOT NULL
                 AND RecordedUsdAmount = {ReceiptDecimal("goods", invoice.GoodsTotal)}
-            """).AnyAsync(ct);
+            """).AnyAsync(ct) || invoice.Status == DocumentStatus.Posted && yarnPurchase?.Restored == true &&
+        await db.Database.SqlQuery<int>($"""
+            IF OBJECT_ID(N'dbo.YarnDirectPurchaseSnapshots',N'U') IS NULL
+                SELECT 0 AS Value;
+            ELSE
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.YarnDirectPurchaseSnapshots
+                    WHERE PurchaseInvoiceId={invoice.Id} AND GoodsUsd={ReceiptDecimal("directGoods", invoice.GoodsTotal)})
+                    THEN 1 ELSE 0 END AS Value;
+            """).ToListAsync(ct) is [1];
 
     internal async Task StockPreviouslyReceivedYarnAsync(Guid invoiceId, CancellationToken ct)
     {
@@ -285,6 +319,7 @@ public sealed partial class PostingService
         db.InventoryLayers.Add(new InventoryLayer
         {
             WarehouseId = warehouseId, YarnItemId = item.YarnItemId!.Value, PurchaseInvoiceItemId = item.Id,
+            YarnColorId = item.YarnColorId,
             ReceivedAtUtc = receivedAt, OriginalQuantity = quantity, RemainingQuantity = quantity,
             UnitPurchaseUSD = item.UnitPriceUSD, UnitInternationalFreightUSD = freightPerKg, UnitIranianImportCostUSD = unitIranianCost
         });

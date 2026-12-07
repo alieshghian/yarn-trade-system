@@ -9,7 +9,8 @@ import {createManagedLaboratoryForm,loadManagedLaboratoryForms,saveManagedLabora
 import {formIntegrationTarget} from './formIntegrationTarget.ts'
 import {registerTemplateRevision,templateRevisionConflicts,applyTemplateRevision} from './formTemplateInheritance.ts'
 import {approveSavedDesign,savedDesignApproval,designDigest,verifyHandoffDocument,classifyRedesign,finalizeDesign,loadDesignReleases,mayActivateDesign} from './formDesignReleases.ts'
-import {integratedDesignRoute} from './formIntegrationRegistry.ts'
+import { readFile } from 'node:fs/promises'
+import {integratedDesignDestination,integratedDesignReleases,integratedDesignRoute,stockMovementDeploymentEnabled} from './formIntegrationRegistry.ts'
 import {laboratoryContentTitle,renameLaboratoryForm} from './formDocumentControls.ts'
 import {themeTokens,defaultDesignTheme,effectiveTheme,saveThemeDraft,loadThemeDraft} from './themeDesignSystem.ts'
 import {fitAutomaticEditors,fitCanvasToFields} from './formEditorViewport.ts'
@@ -41,10 +42,25 @@ test('automatic content fitting retains the horizontal bounds and positions of c
 })
 
 test('catalog includes every navigation route, distinguishes unimplemented routes, and has unique stable field/table IDs',()=>{
- assert.deepEqual(operationalFormCatalog.map(item=>item.route).sort(),Object.keys(icons).sort())
+ assert.deepEqual(operationalFormCatalog.filter(item=>!item.parentRoute).map(item=>item.route).sort(),Object.keys(icons).sort())
+ const stockMovement=operationalFormCatalog.find(item=>item.route==='stockMovement')
+ assert.equal(stockMovement.parentRoute,'reports')
+ const ledger = catalogSchema(stockMovement)
+ assert.deepEqual(ledger.fields.map(field => field.id), ['dateRangeEnabled', 'dateFrom', 'dateTo', 'incoming', 'outgoing'])
+ for (const id of ['dateFrom', 'dateTo']) {
+   const field = ledger.fields.find(field => field.id === id)
+   assert.equal(field.componentId, 'base-form.date-input')
+   assert.equal(field.settings.dualCalendar, true)
+ }
+ assert.equal(ledger.tables[0].settings.toolbarSplitter, true)
  for(const contract of operationalFormCatalog){const schema=catalogSchema(contract);assert.equal(new Set(schema.fields.map(field=>field.id)).size,schema.fields.length);assert.equal(new Set(schema.tables.map(table=>table.id)).size,schema.tables.length);for(const table of schema.tables){assert.equal(new Set(table.columns.map(column=>column.id)).size,table.columns.length);if(table.masterDetail)assert.ok(schema.tables.some(item=>item.id===table.masterDetail.masterTableId))}}
  assert.equal(operationalFormCatalog.find(item=>item.route==='purchases').availability,'partial')
- assert.equal(operationalFormCatalog.find(item=>item.route==='sales').availability,'placeholder')
+ assert.equal(operationalFormCatalog.find(item=>item.route==='dispatchOrders').availability,'partial')
+ for(const route of ['sales','inventory','finance','payments','partners','reports'])
+   assert.equal(operationalFormCatalog.find(item=>item.route===route).availability,'partial')
+ const checks = operationalFormCatalog.find(item=>item.route==='checks')
+ assert.equal(checks.availability,'partial')
+ assert.deepEqual(checks.tables.map(table=>table.id), ['trade-checks', 'trade-check-history'])
 })
 test('all registered forms create independent design documents with shared appearance and no mother business geometry',()=>{
  const template={...emptyDesignerDraft('form-laboratory.persons-synthetic'),defaults:{input:{fontSize:19}},canvas:{width:900,height:600,fields:{personCode:{input:{left:500,top:300,width:100,height:40},label:{left:500,top:260,width:100,height:30}}}},overrides:{'personCode::input':{bold:true}}}
@@ -151,4 +167,21 @@ test('master conflict preview identifies and preserves form-specific decisions',
  assert.ok(templateRevisionConflicts(form,revision).includes('frame.width'))
  assert.equal(applyTemplateRevision(form,revision).frame.width,1200)
  assert.equal(form.frame.width,1200)
+})
+
+test('the stock ledger receipt activates only the approved dialog release and never a duplicate menu route',async()=>{
+ const contract=operationalFormCatalog.find(item=>item.route==='stockMovement')
+ assert.equal(contract.availability,'operational')
+ const receipt=integratedDesignReleases.find(item=>item.route==='stockMovement')
+ assert.ok(receipt)
+ const archive='../../../../'+receipt.replacement.rollbackArtifact.replace(/rollback-manifest\.json$/,'approved-design.json')
+ const approved=JSON.parse(await readFile(new URL(archive,import.meta.url),'utf8'))
+ assert.equal(await designDigest(approved),receipt.digest)
+ const release={id:receipt.releaseId,formId:receipt.formId,snapshot:approved.form,handoff:{digest:receipt.digest}}
+ assert.equal(integratedDesignDestination(release),'stockMovement')
+ assert.equal(integratedDesignRoute(release),undefined)
+ assert.equal(integratedDesignDestination({...release,handoff:{digest:'0'.repeat(64)}}),undefined)
+ assert.equal(stockMovementDeploymentEnabled(),true)
+ assert.equal(stockMovementDeploymentEnabled([{...receipt,acceptance:undefined}]),false)
+ assert.equal(stockMovementDeploymentEnabled([{...receipt,replacement:{...receipt.replacement,sourceBaselineDigest:'0'.repeat(64)}}]),false)
 })

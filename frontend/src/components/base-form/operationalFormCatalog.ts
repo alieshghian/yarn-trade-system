@@ -4,10 +4,14 @@ import type { FormSchemaDraft, FormSchemaFieldKind, FormSchemaTable, FormSchemaA
 import { designerActionCode, validateDesignerCanvas, type DesignerDraft, type DesignerTableSettings } from './designer.ts'
 import { createManagedLaboratoryForm, type ManagedLaboratoryForm, type ManagedFormFrame } from './laboratoryFormDraftState.ts'
 import { gridToolbarParts, normalizeToolbarStyle, type GridToolbarPartStyle } from './gridToolbarLayout.ts'
+import { dispatchDesignCanvas, dispatchLinePresentation, dispatchLineTitle, dispatchOrderTitle } from '../../forms/dispatchOrderPresentation.ts'
+import { stockMovementFiltersCanvas, stockMovementPresentation as ledger } from '../../forms/stockMovementPresentation.ts'
 
-type FieldContract = { id: string; label: string; kind: FormSchemaFieldKind; binding: string; required?: boolean }
-type TableContract = { id: string; title: string; columns: string[]; masterId?: string; detailKey?: string }
-export type OperationalFormContract = { route: MenuKey; title: string; sourceFiles: string[]; api: string[]; availability: 'operational' | 'partial' | 'placeholder' | 'laboratory'; fields: FieldContract[]; tables: TableContract[]; risks: string[] }
+type FieldContract = { id: string; label: string; kind: FormSchemaFieldKind; binding: string; required?: boolean; componentId?: string; minTracks?: number }
+type TableContract = { id: string; title: string; columns: string[]; masterId?: string; detailKey?: string; labels?: Record<string, string> }
+const balanceColumns = ['code','yarn','color','quantity','goodsUSD','freightUSD','importUSD','valueUSD']
+type FormCatalogRoute = MenuKey | 'stockMovement'
+export type OperationalFormContract = { route: FormCatalogRoute; parentRoute?: MenuKey; title: string; sourceFiles: string[]; api: string[]; availability: 'operational' | 'partial' | 'placeholder' | 'laboratory'; fields: FieldContract[]; tables: TableContract[]; risks: string[] }
 const fields = (spec: string): FieldContract[] => spec.split('|').filter(Boolean).map(item => {
   const [id, label = id, kind = 'text', binding = id, required] = item.split(':')
   return { id, label, kind: kind as FormSchemaFieldKind, binding, ...(required === 'required' ? { required: true } : {}) }
@@ -26,9 +30,55 @@ const definitions: Partial<Record<MenuKey, Partial<OperationalFormContract>>> = 
   purchases:{title:'خرید کالا',availability:'partial',sourceFiles:['frontend/src/CommercePage.tsx','src/YarnTrade.Api/Controllers/PurchasesController.cs'],api:['/api/purchases'],risks:['API موجود است؛ مسیر مستقل فعلی صفحه کامل ندارد. نسخه سالم خرید در بازرگانی حفظ شود.']},
   formLaboratory:{title:'قالب اصلی آزمایشگاه',availability:'laboratory',sourceFiles:['frontend/src/FormLaboratoryPage.tsx']},
   warehouses:{title:'تعریف انبار',availability:'operational',sourceFiles:['frontend/src/WarehousesPage.tsx','frontend/src/forms/warehouse-design.json','frontend/src/WarehouseZones.tsx','frontend/src/forms/warehouse-zone-design.json'],api:['/api/warehouses','/api/warehouses/grid'],fields:fields('code:کد انبار|name:نام انبار|floorCount:تعداد طبقات|location:موقعیت انبار|custodianPersonId:انباردار:lookup|address:آدرس انبار:textarea|description:توضیحات:textarea'),tables:[{id:'warehouses',title:'انبارها',columns:['code','name','custodian','address','description']}],risks:['SQL و API انبار با پایگاه موقت و صد هزار رکورد آزموده شده؛ انتقال موجودی مرحله مستقل است.']},
-  inventory:{title:'انبار'},sales:{title:'فروش'},finance:{title:'عملیات مالی'},checks:{title:'مدیریت چک'},partners:{title:'شرکا'},reports:{title:'گزارش‌ها'}
+  dispatchOrders:{title:dispatchOrderTitle,availability:'partial',sourceFiles:['frontend/src/forms/DispatchOrderPage.tsx','frontend/src/forms/dispatchOrderPresentation.ts'],api:['/api/dispatch-orders','/api/dispatch-orders/query'],
+    fields:fields('number:شمارهٔ دستور|documentDate:تاریخ دستور:date:date:required|customerId:مشتری:lookup:customerId:required|allowImmediateIssue:اجازهٔ خروج پس از آماده‌سازی:checkbox|releaseNumber:شمارهٔ حوالهٔ انبار'),
+    tables:[{id:'dispatch-orders',title:'دستورهای حواله',columns:['number','documentDate','customer','releaseNumber']},
+      {id:'dispatch-order-lines',title:dispatchLineTitle,columns:Object.keys(dispatchLinePresentation)},
+      {id:'dispatch-release-lines',title:'ریز اقلام آماده‌شده',columns:['orderLineNumber','warehouse','packages','netKg']}],
+    risks:['گردش آماده‌سازی، خروج و فروش از حواله در پیش‌نمایش آزمایشی فعال است. پذیرش و انتشار عملیاتی جداگانه بررسی می‌شوند.']},
+  sales:{title:'فروش',availability:'partial',sourceFiles:['frontend/src/forms/SaleEntryPage.tsx'],api:['/api/sales/entry','/api/sales/entry-view'],
+    fields:fields('date:تاریخ:date|number:شمارهٔ فاکتور|buyer:مشتری:lookup|warehouse:انبار:lookup|seller:مسئول فروش:lookup'),
+    tables:[{id:'sale-draft-lines',title:'اقلام فروش',columns:['code','name','packages','netKg','grossKg','price','amount']}],
+    risks:['فروش از حواله و ورود مستقیم در پیش‌نمایش آزمایشی در دسترس‌اند. پذیرش فرم و انتشار مستقل‌اند.']},
+  payments:{title:'پرداخت مستقل',availability:'partial',sourceFiles:['frontend/src/forms/PaymentPage.tsx'],api:['/api/finance/payments','/api/finance/payments/query'],
+    fields:fields('payment-date:تاریخ:date:date|payment-number:شماره سند:text:number|payment-person:گیرنده:lookup:person|payment-description:شرح:text:description'),
+    tables:[{id:'payment-directory',title:'اسناد پرداخت',columns:['number','date','person','total']},
+      {id:'payment-lines',title:'اقلام پرداخت',columns:['method','amount','account','description']},
+      {id:'payment-cashbox-checks',title:'چک‌های قابل واگذاری',columns:['number','sayadNumber','owner','bank','amount','dueDate']}],
+    risks:['ثبت پرداخت در پیش‌نمایش آزمایشی در دسترس است. سری رسمی سند باز است.']},
+  finance:{title:'دریافت وجه',availability:'partial',sourceFiles:['frontend/src/forms/CustomerReceiptPage.tsx'],api:['/api/finance/customer-receipts'],
+    fields:fields('receipt-date:تاریخ:date:documentDate|receipt-number:شماره سند:text:documentNumber|receipt-customer:مشتری:lookup:customerId|receipt-sale:شماره فاکتور:text:saleNumber|receipt-description:شرح:text:description'),
+    risks:['دریافت مستقل و دریافت از فاکتور در پیش‌نمایش آزمایشی در دسترس‌اند.']},
+  inventory:{title:'موجودی انبار',availability:'partial',sourceFiles:['frontend/src/forms/TradeBalances.tsx'],api:['/api/reports/warehouse-stock/query'],
+    tables:[{id:'trade-warehouse-stock',title:'موجودی انبار',columns:['warehouse',...balanceColumns]}],risks:['ارزش دلاری با مجوز گزارش مالی نمایش داده می‌شود.']},
+  reports:{title:'موجودی کالاها',availability:'partial',sourceFiles:['frontend/src/forms/TradeBalances.tsx'],api:['/api/reports/stock/query'],
+    tables:[{id:'trade-stock',title:'موجودی کالاها',columns:balanceColumns}],risks:['گزارش ماندهٔ کالا و رنگ از لایه‌های ثبت‌شدهٔ انبار در پیش‌نمایش آزمایشی در دسترس است.']},
+  partners:{title:'حساب شرکا',availability:'partial',sourceFiles:['frontend/src/forms/TradeBalances.tsx','frontend/src/forms/YarnPartnerReport.tsx'],
+    api:['/api/reports/partner-balances/query','/api/reports/partner-balances/{partnerId}/entries/query'],
+    tables:[{id:'trade-partner-balances',title:'ماندهٔ حساب شرکا',columns:['code','partner','debitIRR','creditIRR','balanceIRR','debitUSD','creditUSD','balanceUSD','purchaseContributionUSD','importContributionUSD','settlementUSD']},
+      {id:'trade-partner-entries',title:'گردش حساب شریک',columns:['date','description','debitIRR','creditIRR','debitUSD','creditUSD']}],
+    risks:['مبالغ ثبت‌شدهٔ ریال و دلار جداگانه گزارش می‌شوند.']},
+  checks:{title:'گردش چک‌ها',availability:'partial',sourceFiles:['frontend/src/forms/CheckCirculationReport.tsx'],
+    api:['/api/reports/checks/circulation/query','/api/reports/checks/{id}/circulation/query'],
+    fields:fields('state:وضعیت چک:select'),
+    tables:[{id:'trade-checks',title:'گردش چک‌ها',columns:['number','sayad','owner','bank','amount','state','received','due'],
+      labels:{number:'شماره چک',sayad:'شناسه صیاد',owner:'صاحب چک',bank:'بانک',amount:'مبلغ (ریال)',state:'وضعیت',received:'تاریخ دریافت',due:'سررسید'}},
+      {id:'trade-check-history',title:'ترتیب عملیات چک',columns:['date','operation','person','document','note'],
+        labels:{date:'تاریخ عملیات',operation:'عملیات',person:'شخص مرتبط',document:'شماره سند',note:'شرح'}}],
+    risks:['طرح پایه شامل جدول چک‌ها و ریز گردش است. در منو، ریز گردش از ردیف چک در پنجرهٔ جدا باز می‌شود.']}
 }
-export const operationalFormCatalog: readonly OperationalFormContract[] = (Object.keys(icons) as MenuKey[]).map(route => ({ route,title:route,sourceFiles:[],api:[],availability:'placeholder',fields:[],tables:[],risks:['این مسیر هنوز فرم عملیاتی مستقل ندارد.'],...definitions[route] }))
+const stockMovementForm: OperationalFormContract = {
+  route: 'stockMovement', parentRoute: 'reports', title: 'ریز گردش موجودی', availability: 'operational',
+  sourceFiles: ['frontend/src/forms/StockMovementDialog.tsx'],
+  api: ['/api/reports/stock/activity/query', '/api/reports/stock/activity/first-date'],
+  fields: fields('dateRangeEnabled:بازهٔ تاریخ:checkbox|dateFrom:از:date|dateTo:تا:date|incoming:ورود:checkbox:showIncoming|outgoing:خروج:checkbox:showOutgoing'),
+  tables: [{ id: ledger.tableId, title: ledger.title, columns: ledger.columns.map(column => column.id) }],
+  risks: ['ریز گردش از ردیف کالا یا انبار باز می‌شود. بازهٔ تاریخ و فیلترها باید در همان محدودهٔ انتخاب‌شده بمانند.'],
+}
+export const operationalFormCatalog: readonly OperationalFormContract[] = [
+  ...(Object.keys(icons) as MenuKey[]).map(route => ({ route,title:route,sourceFiles:[],api:[],availability:'placeholder' as const,fields:[],tables:[],risks:['این مسیر هنوز فرم عملیاتی مستقل ندارد.'],...definitions[route] })),
+  stockMovementForm,
+]
 const text = (value: string) => ({fa:value,en:value,zh:value})
 type CatalogAction = NonNullable<FormSchemaDraft['actions']>[number]
 const actionShortcuts = (action: Pick<CatalogAction, 'code' | 'keys'>) => new Set([action.code, ...(action.keys ?? [])].filter(Boolean))
@@ -38,6 +88,12 @@ function sameActionShortcut(left: Pick<CatalogAction, 'id' | 'code' | 'keys'>, r
   return [...leftKeys].some(key => rightKeys.has(key))
 }
 function catalogActions(contract: OperationalFormContract, sharedActions?: readonly CatalogAction[]): CatalogAction[] {
+  if (contract.parentRoute) return []
+  if (contract.route === 'dispatchOrders') return [
+    ['new','Space','جدید',' '], ['directory','F6','جست‌وجوی دستور','F6'],
+    ['save','F3','ارسال به مدیر انبار','F3'], ['tolerance','','تلورانس وزن',''], ['close','Esc','خروج','Escape'],
+  ].map(([id,code,label,key])=>({id:'operational.'+id,code,label:text(label),keys:key?[key]:[],sectionId:'catalog.footer',
+    operationId:'dispatchOrders.'+id,primary:id==='new'||id==='save',required:id==='save'||id==='close'}))
   const defaults: CatalogAction[] = [
     { id: 'operational.new', code: 'Space', keys: [' '], label: text('جدید'), primary: true, required: true, sectionId: 'catalog.footer', operationId: contract.route + '.new' },
     { id: 'operational.edit', code: 'Insert', keys: ['Insert'], label: text('ویرایش'), required: true, sectionId: 'catalog.footer', operationId: contract.route + '.edit' },
@@ -62,6 +118,7 @@ function catalogActions(contract: OperationalFormContract, sharedActions?: reado
 function inheritedSectionDefaults(schema: FormSchemaDraft, sharedSchema?: FormSchemaDraft): FormSchemaDraft['sections'] {
   if (!sharedSchema) return schema.sections
   return schema.sections.map(section => {
+    if (section.tableHeaderFor) return section
     const source = sharedSchema.sections.find(item => item.kind === section.kind && !item.tableHeaderFor)
     if (!source) return section
     const sourceViewport = source.settings?.viewport
@@ -121,7 +178,12 @@ export function catalogSchema(contract: OperationalFormContract, sharedSchema?: 
   const source = contract.route === 'purchases' ? operationalFormCatalog.find(item=>item.route==='commerce')! : contract
   const tableIds = source.tables.map(table=>table.id)
   const sameRouteSource = Boolean(sharedSchema && (operationalSource(sharedSchema)?.route === contract.route || sharedSchema.id === 'operational.'+contract.route))
-  const generatedSections: FormSchemaDraft['sections'] = [{id:'catalog.editor',kind:'editor'},...source.tables.map(table=>({id:'catalog.grid.'+table.id,kind:'grid' as const})),{id:'catalog.footer',kind:'footer'}]
+  const generatedSections: FormSchemaDraft['sections'] = contract.route === 'stockMovement' ? [
+    { id: ledger.filtersSectionId, kind: 'editor', tableHeaderFor: ledger.tableId, purpose: 'reporting',
+      layout: { columns: 20, direction: 'horizontal', gap: 8 }, settings: { toolbarPanelId: 'header' } },
+    { id: 'catalog.grid.' + ledger.tableId, kind: 'grid' },
+  ] : [{id:'catalog.editor',kind:'editor'},...source.tables.map(table=>({id:'catalog.grid.'+table.id,kind:'grid' as const,
+    ...(contract.route==='dispatchOrders'&&table.id!=='dispatch-order-lines'?{enabled:false}:{})})),{id:'catalog.footer',kind:'footer'}]
   const sections = sameRouteSource && sharedSchema
     ? [...structuredClone(sharedSchema.sections), ...generatedSections.filter(section=>!sharedSchema.sections.some(existing=>existing.id===section.id))]
     : generatedSections
@@ -142,14 +204,54 @@ export function catalogSchema(contract: OperationalFormContract, sharedSchema?: 
     sections,
     fields:source.fields.map((field,index)=>{
       const composite=field.kind==='custom'
-      const generated: FormSchemaDraft['fields'][number] = {id:field.id,sectionId:'catalog.editor',minTracks:composite?20:5,span:composite?20:5,componentId:composite?'base-form.custom-field':'definition.field',label:text(field.label),kind:field.kind,required:field.required,dataBinding:{kind:'dataField',dataFieldId:field.binding},settings:{layout:{grid:{columns:20,columnStart:composite?1:(index%4)*5+1,columnSpan:composite?20:5,rowStart:composite?Math.floor(index/4)+1:index<16?Math.floor(index/4)+1:5}}}}
+      const span = field.minTracks ?? (composite ? 20 : 5)
+      const row = contract.parentRoute && index > 0 ? 2 : Math.floor(index / 4) + 1
+      const column = span === 20 ? 1 : ((contract.parentRoute ? index - 1 : index) % 4) * 5 + 1
+      const generated: FormSchemaDraft['fields'][number] = {id:field.id,sectionId:'catalog.editor',minTracks:span,span,componentId:field.componentId??(composite?'base-form.custom-field':'definition.field'),label:text(field.label),kind:field.kind,required:field.required,dataBinding:{kind:'dataField',dataFieldId:field.binding},settings:{layout:{grid:{columns:20,columnStart:column,columnSpan:span,rowStart:contract.parentRoute?row:composite?row:Math.min(row,5)}}}}
+      if (contract.route === 'stockMovement') {
+        const dateField = field.kind === 'date'
+        const width = dateField ? 6 : 2
+        generated.sectionId = ledger.filtersSectionId
+        generated.minTracks = width
+        generated.span = width
+        if (dateField) generated.componentId = 'base-form.date-input'
+        generated.settings = {
+          ...(dateField ? { dualCalendar: true } : {}),
+          demoValue: ({ dateRangeEnabled: 'false', dateFrom: '2025-01-01', dateTo: '', incoming: 'true', outgoing: 'true' } as Record<string, string>)[field.id],
+          layout: { grid: { columns: 20, columnStart: [1, 3, 9, 15, 17][index], columnSpan: width, rowStart: 1 } },
+        }
+      }
+      if(contract.route==='dispatchOrders') {
+        if(field.id==='documentDate') { generated.componentId='base-form.date-input'; generated.settings={...generated.settings,dualCalendar:true} }
+        if(field.id==='customerId') { generated.componentId='base-form.system-lookup'; generated.settings={...generated.settings,lookupSettings:{sourceId:'persons'}} }
+        if(field.id==='number'||field.id==='releaseNumber') generated.readOnly=true
+      }
+      if (field.id === 'payment-date' || field.id === 'receipt-date') {
+        generated.componentId = 'base-form.date-input'
+        generated.settings = { ...generated.settings, dualCalendar: true }
+      }
+      if (field.id === 'payment-person' || field.id === 'receipt-customer') {
+        generated.componentId = 'base-form.system-lookup'
+        generated.settings = { ...generated.settings, lookupSettings: { sourceId: 'persons' } }
+      }
+      if (['payment-number', 'receipt-number', 'receipt-sale'].includes(field.id)) generated.readOnly = true
       const inherited=sameRouteSource?sharedSchema?.fields.find(candidate=>candidate.id===field.id):undefined
       return inherited?{...generated,...structuredClone(inherited),id:generated.id,dataBinding:generated.dataBinding,sectionId:sections.some(section=>section.id===inherited.sectionId)?inherited.sectionId:generated.sectionId}:generated
     }),
     tables:source.tables.map(table=>{
       const generated:FormSchemaTable={id:table.id,sectionId:'catalog.grid.'+table.id,title:text(table.title),dataSourceId:'operational.'+contract.route+'.'+table.id,
-        columns:table.columns.map(id=>({id,label:text(source.fields.find(field=>field.binding===id)?.label??id),binding:{kind:'dataField' as const,dataFieldId:id},sourceFieldIds:source.fields.filter(field=>field.binding===id || source.route==='persons' && ((id==='displayName'&&['firstName','lastName'].includes(field.id))||(id==='job'&&field.id==='jobId')||(id==='nationality'&&field.id==='nationalityId'))).map(field=>field.id)})),
+        ...(contract.route==='stockMovement'?{settings:{ledgerColumnTotals:true,fillViewport:true,toolbarSplitter:true}}:{}),
+        columns:table.columns.map(id=>({id,label:text(table.labels?.[id] ?? source.fields.find(field=>field.binding===id)?.label??id),binding:{kind:'dataField' as const,dataFieldId:id},sourceFieldIds:source.fields.filter(field=>field.binding===id || source.route==='persons' && ((id==='displayName'&&['firstName','lastName'].includes(field.id))||(id==='job'&&field.id==='jobId')||(id==='nationality'&&field.id==='nationalityId'))).map(field=>field.id)})),
         ...(table.masterId&&tableIds.includes(table.masterId)?{masterDetail:{masterTableId:table.masterId,masterField:'id',detailField:table.detailKey??'parentId'}}:{})} satisfies FormSchemaTable
+      if (table.id === ledger.tableId) generated.columns = ledger.columns.map(({ id, label, width, type }) =>
+        ({ id, label: text(label), width, valueType: type === 'number' ? 'number' : 'text', binding: { kind: 'dataField', dataFieldId: id } }))
+      if(table.id==='dispatch-order-lines') {
+        generated.settings={...generated.settings,fillViewport:true}
+        generated.columns=generated.columns.map(column=>{
+          const presentation=dispatchLinePresentation[column.id as keyof typeof dispatchLinePresentation]
+          return {...column,label:text(presentation.label),width:presentation.width,valueType:presentation.type}
+        })
+      }
       const inherited=sameRouteSource?sharedSchema?.tables?.find(candidate=>candidate.id===table.id):undefined
       if(!inherited)return generated
       const generatedColumns=new Map(generated.columns.map(column=>[column.id,column]))
@@ -163,6 +265,9 @@ export function catalogSchema(contract: OperationalFormContract, sharedSchema?: 
     ...(sameRouteSource&&sharedSchema?.permissions?{permissions:structuredClone(sharedSchema.permissions)}:{}),
     settings: inheritedSettings}
   if(!sameRouteSource){schema.sections=inheritedSectionDefaults(schema, sharedSchema);schema.tables=inheritSharedTablePresentation(schema, sharedSchema)}
+  if (contract.route === 'stockMovement') schema.tables = schema.tables?.map(table => ({ ...table, settings: { ...table.settings,
+    toolbar: { ...(table.settings?.toolbar as object | undefined), header: { backgroundColor: ledger.colors.toolbar, height: 332 } } } }))
+  if(contract.route==='dispatchOrders') schema.settings={...schema.settings,invoiceVisual:true}
   return schema
 }
 
@@ -241,10 +346,26 @@ function withoutCustomColors<T extends object>(style:T):T {
 
 export function createOperationalRedesign(contract: OperationalFormContract, id: string, template: DesignerDraft, frame: ManagedFormFrame, version=1, sharedSchema?: FormSchemaDraft): ManagedLaboratoryForm {
   const baseline=catalogSchema(contract, sharedSchema)
-  const form=createManagedLaboratoryForm({id,name:contract.title+' — بازطراحی',mode:'operational',templateSchema:baseline,templateDesigner:designSystemDefaults(template, sharedSchema, baseline),frame,templateVersion:version})
+  const design=designSystemDefaults(template, sharedSchema, baseline)
+  if (contract.route === 'stockMovement') {
+    design.layoutMode = 'canvas'
+    design.sectionCanvases = { ...design.sectionCanvases,
+      [ledger.filtersSectionId]: design.sectionCanvases?.[ledger.filtersSectionId] ?? structuredClone(stockMovementFiltersCanvas) }
+    design.appearance = { ...design.appearance, tableTitleBackground: ledger.colors.title }
+    const table = design.tables?.[ledger.tableId]
+    design.tables = { ...design.tables, [ledger.tableId]: { ...table, tableColumns: {
+      ...table?.tableColumns, incoming: { ...table?.tableColumns?.incoming, backgroundColor: ledger.colors.incoming },
+      outgoing: { ...table?.tableColumns?.outgoing, backgroundColor: ledger.colors.outgoing },
+    } } }
+  }
+  if (contract.route==='dispatchOrders' && !design.sectionCanvases?.['catalog.editor']) {
+    design.layoutMode='canvas'
+    design.sectionCanvases={...design.sectionCanvases,'catalog.editor':structuredClone(dispatchDesignCanvas)}
+  }
+  const form=createManagedLaboratoryForm({id,name:contract.title+' — بازطراحی',mode:'operational',templateSchema:baseline,templateDesigner:design,frame,templateVersion:version})
   if(sharedSchema?.settings?.specific&&operationalSource(sharedSchema)?.route===contract.route)form.schema.settings={...form.schema.settings,specific:{...form.schema.settings?.specific,...structuredClone(sharedSchema.settings.specific)}}
   const values={...form.schema.settings?.specific?.values,integrationOrigin:{kind:'replacement',route:contract.route,sourceSchemaId:baseline.id,navigationAddress:'navigation.route:'+contract.route,sourceFiles:[...contract.sourceFiles],api:[...contract.api],capturedAt:new Date().toISOString()},operationalSource:{route:contract.route,sourceFiles:contract.sourceFiles,api:contract.api,availability:contract.availability,baseline:structuredClone(baseline)},redesignIntent:'appearance'}
   form.schema.settings={...form.schema.settings,specific:{...form.schema.settings?.specific,values}}
   return form
 }
-export function operationalSource(schema: FormSchemaDraft) { return schema.settings?.specific?.values?.operationalSource as {route:MenuKey;sourceFiles:string[];api:string[];availability:OperationalFormContract['availability'];baseline:FormSchemaDraft}|undefined }
+export function operationalSource(schema: FormSchemaDraft) { return schema.settings?.specific?.values?.operationalSource as {route:FormCatalogRoute;sourceFiles:string[];api:string[];availability:OperationalFormContract['availability'];baseline:FormSchemaDraft}|undefined }

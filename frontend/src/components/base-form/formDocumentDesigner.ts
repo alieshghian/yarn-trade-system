@@ -5,6 +5,7 @@ import { invoiceAttachmentsComponentId } from './documentAttachmentContract.ts'
 import { invoiceContainerBinding, invoiceContainerIndicatorId } from './invoiceContainerBinding.ts'
 import { yarnPurchasePrototypeId } from './yarnPurchasePrototype.ts'
 import { compactContainerAspect } from './container-loading/compactContainerBounds.ts'
+import { isStockMovementToggle, stockMovementPresentation } from '../../forms/stockMovementPresentation.ts'
 
 export function isCompactContainerField(formId:string,field?:FormSchemaField) {
   if (formId!==yarnPurchasePrototypeId || field?.componentId!==invoiceContainerIndicatorId) return false
@@ -52,9 +53,11 @@ export function updateTableDesigner(draft: DesignerDraft, tableId: string | unde
 
 export function designerDraftForEditor(draft: DesignerDraft, schema: FormSchemaDraft, sectionId?: string): DesignerDraft {
   if (draft.layoutMode === 'schema') return { ...draft, canvas: undefined }
-  const firstEditor = schema.sections.find(section => section.kind === 'editor')?.id
-  const stored = sectionId ? draft.sectionCanvases?.[sectionId] ?? (sectionId === firstEditor ? draft.canvas : undefined) : draft.canvas
+  const firstEditor = schema.sections.find(section => section.kind === 'editor')
   const fields = new Map(schema.fields.filter(field => !sectionId || field.sectionId === sectionId).map(field => [field.id, field]))
+  const rootBelongsToSection = sectionId === firstEditor?.id
+    && (!firstEditor?.tableHeaderFor || Object.keys(draft.canvas?.fields ?? {}).some(id => fields.has(id)))
+  const stored = sectionId ? draft.sectionCanvases?.[sectionId] ?? (rootBelongsToSection ? draft.canvas : undefined) : draft.canvas
   const canvas: DesignerCanvas | undefined = stored ? { ...stored, fields: Object.fromEntries(Object.entries(stored.fields).filter(([id]) => fields.has(id))) } : undefined
   const standardControl = (field: FormSchemaField) => ['text','number','select','lookup'].includes(field.kind) && field.componentId !== invoiceContainerIndicatorId
   const peerFor = (field: FormSchemaField, left?: number) => [...fields.values()]
@@ -71,6 +74,14 @@ export function designerDraftForEditor(draft: DesignerDraft, schema: FormSchemaD
     const compact=isCompactContainerField(schema.id,field)
     const existingField=canvas.fields[id]
     if (existingField) {
+      if (field.sectionId === stockMovementPresentation.filtersSectionId && (id === 'dateFrom' || id === 'dateTo')) {
+        const { input, label } = existingField
+        canvas.fields[id] = { ...existingField, label: { ...label, left: input.left + input.width + 6, top: input.top, width: 36, height: input.height } }
+      }
+      if (isStockMovementToggle(field)) {
+        const { input, label } = existingField
+        canvas.fields[id] = { ...existingField, label: { ...label, left: input.left - label.width - 5, top: input.top } }
+      }
       if (compact) {
         const input=existingField.input
         const width=Math.min(input.width,input.height*compactContainerAspect)

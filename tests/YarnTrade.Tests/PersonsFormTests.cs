@@ -93,8 +93,15 @@ public sealed class PersonsFormTests
             .Select(code => new ParameterValue { ParameterType = ParameterType.Job, Code = code, NameFa = code, NameEn = code }).ToArray();
         db.AddRange(jobs); await db.SaveChangesAsync();
         var titleId = await AddIndividualTitle(db);
+        var staff = 0;
         foreach (var job in jobs) {
-            var input = Input(job.Code, job.Code); input.TitleId = titleId; input.JobId = job.Id;
+            var code = job.Code switch
+            {
+                "CUSTOMER" => "10001", "SELLER" => "S001", "SUPPLIER" => "1001",
+                "PARTNER" or "OTHER" => job.Code, _ => $"P{++staff:D3}"
+            };
+            var input = Input(code, job.Code); input.TitleId = titleId; input.JobId = job.Id;
+            if (job.Code == "CUSTOMER") input.NationalCode = "0123456789";
             var result = (await Controller(db).CreatePerson(input, default)).Result;
             if (job.Code == "PARTNER") Assert.IsType<BadRequestObjectResult>(result);
             else Assert.IsType<CreatedAtActionResult>(result);

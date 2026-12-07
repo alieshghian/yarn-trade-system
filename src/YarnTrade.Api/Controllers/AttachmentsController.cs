@@ -14,6 +14,65 @@ namespace YarnTrade.Api.Controllers;
 public sealed class AttachmentsController(AppDbContext db, AttachmentSecurityService storage, YarnPurchaseRuntime? yarnPurchase = null, PermissionService? permissions = null) : ControllerBase
 {
     private const string BillParent = "YarnPurchaseBillOfLading";
+    private const string ClearanceExpenseParent = "YarnClearanceExpense";
+    private const string ReceiptCheckFiles = "~/api/finance/customer-receipts/checks/{checkId:guid}/attachments";
+    internal const string DispatchIssueParent = "DispatchIssueEvidence";
+    private const string DispatchIssueFiles = "~/api/dispatch-orders/{orderId:guid}/evidence";
+    private const string SignedSaleParent = "SignedSaleInvoice";
+    private const string SignedSaleFiles = "~/api/sales/{saleId:guid}/signed-invoice";
+
+    [HttpPost(SignedSaleFiles), RequirePermission("sales.view"), RequirePermission("sales.edit")]
+    [EnableRateLimiting(InternetSecurity.Uploads), RequestSizeLimit(AttachmentSecurityService.MaxFileBytes)]
+    public Task<ActionResult<AttachmentMetadata>> UploadSignedSale(Guid saleId, IFormFile file, CancellationToken ct) =>
+        Upload(file, SignedSaleParent, saleId, SignedSaleParent, null, ct);
+
+    [HttpGet(SignedSaleFiles), RequirePermission("sales.view")]
+    public Task<ActionResult<List<AttachmentMetadata>>> SignedSaleFilesList(Guid saleId, CancellationToken ct) =>
+        List(SignedSaleParent, saleId, ct);
+
+    [HttpGet(SignedSaleFiles + "/{id:guid}"), RequirePermission("sales.view")]
+    public async Task<IActionResult> DownloadSignedSale(Guid saleId, Guid id, CancellationToken ct)
+    {
+        if (!await db.Attachments.AnyAsync(item => item.Id == id && item.EntityType == SignedSaleParent && item.EntityId == saleId, ct))
+            return NotFound();
+        return await Download(id, ct);
+    }
+
+    [HttpPost(DispatchIssueFiles), RequirePermission("inventory.edit"), RequirePermission("inventory.view")]
+    [EnableRateLimiting(InternetSecurity.Uploads), RequestSizeLimit(AttachmentSecurityService.MaxFileBytes)]
+    public Task<ActionResult<AttachmentMetadata>> UploadDispatchEvidence(Guid orderId, IFormFile file, CancellationToken ct) =>
+        Upload(file, DispatchIssueParent, orderId, "WarehouseIssue", null, ct);
+
+    [HttpGet(DispatchIssueFiles), AuthenticatedOnly("Issued dispatch evidence is scoped to the dispatch owner or authorized warehouse staff.")]
+    public Task<ActionResult<List<AttachmentMetadata>>> DispatchEvidence(Guid orderId, CancellationToken ct) =>
+        List(DispatchIssueParent, orderId, ct);
+
+    [HttpGet(DispatchIssueFiles + "/{id:guid}"), AuthenticatedOnly("Dispatch evidence must belong to the requested order and pass its ownership check.")]
+    public async Task<IActionResult> DownloadDispatchEvidence(Guid orderId, Guid id, CancellationToken ct)
+    {
+        if (!await db.Attachments.AnyAsync(item => item.Id == id && item.EntityType == DispatchIssueParent && item.EntityId == orderId, ct))
+            return NotFound();
+        return await Download(id, ct);
+    }
+
+    [HttpPost(ReceiptCheckFiles), RequirePermission("finance.create"), RequirePermission("checks.create")]
+    [EnableRateLimiting(InternetSecurity.Uploads), RequestSizeLimit(AttachmentSecurityService.MaxFileBytes)]
+    public Task<ActionResult<AttachmentMetadata>> UploadCheck(Guid checkId, IFormFile file, [FromForm] string documentType,
+        [FromForm] string? description, CancellationToken ct) =>
+        Upload(file, nameof(Check), checkId, documentType, description, ct);
+
+    [HttpGet(ReceiptCheckFiles), RequirePermission("finance.view")]
+    public Task<ActionResult<List<AttachmentMetadata>>> CheckFiles(Guid checkId, CancellationToken ct) =>
+        List(nameof(Check), checkId, ct);
+
+    [HttpGet(ReceiptCheckFiles + "/{id:guid}"), RequirePermission("finance.view")]
+    public async Task<IActionResult> DownloadCheck(Guid checkId, Guid id, CancellationToken ct)
+    {
+        if (!await db.Attachments.AnyAsync(x => x.Id == id && x.EntityType == nameof(Check) && x.EntityId == checkId, ct))
+            return NotFound();
+        return await Download(id, ct);
+    }
+
     [RequirePermission("commerce.upload")]
     [HttpPost]
     [EnableRateLimiting(InternetSecurity.Uploads)]
@@ -24,7 +83,9 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
         if (Actor() is not { } uploadedBy) return Unauthorized();
         await ValidateParent(entityType, entityId, ct, write: true);
         using var validated = await storage.StageAsync(file, ct);
-        var item = validated.CreateMetadata(entityType, entityId, documentType, uploadedBy, description);
+        var item = validated.CreateMetadata(entityType, entityId, entityType == SignedSaleParent ? SignedSaleParent : documentType, uploadedBy, description);
+        if (entityType == SignedSaleParent && item.ContentType is not ("application/pdf" or "image/png" or "image/jpeg"))
+            return BadRequest(new { error = "نسخهٔ امضاشدهٔ فاکتور را به‌صورت PDF، PNG یا JPEG بارگذاری کنید." });
         validated.Promote();
         db.Attachments.Add(item); db.AuditLogs.Add(validated.UploadAudit(item, uploadedBy));
         await db.SaveChangesAsync(ct); validated.Complete(); return Ok(AttachmentMetadata.From(item));
@@ -71,6 +132,9 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
         if (item is null) return NotFound();
         if (Actor() is not { } actor) return Unauthorized();
         await ValidateParent(item.EntityType, item.EntityId, ct, write: true);
+        if (item.EntityType == nameof(Check)) return Conflict(new { code = "POSTED_RECEIPT_EVIDENCE" });
+        if (item.EntityType == DispatchIssueParent) return Conflict(new { code = "POSTED_DISPATCH_EVIDENCE" });
+        if (item.EntityType == SignedSaleParent) return Conflict(new { code = "SIGNED_SALE_EVIDENCE" });
         // Validate before any filesystem access, including corrupt legacy database values.
         storage.FinalPath(item.StoredFileName);
         if (item.EntityType.Equals(nameof(PurchaseInvoice), StringComparison.OrdinalIgnoreCase))
@@ -97,9 +161,47 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
     }
 
     private Guid? Actor() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id != Guid.Empty ? id : null;
+
+    internal static IQueryable<Sale> SignedSaleScope(AppDbContext context, Guid actor, bool administrator) =>
+        context.Sales.Where(sale => administrator || context.Users.Any(user => user.Id == actor && user.PersonId == sale.SellerId));
+
     // Both current commerce parents share the explicit action permissions above. No guessed row ownership.
     private async Task ValidateParent(string type, Guid id, CancellationToken ct, bool write = false)
     {
+        if (type == SignedSaleParent)
+        {
+            var rights = permissions is null ? null : await permissions.GetEffectiveAsync(User, ct);
+            if (Actor() is not Guid actor || rights is null || !rights.Contains("sales.view") || write && !rights.Contains("sales.edit"))
+                throw new AttachmentSecurityException("ATTACHMENT_FORBIDDEN", 403);
+            var existing = await SignedSaleScope(db, actor, User.IsInRole("Administrator")).AnyAsync(sale => sale.Id == id &&
+                (!write || sale.Status != DocumentStatus.Reversed), ct);
+            if (!existing) throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);
+            return;
+        }
+        if (type == DispatchIssueParent)
+        {
+            var rights = permissions is null ? null : await permissions.GetEffectiveAsync(User, ct);
+            var actor = Actor();
+            if (!db.Database.IsSqlServer() || rights is null || actor is null)
+                throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);
+            var warehouse = DispatchOrdersController.IsWarehouseOperator(User) && rights.Contains("inventory.view");
+            if (write ? !warehouse || !rights.Contains("inventory.edit") : !warehouse && !rights.Contains("sales.view"))
+                throw new AttachmentSecurityException("ATTACHMENT_FORBIDDEN", 403);
+            var allowed = await DispatchOrdersController.Orders(db).AnyAsync(order => order.Id == id
+                && (order.Stage == "Issued" || !write && order.Stage == "Reversed")
+                && (warehouse || order.CreatedBy == actor), ct);
+            if (!allowed) throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);
+            return;
+        }
+        if (type == nameof(Check))
+        {
+            var rights = permissions is null ? null : await permissions.GetEffectiveAsync(User, ct);
+            if (rights is null || (write ? !rights.Contains("finance.create") || !rights.Contains("checks.create") : !rights.Contains("finance.view")))
+                throw new AttachmentSecurityException("ATTACHMENT_FORBIDDEN", 403);
+        }
+        if (type == ClearanceExpenseParent && (yarnPurchase?.Restored != true || !User.IsInRole("Administrator") ||
+            permissions is null || !(await permissions.GetEffectiveAsync(User, ct)).Contains(write ? "purchases.edit" : "purchases.view")))
+            throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);
         if (type == BillParent)
         {
             if (yarnPurchase?.Enabled != true || !User.IsInRole("Administrator") || permissions is null ||
@@ -116,8 +218,13 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
         }
         var exists = type switch
         {
+            nameof(Check) => await (from line in db.MoneyDocumentLines
+                join doc in db.MoneyDocuments on line.MoneyDocumentId equals doc.Id
+                where line.CheckId == id && doc.ReceiptRequestId != null && doc.Status == DocumentStatus.Posted
+                select line.Id).AnyAsync(ct),
             nameof(PurchaseOrder) => await db.PurchaseOrders.AnyAsync(x => x.Id == id, ct),
             nameof(PurchaseInvoice) => await db.PurchaseInvoices.AnyAsync(x => x.Id == id, ct),
+            ClearanceExpenseParent => await db.Database.SqlQuery<Guid>($"SELECT Id AS Value FROM dbo.YarnClearanceExpenses WHERE Id={id}").AnyAsync(ct),
             BillParent => await db.Database.SqlQuery<Guid>($"""
                 SELECT Id AS Value FROM dbo.YarnPurchaseBillsOfLading WHERE Id = {id}
                 """).AnyAsync(ct),

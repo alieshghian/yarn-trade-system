@@ -82,7 +82,7 @@ try {
     await evaluate(`(()=>{const e=${expression};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`);await pause(120)
   }
   const inputValue=async(expression,value)=>{
-    await clickExpression(expression)
+    if(!await evaluate(`(${expression})===document.activeElement`))await clickExpression(expression)
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'a',code:'KeyA',modifiers:2,windowsVirtualKeyCode:65,nativeVirtualKeyCode:65,commands:['selectAll']})
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:'a',code:'KeyA',modifiers:2})
     await send('Input.insertText',{text:String(value)});await pause(120)
@@ -92,12 +92,12 @@ try {
   await until("!!document.querySelector('.system-lookup')")
   const lookup=`document.querySelector('.system-lookup')`
   const popup=`document.querySelector('[data-component-popup]')`
-  const search=`document.querySelector('[data-component-popup] .component-choice-search')`
+  const search=`(document.querySelector('[data-component-popup] .component-choice-search')??${lookup}.querySelector('[role="combobox"]'))`
   const open=async()=>{await clickExpression(lookup+`.querySelector('.number-chevron')`);await until(`!!${popup}`);await until(`${popup}.querySelectorAll('.person-number-row').length>0`)}
   const close=async()=>{if(await evaluate(`!!${popup}`))await click('انصراف (Esc)')}
   await open()
-  await check('ordinary user can search but cannot create',`!!${search}&&!${popup}.querySelector('.number-actions>.number-row-add')`)
-  await clickExpression(search);await sendKey('Insert')
+  await check('ordinary user searches in the original field but cannot create',`${search}===document.activeElement&&${lookup}.contains(${search})&&!${popup}.querySelector('.number-actions>.number-row-add')`)
+  await sendKey('Insert')
   await check('Insert respects create permissions',`!document.querySelector('.lookup-sample-create')`)
   await inputValue(search,'۱۲۳ کیان')
   await until(`${popup}.querySelectorAll('.person-number-row').length===1&&${popup}.textContent.includes('كيان')`)

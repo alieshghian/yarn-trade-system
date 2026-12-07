@@ -326,7 +326,7 @@ export default function BusinessContractPage({ language, canEdit }: { language: 
     <div className="contract-sections">
       <ContractSection title={t.basic}>
         <div className="contract-fields four">
-          <Field label={t.effectiveFrom} contractDate><SystemDateInput value={draft.effectiveFrom} onChange={value => setDraft(x => ({ ...x, effectiveFrom: value }))} disabled={!editable} required suggestToday advanceOnCompleteSegment language={language} calendar={language === 'fa' ? 'persian' : 'gregorian'} /></Field>
+          <Field label={t.effectiveFrom} contractDate><SystemDateInput value={draft.effectiveFrom} onChange={value => setDraft(x => ({ ...x, effectiveFrom: value }))} disabled={!editable} required suggestToday language={language} calendar={language === 'fa' ? 'persian' : 'gregorian'} /></Field>
           <Field label={t.structure}><select data-field="businessStructure" disabled={!editable} value={draft.businessStructure} onChange={e => setStructure(e.target.value as Contract['businessStructure'])}><option value="SoleOwnership">{t.sole}</option><option value="Partnership">{t.partnership}</option></select></Field>
           <Field label={t.contractName}><input data-field="contractName" disabled={!editable} value={draft.contractName} onChange={e => setDraft(x => ({ ...x, contractName: e.target.value }))} /></Field>
           <Field label={t.baseCurrency}><select data-field="baseCurrency" disabled={!editable} value={draft.baseCurrency} onChange={e => setDraft(x => ({ ...x, baseCurrency: e.target.value as Contract['baseCurrency'] }))}>{['USD', 'IRR', 'CNY', 'EUR'].map(x => <option key={x}>{x}</option>)}</select></Field>

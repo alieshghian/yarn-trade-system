@@ -17,9 +17,9 @@ test('smart month distinguishes ambiguous and decisive input', () => {
   for (const raw of ['2','7','9','01','07','10','11','12']) assert.equal(date.decisiveDateSegment(raw,'month',12),true,raw)
 })
 test('short years resolve deterministically; one and three digits remain incomplete', () => {
-  for (const [raw, year] of [['00',1400],['01',1401],['05',1405],['95',1395],['99',1399],['1405',1405]]) assert.equal(date.resolvedEntryYear(raw,'persian'),year)
+  for (const [raw, year] of [['00',1400],['01',1401],['05',1405],['95',1395],['98',1398],['99',1399],['1405',1405]]) assert.equal(date.resolvedEntryYear(raw,'persian'),year)
   for (const raw of ['0','5','140','999','0000','1800']) assert.equal(date.resolvedEntryYear(raw,'persian'),null)
-  for (const [raw,year] of [['00',2000],['26',2026],['95',1995],['2026',2026]]) assert.equal(date.resolvedEntryYear(raw,'gregorian'),year)
+  for (const [raw,year] of [['00',2000],['26',2026],['05',2005],['95',1995],['98',1998],['99',1999],['2026',2026]]) assert.equal(date.resolvedEntryYear(raw,'gregorian'),year)
 })
 test('Jalali month lengths and real leap Esfand validate without correction', () => {
   assert.ok(date.calendarPartsToIso({year:1405,month:6,day:31},'persian'))

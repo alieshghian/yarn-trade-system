@@ -2091,7 +2091,7 @@ export function moveCanvasFields(canvas: DesignerCanvas, ids: readonly string[],
   maxX = Math.max(0, maxX)
   const boundedX = dx === 0 || maxX < minX ? 0 : Math.max(minX, Math.min(maxX, dx))
   const bottom = Math.max(...parts.map(bottomOf))
-  const boundedY = Math.max(Math.min(0, -Math.min(...parts.map(p => p.top))), Math.min(Math.max(0, available.height - bottom), dy))
+  const boundedY = Math.max(Math.min(0, available.top - Math.min(...parts.map(p => p.top))), Math.min(Math.max(0, bottomOf(available) - bottom), dy))
   const fields = { ...canvas.fields }
   for (const id of ids) if (fields[id]) fields[id] = translateCanvasField(fields[id], boundedX, boundedY)
   return { ...canvas, height: boundedY > 0 ? Math.max(canvas.height, bottom + boundedY) : canvas.height, fields, preserveHorizontalBounds: true }

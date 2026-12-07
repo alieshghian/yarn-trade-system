@@ -10,6 +10,19 @@ import {approvedYarnDesignId,repairApprovedYarnRules} from './approvedYarnRuleRe
 const field=(id,required=false)=>({id,kind:'text',componentId:'text',label:{fa:id,en:id,zh:id},sectionId:'editor',required})
 const schema={schemaVersion:1,version:1,id:'form-laboratory',mode:'operational',title:{fa:'فرم',en:'Form',zh:'Form'},sections:[{id:'editor',kind:'editor'}],fields:[field('code',true),field('name')],actions:[]}
 
+test('reopened demo records retain independent line data across edit, cancel and invoice deletion',()=>{
+ const first={id:'invoice.1',values:{code:'one',__invoiceGrid:JSON.stringify({rows:[{id:'line.1',netWeight:6}]})}}
+ const second={id:'invoice.2',values:{code:'two',__invoiceGrid:JSON.stringify({rows:[{id:'line.2',netWeight:4}]})}}
+ let state=formTestReducer(initialFormTest(),{type:'loadRecords',records:JSON.parse(JSON.stringify([first,second]))})
+ assert.equal(state.selectedId,first.id)
+ state=formTestReducer(state,{type:'edit'})
+ state=formTestReducer(state,{type:'change',field:'__invoiceGrid',value:'changed'})
+ state=formTestReducer(state,{type:'close'})
+ assert.equal(state.draft.__invoiceGrid,first.values.__invoiceGrid)
+ state=formTestReducer(state,{type:'delete'})
+ assert.deepEqual(state.records,[second])
+})
+
 test('approved yarn correction permits shared material but retains identity, tuple rules and later owner edits',()=>{
  const unique=id=>({...field(id,true),validation:[{type:'unique'}]})
  const source={...schema,id:approvedYarnDesignId,fields:[unique('code'),unique('material'),field('countValue')],uniqueConstraints:[{id:'spec',fieldIds:['material','countValue']} ]}
@@ -53,7 +66,10 @@ test('spacing defaults inherit from the Laboratory while child overrides and int
  assert.ok(manifest.geometryContract.commands.includes('equalSpacing'))
  assert.equal(manifest.toolbarContract.containContents,true)
  assert.equal(manifest.toolbarContract.documentLocalGeometry,true)
- assert.equal(manifest.toolbarContract.version,2)
+ assert.equal(manifest.toolbarContract.version,4)
+ assert.equal(manifest.toolbarContract.searchReverseAnchoredToInput,true)
+ assert.equal(manifest.toolbarContract.independentSectionGeometry,true)
+ assert.equal(manifest.toolbarContract.explicitColumnAnchors,true)
  assert.equal(manifest.toolbarContract.searchPartsSelectableIndependently,true)
  assert.equal(manifest.toolbarContract.multiSelectModifier,'ctrl-or-command')
  assert.equal(manifest.toolbarContract.defaultSearch,'right')

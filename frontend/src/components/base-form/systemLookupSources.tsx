@@ -1,6 +1,7 @@
 import {lazy,type ComponentType} from 'react'
 import {apiRequest,hasPermission} from '../../api'
 import type {Language} from '../../i18n'
+import type {PersonLookupJob} from '../../PersonsPage'
 
 export type LookupItem={id:string;code:string;name:string;recordId?:string;colorCode?:string;colorId?:string;disabled?:boolean}
 export type LookupPage={items:LookupItem[];total:number}
@@ -13,6 +14,10 @@ export function normalizeLookupSettings(value:unknown):SystemLookupSettings{
 }
 const BrandCreator=lazy(async()=>{const {default:Page}=await import('../../BrandsPage');return {default:({language,onSaved,onCancel}:LookupCreationProps)=><Page language={language} creation={{onCancel,onSaved:brand=>onSaved({id:brand.id,code:brand.brandCode,name:brand.brandName})}}/>}})
 const PersonCreator=lazy(async()=>{const {default:Page}=await import('../../PersonsPage');return {default:({language,onSaved,onCancel}:LookupCreationProps)=><Page language={language} lookupCreation={{onCancel,onSaved:person=>onSaved({id:person.id,code:person.personCode,name:person.displayName})}}/>}})
+export const rolePersonCreator=(role:PersonLookupJob)=>lazy(async()=>{
+  const {personLookupCreator}=await import('../../PersonsPage')
+  return {default:personLookupCreator(role)}
+})
 const loadYarns=()=>import('../../forms/ApprovedYarnsPage')
 const YarnCreator=lazy(async()=>{const {default:Page}=await loadYarns();return {default:({language,onSaved,onCancel}:LookupCreationProps)=>
  <Page language={language} onClose={onCancel} lookupCreation={{onSelected:onSaved}}/>}})
@@ -30,6 +35,12 @@ for(const id of ['persons','brands'] as const){
  byId:async(key,signal)=>{const row=await apiRequest<Record<string,string>>(`/api/master-data/${id}/${encodeURIComponent(key)}`,{signal});return {id:row.id,code:row[id==='persons'?'personCode':'brandCode'],name:row[id==='persons'?'displayName':'brandName']}}
  })
 }
+
+const suppliersPath='/api/system-lookups/purchase-suppliers'
+registerSystemLookupSource({...getSystemLookupSource('persons')!,id:'purchase-suppliers',Create:rolePersonCreator('SUPPLIER'),
+  title:{fa:'تعریف تأمین‌کننده',en:'Supplier',zh:'供应商'},
+  search:(q,page,fields,signal)=>apiRequest<LookupPage>(suppliersPath+'?'+new URLSearchParams({q,page:String(page),fields:fields.join(',')}),{signal}),
+  byId:(id,signal)=>apiRequest<LookupItem>(suppliersPath+'/'+encodeURIComponent(id),{signal})})
 
 // Only registered operational data adapters are offered; Laboratory drafts are never sources.
 for(const source of [

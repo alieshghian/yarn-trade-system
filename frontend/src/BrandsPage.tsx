@@ -6,7 +6,7 @@ import { Field, Shortcut } from './DefinitionControls'
 import {DesignedBrandsView} from './forms/DesignedBrandsView'
 import { orderedEntryControls, ownsFormShortcut } from './formInteraction'
 import {brandCodeSettings,brandPayload} from './forms/brandDesign'
-import {suggestComponentCode,validateComponentCode} from './components/base-form/serialCode'
+import {codeInputProps,suggestComponentCode,validateComponentCode} from './components/base-form/serialCode'
 import {useFieldValidation} from './components/base-form/useFieldValidation'
 import type { Language } from './i18n'
 import { ExcelGridColumnHeader, ExcelGridFilterScope } from './components/base-form/ExcelGridColumnHeader'
@@ -131,10 +131,14 @@ export default function BrandsPage({ language, demoMode = false, creation }: { l
 
   const duplicateCode = (value: string) => items.some(x => x.brandCode.trim().toLocaleUpperCase() === value.trim().toLocaleUpperCase() && !(mode==='edit'&&x.id===selectedId))
   const validateCode = useCallback((value: string) => {
+    if (!(mode === 'edit' && value === selected?.brandCode) && validateComponentCode(value,brandCodeSettings)) {
+      setFieldErrors(current=>({...current,brandCode:fa ? 'کد برند باید دقیقاً سه رقم باشد.' : 'Brand code must have exactly three digits.'}))
+      return false
+    }
     const duplicate = Boolean(value.trim()) && duplicateCode(value)
     setFieldErrors(current => ({ ...current, brandCode: !value.trim() ? (fa ? 'کد برند الزامی است.' : 'Brand code is required.') : duplicate ? (fa ? 'این کد برند قبلاً ثبت شده است.' : 'This brand code is already in use.') : undefined }))
     return !duplicate && Boolean(value.trim())
-  }, [items, selectedId, fa, mode])
+  }, [items, selectedId, selected?.brandCode, fa, mode])
   const select = (brand: Brand) => { if (editing) return; setSelectedId(brand.id); const value = copy(brand); setDraft(value); original.current = JSON.stringify(value) }
   const beginNew = useCallback(() => {
     if (saving || !hasPermission('brands.create')) return
@@ -146,7 +150,7 @@ export default function BrandsPage({ language, demoMode = false, creation }: { l
   }, [saving])
   const requestBrandSequence = useCallback(async ():Promise<BrandSequenceSuggestion> => {
     if(!demoMode)return api<BrandSequenceSuggestion>('/api/sequence-suggestions/brand')
-    const result=suggestComponentCode(items.map(item=>item.brandCode),brandCodeSettings)
+    const result=suggestComponentCode(items.map(item=>item.brandCode).sort(),brandCodeSettings)
     return {suggestion:result.value,previous:items.at(-1)?.brandCode,error:result.error}
   }, [demoMode,items])
   const beginCopyLast = useCallback(async () => {
@@ -178,11 +182,9 @@ export default function BrandsPage({ language, demoMode = false, creation }: { l
   }, [saving, dirty, fa, creation, selected])
   const save = useCallback(async () => {
     if (!editing || savingRef.current || saving || !hasPermission(mode === 'new' ? 'brands.create' : 'brands.edit')) return
+    if (!validateCode(draft.brandCode)) { codeInput.current?.focus(); return }
     if (!await validateFields()) return
     const errors: Partial<Record<keyof Draft, string>> = {}
-    if (!draft.brandCode.trim()) errors.brandCode = fa ? 'کد برند الزامی است.' : 'Brand code is required.'
-    else if (useDesignedForm && validateComponentCode(draft.brandCode,brandCodeSettings)) errors.brandCode=validateComponentCode(draft.brandCode,brandCodeSettings)
-    else if (duplicateCode(draft.brandCode)) errors.brandCode = fa ? 'این کد برند قبلاً ثبت شده است.' : 'This brand code is already in use.'
     if (!draft.brandName.trim()) errors.brandName = fa ? 'نام برند الزامی است.' : 'Brand name is required.'
     setFieldErrors(errors); if (Object.keys(errors).length) return
     savingRef.current=true; setSaving(true); setError(''); setMessage('')
@@ -203,7 +205,7 @@ export default function BrandsPage({ language, demoMode = false, creation }: { l
       if (isConcurrencyConflict(e)) { setMode('view'); await load(selectedId) }
       setError(e instanceof Error ? e.message : String(e))
     } finally { savingRef.current=false; setSaving(false) }
-  }, [editing, saving, mode, draft, fa, selectedId, selected, creation, load, items])
+  }, [editing, saving, mode, draft, fa, selectedId, selected, creation, load, validateCode, validateFields])
   const remove = useCallback(async () => {
     if(deleteSelectedDefinitionRows(frame.current))return;
     if (!selected || editing || saving || !hasPermission('brands.delete') || !window.confirm(fa ? `برند «${selected.brandName}» حذف شود؟` : `Delete “${selected.brandName}”?`)) return
@@ -265,7 +267,7 @@ export default function BrandsPage({ language, demoMode = false, creation }: { l
       <div className="person-section-head"><div><h2>{fa ? 'اطلاعات برند' : 'Brand details'}</h2><p>{mode === 'new' ? (fa ? 'تعریف برند جدید' : 'New brand') : editing ? (fa ? 'اصلاح اطلاعات' : 'Edit brand') : (fa ? 'حالت مشاهده' : 'View mode')}</p></div><span className={`mode-badge ${mode}`}>{mode === 'view' ? (fa ? 'مشاهده' : 'View') : mode === 'new' ? (fa ? 'جدید' : 'New') : (fa ? 'ویرایش' : 'Edit')}</span></div>
       {error && <div className="form-message error-message" role="alert">{error}</div>}{message && <div className="form-message success-message">{message}</div>}
       <div className={`person-form-grid brand-form-grid ${editing ? 'editing' : ''}`}>
-        <Field label={fa ? 'کد برند *' : 'Brand code *'} error={fieldErrors.brandCode}><input ref={codeInput} data-field="brandCode" onBlur={event => { if (event.target.value.trim()) validateCode(event.target.value) }} disabled={!editing || saving} required maxLength={30} aria-invalid={Boolean(fieldErrors.brandCode)} value={draft.brandCode} onChange={e => set('brandCode', e.target.value)} /></Field>
+        <Field label={fa ? 'کد برند *' : 'Brand code *'} error={fieldErrors.brandCode}><input {...codeInputProps(draft.brandCode,brandCodeSettings,value=>set('brandCode',value))} ref={codeInput} data-field="brandCode" onBlur={event => { if (event.target.value.trim()) validateCode(event.target.value) }} disabled={!editing || saving} required aria-invalid={Boolean(fieldErrors.brandCode)} value={draft.brandCode} /></Field>
         <Field label={fa ? 'نام برند *' : 'Brand name *'} error={fieldErrors.brandName}><input data-field="brandName" disabled={!editing || saving} required maxLength={200} aria-invalid={Boolean(fieldErrors.brandName)} value={draft.brandName} onChange={e => set('brandName', e.target.value)} /></Field>
         <Field label={fa ? 'آدرس' : 'Address'}><input data-field="brandAddress" disabled={!editing || saving} maxLength={2000} value={draft.address} onChange={e => set('address', e.target.value)} /></Field>
         <Field label={fa ? 'توضیحات' : 'Description'} wide><textarea data-field="brandDescription" disabled={!editing || saving} maxLength={4000} value={draft.description} onChange={e => set('description', e.target.value)} /></Field>

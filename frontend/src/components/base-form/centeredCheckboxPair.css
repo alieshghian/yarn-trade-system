@@ -1,0 +1,18 @@
+.centered-checkbox-pair {
+  display: inline-flex;
+  align-items: center;
+}
+
+.centered-checkbox-pair > input[type="checkbox"],
+[data-centered-checkbox-pair] .designer-input-part > input[type="checkbox"] {
+  scale: 1.2;
+}
+
+[data-centered-checkbox-pair] .active-check .designer-label-part {
+  display: flex;
+  align-items: center;
+}
+
+.laboratory-form-grid :is([data-field-id="incoming"],[data-field-id="outgoing"])[data-centered-checkbox-pair] .designer-label-part {
+  line-height: 1;
+}

@@ -21,7 +21,44 @@
 
 /* Definition selection is independent of report cell selection and cannot resize the grid. */
 .base-grid-boundary,.person-grid-panel{position:relative}
+
+.grid-toolbar-panel-select {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  z-index: 20;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 1px solid #208579;
+  border-radius: 4px;
+  background: var(--surface, #fff);
+  color: #176a63;
+  cursor: pointer;
+}
+
+.base-grid-boundary:has(> .grid-toolbar-splitter) { gap: 0; }
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable] {
+  overflow: var(--toolbar-overflow, auto);
+  scrollbar-gutter: stable;
+}
+.grid-toolbar-panels:has(> .grid-toolbar[data-toolbar-resizable][data-designer-tool-selected]) {
+  z-index: 3;
+}
+.grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable] > .grid-tool-move-handle {
+  inset-inline-end: auto;
+  left: calc(50% - 8px);
+  top: 10px;
+}
+.grid-toolbar [data-toolbar-compacted] { height: var(--toolbar-canvas-height) !important; }
+.grid-toolbar [data-toolbar-compacted] > [data-field-id] :is(.designer-input-part, .designer-label-part, .laboratory-field-select) {
+  translate: 0 var(--toolbar-field-shift, 0px);
+}
+.grid-toolbar-splitter { flex: 0 0 9px; width: 100%; }
+.grid-toolbar-splitter span { background: #91aaa5; }
+.grid-toolbar-splitter:is(:hover, :focus-visible) span { background: var(--teal); }
 .definition-bulk-status{position:absolute;inset-inline-start:10px;top:6px;z-index:3;display:flex;align-items:center;gap:8px;max-width:calc(100% - 20px);padding:4px 8px;border-radius:6px;background:#fff;box-shadow:0 1px 5px #0002;font-size:13px}
 .definition-bulk-status [role=alert]{color:#b3261e}
 .definition-bulk-status button{font:inherit;padding:3px 8px;border:1px solid #bc3c32;border-radius:5px;color:#a3231a;background:#fff}
 :is(.base-grid-table,.person-table) tr.bulk-delete-blocked>td{box-shadow:inset 0 2px #bc3c32,inset 0 -2px #bc3c32;background-color:#fff0ed!important}
+.base-grid-table th:last-child .base-grid-resizer { inset-inline-end: 0; }

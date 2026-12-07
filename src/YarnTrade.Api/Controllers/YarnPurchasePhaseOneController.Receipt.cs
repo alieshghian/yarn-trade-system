@@ -14,27 +14,19 @@ public sealed partial class YarnPurchasePhaseOneController
     private Guid? ActorId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 
     [HttpGet("containers/{containerId:guid}/receipt"), RequirePermission("inventory.view")]
-    public async Task<IActionResult> ReviewReceipt(Guid containerId, CancellationToken ct)
+    public async Task<IActionResult> ReviewReceipt(Guid containerId, CancellationToken ct,bool summaryOnly=false)
     {
         if (!Enabled) return NotFound();
         var container = await db.Database.SqlQuery<Container>($"""
-            SELECT Id, ContainerNumber, ContainerType, VerifiedPayloadKg, RowVersion
+            SELECT Id, ContainerNumber, ContainerType, TransportMode, VerifiedPayloadKg, RowVersion
             FROM dbo.YarnPurchaseShipmentContainers WHERE Id = {containerId}
             """).SingleOrDefaultAsync(ct);
         if (container is null) return NotFound();
         var receipt = await db.Database.SqlQuery<ReceiptView>($"""
             SELECT WarehouseId, ReceivedAtUtc FROM dbo.YarnPurchaseContainerReceipts WHERE ContainerId = {containerId}
             """).SingleOrDefaultAsync(ct);
-        var cargo = await db.Database.SqlQuery<AllocationLine>($"""
-            SELECT a.Id, i.Id AS InvoiceLineId, i.OriginalDescription AS Product, i.LineNumber, a.PackageCount,
-                   a.Packaging, a.NetWeightKg, a.GrossWeightKg, a.CommercialCbm, c.Id AS ContainerId, c.ContainerNumber, c.ContainerType, b.BillNumber
-            FROM dbo.YarnPurchaseCargoAllocations a
-            JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
-            JOIN dbo.YarnPurchaseShipmentContainers c ON c.Id = a.ShipmentContainerId
-            JOIN dbo.YarnPurchaseBillsOfLading b ON b.Id = c.BillOfLadingId
-            WHERE a.ShipmentContainerId = {containerId} AND a.Status = 'Allocated'
-            """).OrderBy(x => x.LineNumber).ThenBy(x => x.Id).ToListAsync(ct);
-        var discrepancies = await db.Database.SqlQuery<DiscrepancyView>($"""
+        var cargo = summaryOnly ? [] : await ReceiptRows(containerId).OrderBy(x => x.LineNumber).ThenBy(x => x.Id).ToListAsync(ct);
+        var discrepancies = summaryOnly ? [] : await db.Database.SqlQuery<DiscrepancyView>($"""
             SELECT d.AllocationId, d.ActualNetKg, d.ActualGrossKg, d.ActualPackages, d.Reason, d.CorrectedAtUtc
             FROM dbo.YarnPurchaseReceiptDiscrepancies d JOIN dbo.YarnPurchaseCargoAllocations a ON a.Id = d.AllocationId
             WHERE a.ShipmentContainerId = {containerId}
@@ -42,13 +34,50 @@ public sealed partial class YarnPurchasePhaseOneController
         return Ok(new { container, receipt, cargo, discrepancies });
     }
 
+    private IQueryable<AllocationLine> ReceiptRows(Guid containerId)=>db.Database.SqlQuery<AllocationLine>($"""
+            SELECT a.Id, i.Id AS InvoiceLineId, i.OriginalDescription AS Product, i.LineNumber, a.PackageCount,
+                   a.Packaging, a.NetWeightKg, a.GrossWeightKg, a.CommercialCbm, c.Id AS ContainerId, c.ContainerNumber, c.ContainerType, b.BillNumber,
+                   c.TransportMode,CASE WHEN c.ContainerType='TRUCK' THEN c.ContainerNumber END TruckNumber,
+                   c.VerifiedPayloadKg,b.EquipmentRosterJson BillRosterJson,a.CbmPerTonSnapshot CbmPerTon
+            FROM dbo.YarnPurchaseCargoAllocations a
+            JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
+            JOIN dbo.YarnPurchaseShipmentContainers c ON c.Id = a.ShipmentContainerId
+            JOIN dbo.YarnPurchaseBillsOfLading b ON b.Id = c.BillOfLadingId
+            WHERE a.ShipmentContainerId = {containerId} AND a.Status = 'Allocated'
+            """);
+
+    [HttpPost("containers/{containerId:guid}/receipt/query"),RequirePermission("inventory.view")]
+    public async Task<IActionResult> QueryReceipt(Guid containerId,WarehouseGridRequest query,CancellationToken ct)
+    {
+        if(!Enabled)return NotFound();
+        var lines=db.Database.SqlQuery<IntakeLine>($"""
+            SELECT a.Id,i.LineNumber,i.OriginalDescription Product,b.BillNumber,a.NetWeightKg,a.GrossWeightKg,a.PackageCount,
+                   CASE WHEN r.ContainerId IS NULL THEN NULL WHEN d.CorrectedAtUtc IS NULL THEN COALESCE(d.ActualNetKg,a.NetWeightKg) ELSE a.NetWeightKg END ReceivedNetKg,
+                   CASE WHEN r.ContainerId IS NULL THEN NULL WHEN d.CorrectedAtUtc IS NULL THEN COALESCE(d.ActualGrossKg,a.GrossWeightKg) ELSE a.GrossWeightKg END ReceivedGrossKg,
+                   CASE WHEN r.ContainerId IS NULL THEN NULL WHEN d.CorrectedAtUtc IS NULL THEN COALESCE(d.ActualPackages,a.PackageCount) ELSE a.PackageCount END ReceivedPackages,
+                   d.Reason,d.CorrectedAtUtc
+            FROM dbo.YarnPurchaseCargoAllocations a
+            JOIN dbo.PurchaseInvoiceItems i ON i.Id=a.PurchaseInvoiceItemId
+            JOIN dbo.YarnPurchaseShipmentContainers c ON c.Id=a.ShipmentContainerId
+            JOIN dbo.YarnPurchaseBillsOfLading b ON b.Id=c.BillOfLadingId
+            LEFT JOIN dbo.YarnPurchaseContainerReceipts r ON r.ContainerId=c.Id
+            LEFT JOIN dbo.YarnPurchaseReceiptDiscrepancies d ON d.AllocationId=a.Id
+            WHERE a.ShipmentContainerId={containerId} AND a.Status='Allocated'
+            """);
+        var result=await ServerReportQuery.Run(lines,query,ct,["LineNumber","Product","NetWeightKg","GrossWeightKg","PackageCount","BillNumber","ReceivedNetKg","ReceivedGrossKg","ReceivedPackages","Reason"],defaultSortColumn:"LineNumber");
+        return result.Result??Ok(result.Value);
+    }
+
+    private sealed record IntakeLine(Guid Id,int LineNumber,string Product,string BillNumber,decimal NetWeightKg,decimal GrossWeightKg,
+        int PackageCount,decimal? ReceivedNetKg,decimal? ReceivedGrossKg,int? ReceivedPackages,string? Reason,DateTime? CorrectedAtUtc);
+
     [HttpPost("containers/{containerId:guid}/receipt"), RequirePermission("inventory.edit")]
     public async Task<IActionResult> Receive(Guid containerId, ReceiveContainerRequest input, CancellationToken ct)
     {
         if (!Enabled) return NotFound();
         if (ActorId is not Guid actor) return Unauthorized();
         if (input.WarehouseId == Guid.Empty || input.RowVersion?.Length != 8) return BadRequest();
-        var code = await posting.ReceiveYarnContainerAsync(containerId, input.WarehouseId, actor, input.RowVersion, input.Actual, ct);
+        var code = await posting.ReceiveYarnContainerAsync(containerId, input.WarehouseId, actor, input.RowVersion, input.Actual, ct,input.ReceiptDate);
         return code switch
         {
             "RECEIVED" or "ALREADY_RECEIVED" => Ok(new { code }),
@@ -163,6 +192,8 @@ public sealed partial class YarnPurchasePhaseOneController
                 return Conflict(new { code = "PARTNERSHIP_PURCHASE_REQUIRED" });
             var items = await db.PurchaseInvoiceItems.AsNoTracking().Where(x => x.PurchaseInvoiceId == invoiceId)
                 .OrderBy(x => x.LineNumber).ThenBy(x => x.Id).ToListAsync(ct);
+            if (items.Any(item => item.YarnItemId is null))
+                return BadRequest(new { error = "پیش از قطعی‌کردن فاکتور، کد کالا را برای همهٔ اقلام بارگیری مشخص کنید." });
             if (items.Count == 0 || items.Count != cnyById.Count || items.Any(item => item.NetWeight <= 0 || !cnyById.ContainsKey(item.Id))
                 || submittedLines.Sum(line => line.AmountCny) != input.OriginalCny)
                 return BadRequest(new { code = "PARTNER_INVOICE_LINE_TOTAL_MISMATCH" });
@@ -188,33 +219,14 @@ public sealed partial class YarnPurchasePhaseOneController
             if (goodsShare is null || freightShare is null
                 || new[] { goodsShare, freightShare }.Any(x => x.Party1Percent < 0 || x.Party2Percent < 0 || x.Party1Percent + x.Party2Percent != 100))
                 return Conflict(new { code = "PURCHASE_COST_SHARES_REQUIRED" });
-            var freight = await ValueFreight(invoiceId, date, ct);
-            if (freight is null) return Conflict(new { code = "FINAL_FREIGHT_RATE_REQUIRED" });
-            var shares = (await StoredFreightShares(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
-            var freightCargo = shares.Count == 0 ? null : (await FreightCargoRows(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
-            var freightContainers = shares.Count == 0 ? null : await FreightRows(invoiceId).ToDictionaryAsync(row => row.ContainerId, ct);
-            var bookedShares = new Dictionary<Guid, decimal>();
-            foreach (var container in shares)
-            {
-                var saved = container.ToDictionary(row => row.AllocationId);
-                var cargo = freightCargo![container.Key].ToArray();
-                if (!freightContainers!.TryGetValue(container.Key, out var master) || master.Currency != Currency.USD
-                    || master.Amount != saved.Values.Sum(row => row.OriginalAmount) || saved.Count != cargo.Length
-                    || cargo.Any(row => !saved.TryGetValue(row.Id, out var share) || share.Cbm != row.Cbm || share.NetWeightKg != row.NetWeightKg))
-                    return Conflict(new { code = "FREIGHT_CARGO_CHANGED" });
-                foreach (var share in saved.Values.Where(row => row.InvoiceId == invoiceId))
-                    bookedShares.Add(share.AllocationId, share.OriginalAmount);
-            }
-            var legacyFreight = freight.Where(entry => !shares.Contains(entry.ContainerId)).ToArray();
-            var hasFreight = legacyFreight.Length > 0 || bookedShares.Count > 0;
-            if (hasFreight && invoice.InternationalFreight != 0)
-                return Conflict(new { code = "LEGACY_FREIGHT_ALREADY_RECORDED" });
-            var freightUsd = hasFreight ? legacyFreight.Sum(entry => entry.Usd) + bookedShares.Values.Sum() : invoice.InternationalFreight;
+            var (freight, freightError) = await PrepareFreightBooking(invoiceId, invoice.InternationalFreight, date, ct);
+            if (freightError is not null) return freightError;
+            var freightUsd = freight!.TotalUsd;
             var result = YarnPurchaseCurrency.Calculate(rate.Rate, input.OriginalCny, terms.VatPercent);
             var goodsAndFreight = result.InvoiceUsd + freightUsd;
             var grandTotal = goodsAndFreight + invoice.OtherForeignCosts;
             if (!FitsPrecision(result.EffectiveRate) || !FitsPrecision(result.InvoiceUsd) || !FitsPrecision(grandTotal)
-                || freight.Any(entry => !FitsPrecision(entry.Usd)))
+                || freight.Legacy.Any(entry => !FitsPrecision(entry.Usd)))
                 return BadRequest(new { code = "CURRENCY_AMOUNT_OUT_OF_RANGE" });
             var orderedLines = items.Select(item => new YarnPurchaseCurrency.LineCny(item.Id, cnyById[item.Id])).ToArray();
             var lines = YarnPurchaseCurrency.AllocateLines(orderedLines, result).Select((line, index) => line with
@@ -225,24 +237,11 @@ public sealed partial class YarnPurchasePhaseOneController
             var linesJson = System.Text.Json.JsonSerializer.Serialize(lines);
             var source = string.IsNullOrWhiteSpace(rate.Source) ? "ExchangeRates" : rate.Source;
             if (source.Length > 256) source = source[..256];
-            foreach (var entry in legacyFreight)
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    UPDATE dbo.YarnPurchaseContainerFreight SET BookedUsd = {Money("bookedUsd", entry.Usd)},
-                        RateDate = {date}, RateSourceId = {entry.Rate?.Id}, CurrencyPerUsd = {Money("freightRate", entry.Rate?.Rate ?? 1)},
-                        RateSource = {(entry.Rate?.Source is { } name ? name[..Math.Min(name.Length, 256)] : null)}
-                    WHERE ContainerId = {entry.ContainerId} AND InvoiceId = {invoiceId};
-                    """, ct);
-            foreach (var container in shares)
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    UPDATE dbo.YarnPurchaseContainerFreight SET BookedUsd = Amount, RateDate = {date}, CurrencyPerUsd = 1
-                    WHERE ContainerId = {container.Key} AND BookedUsd IS NULL;
-                    """, ct);
-            foreach (var (allocationId, bookedUsd) in bookedShares)
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    UPDATE dbo.YarnPurchaseContainerFreightShares SET BookedUsd = {Money("shareUsd", bookedUsd)}
-                    WHERE AllocationId = {allocationId};
-                    """, ct);
-            var partyOne = decimal.Round((result.InvoiceUsd * goodsShare.Party1Percent + freightUsd * freightShare.Party1Percent) / 100, 6, MidpointRounding.AwayFromZero);
+            await PersistFreightBooking(invoiceId, date, freight, ct);
+            var extraFreight = freight.Extra;
+            var baseFreightUsd = freightUsd - extraFreight.Amounts.Values.Sum();
+            var partyOne = decimal.Round((result.InvoiceUsd * goodsShare.Party1Percent + baseFreightUsd * freightShare.Party1Percent) / 100, 6, MidpointRounding.AwayFromZero)
+                + extraFreight.BuyerUsd;
             if (partyOne > 0) await AddPurchaseContribution(owner, invoiceId, date, number, partyOne, ct);
             if (goodsAndFreight > partyOne) await AddPurchaseContribution(partner, invoiceId, date, number, goodsAndFreight - partyOne, ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -276,7 +275,7 @@ public sealed partial class YarnPurchasePhaseOneController
         FROM dbo.YarnPurchaseCurrencySnapshots WHERE PurchaseInvoiceId = {invoiceId}
         """).SingleOrDefaultAsync(ct);
 
-    public sealed record ReceiveContainerRequest(Guid WarehouseId, byte[]? RowVersion, IReadOnlyList<YarnReceiptActual>? Actual);
+    public sealed record ReceiveContainerRequest(Guid WarehouseId, byte[]? RowVersion, IReadOnlyList<YarnReceiptActual>? Actual,DateOnly? ReceiptDate=null);
     public sealed record ReconcileReceiptRequest(Guid AllocationId, byte[]? RowVersion, string? Reason);
     public sealed record TaxTermsRequest(DateOnly EffectiveFrom, decimal VatPercent);
     public sealed record PartnerInvoiceRequest(string PartnerInvoiceNumber, DateOnly PartnerInvoiceDate, decimal OriginalCny,

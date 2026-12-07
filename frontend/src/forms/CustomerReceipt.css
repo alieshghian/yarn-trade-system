@@ -1,0 +1,68 @@
+.customer-receipt {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: min(80dvh, 58rem);
+  min-height: min(30rem, 76dvh);
+  min-width: 0;
+  gap: .55rem;
+  padding: .65rem;
+  overflow: hidden;
+  color: var(--text, #173733);
+  background: var(--panel, white);
+}
+.form-document-dialog:has(.customer-receipt) {width: min(78rem, 97vw); max-width: 97vw}
+.customer-receipt :is(button,input,select), .cr-directory :is(button,input) {font: inherit}
+.cr-title,.cr-header,.cr-toolbar,.cr-breakdown>div {
+  border: 1px solid var(--border, #b8ccc6);
+  border-radius: .55rem;
+  padding: .55rem .8rem;
+}
+.cr-title,.cr-toolbar,.cr-status,.cr-directory footer {display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.cr-title {background:var(--panel-alt,#f2f8f5)}
+.cr-title strong {margin-inline-end:auto}
+.cr-header {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));align-items:end;gap:.45rem 1rem}
+.cr-header .cr-date {grid-column:span 2;max-width:100%}
+.customer-receipt input:not([type=checkbox],[type=file]),.customer-receipt select {
+  box-sizing:border-box;max-width:100%;min-width:0;
+}
+.customer-receipt[data-record-mode=entry] :is(.cr-header,.cr-grid,.cr-toolbar) :is(input:not([type=checkbox],[type=file],[readonly],.system-date-segment),select):enabled {background-color:#d8d8d8}
+.customer-receipt[data-record-mode=entry] :is(.cr-header,.cr-grid,.cr-toolbar) :is(input:not([readonly],.system-date-segment),select):enabled:focus,.cr-directory input[type=search]:focus {background-color:#ffffe0}
+.cr-toolbar {padding-block:.35rem}
+.cr-toolbar strong {margin-inline-end:auto}
+.cr-toolbar [data-receipt-batch] input {width:4rem;text-align:center}
+.cr-grid {flex:1 1 0;min-height:6rem;min-width:0;overflow:auto;overscroll-behavior:contain}
+.cr-grid>table,.cr-directory table {width:100%;border-collapse:separate;border-spacing:0}
+.cr-grid>table :is(td,th),.cr-directory :is(td,th) {padding:.28rem .4rem;text-align:start;border-block-end:1px solid var(--border,#c5d6d1)}
+.cr-grid>table thead th {position:sticky;top:0;z-index:1;background:var(--panel-alt,#e6efeb)}
+.cr-grid>table tbody tr:nth-child(even) {background:var(--panel-alt,#f4f8f6)}
+.cr-grid input,.cr-grid select {width:100%}
+.cr-grid td[data-receipt-cell=amount] input {min-width:8rem;text-align:end}
+.cr-details {display:flex;flex-wrap:wrap;gap:.3rem .5rem;min-width:15rem}
+.cr-detail {flex:1 1 7rem;max-width:16rem;font-size:.88em}
+.cr-detail span {display:block}
+.cr-files {display:flex;align-items:center;gap:.3rem;flex-wrap:wrap}
+.cr-files label {position:relative;display:inline-flex;white-space:nowrap;cursor:pointer;text-decoration:underline}
+.cr-files input {position:absolute;inset:0;opacity:0;cursor:pointer}
+.cr-files label:focus-within {outline:2px solid #187567}
+.cr-breakdown {margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));gap:.35rem}
+.cr-breakdown>div {background:var(--panel-alt,#f4f8f6);text-align:center;padding:.3rem}
+.cr-breakdown dt {font-size:.84em}
+.cr-breakdown dd {margin:0;font-variant-numeric:tabular-nums;font-weight:650}
+.cr-status {justify-content:space-between;font-size:.9em}
+.customer-receipt [role=alert] {color:#a72922}
+.customer-receipt [aria-invalid=true] {outline:2px solid #a72922}
+.customer-receipt .laboratory-footer {position:static;flex:none;margin:0}
+.cr-directory {display:grid;gap:.75rem;min-width:min(36rem,82vw);overflow:auto;max-height:70dvh}
+.cr-preview {max-height:65dvh;overflow:auto}
+.cr-preview img {display:block;max-height:50dvh;max-width:100%;object-fit:contain}
+.rial-amount-preview {position:fixed;inset:auto;margin:0;padding:.65rem .9rem;max-width:calc(100vw - 16px);box-sizing:border-box;
+  color:#182623;background:#fff;border:1px solid #b8ccc6;border-radius:.5rem;box-shadow:0 6px 24px #172c2833;pointer-events:none}
+.rial-amount-preview strong {display:block;font-size:clamp(1.3rem,3vw,2.4rem);line-height:1.35;white-space:nowrap}
+.rial-amount-preview div {margin-block-start:.25rem}
+.rial-amount-preview b {padding-inline:.25em;background:#e6f4ec;border-radius:.2em}
+@media(max-width:650px){
+  .customer-receipt {height:80dvh;overflow:auto}
+  .cr-header .cr-date {grid-column:1/-1}
+  .cr-grid {min-height:12rem}
+}

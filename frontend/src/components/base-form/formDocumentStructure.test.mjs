@@ -170,6 +170,17 @@ test('one editor can have two tables, and one table can have three more below it
   assert.equal(addFormSection(schema, 'grid', 'grid.1'), schema)
 })
 
+test('linked header panels never consume a position in the independent section order', () => {
+  const original = template()
+  const added = addFormSection(original, 'editor', 'report.filters')
+  const attached = updateFormSection(added, 'report.filters', { tableHeaderFor: original.tables[0].id })
+  const grid = formSectionChildren(attached).find(section => section.kind === 'grid')
+  const moved = moveFormSection(attached, grid.id, -1)
+  assert.deepEqual(formSectionChildren(moved).map(section => section.kind), ['grid', 'editor', 'footer'])
+  const detached = updateFormSection(moved, 'report.filters', { tableHeaderFor: undefined })
+  assert.equal(formSectionChildren(detached).find(section => section.id === 'report.filters').kind, 'editor')
+})
+
 test('nested horizontal and vertical groups move and hide without deleting field or table data', () => {
   let schema = addFormSection(addFormSection(template(), 'group', 'group'), 'editor', 'second.editor')
   schema = updateFormSection(schema, 'group', { layout: { direction: 'horizontal', gap: 14 } })

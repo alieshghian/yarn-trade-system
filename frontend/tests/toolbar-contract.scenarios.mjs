@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 export async function runToolbarContractScenarios({base,navigatePage,evaluate,until,send,pause,check,clickExpression}) {
   for(const language of ['fa','en']) {
     await navigatePage({url:base+'/tests/form-designer.html?language='+language})
-    await until(`!!document.querySelector('.grid-toolbar[data-toolbar-contract="2"]')`)
+    await until(`!!document.querySelector('.grid-toolbar[data-toolbar-contract="4"]')`)
     if(await evaluate(`document.querySelector('.laboratory-designer-toggle')?.getAttribute('aria-expanded')!=='true'`))await clickExpression(`document.querySelector('.laboratory-designer-toggle')`)
     const panel=`document.querySelector('[data-toolbar-part="header"]')`
     const rect=expression=>evaluate(`(()=>{const r=(${expression}).getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height}})()`)
@@ -59,6 +59,22 @@ export async function runToolbarContractScenarios({base,navigatePage,evaluate,un
     await check(language+' dragging one selected search part moves every Ctrl-selected part by the same offset',`(()=>{const before=${JSON.stringify(selectedBefore)},after=before.map(item=>{const e=[...document.querySelectorAll('[data-toolbar-part]')].find(node=>node.dataset.toolbarPart===item.id),r=e.getBoundingClientRect();return {left:r.left,top:r.top}}),dx=after[0].left-before[0].left,dy=after[0].top-before[0].top,selected=[...document.querySelectorAll('[data-toolbar-part][data-designer-tool-selected="true"]')].map(e=>e.dataset.toolbarPart).sort();return Math.abs(dx+8)<1&&Math.abs(dy+4)<1&&after.every((r,i)=>Math.abs(r.left-before[i].left-dx)<1&&Math.abs(r.top-before[i].top-dy)<1)&&JSON.stringify(selected)===JSON.stringify(['searchInput','searchReverse','searchOption:contains','searchOption:exact','searchOption:startsWith'].sort())})()`)
     await clickExpression(`document.querySelector('[data-toolbar-part="searchOption:exact"]')`)
     await check(language+' a plain click narrows a multi-selection to the clicked search component',`(()=>{const selected=[...document.querySelectorAll('[data-toolbar-part][data-designer-tool-selected="true"]')].map(e=>e.dataset.toolbarPart);return selected.length===1&&selected[0]==='searchOption:exact'})()`)
+    const inputPart = `(${panel}).querySelector('[data-toolbar-part="searchInput"]')`
+    const reversePart = `(${panel}).querySelector('[data-toolbar-part="searchReverse"]')`
+    await clickExpression(reversePart)
+    const inputBefore = await rect(inputPart), reverseBefore = await rect(reversePart)
+    const grip = await rect(reversePart + '.querySelector(".grid-tool-move-handle")')
+    const start = {x:grip.left+grip.width/2,y:grip.top+grip.height/2}
+    const end = {x:start.x-8,y:start.y}
+    await press(start)
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...end,button:'left',buttons:1})
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',...end,button:'left',clickCount:1})
+    await pause(140)
+    const inputAfter = await rect(inputPart), reverseAfter = await rect(reversePart)
+    assert.ok(Math.abs(inputAfter.left-inputBefore.left+8)<1 && Math.abs(reverseAfter.left-reverseBefore.left+8)<1,
+      'Moving only the reverse button moves the search input with it')
+    assert.ok(Math.abs((inputAfter.top+inputAfter.bottom-reverseAfter.top-reverseAfter.bottom)/2)<1,
+      'The input and reverse button remain vertically centered')
     await evaluate(`document.querySelector('.form-laboratory-page').classList.remove('form-laboratory-page')`);await pause(150)
     await check(language+' the shared toolbar retains pinned zones outside the Laboratory page wrapper',`(${contained})&&(()=>{const root=${panel},p=root.getBoundingClientRect(),input=root.querySelector('.grid-search-control input').getBoundingClientRect(),options=root.querySelector('.grid-search-options').getBoundingClientRect(),columns=root.querySelector('.grid-columns-slot').getBoundingClientRect(),expand=root.querySelector('.grid-expand-toggle').getBoundingClientRect(),title=root.querySelector('[data-toolbar-part="title"]').getBoundingClientRect(),counter=root.querySelector('[data-toolbar-part="counter"]').getBoundingClientRect(),search=root.querySelector('[data-toolbar-part="search"]').getBoundingClientRect();return columns.right<=expand.left+1&&expand.right<=title.left+1&&title.right<=search.left+1&&Math.abs(search.right-p.right)<16&&options.top>=input.bottom-1&&Math.abs((title.left+title.right-counter.left-counter.right)/2)<1})()`)
     await evaluate('localStorage.clear();sessionStorage.clear()')

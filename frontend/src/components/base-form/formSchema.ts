@@ -152,6 +152,7 @@ export type FormSchemaSettings = {
   invoiceContainerIndicatorInstalled?: boolean
   invoiceAttachmentsInstalled?: boolean
   invoiceVisual?: boolean
+  demoInvoices?: import('./formBehavior').FormTestRecord[]
   fieldValidation?: {
     entity: 'warehouses' | 'zones' | 'brands' | 'persons' | 'yarns' | 'users' | 'investors'
     uniqueFields: readonly string[]

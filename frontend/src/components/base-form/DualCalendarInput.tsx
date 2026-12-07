@@ -1,16 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import SystemDateInput from '../../SystemDateInput'
 import { dualCalendarContract } from './dualCalendarContract'
 import { OpposingArrowsIcon } from './ReverseDirectionIcon'
 import './dualCalendarInput.css'
 
-/** Both calendar editors share one date-only ISO value and the application's validators. */
-export function DualCalendarInput({ value, onChange, disabled, language, userId, captionStyle, entryActive = !disabled }: {
-  value: string; onChange: (value: string) => void; disabled?: boolean
-  language: 'fa' | 'en' | 'zh'; userId?: string
-  captionStyle?: CSSProperties
-  entryActive?: boolean
-}) {
+function useDualCalendarOrder(userId?: string) {
   const storageKey = 'yarn-trade:dual-calendar-order:v1:' + encodeURIComponent(userId ?? 'developer-local')
   const [lockedOrder, setLockedOrder] = useState<'fa' | 'en' | null>(() => {
     try {
@@ -19,6 +13,38 @@ export function DualCalendarInput({ value, onChange, disabled, language, userId,
     } catch { return null }
   })
   const [order, setOrder] = useState<'fa' | 'en'>(lockedOrder ?? 'fa')
+  const toggleLock = () => {
+    const next = lockedOrder ? null : order
+    setLockedOrder(next)
+    try {
+      if (next) localStorage.setItem(storageKey, next)
+      else localStorage.removeItem(storageKey)
+    } catch {}
+  }
+  const swapOrder = () => setOrder(current => current === 'fa' ? 'en' : 'fa')
+  return { order, lockedOrder, toggleLock, swapOrder }
+}
+
+const DualCalendarRangeOrder = createContext<ReturnType<typeof useDualCalendarOrder> | null>(null)
+
+export function DualCalendarRange({ children, userId }: { children: ReactNode; userId?: string }) {
+  const order = useDualCalendarOrder(userId)
+  return <DualCalendarRangeOrder.Provider value={order}>{children}</DualCalendarRangeOrder.Provider>
+}
+
+/** Both calendar editors share one date-only ISO value and the application's validators. */
+export function DualCalendarInput({ value, onChange, disabled, language, userId, captionStyle, showCaptions = true, reportCaptions = false, rangeMember = false, entryActive = !disabled }: {
+  value: string; onChange: (value: string) => void; disabled?: boolean
+  language: 'fa' | 'en' | 'zh'; userId?: string
+  captionStyle?: CSSProperties
+  showCaptions?: boolean
+  reportCaptions?: boolean
+  rangeMember?: boolean
+  entryActive?: boolean
+}) {
+  const sharedOrder = useContext(DualCalendarRangeOrder)
+  const localOrder = useDualCalendarOrder(userId)
+  const { order, lockedOrder, toggleLock, swapOrder } = (rangeMember && sharedOrder) || localOrder
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const held = useRef(false)
   const activeSlot = useRef<HTMLDivElement>(null)
@@ -36,18 +62,13 @@ export function DualCalendarInput({ value, onChange, disabled, language, userId,
     held.current = false
     timer.current = setTimeout(() => {
       held.current = true
-      const next = lockedOrder ? null : order
-      setLockedOrder(next)
-      try {
-        if (next) localStorage.setItem(storageKey, next)
-        else localStorage.removeItem(storageKey)
-      } catch {}
+      toggleLock()
     }, dualCalendarContract.lockHoldMs)
   }
   const swap = () => {
     if (lockedOrder) return
     focusAfterSwap.current = !disabled
-    setOrder(current => current === 'fa' ? 'en' : 'fa')
+    swapOrder()
   }
   const activatingKey = (key: string) => key === ' ' || key === 'Enter'
   const seconds = (dualCalendarContract.lockHoldMs / 1000).toLocaleString(language)
@@ -61,13 +82,16 @@ export function DualCalendarInput({ value, onChange, disabled, language, userId,
     ref={active ? activeSlot : undefined} data-calendar-entry={active ? 'active' : 'equivalent'} data-calendar-kind={locale === 'fa' ? 'persian' : 'gregorian'}
     onPointerDown={active ? undefined : event => { event.preventDefault(); event.stopPropagation() }}
     onContextMenu={active ? undefined : event => { event.preventDefault(); event.stopPropagation() }}>
-    <span className="laboratory-calendar-label" dir={language === 'fa' ? 'rtl' : 'ltr'} style={captionStyle} aria-hidden="true">{labels[locale]}</span>
+    {showCaptions && <span className="laboratory-calendar-label"
+      dir={reportCaptions && locale === 'en' ? 'ltr' : language === 'fa' ? 'rtl' : 'ltr'}
+      style={reportCaptions && locale === 'en' ? { ...captionStyle, textAlign: 'left' } : captionStyle}
+      aria-hidden="true">{reportCaptions && locale === 'fa' && language === 'fa' ? labels.group : labels[locale]}</span>}
     <SystemDateInput key={active ? 'editor' : 'equivalent'} value={value} onChange={onChange}
       disabled={disabled || !active} equivalentOnly={!active} language={locale} calendar={locale === 'fa' ? 'persian' : 'gregorian'}
       pickerSide={dualCalendarContract.pickerSide} ariaLabel={labels[locale]}/>
   </div>
 
-  return <div className="laboratory-dual-date" role="group" data-calendar-editing={entryActive && !disabled} aria-label={labels.group} dir="ltr">
+  return <div className="laboratory-dual-date" role="group" data-calendar-editing={entryActive && !disabled} data-report-date={reportCaptions || undefined} aria-label={labels.group} dir="ltr">
     {calendar(order === 'fa' ? 'en' : 'fa', false)}
     <button key="swap" type="button" className="laboratory-date-conversion opposing-arrows-button" aria-label={actionLabel} title={actionLabel}
       data-order-locked={Boolean(lockedOrder)} onContextMenu={event => event.preventDefault()}

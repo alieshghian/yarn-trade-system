@@ -9,13 +9,16 @@ public sealed record PersonAccountSummary(decimal BalanceIRR, bool HasHistory);
 public sealed class PersonAccountService(AppDbContext db)
 {
     // Call inside the balance-changing transaction, before any inventory lock.
-    public async Task<Person> LockAccountAsync(Guid personId, CancellationToken ct)
+    public async Task<Person> LockAccountAsync(Guid personId, CancellationToken ct) =>
+        await LockAccountOrDefaultAsync(personId, ct) ?? throw new InvalidOperationException("Account does not exist.");
+
+    public async Task<Person?> LockAccountOrDefaultAsync(Guid personId, CancellationToken ct)
     {
         var people = await db.Persons.FromSqlInterpolated($"""
             SELECT * FROM [Persons] WITH (UPDLOCK, HOLDLOCK, ROWLOCK, FORCESEEK)
             WHERE [Id] = {personId}
             """).AsNoTracking().ToListAsync(ct);
-        return people.Single();
+        return people.SingleOrDefault();
     }
 
     public async Task<PersonAccountSummary> GetSummaryAsync(Guid personId, CancellationToken ct = default)

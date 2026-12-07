@@ -111,3 +111,20 @@
 .persons-page .form-document-header .laboratory-banner-title strong {
   font-size: 14px;
 }
+.person-identity-review {
+  position: fixed;
+  z-index: 20;
+  inset-block-start: 4.5rem;
+  inset-inline-start: .75rem;
+  inline-size: min(45rem, calc(100% - 1.5rem));
+  max-block-size: min(30rem, calc(100dvh - 8rem));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: .65rem;
+  background: var(--surface, #fff);
+  box-shadow: 0 .4rem 1rem #193b3833;
+}
+.person-identity-review > header { display: flex; justify-content: space-between; gap: .75rem; align-items: center; }
+.person-identity-review > header h3 { margin: 0; }
+.person-identity-review .base-grid-boundary { min-block-size: 0; }

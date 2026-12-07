@@ -14,6 +14,7 @@ const person = 'src/PersonsPage.tsx'
 const style = 'src/personsToolbar.css'
 const grid = 'src/components/base-form/BaseFormGridBoundary.tsx'
 const faults = [
+  ['date-segment-auto-advance', 'unit', 'src/dateCalendar.ts', 'raw.length === 2 || value * 10 > maximum', 'raw.length === 2', 'smart day waits only when a valid next digit can follow'],
   ['persons-editor-field-shift', 'person-brand-lookup', style, /\s*$/, '\n.persons-page .person-first-name-field { transform: translateX(5px); }\n', 'Persons editor Golden tracks for firstName'],
   ['persons-editor-label-size', 'person-brand-lookup', style, /\s*$/, '\n.persons-page .person-form-grid .person-phone-field > span { font-size: 14px !important; line-height: 21.4375px !important; }\n', 'phone label typography'],
   ['shared-xlsx-hidden-column', 'person-brand-lookup', 'src/components/base-form/BaseFormGridBoundary.tsx',
@@ -27,7 +28,7 @@ const faults = [
   ['column-management', 'person-brand-lookup', grid, 'visible: !item.visible','visible: item.visible', 'Phone column hidden'],
   ['popup-escape', 'person-brand-lookup', person, "event.key !== 'Escape' || !shortcutsTrigger.current", "event.key !== 'F10' || !shortcutsTrigger.current", 'Escape dismisses and returns focus'],
   ['field-persistence', 'person-brand-lookup', person, '  ...draft,', "  ...draft, notes: '',", 'Person note survived API Save and page reload'],
-  ['required-test-skipped', 'unit', 'tests/approved-contract-integrity.test.mjs', "test('immutable records permit append", "test.skip('immutable records permit append", 'Required Node test was skipped or omitted'],
+  ['required-test-skipped', 'unit', 'tests/approved-contract-integrity.test.mjs', "test('immutable records permit append", "test.skip('immutable records permit append", 'Protected test source drift'],
   ['persons-search-missing', 'person-brand-lookup', grid, "inPanel('search',panel)&&<div", "inPanel('search',panel)&&!operational?.clearColumnFilters&&<div", 'Shared Persons global search exists'],
   ['persons-search-focus', 'person-brand-lookup', grid, "functionKeyFromEvent(event) !== 'F1'", "functionKeyFromEvent(event) !== 'F10'", 'Persons F1 focuses actual search'],
   ['persons-search-mode', 'person-brand-lookup', grid, 'setSearchMode(mode)', "setSearchMode('startsWith')", 'Persons contains search results'],
@@ -48,7 +49,16 @@ function executeGate(directory, lane) {
       stream.setEncoding('utf8').on('data', chunk => { output += chunk })
     }
     child.once('error', reject)
-    child.once('close', code => resolveRun({code, output}))
+    child.once('close', async code => {
+      try {
+        const marker = /Log: ([^\r\n]+)\s*$/.exec(output.trim())?.[1]
+        const logs = join(directory, 'test-results', 'approved-gate')
+        if (marker && /^run-[a-zA-Z0-9]+[\\/]commands\.log$/.test(relative(logs, marker))) {
+          output += '\n' + await readFile(marker, 'utf8')
+        }
+        resolveRun({code, output})
+      } catch (error) { reject(error) }
+    })
   })
 }
 

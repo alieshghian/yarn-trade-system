@@ -92,7 +92,6 @@ export default function YarnsPage({ language, demoMode = false }: { language: La
   useEffect(() => { if (mode === 'view' && selected) selectYarn(selected) }, [selectedId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem(shortcutKey, JSON.stringify(shortcuts)) }, [shortcutKey, shortcuts])
   useEffect(() => { localStorage.setItem(functionShortcutKey, JSON.stringify(functionShortcuts)) }, [functionShortcutKey, functionShortcuts])
-  useEffect(() => { const fn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault() }; window.addEventListener('beforeunload', fn); return () => window.removeEventListener('beforeunload', fn) }, [dirty])
   useEffect(() => { if (mode !== 'view') requestAnimationFrame(() => { if (formRef.current) orderedEntryControls(formRef.current)[0]?.value.focus() }) }, [mode])
 
   const set = <K extends keyof YarnDraft>(key: K, value: YarnDraft[K]) => {

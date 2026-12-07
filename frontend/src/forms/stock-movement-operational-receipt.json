@@ -1,0 +1,83 @@
+{
+  "formId": "form.redesign.e2faa476-9332-4349-bbdd-0f269b1d9193",
+  "releaseId": "de7f9545-9e17-49e9-9901-80fbd134d9d6",
+  "digest": "69535858c646aa49c6b9c8cae609b46ee8eee581d8b999bde85e88afaedc1ad5",
+  "route": "stockMovement",
+  "replacement": {
+    "originalRoute": "stockMovement",
+    "sourceBaselineDigest": "aea3c18a2c8c148efa8ca0b49cd2f32402368e581e37d8ae298b473048cf57c3",
+    "rollbackArtifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/rollback-manifest.json"
+  },
+  "acceptance": {
+    "version": 1,
+    "formId": "form.redesign.e2faa476-9332-4349-bbdd-0f269b1d9193",
+    "releaseId": "de7f9545-9e17-49e9-9901-80fbd134d9d6",
+    "digest": "69535858c646aa49c6b9c8cae609b46ee8eee581d8b999bde85e88afaedc1ad5",
+    "form": {
+      "runtime-controls": {
+        "status": "passed",
+        "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+      },
+      "keyboard-and-focus": {
+        "status": "passed",
+        "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+      },
+      "approved-appearance": {
+        "status": "passed",
+        "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+      },
+      "permissions": {
+        "status": "passed",
+        "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-sql.trx"
+      },
+      "save-reload": {
+        "status": "passed",
+        "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+      }
+    },
+    "tables": {
+      "trade-stock-movements": {
+        "server-paging": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+        },
+        "server-search": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+        },
+        "server-filters": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-sql.trx"
+        },
+        "server-sort": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+        },
+        "server-filter-options": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+        },
+        "stable-page-order": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-sql.trx"
+        },
+        "bounded-browser-rendering": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+        },
+        "large-dataset": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-sql.trx"
+        },
+        "row-selection-binding": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+        },
+        "sticky-header-controls": {
+          "status": "passed",
+          "artifact": "artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/operational-browser.json"
+        }
+      }
+    }
+  }
+}

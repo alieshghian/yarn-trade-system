@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { restoredPreview } from '../restoredPreview'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import FormLaboratoryPage from '../FormLaboratoryPage'
 import type { Language } from '../i18n'
 import { designRegistrationTimeoutMs, recoverRegisteredDesign } from '../components/base-form/formDesignServerReleases'
@@ -6,15 +7,25 @@ import type { RecoverableForm } from '../components/base-form/formDocumentRecove
 import type { LaboratoryOperationalAdapter } from '../components/base-form/laboratoryOperationalAdapter'
 import delivery from './yarn-purchase-phase1-delivery.json'
 import { apiRequest } from '../api'
-import { YarnPurchaseApprovedPage } from './YarnPurchaseApprovedPage'
+import {InvoiceOpeningFrame} from './InvoiceOpeningFrame'
+import { readLatestPurchase,YarnPurchaseApprovedPage } from './YarnPurchaseApprovedPage'
 import './yarnPurchaseEntryWorkspace.css'
+const ShipmentJourneyWorkspace = lazy(() => import('./ShipmentJourneyWorkspace'))
 
-export function YarnPurchaseRegisteredPreview({ language, userId, onClose, onCreateModeChange }: {
+export async function prepareInvoiceDesign(signal:AbortSignal){
+  const source=delivery.source
+  await recoverRegisteredDesign(source.formId,{expected:source,signal})
+}
+
+export function YarnPurchaseRegisteredPreview({ language, userId, onClose, onCreateModeChange, viewOnly = false, operational = false }: {
+  viewOnly?: boolean; operational?: boolean
   language: Language; userId: string; onClose: () => void; onCreateModeChange?: (creating: boolean) => void
 }) {
   const [approved, setApproved] = useState<RecoverableForm>()
   const [failed, setFailed] = useState(false)
-  const [restored, setRestored] = useState(false)
+  const [restored, setRestored] = useState<boolean|undefined>(()=>restoredPreview?undefined:false)
+  const openingRead=useRef<Promise<Awaited<ReturnType<typeof readLatestPurchase>>|undefined>|undefined>(undefined)
+  const [journeys, setJourneys] = useState(false)
   const close = useRef(onClose)
   close.current = onClose
   const closeForm = useCallback(() => close.current(), [])
@@ -29,9 +40,14 @@ export function YarnPurchaseRegisteredPreview({ language, userId, onClose, onCre
       if (snapshot) setApproved(snapshot)
       else setFailed(true)
     }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
-    if (location.port === '5175') {
+    if (restoredPreview) {
       void apiRequest<{ enabled: boolean; restored: boolean }>('/api/yarn-purchase-phase1/readiness', { signal })
-        .then(status => { if (!signal.aborted) setRestored(status.enabled && status.restored) }).catch(() => {})
+        .then(status => {
+          if(signal.aborted)return
+          const enabled=status.enabled && status.restored
+          if(enabled)openingRead.current=readLatestPurchase(controller.signal).catch(()=>undefined)
+          setRestored(enabled)
+        }).catch(()=>{if(!controller.signal.aborted)setFailed(true)})
     }
     return () => controller.abort()
   }, [userId])
@@ -53,18 +69,28 @@ export function YarnPurchaseRegisteredPreview({ language, userId, onClose, onCre
     }
   }, [approved, closeForm])
 
+  if(!failed&&(!adapter||restored===undefined))return <InvoiceOpeningFrame sale={false} language={language}/>
   if (failed || !adapter) return <p role={failed ? 'alert' : 'status'} dir={fa?'rtl':'ltr'}>{
     failed ? (fa ? 'نسخهٔ مصوب از سرور تأیید نشد.' : 'The approved form could not be verified.')
       : (fa ? 'در حال بازخوانی فرم مصوب…' : 'Loading the approved form…')
   } {failed && <a href="/?form=commerce&legacyPurchase=1">{fa ? 'باز کردن فرم قبلی' : 'Open the previous form'}</a>}</p>
 
-  return <div data-registered-yarn-purchase-preview={delivery.source.releaseId}
-    data-purchase-entry-workspace={import.meta.env.DEV && restored && location.port === '5175' || undefined} dir={fa?'rtl':'ltr'}>
+  if (operational && !restored) return <p role="alert" dir={fa?'rtl':'ltr'}>
+    {fa ? 'اتصال به پایگاه آزمایشی خرید نخ در دسترس نیست.' : 'The purchase test database is unavailable.'}
+  </p>
+
+  return <div data-registered-yarn-purchase-preview={delivery.source.releaseId} data-purchase-operational-view={viewOnly || undefined}
+    data-purchase-entry-workspace={import.meta.env.DEV && restored && restoredPreview || undefined} dir={fa?'rtl':'ltr'}>
     <p role="status" className="form-runtime-banner">{restored
-      ? (fa ? 'نسخهٔ مصوب · ثبت در پایگاه آزمایشی توسعه' : 'Approved form · Saves to the Development test database')
+      ? (viewOnly ? (fa ? 'ثبت خرید نخ · مشاهدهٔ عملیاتی' : 'Yarn purchases · Operational view')
+        : operational ? (fa ? 'ثبت خرید نخ · عملیاتی در پایگاه آزمایشی' : 'Yarn purchases · Operational on the test database')
+        : (fa ? 'نسخهٔ مصوب · ثبت در پایگاه آزمایشی توسعه' : 'Approved form · Saves to the Development test database'))
       : (fa ? 'نسخهٔ مصوب · دادهٔ نمونه · ثبت واقعی غیرفعال' : 'Approved form · Sample data · Live saving disabled')}</p>
-    {restored && approved ? <YarnPurchaseApprovedPage approved={approved} language={language} userId={userId} onClose={closeForm}
-      onCreateModeChange={import.meta.env.DEV && location.port === '5175' ? onCreateModeChange : undefined}/>
+    {viewOnly && <button type="button" onClick={closeForm}>{fa ? 'بازگشت به آزمایشگاه' : 'Back to the Laboratory'}</button>}
+    {restored && !viewOnly && <button type="button" onClick={()=>setJourneys(true)}>{fa?'بارگیری و پیگیری حمل':language==='zh'?'装载和运输跟踪':'Loading and transport'}</button>}
+    {journeys && <Suspense fallback={null}><ShipmentJourneyWorkspace language={language} onClose={()=>setJourneys(false)}/></Suspense>}
+    {restored && approved ? <YarnPurchaseApprovedPage approved={approved} openingRead={openingRead} language={language} userId={userId} onClose={closeForm}
+      viewOnly={viewOnly} preserveApprovedCanvas={operational} onCreateModeChange={!viewOnly && import.meta.env.DEV && restoredPreview ? onCreateModeChange : undefined}/>
       : <FormLaboratoryPage language={language} authenticatedUserId={userId} operationalAdapter={adapter}/>}
   </div>
 }

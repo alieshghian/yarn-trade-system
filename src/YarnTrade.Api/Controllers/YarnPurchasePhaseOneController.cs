@@ -102,6 +102,11 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
                 FROM dbo.YarnPurchaseShipmentContainers WITH (UPDLOCK, HOLDLOCK)
                 WHERE BillOfLadingId = {billId} AND ContainerNumber = {number}
                 """).SingleOrDefaultAsync(ct);
+            if (mode is not null && (existing is null || existing.TransportMode is null) && !await AllowMixedTransport(ct)
+                && await db.Database.SqlQuery<int>($"""
+                    SELECT TOP (1) 1 AS Value FROM dbo.YarnPurchaseShipmentContainers
+                    WHERE BillOfLadingId={billId} AND TransportMode IS NOT NULL AND TransportMode<>{mode}
+                    """).AnyAsync(ct)) return MixedTransportConflict();
             if (existing is not null)
             {
                 if (existing.ContainerType != type || existing.VerifiedPayloadKg != request.VerifiedPayloadKg
@@ -151,6 +156,12 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
             var existing = await ReadAllocation(request.RequestId, ct);
             if (existing is not null) return existing.Matches(containerId, request)
                 ? Ok(new { allocation = existing, container }) : Conflict(new { error = "شناسهٔ درخواست قبلاً با مقادیر دیگری ثبت شده است." });
+            if (runtime.Restored && await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS Value FROM dbo.YarnPurchaseFreightCosts cost
+                JOIN dbo.YarnPurchaseShipmentContainers c ON c.BillOfLadingId=cost.BillId
+                WHERE c.Id={containerId} AND cost.ContainerId IS NULL AND cost.IsLocked=1
+                """).AnyAsync(ct))
+                return Conflict(new { code = "FINAL_WAYBILL_COST_CARGO_LOCKED", error = "تسهیم هزینهٔ کل بارنامه قطعی شده است و نمی‌توان بار تازه به آن افزود." });
             if (await db.Database.SqlQuery<Guid>($"""
                 SELECT ContainerId AS Value FROM dbo.YarnPurchaseContainerFreightShares WHERE ContainerId = {containerId} AND BookedUsd IS NOT NULL
                 """).AnyAsync(ct)) return Conflict(new { code = "FINAL_CONTAINER_FREIGHT_CARGO_LOCKED" });

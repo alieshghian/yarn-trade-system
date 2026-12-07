@@ -228,17 +228,24 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     const onKey=(event:KeyboardEvent)=>{
       if(numericSequence(event.target) && (event.key.length===1 && !event.ctrlKey && !event.metaKey ||
         event.key==='Enter' && (event.target as HTMLInputElement).hasAttribute('data-invoice-number-pending') && (event.target as HTMLInputElement).dataset.invoiceRowEditor!=='unitPriceCNY' ||
-        ['Backspace','Delete','Shift'].includes(event.key)))return
+        ['Backspace','Delete','Shift'].includes(event.key))){
+        if(numericPatch.current){
+          window.clearTimeout(numericTimer.current)
+          numericTimer.current=window.setTimeout(()=>publishRef.current(),300)
+        }
+        return
+      }
       publish()
     }
+    const onPointer=(event:PointerEvent)=>{if(!numericSequence(event.target))publish()}
     const onBlur=(event:FocusEvent)=>{if(!numericSequence(event.relatedTarget))publish()}
     window.addEventListener('keydown',onKey,true)
-    window.addEventListener('pointerdown',publish,true)
+    window.addEventListener('pointerdown',onPointer,true)
     window.addEventListener('focusout',onBlur,true)
     window.addEventListener('pagehide',publish)
     return ()=>{
       window.removeEventListener('keydown',onKey,true)
-      window.removeEventListener('pointerdown',publish,true)
+      window.removeEventListener('pointerdown',onPointer,true)
       window.removeEventListener('focusout',onBlur,true)
       window.removeEventListener('pagehide',publish)
       window.clearTimeout(numericTimer.current)
@@ -892,7 +899,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         event.stopPropagation()
         if (!event.repeat || key !== 'Enter') navigateCell(cell, key)
       }}>
-      <BaseFormGridBoundary {...props} fillLocalBlankRows={demo.invoiceSummary} title={table.title?.[props.language]} toolbarSettings={table.settings?.toolbar as BaseFormGridBoundaryProps<Row>["toolbarSettings"]}
+      <BaseFormGridBoundary {...props} windowLargeLocalRows={!editable} fillLocalBlankRows={demo.invoiceSummary} title={table.title?.[props.language]} toolbarSettings={table.settings?.toolbar as BaseFormGridBoundaryProps<Row>["toolbarSettings"]}
         configuredRowHeight={configuredRowHeight} showClearFilters={demo.invoiceSummary}
         onPrintDocument={printInvoice}
         groupEnds={demo.invoiceSummary ? visible => rosterCards || !demo.operational ? invoiceContainerGroupEnds(visible)
@@ -900,7 +907,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         groupEndBeforeColumn={rosterCards ? 'billOfLading' : undefined}
         billGroupEnds={shipmentContext ? visible => rosterCards || !demo.operational ? invoiceBillGroupEnds(visible)
           : new Set([...invoiceBillGroupEnds(visible)].filter(index => completedBills.has(shipmentKey(invoiceBillNumber(visible[index]))))) : undefined}
-        rows={demo.invoiceSummary?rows:displayRows} readOnly={Boolean(!editable && props.designerMode)} designerMode={!editable && props.designerMode} remoteQuery={remoteItemQuery} remoteSearchOnly remoteQueryScope={savedId}
+        rows={demo.invoiceSummary?rows:displayRows} readOnly={Boolean(!editable && props.designerMode)} designerMode={!editable && props.designerMode} remoteQuery={remoteItemQuery} remoteQueryOnInteraction remoteQueryScope={savedId}
         selectedRowId={realRow(selectedId) ? String(selectedId) : null}
         onRowSelectionChange={row => setSelectedId(row && realRow(row.id) ? row.id : null)}
         onRowDoubleClick={editable ? editRow : undefined} localCellSpans={demo.invoiceSummary ? computeSpans : undefined}
@@ -1047,20 +1054,19 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         if (editor.type === 'number') {
           const NumberEditor = rosterCards ? InvoiceNumberEditor : GroupedNumberInput
           return <NumberEditor key={row.id+':'+id} {...common} data-invoice-row-editor={id}
-            {...(rosterCards && ['packageCount','netWeight','grossWeight'].includes(id) ? {advanceNumber:(raw:string,accepted:()=>void)=>{
+            {...(rosterCards && ['packageCount','netWeight','grossWeight'].includes(id) ? {advanceNumber:(raw:string,accepted:()=>void,destination?:HTMLInputElement)=>{
               if(weightCorrection.current || entryIssue || editing!==row.id)return false
               const cell=findCell(row.id,id)
-              const next=cell?.nextElementSibling?.querySelector<HTMLInputElement>('input[data-grouped-number]')
+              const next=destination??cell?.nextElementSibling?.querySelector<HTMLInputElement>('input[data-grouped-number]')
               if(!next||!numericSequence(next))return false
               const values={...numericPatch.current?.values,[id]:raw}
               if(fieldIssue({...row,...values},id))return false
               accepted()
               const changed=String(row[id]??'')!==raw || numericPatch.current
               if(changed) numericPatch.current={id:row.id,values}
-              next.focus({preventScroll:true})
-              next.select()
+              if(!destination){next.focus({preventScroll:true});next.select()}
               window.clearTimeout(numericTimer.current)
-              if(changed) numericTimer.current=window.setTimeout(()=>publishRef.current(),120)
+              if(changed) numericTimer.current=window.setTimeout(()=>publishRef.current(),300)
               return true
             }} : {})}
             inputMode={id==='packageCount'?'numeric':'decimal'} min={0} step={id==='packageCount'?1:'any'}

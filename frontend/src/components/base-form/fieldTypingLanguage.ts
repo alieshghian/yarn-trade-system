@@ -18,7 +18,7 @@ export function typingCharacter(code: string, language: TypingLanguage, shift = 
   if (code === 'Space') return language === 'fa' && shift ? '\u200c' : ' '
   if (/^Digit[0-9]$/.test(code)) {
     const digit = Number(code.slice(-1))
-    return shift ? (language === 'fa' ? ')!٬٫﷼٪×،*('[digit] : ')!@#$%^&*('[digit]) : String(digit)
+    return shift ? (language === 'fa' ? '(!٬٫﷼٪×،*)'[digit] : ')!@#$%^&*('[digit]) : String(digit)
   }
   if (language === 'fa') {
     // Persian keyboard's پ key shares the physical Backslash key; English keeps its own mapping.

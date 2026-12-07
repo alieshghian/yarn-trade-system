@@ -27,14 +27,17 @@ public static class NavigationRules
         new("yarns", "yarns", "yarns.view"), new("purchaseOrders", "purchaseOrders", "purchaseOrders.view"),
         new("commerce", "commerce", "commerce.view"), new("purchases", "purchases", "purchases.view"),
         new("inventory", "inventory", "inventory.view"), new("sales", "sales", "sales.view"),
-        new("finance", "finance", "finance.view"), new("checks", "checks", "checks.view"),
+        new("dispatchOrders", "dispatchOrders", "inventory.view"),
+        new("finance", "finance", "finance.view"), new("payments", "payments", "finance.view"), new("checks", "checks", "checks.view"),
         new("partners", "partners", "partners.view"), new("reports", "reports", "reports.view"),
         new("users", "users", "users.view"), new("dataBackup", "dataBackup", "dataBackup.view"),
         new("businessContract", "businessContract", "settings.view"), new("settings", "settings", null)
     ];
     public static List<NavigationNode> Defaults() => Routes.Select(x => new NavigationNode(x.Id,
-        x.Id is "businessContract" or "settings" or "brands" or "warehouses" or "productGroups" or "formLaboratory" ? "definitions" : null, x.Id, "", x.Icon, true))
-        .Append(new NavigationNode("definitions", null, null, "تعاریف و تنظیمات", "settings", true)).ToList();
+        x.Id is "businessContract" or "settings" or "brands" or "warehouses" or "productGroups" or "formLaboratory" ? "definitions" :
+        x.Id == "dispatchOrders" ? "goodsOperations" : null, x.Id, "", x.Icon, true))
+        .Append(new NavigationNode("definitions", null, null, "تعاریف و تنظیمات", "settings", true))
+        .Append(new NavigationNode("goodsOperations", null, null, "عملیات کالا", "inventory", true)).ToList();
 
     public static string? Validate(List<NavigationNode>? nodes)
     {
@@ -105,6 +108,24 @@ public sealed class NavigationController(AppDbContext db, PermissionService perm
         if (!nodes.Any(x=>x.RouteId=="warehouses")) {
             if(!nodes.Any(x=>x.Id=="definitions")) nodes.Add(new("definitions",null,null,"تعاریف و تنظیمات","settings",true));
             nodes.Add(new("warehouses","definitions","warehouses","","warehouses",true));
+        }
+        if (!nodes.Any(x => x.RouteId == "dispatchOrders")) {
+            var group = nodes.Find(x => x.RouteId is null && (x.Id == "goodsOperations" || x.Label.Trim() == "عملیات کالا"));
+            if (group is null) {
+                var groupId = "goodsOperations";
+                while (nodes.Any(x => x.Id == groupId)) groupId += "-new";
+                group = new(groupId, null, null, "عملیات کالا", "inventory", true);
+                nodes.Add(group);
+            }
+            var nodeId = "dispatchOrders";
+            while (nodes.Any(x => x.Id == nodeId)) nodeId += "-new";
+            nodes.Add(new(nodeId, group.Id, "dispatchOrders", "", "dispatchOrders", true));
+        }
+        if (!nodes.Any(node => node.RouteId == "payments"))
+        {
+            var id = "payments";
+            while (nodes.Any(node => node.Id == id)) id += "-new";
+            nodes.Add(new(id, nodes.Find(node => node.RouteId == "finance")?.ParentId, "payments", "", "payments", true));
         }
         return nodes;
     }

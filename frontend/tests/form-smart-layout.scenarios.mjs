@@ -119,7 +119,9 @@ export async function runSmartLayoutScenarios({base,navigatePage,evaluate,until,
   assert.ok(editorWidth>1440,'RTL regression fixture must have a viewport wider than its persisted Canvas')
   await pause(160)
   await clickExpression(`document.querySelector('[data-field-id="notes"] .laboratory-field-select')`)
-  await evaluate(`document.querySelector('[data-field-id="notes"] .designer-move-handle').scrollIntoView({block:'center',inline:'center'})`)
+  const notesMoveHandle = `document.querySelector('[data-field-id="notes"] .designer-move-handle')`
+  await until(`Boolean(${notesMoveHandle})`)
+  await evaluate(`${notesMoveHandle}.scrollIntoView({block:'center',inline:'center'})`)
   await pause(120)
   const dragBefore=await evaluate(measure)
   const start=await evaluate(`(()=>{const r=document.querySelector('[data-field-id="notes"] .designer-move-handle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)

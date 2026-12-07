@@ -143,6 +143,8 @@ try {
   // Edge hover intentionally owns arrow-key resizing. Leave the edge before testing Move.
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:5,buttons:0});
   await evaluate(`(${tree('path')}).focus({preventScroll:true})`);await key('ArrowRight');
+  await until(`Math.abs((${pathSelector}).getBoundingClientRect().left-${markerBefore.left}-1)<1&&
+    Math.abs((${tree('path')}).getBoundingClientRect().left-${inputBefore.left}-1)<1`);
   const markerAfter=await bounds(pathSelector),inputAfter=await bounds(tree('path'));
   assert.ok(Math.abs(markerBefore.left-inputBefore.left)<1&&Math.abs(markerBefore.bottom-inputBefore.top+4)<1,'selector is above the physical top-left border');
   assert.ok(Math.abs(markerAfter.left-markerBefore.left-1)<1&&Math.abs(inputAfter.left-inputBefore.left-1)<1,'the selector follows the input keyboard movement');

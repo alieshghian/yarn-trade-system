@@ -1,3 +1,5 @@
+import { restoredPreview } from '../restoredPreview'
+import { InvoiceDirectory,neighbor } from './InvoiceDirectory'
 import { useEffect, useMemo, useState } from 'react'
 import { apiRequest, downloadAttachment, hasPermission } from '../api'
 import FormLaboratoryPage from '../FormLaboratoryPage'
@@ -14,21 +16,23 @@ import { invoicePackagingVolume, type InvoicePackagingProfile } from '../compone
 import { confirmInvoicePlanningOverage, invoiceEquipmentCapacityIssue, invoiceEquipmentPayload, invoicePlanningLoad, sameTruckAndBillNumber, shipmentKey } from '../components/base-form/invoiceShipments'
 import { invoiceAttachmentFiles } from '../components/base-form/InvoiceAttachments'
 import type { InvoiceItem } from '../components/base-form/invoiceItemGroups'
-import { YarnPurchaseFreightSaveDialog, type DraftFreightEquipment, type FreightContainerQuote, type FreightContainerSave } from './YarnPurchaseFreightSaveDialog'
+import { YarnPurchaseFreightSaveDialog, needsFreightReview, type DraftFreightEquipment, type FreightContainerQuote, type FreightContainerSave, type FreightCost, type FreightCostTarget } from './YarnPurchaseFreightSaveDialog'
 import { purchasePackageWeights, YarnPurchaseFormSettings, yarnPurchaseFormSettingsPath, type PurchaseFormSettings } from './YarnPurchaseFormSettings'
 import { operationalDraftStorage } from '../components/base-form/operationalDraftStorage'
 
 type Choice = { id: string; displayName: string }
 type Order = { id: string; orderNumber: string; preferredSupplierId: string }
 type Contract = { id: string; effectiveFrom: string; versionNumber: number }
-type Line = { id: string; yarnItemId: string; originalDescription: string; originalSpecification?:string; netWeight: number; grossWeight: number; packageCount: number }
+type Line = { yarnCode?:string;yarnName?:string;id: string; yarnItemId: string; originalDescription: string; originalSpecification?:string; netWeight: number; grossWeight: number; packageCount: number }
 type Purchase = { id: string; internalNumber: string; invoiceDate: string; supplierId: string; externalInvoiceNumber?: string; paymentTerms?: string; orderNumber?: string; rowVersion: string; items: Line[] }
 type Workbench = { people: { items: Choice[] }; yarns: { items: { id: string; code: string; nameFa?: string; comprehensiveName?: string }[] } }
 type Choices = { workbench: Workbench; orders: Order[]; contracts: Contract[] }
-type FreightRequest = { quotes: FreightContainerQuote[]; equipment?: DraftFreightEquipment[]; finish: (input: FreightContainerSave[], equipment: DraftFreightEquipment[]) => void; cancel: () => void }
+type FreightRequest = { quotes: FreightContainerQuote[]; payer: string; supplier?: string; withTax: boolean; equipment?: DraftFreightEquipment[];
+  finish: (input: FreightContainerSave[], equipment: DraftFreightEquipment[], costs: FreightCostTarget[]) => void; cancel: () => void }
 type FreightPreview = { id: string; baseUsd: string | null; extraUsd: string | null; existingAmount: string | null
+  currency?: FreightContainerQuote['currency']; frozen?: boolean; costs?: FreightCost[]
   cargo: { id: string; goods: string; invoiceNumber: string; cbm: string; weight: string; gross: string }[] }
-type FormPageInvoice = { deferred:boolean; header: Omit<Purchase,'items'> & { payer?:string; supplierDispatchReference?:string; hasAllocations:boolean };
+type FormPageInvoice = { deferred:boolean; header: Omit<Purchase,'items'> & { payer?:string; supplierDispatchReference?:string; supplierName?:string; hasAllocations:boolean };
   items:(Line & { unitPriceCny:string | null })[] }
 type Allocation = { id: string; invoiceLineId: string; packaging: string; packageCount: number; netWeightKg: number; grossWeightKg: number; commercialCbm: number; containerId: string; containerNumber: string; truckNumber?: string; transportMode?: string; containerType: string; billNumber: string; billRosterJson?: string; cbmPerTon?: number; verifiedPayloadKg?: number }
 type PackingDocument = { attachmentId: string; containerId: string; category: string; originalFileName: string }
@@ -50,17 +54,28 @@ async function readAllocations(id: string, signal: AbortSignal) {
   return rows
 }
 
-export function YarnPurchaseApprovedPage({ approved, language, userId, initialOrderId, initialInvoiceId, onClose, onCreateModeChange }: {
+export async function readLatestPurchase(signal:AbortSignal){
+  const page=await apiRequest<FormPageInvoice[]>(phase+'/form-page?single=true',{signal})
+  const first=page[0]
+  const allocations=first?.header.hasAllocations?await readAllocations(first.header.id,signal):[]
+  return {page,allocations}
+}
+
+export function YarnPurchaseApprovedPage({ approved, language, userId, initialOrderId, initialInvoiceId, openingRead, onClose, onCreateModeChange, viewOnly = false, preserveApprovedCanvas = false }: {
+  viewOnly?: boolean; preserveApprovedCanvas?: boolean
+  openingRead?:{current:Promise<Awaited<ReturnType<typeof readLatestPurchase>>|undefined>|undefined}
   approved: RecoverableForm; language: Language; userId: string; initialOrderId?: string; initialInvoiceId?: string; onClose?: () => void
   onCreateModeChange?: (creating: boolean) => void
 }) {
-  const [choices, setChoices] = useState<Choices>()
+  const directCatalog=import.meta.env.DEV && restoredPreview && !initialOrderId
+  const [choices, setChoices] = useState<Choices|undefined>(()=>directCatalog?
+    {workbench:{people:{items:[]},yarns:{items:[]}},orders:[],contracts:[]}:undefined)
   const [error, setError] = useState('')
   const [freight, setFreight] = useState<FreightRequest>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [purchaseSettings, setPurchaseSettings] = useState<PurchaseFormSettings>()
   useEffect(() => {
-    if (!import.meta.env.DEV || location.port !== '5175') return
+    if (!import.meta.env.DEV || !restoredPreview) return
     const request = new AbortController()
     void apiRequest<PurchaseFormSettings>(yarnPurchaseFormSettingsPath,{signal:request.signal})
       .then(settings => { if (!request.signal.aborted) setPurchaseSettings(settings) })
@@ -68,6 +83,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
     return () => request.abort()
   }, [])
   useEffect(() => {
+    if(directCatalog)return
     const controller = new AbortController()
     const signal = controller.signal
     void Promise.all([
@@ -77,7 +93,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
     ]).then(([workbench, orders, contracts]) => { if (!signal.aborted) setChoices({ workbench, orders: orders.items, contracts }) })
       .catch(error => { if (!signal.aborted) setError(error.message) })
     return () => controller.abort()
-  }, [])
+  }, [directCatalog])
   const adapter = useMemo<LaboratoryOperationalAdapter | undefined>(() => {
     if (!choices) return
     const { workbench, orders, contracts } = choices
@@ -142,7 +158,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
     }
     const people = workbench.people.items
     const yarnSource = getSystemLookupSource('yarns')!
-    const colorVariants = import.meta.env.DEV && location.port==='5175'
+    const colorVariants = import.meta.env.DEV && restoredPreview
     const variantSource = colorVariants ? invoiceYarnVariantSource(yarnSource, apiRequest) : undefined
     const searchOrders = (yarnId: string, supplierId: string, q: string, page: number, signal: AbortSignal, exact = false) =>
       apiRequest<{items:LookupItem[];total:number}>(`${phase}/invoice-orders?` + new URLSearchParams({yarnId,supplierId,q,page:String(page),exact:String(exact)}),{signal})
@@ -168,9 +184,17 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
       editors: { ...template.editors,
         orderReference: { type: 'select', options: orders.map(order => order.orderNumber) } },
     }
-    async function load(id: string, signal: AbortSignal, page?: FormPageInvoice) {
+    async function load(id: string, signal: AbortSignal, page?: FormPageInvoice, openingAllocations?:Allocation[]) {
+      if(colorVariants&&!page){
+        const result=await apiRequest<FormPageInvoice[]>(phase+'/form-page?single=true&selectedId='+encodeURIComponent(id),{signal})
+        if(!result[0])throw Error('فاکتور پیدا نشد.')
+        page=result[0]
+      }
+      for(const row of page?.items??[]){
+        if(row.yarnItemId&&row.yarnCode)yarns.set(row.yarnItemId,{id:row.yarnItemId,code:row.yarnCode,name:row.yarnName||row.originalDescription})
+      }
       const [purchase, header, prices, allocations] = page ? [
-        {...page.header,items:page.items}, page.header, page.items, page.header.hasAllocations ? await readAllocations(id,signal) : [],
+        {...page.header,items:page.items}, page.header, page.items, openingAllocations ?? (page.header.hasAllocations ? await readAllocations(id,signal) : []),
       ] as const : await Promise.all([
         apiRequest<Purchase>('/api/purchases/' + id, { signal }),
         apiRequest<{ payer?: string; supplierDispatchReference?: string }>(`${invoicePath(id)}/header`, { signal }),
@@ -216,7 +240,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
       return { id, values: {
         __deferred: page?.deferred ? '1' : '',
         invoiceDate: purchase.invoiceDate, internalNumber: purchase.internalNumber, supplierId: purchase.supplierId,
-        __supplierName: people.find(person => person.id === purchase.supplierId)?.displayName ?? '',
+        __supplierName: page?.header.supplierName ?? people.find(person => person.id === purchase.supplierId)?.displayName ?? '',
         externalInvoiceNumber: purchase.externalInvoiceNumber ?? '', paymentTerms: purchase.paymentTerms ?? '', payer: header.payer ?? '',
         [dispatchId]: header.supplierDispatchReference ?? '', [itemsKey]: JSON.stringify({ ...grid, rows: loadedRows, containers: [...containers.values()],
           shipment: { rosters: [...rosters].map(([number, containers]) => ({number, containers})) } }),
@@ -224,24 +248,34 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
         __purchaseVersion: purchase.rowVersion, __orderNumber: purchase.orderNumber ?? '', __supplierId: purchase.supplierId,
       } }
     }
-    function confirmFreight(quotes: FreightContainerQuote[], signal: AbortSignal, equipment?: DraftFreightEquipment[]) {
-      return new Promise<{ freight: FreightContainerSave[]; equipment: DraftFreightEquipment[] }>((resolve, reject) => {
+    async function confirmFreight(quotes: FreightContainerQuote[], values: Readonly<Record<string,string>>, signal: AbortSignal, review: boolean,
+      equipment: DraftFreightEquipment[] = [], settings?: PurchaseFormSettings) {
+      if (!needsFreightReview(quotes, review, equipment.length === 0))
+        return { freight: [], equipment, costs: [] }
+      const withTax = quotes.some(quote => quote.bill || quote.tariff)
+        && Boolean((settings ?? await apiRequest<PurchaseFormSettings>(yarnPurchaseFormSettingsPath,{signal})).fobWithTax)
+      const supplier = values.__supplierName || people.find(person => person.id === values.supplierId)?.displayName
+        || (await getSystemLookupSource('persons')?.byId(values.supplierId, signal).catch(() => undefined))?.name
+      return new Promise<{ freight: FreightContainerSave[]; equipment: DraftFreightEquipment[]; costs: FreightCostTarget[] }>((resolve, reject) => {
         const close = () => { signal.removeEventListener('abort', cancel); setFreight(undefined) }
         const cancel = () => { close(); reject(new DOMException('Cancelled', 'AbortError')) }
         signal.throwIfAborted()
         signal.addEventListener('abort', cancel, { once: true })
-        setFreight({ quotes, equipment, cancel, finish: (input, confirmed) => { close(); resolve({ freight: input, equipment: confirmed }) } })
+        setFreight({ quotes, equipment: equipment.length ? equipment : undefined, payer: values.payer,
+          supplier,
+          withTax, cancel, finish: (input, confirmed, costs) => { close(); resolve({ freight: input, equipment: confirmed, costs }) } })
       })
     }
     return {
-      approved, onClose,
+      approved, onClose, viewOnly, preserveApprovedCanvas,
       invoiceCurrencyQuote: (date, id, signal) => {
         const query = new URLSearchParams({ date })
         if (id && id !== 'draft') query.set('invoiceId', id)
         return apiRequest(`${phase}/currency-quote?${query}`, { signal })
       },
-      draftStorage: colorVariants ? operationalDraftStorage(userId, approved.form.id) : undefined,
-      openFormSettings: colorVariants && hasPermission('settings.edit') ? () => setSettingsOpen(true) : undefined,
+      draftStorage: colorVariants && !viewOnly ? operationalDraftStorage(userId, approved.form.id) : undefined,
+      openFormSettings: colorVariants && !viewOnly && hasPermission('settings.edit') ? () => setSettingsOpen(true) : undefined,
+      invoiceFreightReview: colorVariants,
       invoiceOrderSource: colorVariants ? (yarnId,supplierId) => ({
         id:'invoiceOrders', title:{fa:'سفارش خرید',en:'Purchase order',zh:'采购订单'}, viewPermission:'purchaseOrders.view',
         search: (q,page,_fields,signal) => searchOrders(yarnId,supplierId,q,page,signal),
@@ -264,7 +298,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
       findEquipment: (number, signal) => apiRequest(`${phase}/shipment-equipment?number=${encodeURIComponent(number)}`, { signal }),
       validateShipmentRoster: colorVariants ? (roster, signal) => apiRequest<void>(`${phase}/shipment-roster/check`, { method: 'POST', body: JSON.stringify(roster), signal }) : undefined,
       invoicePackaging,
-      fieldLookups: { supplierId: { sourceId:'persons', returnMode:'selectAfterSave', selectedDisplay:'name' } },
+      fieldLookups: { supplierId: { sourceId:'purchase-suppliers', returnMode:'selectAfterSave', selectedDisplay:'name' } },
       createDefaults: async signal => ({ internalNumber: colorVariants
         ? (await apiRequest<{number:string}>(`${phase}/reserve-invoice-number`,{method:'POST',signal})).number
         : `PUR-${crypto.randomUUID().replaceAll('-', '').toUpperCase()}`, payer: payerChoices[0],
@@ -290,6 +324,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
             return items.map(item => ({id:item.attachmentId,name:item.originalFileName}))
           },
           upload: async file => {
+            if (viewOnly) throw new Error("This purchase view is read-only.")
             const signal = AbortSignal.timeout(30_000)
             const containerId = await findContainer(signal)
             const key = JSON.stringify([invoiceId, containerId, file.name, file.size, file.lastModified])
@@ -307,6 +342,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
             attachmentRetries.delete(key)
           },
           download: downloadAttachment,
+          editable: !viewOnly,
         }
       },
       billDocuments: number => {
@@ -319,23 +355,37 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
             return items.map(item => ({id:item.id,name:item.originalFileName}))
           },
           upload: async file => {
+            if (viewOnly) throw new Error("This purchase view is read-only.")
             const signal = AbortSignal.timeout(30_000)
             await uploadBillAttachment(await readId(signal),file,signal)
           },
           download: downloadAttachment,
-          editable: hasPermission('commerce.upload') && hasPermission('purchases.edit'),
+          editable: !viewOnly && hasPermission('commerce.upload') && hasPermission('purchases.edit'),
         }
       },
+      directory: colorVariants ? props=><InvoiceDirectory kind="purchase" language={language} {...props}/> : undefined,
+      neighbor: colorVariants ? async(direction,anchor,signal)=>{
+        const id=await neighbor('purchase',direction,anchor,signal)
+        return id?load(id,signal):null
+      } : undefined,
       readDetail: colorVariants ? load : undefined,
       read: async signal => {
         if (colorVariants) {
-          const page = await apiRequest<FormPageInvoice[]>(phase+'/form-page'+(initialInvoiceId?'?selectedId='+encodeURIComponent(initialInvoiceId):''),{signal})
+          if(!initialInvoiceId&&openingRead?.current){
+            const pending=openingRead.current
+            const initial=await pending
+            signal.throwIfAborted()
+            if(openingRead.current===pending)openingRead.current=undefined
+            if(initial)return Promise.all(initial.page.map(item=>load(item.header.id,signal,item,initial.allocations)))
+          }
+          const page = await apiRequest<FormPageInvoice[]>(phase+'/form-page?single=true'+(initialInvoiceId?'&selectedId='+encodeURIComponent(initialInvoiceId):''),{signal})
           return Promise.all(page.map((item,index)=>load(item.header.id,signal,index === 0 && item.deferred ? undefined : item)))
         }
         const list = await apiRequest<{ items: { id: string }[] }>('/api/purchases?page=1&pageSize=25', { signal })
         return Promise.all([...new Set([...(initialInvoiceId ? [initialInvoiceId] : []), ...list.items.map(item => item.id)])].map(id => load(id, signal)))
       },
-      save: async ({ mode, recordId, values }, signal) => {
+      save: async ({ mode, recordId, values, reviewFreight = false }, signal) => {
+        if (viewOnly) throw new Error('This purchase view is read-only.')
         if (!payerChoices.includes(values.payer))
           throw new Error(language === 'fa' ? 'متعهد پرداخت را انتخاب کنید.' : language === 'zh' ? '请选择付款责任方。' : 'Select the party responsible for payment.')
         const paymentDays = paymentTermsDays(values.paymentTerms ?? '')
@@ -372,12 +422,12 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
             || rows.some(row => row.containerNumber || row.billOfLading || row.orderReference !== values.__orderNumber))
             throw new Error('تغییر تأمین‌کننده، سفارش یا تخصیص بارگیری از این مسیر ثبت نمی‌شود.')
           const quotes = await apiRequest<FreightContainerQuote[]>(`${invoicePath(recordId)}/freight-shares`, { signal })
-          const { freight } = await confirmFreight(quotes, signal)
-          await apiRequest(`${invoicePath(recordId)}/approved-form`, { method: 'PUT', body: JSON.stringify({ ...body, rowVersion: values.__purchaseVersion, freight }), signal })
+          const { freight, costs: freightCosts } = await confirmFreight(quotes, values, signal, reviewFreight)
+          await apiRequest(`${invoicePath(recordId)}/approved-form`, { method: 'PUT', body: JSON.stringify({ ...body, rowVersion: values.__purchaseVersion, freight, freightCosts }), signal })
           return load(recordId, signal)
         }
-        const requireOrder = !colorVariants ? true :
-          (await apiRequest<PurchaseFormSettings>(yarnPurchaseFormSettingsPath, { signal })).requireOrder
+        const settings = colorVariants ? await apiRequest<PurchaseFormSettings>(yarnPurchaseFormSettingsPath, { signal }) : undefined
+        const requireOrder = settings?.requireOrder ?? true
         const orderNumbers = requireOrder ? [...new Set(rows.map(row => String(row.orderReference ?? '')).filter(Boolean))] : []
         const candidate = colorVariants && requireOrder && orderNumbers.length === 1
           ? (await searchOrders(lines[0].yarnItemId,values.supplierId,orderNumbers[0],1,signal,true)).items.find(item=>!item.disabled)
@@ -388,7 +438,8 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
         if (orderNumbers.length > 1 || (orderNumbers.length === 1 && !order))
           throw new Error('یک شمارهٔ سفارش معتبر برای همهٔ اقلام فاکتور انتخاب کنید.')
         if (requireOrder && !order) throw new Error('شمارهٔ سفارش خرید الزامی است.')
-        const contract = contracts.filter(contract => contract.effectiveFrom <= values.invoiceDate)
+        const currentContracts=directCatalog?await apiRequest<Contract[]>(phase+'/contracts',{signal}):contracts
+        const contract = currentContracts.filter(contract => contract.effectiveFrom <= values.invoiceDate)
           .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || b.versionNumber - a.versionNumber)[0]
         if (!values.supplierId || (order && order.preferredSupplierId !== values.supplierId) || !contract)
           throw new Error('سفارش، تأمین‌کننده و قرارداد معتبر برای تاریخ فاکتور را بررسی کنید.')
@@ -466,7 +517,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
           throw new Error('برای هر بارنامهٔ زمینی فقط یک شماره تراک مجاز است.')
         const preview = new Map((colorVariants && containers.length
           ? await apiRequest<FreightPreview[]>(phase+'/shipment-freight-preview', {method:'POST',signal,
-              body:JSON.stringify(containers.map(({id,billNumber,number,type})=>({id,billNumber,number,type})))})
+              body:JSON.stringify(containers.map(({id,billNumber,number,type})=>({id,billNumber,number,type,supplierId:invoice.supplierId})))})
           : []).map(item=>[item.id,item]))
         const quotes: FreightContainerQuote[] = containers.map(group => ({
           containerId: group.id, containerNumber: group.billNumber + ' / ' + group.number, amount: null, currency: 'USD',
@@ -484,17 +535,21 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
           const cbm = Number(quote.totalCbm) + previousCbm
           const gross = group.lines.reduce((sum,line)=>sum+Number(lines[line.index].grossWeight),0) +
             prior.cargo.reduce((sum,item)=>sum+Number(item.gross),0)
-          quote.tariff = {bill:group.billNumber,type:group.type,base:prior.baseUsd,extra:prior.extraUsd,
-            partial:group.type!=='TRUCK' && cbm < capacity-1e-8 && gross < Number(group.verifiedPayloadKg)}
+          quote.bill = group.billNumber
+          quote.currency = prior.currency ?? 'USD'
+          quote.frozen = prior.frozen ?? false
+          quote.costs = prior.costs
+          quote.partial = group.type!=='TRUCK' && cbm < capacity-1e-8 && gross < Number(group.verifiedPayloadKg)
+          if (quote.currency === 'USD') quote.tariff = {bill:group.billNumber,type:group.type,base:prior.baseUsd,extra:prior.extraUsd,partial:quote.partial}
           quote.amount = prior.existingAmount
           quote.totalCbm = cbm.toFixed(6)
           quote.totalWeight = (Number(quote.totalWeight)+prior.cargo.reduce((sum,item)=>sum+Number(item.weight),0)).toFixed(6)
           quote.shared = Boolean(prior.cargo.length)
           quote.items.unshift(...prior.cargo.map(item=>({...item,rowVersion:'',percent:null,suggestedPercent:null})))
         }
-        const { freight, equipment } = await confirmFreight(quotes, signal, containers.map(container => ({
+        const { freight, equipment, costs } = await confirmFreight(quotes, values, signal, reviewFreight, containers.map(container => ({
           id: container.id, type: container.type, verifiedPayloadKg: container.verifiedPayloadKg,
-        })))
+        })), settings)
         const purchase = await apiRequest<{ id: string }>(`${phase}/${containers.length ? 'shipment-drafts' : 'drafts'}`, { method: 'POST', signal,
           body: JSON.stringify(containers.length ? { invoice, billRosters: draftGrid.shipment?.rosters
             ?.filter(roster => containers.some(container => container.billNumber === roster.number.trim().toUpperCase())), containers: containers.map(container => ({
@@ -503,8 +558,9 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
             truckNumber: container.transportMode === 'ROAD' ? container.number : undefined,
             freightUsd: freight.find(item => item.containerId === container.id)?.amount,
             rate: freight.find(item => item.containerId === container.id)?.rate,
+            costs: costs.find(item => item.containerId === container.id)?.costs,
             priorCbm: preview.has(container.id) ? preview.get(container.id)!.cargo.reduce((sum,item)=>sum+Number(item.cbm),0).toFixed(6) : undefined,
-            confirmPartial: quotes.find(q=>q.containerId===container.id)?.tariff?.partial,
+            confirmPartial: quotes.find(q=>q.containerId===container.id)?.partial,
           })) } : invoice) })
         if (draftGrid.shipment?.billAttachments && Object.keys(draftGrid.shipment.billAttachments).length) {
           writeBillUpload(invoice.internalNumber,{id:purchase.id,completed:new Set()})
@@ -513,15 +569,16 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
         return load(purchase.id, signal)
       },
     }
-  }, [approved, choices, initialInvoiceId, initialOrderId, language, onClose, userId])
+  }, [approved, choices, initialInvoiceId, initialOrderId, language, onClose, openingRead, userId, viewOnly, preserveApprovedCanvas])
   if (error) return <p role="alert">{error}</p>
   if (!adapter) return null
   return <>
     <FormLaboratoryPage language={language} authenticatedUserId={userId} operationalAdapter={adapter} purchaseOrderRequired={purchaseSettings?.requireOrder}
       purchasePackageLimits={purchaseSettings ? purchasePackageWeights(purchaseSettings) : undefined}
-      isolatedTruckPreview={import.meta.env.DEV && location.port==='5175'} onCreateModeChange={onCreateModeChange}/>
+      isolatedTruckPreview={import.meta.env.DEV && restoredPreview} onCreateModeChange={onCreateModeChange}/>
     {settingsOpen && <YarnPurchaseFormSettings language={language} onSaved={setPurchaseSettings} onClose={() => setSettingsOpen(false)}/>}
     {freight && <YarnPurchaseFreightSaveDialog language={language} quotes={freight.quotes} draftEquipment={freight.equipment}
-      fixedEquipment={import.meta.env.DEV && location.port==='5175'} onCancel={freight.cancel} onConfirm={freight.finish}/>}
+      payer={freight.payer} supplier={freight.supplier} withTax={freight.withTax}
+      fixedEquipment={import.meta.env.DEV && restoredPreview} onCancel={freight.cancel} onConfirm={freight.finish}/>}
   </>
 }

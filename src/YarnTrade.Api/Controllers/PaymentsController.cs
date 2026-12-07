@@ -1,0 +1,208 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using YarnTrade.Api.Data;
+using YarnTrade.Api.Domain;
+using YarnTrade.Api.Security;
+using YarnTrade.Api.Services;
+
+namespace YarnTrade.Api.Controllers;
+
+[ApiController, Authorize, Route("api/finance/payments")]
+public sealed class PaymentsController(AppDbContext db, PersonAccountService accounts, PermissionService permissions) : ControllerBase
+{
+    private const decimal MaximumIRR = 999_999_999_999_999m;
+    public sealed record PaymentLine(string Method, decimal AmountIRR, string? Account, string? Description,
+        decimal AmountUSD = 0, Guid? CheckId = null, byte[]? CheckVersion = null);
+    public sealed record PaymentInput(Guid RequestId, Guid PersonId, DateOnly Date, string? Description, List<PaymentLine> Lines);
+    public sealed class PaymentHeader
+    {
+        public Guid Id { get; init; }
+        public required string Number { get; init; }
+        public DateOnly Date { get; init; }
+        public required string Person { get; init; }
+        public decimal Total { get; init; }
+    }
+
+    public sealed class CashboxCheck
+    {
+        public Guid Id { get; init; }
+        public required string Number { get; init; }
+        public string? SayadNumber { get; init; }
+        public required string Owner { get; init; }
+        public required string Bank { get; init; }
+        public decimal Amount { get; init; }
+        public DateOnly DueDate { get; init; }
+        public required byte[] RowVersion { get; init; }
+    }
+
+    [HttpPost("cashbox-checks/query"), RequirePermission("finance.view"), RequirePermission("checks.view")]
+    public async Task<IActionResult> QueryCashbox(WarehouseGridRequest request, CancellationToken ct)
+    {
+        var source = db.Checks.AsNoTracking().Where(check => check.CurrentStatus == CheckStatus.InCashbox
+            && !db.MoneyDocumentLines.Any(line => line.CheckId == check.Id && db.MoneyDocuments.Any(doc =>
+                doc.Id == line.MoneyDocumentId && doc.DocumentType == MoneyDocumentType.Payment && doc.Status == DocumentStatus.Posted)))
+            .Select(check => new CashboxCheck
+            {
+                Id = check.Id, Number = check.CheckNumber, SayadNumber = check.SayadNumber, Owner = check.OwnerName, Bank = check.BankName,
+                Amount = check.AmountIRR, DueDate = check.DueDate, RowVersion = check.RowVersion
+            });
+        var result = await ServerReportQuery.Run(source, request, ct, ["Number", "SayadNumber", "Owner", "Bank", "Amount", "DueDate"],
+            defaultSortColumn: "DueDate");
+        return result.Result ?? Ok(result.Value);
+    }
+
+    private IQueryable<PaymentHeader> Documents() =>
+        from doc in db.MoneyDocuments.AsNoTracking()
+        join person in db.Persons on doc.PersonId equals person.Id
+        where doc.DocumentType == MoneyDocumentType.Payment && doc.Status == DocumentStatus.Posted
+        select new PaymentHeader { Id = doc.Id, Number = doc.DocumentNumber, Date = doc.DocumentDate, Person = person.DisplayName, Total = doc.TotalIRR };
+
+    [HttpPost("query"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Query(WarehouseGridRequest request, CancellationToken ct)
+    {
+        var result = await ServerReportQuery.Run(Documents(), request, ct, ["Number", "Person", "Date", "Total"], recencyColumn: "Date");
+        return result.Result ?? Ok(result.Value);
+    }
+
+    [HttpGet("{id:guid}"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Get(Guid id, CancellationToken ct)
+    {
+        var header = await Documents().SingleOrDefaultAsync(row => row.Id == id, ct);
+        if (header is null) return NotFound();
+        var lines = await db.MoneyDocumentLines.AsNoTracking().Where(row => row.MoneyDocumentId == id)
+            .OrderBy(row => row.LineNumber).ThenBy(row => row.Id)
+            .Select(row => new { row.Id, row.PaymentMethod, Amount = row.AmountIRR, row.AmountUSD, row.ExchangeRate, row.CheckId,
+                Account = row.CashOrBankAccount, row.Description })
+            .ToListAsync(ct);
+        return Ok(new { header, lines = lines.Select(row => new { row.Id, Method = row.PaymentMethod.ToString(), row.Amount,
+            row.AmountUSD, row.ExchangeRate, row.CheckId, row.Account, row.Description }) });
+    }
+
+    [HttpPost, RequirePermission("finance.create"), RequirePermission("finance.post"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Post(PaymentInput input, CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Unauthorized();
+        if (input.RequestId == Guid.Empty || input.PersonId == Guid.Empty || input.Date == default
+            || input.Date > DateOnly.FromDateTime(DateTime.Today) || input.Description?.Length > 500
+            || input.Lines is not { Count: > 0 and <= 100 }
+            || input.Lines.Any(line => line is null || !ValidLine(line)))
+            return BadRequest(new { error = "گیرنده، تاریخ، مبلغ و اطلاعات لازم هر روش پرداخت را بررسی کنید." });
+        var lines = input.Lines.Select(line => line with { Account = Clean(line.Account), Description = Clean(line.Description) }).ToArray();
+        var checkIds = lines.Where(line => line.CheckId.HasValue).Select(line => line.CheckId!.Value).ToArray();
+        if (checkIds.Distinct().Count() != checkIds.Length)
+            return BadRequest(new { error = "هر چک فقط یک بار در سند پرداخت قابل انتخاب است." });
+        if (checkIds.Length > 0 && !(await permissions.GetEffectiveAsync(User, ct)).IsSupersetOf(["checks.view", "checks.edit"]))
+            return Forbid();
+        var description = Clean(input.Description);
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<IActionResult>(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var resource = $"Payment/{input.RequestId:N}";
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DECLARE @result int;
+                EXEC @result=sys.sp_getapplock @Resource={resource},@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+                IF @result < 0 THROW 51000,'Payment is busy.',1;
+                """, ct);
+            var previous = await db.MoneyDocuments.Include(doc => doc.Lines).SingleOrDefaultAsync(doc => doc.Id == input.RequestId, ct);
+            if (previous is not null)
+            {
+                if (previous.DocumentType != MoneyDocumentType.Payment || previous.Status != DocumentStatus.Posted
+                    || previous.CreatedBy != actor || previous.PersonId != input.PersonId || previous.DocumentDate != input.Date
+                    || previous.Description != description || !previous.Lines.OrderBy(line => line.LineNumber)
+                        .Select(StoredIntent).SequenceEqual(lines.Select(line => line with { CheckVersion = null })))
+                    return Conflict(new { error = "شناسهٔ این ثبت قبلاً برای اطلاعات دیگری استفاده شده است." });
+                await tx.CommitAsync(ct);
+                return Ok(new { previous.Id, previous.DocumentNumber, previous.TotalIRR });
+            }
+            if (await accounts.LockAccountOrDefaultAsync(input.PersonId, ct) is not { IsActive: true })
+                return BadRequest(new { error = "گیرندهٔ فعال را انتخاب کنید." });
+            var usdRate = 0m;
+            if (lines.Any(line => line.Method == "USD"))
+            {
+                var rate = await db.ExchangeRates.AsNoTracking().Where(row => row.RateDate == input.Date &&
+                    row.FromCurrency == Currency.USD && row.ToCurrency == Currency.IRR && row.IsFinal)
+                    .Select(row => row.Rate).Take(2).ToListAsync(ct);
+                if (rate is not [> 0])
+                    return Conflict(new { error = "یک نرخ قطعی و معتبر دلار به ریال برای تاریخ همین پرداخت لازم است." });
+                usdRate = rate[0];
+            }
+            var checks = checkIds.Length == 0 ? new Dictionary<Guid, Check>()
+                : await db.Checks.Where(check => checkIds.Contains(check.Id)).ToDictionaryAsync(check => check.Id, ct);
+            foreach (var line in lines.Where(row => row.CheckId.HasValue))
+            {
+                if (!checks.TryGetValue(line.CheckId!.Value, out var check) || check.CurrentStatus != CheckStatus.InCashbox
+                    || !check.RowVersion.AsSpan().SequenceEqual(line.CheckVersion) || check.AmountIRR <= 0
+                    || check.ReceivedDate > input.Date)
+                    return Conflict(new { error = "چک انتخاب‌شده برای این پرداخت در صندوق در دسترس نیست یا نسخهٔ آن تغییر کرده است." });
+                AggregateConcurrency.Expect(db, check, line.CheckVersion!);
+            }
+            if (checkIds.Length > 0 && await db.MoneyDocumentLines.AnyAsync(line => line.CheckId.HasValue
+                && checkIds.Contains(line.CheckId.Value) && db.MoneyDocuments.Any(doc => doc.Id == line.MoneyDocumentId
+                    && doc.DocumentType == MoneyDocumentType.Payment && doc.Status == DocumentStatus.Posted), ct))
+                return Conflict(new { error = "یکی از چک‌ها قبلاً به سند پرداخت دیگری واگذار شده است." });
+
+            var amounts = lines.Select(line => line.Method switch
+            {
+                "USD" => BusinessCalculations.ConvertUsdToIrr(line.AmountUSD, usdRate),
+                "ThirdPartyCheck" => checks[line.CheckId!.Value].AmountIRR,
+                _ => line.AmountIRR
+            }).ToArray();
+            if (amounts.Any(amount => amount <= 0 || amount > MaximumIRR) || amounts.Sum() > MaximumIRR)
+                return BadRequest(new { error = "جمع یا معادل ریالی پرداخت خارج از دامنهٔ پشتیبانی است." });
+            var contract = await new BusinessContractService(db).ResolveForDateAsync(input.Date, ct);
+            var document = new MoneyDocument
+            {
+                Id = input.RequestId, DocumentNumber = $"PAY-{input.RequestId:N}", DocumentType = MoneyDocumentType.Payment,
+                PersonId = input.PersonId, DocumentDate = input.Date, Description = description,
+                CreatedBy = actor, Status = DocumentStatus.Posted, PostedAtUtc = DateTime.UtcNow,
+                TotalIRR = amounts.Sum(), TotalUSD = lines.Sum(line => line.AmountUSD), BusinessContractVersionId = contract.Id,
+                Lines = lines.Select((line, index) => new MoneyDocumentLine
+                {
+                    LineNumber = index + 1, PaymentMethod = Enum.Parse<PaymentMethod>(line.Method), AmountIRR = amounts[index],
+                    AmountUSD = line.AmountUSD, ExchangeRate = line.Method == "USD" ? usdRate : 0,
+                    CheckId = line.CheckId, DueDate = line.CheckId is Guid id ? checks[id].DueDate : null,
+                    CashOrBankAccount = line.Account, Description = line.Description
+                }).ToList()
+            };
+            db.MoneyDocuments.Add(document);
+            foreach (var check in checks.Values)
+            {
+                check.CurrentStatus = CheckStatus.TransferredToThirdParty;
+                db.CheckOperations.Add(new CheckOperation
+                {
+                    CheckId = check.Id, OperationDateUtc = document.PostedAtUtc!.Value, OperationType = nameof(CheckStatus.TransferredToThirdParty),
+                    FromStatus = CheckStatus.InCashbox, ToStatus = CheckStatus.TransferredToThirdParty, RelatedPersonId = document.PersonId,
+                    RelatedMoneyDocumentId = document.Id, CreatedBy = actor
+                });
+            }
+            db.AuditLogs.Add(new AuditLog { Action = "Post", EntityName = nameof(MoneyDocument), EntityId = document.Id.ToString(), UserId = actor });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return Ok(new { document.Id, document.DocumentNumber, document.TotalIRR });
+        });
+    }
+
+    private static bool ValidLine(PaymentLine line)
+    {
+        if (line.Description?.Length > 500 || line.Account?.Length > 120) return false;
+        if (line.Method == "ThirdPartyCheck")
+            return line.CheckId is Guid id && id != Guid.Empty && line.CheckVersion is { Length: 8 }
+                && line.AmountUSD == 0 && line.AmountIRR == 0 && string.IsNullOrWhiteSpace(line.Account);
+        if (line.CheckId.HasValue || line.CheckVersion is not null) return false;
+        if (line.Method == "USD")
+            return line.AmountIRR == 0 && line.AmountUSD is > 0 and <= 999_999_999m
+                && decimal.Round(line.AmountUSD, 2) == line.AmountUSD && !string.IsNullOrWhiteSpace(line.Account);
+        return line.Method is "Cash" or "BankTransfer" && line.AmountUSD == 0
+            && line.AmountIRR is > 0 and <= MaximumIRR && decimal.Truncate(line.AmountIRR) == line.AmountIRR
+            && (line.Method == "Cash" || !string.IsNullOrWhiteSpace(line.Account));
+    }
+
+    private static PaymentLine StoredIntent(MoneyDocumentLine line) => new(line.PaymentMethod.ToString(),
+        line.PaymentMethod is PaymentMethod.USD or PaymentMethod.ThirdPartyCheck ? 0 : line.AmountIRR,
+        line.CashOrBankAccount, line.Description, line.AmountUSD, line.CheckId);
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

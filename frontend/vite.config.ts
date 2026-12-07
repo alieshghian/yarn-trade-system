@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -71,16 +71,44 @@ function windowsColorSamplerPlugin() {
   }
 }
 
+function manualRefreshPlugin(): Plugin {
+  return {
+    name: 'yarn-trade-manual-refresh',
+    configureServer(server) {
+      // Old pages and Vite's CSS client may still attempt the upgrade.
+      // End those sockets explicitly alongside the separate color-sampler proxy.
+      server.httpServer?.prependListener('upgrade', (request, socket) => {
+        const protocol = request.headers['sec-websocket-protocol']
+        if (protocol !== 'vite-hmr' && protocol !== 'vite-ping') return
+        socket.once('error', () => socket.destroy())
+        socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+      })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const proxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.1.0.1:5223'
+  if (env.VITE_RESTORED_PREVIEW === '1' && proxyTarget !== 'http://127.0.0.1:5224')
+    throw new Error('The restored preview requires the isolated API on 127.0.0.1:5224.')
   // The main and restored development sites can run concurrently in this checkout.
   const cacheDir = 'node_modules/.vite/' + createHash('sha256').update(proxyTarget).digest('hex').slice(0,12)
 
   return {
     cacheDir,
-    plugins: [react(), windowsColorSamplerPlugin()],
-    server: { port: 5173, strictPort: true, proxy: {
+    plugins: [react(), manualRefreshPlugin(), windowsColorSamplerPlugin(), {
+      name: 'global-trade-development-source',
+      configureServer(server) {
+        const stamp = process.env.YARN_TRADE_SOURCE_ID
+        if (!stamp || !/^[0-9a-f]{40}\.[0-9a-f]{64}\.[0-9a-f]{64}$/.test(stamp)) return
+        server.middlewares.use('/__yarntrade/source', (_request, response) => {
+          response.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }).end(stamp)
+        })
+      },
+    }],
+    // Keep source watching for manual refreshes without interrupting open workspaces.
+    server: { port: 5173, strictPort: true, hmr: false, ws: false, proxy: {
       '/api': { target: proxyTarget, configure(proxy) {
         // Overwrite client input with the real browser socket peer; LAN clients cannot inherit loopback trust.
         proxy.on('proxyReq', (request, incoming) => request.setHeader('X-YarnTrade-Development-Client', incoming.socket.remoteAddress ?? 'unknown'))

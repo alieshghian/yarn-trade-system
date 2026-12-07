@@ -8,6 +8,34 @@ namespace YarnTrade.Tests;
 public sealed class SystemLookupTests
 {
     [Fact]
+    public async Task Dispatch_color_lookup_matches_color_only_for_the_active_selected_yarn()
+    {
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var yarn = new YarnItem { Code = "1010", NameFa = "نخ نمونه 5310", NameEn = "Sample yarn" };
+        var other = new YarnItem { Code = "2020", NameFa = "نخ دیگر", NameEn = "Other yarn" };
+        var archived = new YarnItem { Code = "3030", NameFa = "نخ قدیمی", NameEn = "Archived yarn", IsActive = false };
+        db.YarnItems.AddRange(yarn, other, archived);
+        var correct = new YarnColor { YarnId = yarn.Id, Value = "۱۹۰۰", NormalizedValue = "1900" };
+        db.AddRange(correct,
+            new YarnColor { YarnId = yarn.Id, Value = "۱۴۰۰", NormalizedValue = "1400" },
+            new YarnColor { YarnId = other.Id, Value = "۲۲۰۰", NormalizedValue = "2200" },
+            new YarnColor { YarnId = archived.Id, Value = "۱۹۰۰", NormalizedValue = "1900" });
+        await db.SaveChangesAsync();
+        var api = new SystemLookupsController(db);
+        var list = JsonSerializer.SerializeToElement(await api.SearchYarnColors(yarn.Id, null));
+        Assert.Equal(2, list.GetProperty("total").GetInt32());
+        var exact = JsonSerializer.SerializeToElement(await api.SearchYarnColors(yarn.Id, "۱۹"));
+        var row = Assert.Single(exact.GetProperty("items").EnumerateArray());
+        Assert.Equal(correct.Id, row.GetProperty("ColorId").GetGuid());
+        Assert.Equal("۱۹۰۰", row.GetProperty("ColorCode").GetString());
+        Assert.Empty(row.GetProperty("Name").GetString()!);
+        Assert.Empty(row.GetProperty("Code").GetString()!);
+        foreach (var query in new[] { "1010", "5310", "2200" })
+            Assert.Equal(0, JsonSerializer.SerializeToElement(await api.SearchYarnColors(yarn.Id, query)).GetProperty("total").GetInt32());
+        Assert.Equal(0, JsonSerializer.SerializeToElement(await api.SearchYarnColors(archived.Id, null)).GetProperty("total").GetInt32());
+    }
+
+    [Fact]
     public async Task Brand_picker_includes_unassigned_and_current_owner_only()
     {
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);

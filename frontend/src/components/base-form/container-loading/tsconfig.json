@@ -1,5 +1,5 @@
 {
   "extends": "../../../../tsconfig.app.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["./*.ts", "../specs/container_types.stage1.json"]
+  "include": ["./*.ts", "./*.tsx", "../specs/container_types.stage1.json", "./assets/v1/ASSET_MANIFEST.json"]
 }

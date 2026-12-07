@@ -1,0 +1,673 @@
+{
+  "formId": "form.redesign.e2faa476-9332-4349-bbdd-0f269b1d9193",
+  "releaseId": "de7f9545-9e17-49e9-9901-80fbd134d9d6",
+  "digest": "69535858c646aa49c6b9c8cae609b46ee8eee581d8b999bde85e88afaedc1ad5",
+  "frame": {
+    "device": "desktop",
+    "width": 1523.055606842041,
+    "height": 1058.15966796875,
+    "fitToPage": false
+  },
+  "customization": {
+    "colors": true,
+    "typography": true,
+    "formSize": true,
+    "tablePresentation": true
+  },
+  "canvas": {
+    "width": 1439.988525390625,
+    "height": 423.5995788574219,
+    "fields": {
+      "incoming": {
+        "input": {
+          "left": 876.3242330551147,
+          "top": 102.9329833984375,
+          "width": 14,
+          "height": 14
+        },
+        "label": {
+          "left": 844.2524728775024,
+          "top": 102.9329833984375,
+          "width": 27.071760177612305,
+          "height": 21.4351863861084
+        },
+        "select": {
+          "left": 793.7663564682007,
+          "top": 102.21539306640625,
+          "width": 18.993057250976562,
+          "height": 17.9976863861084
+        }
+      },
+      "outgoing": {
+        "input": {
+          "left": 805.7918996810913,
+          "top": 103.7034912109375,
+          "width": 14,
+          "height": 14
+        },
+        "label": {
+          "left": 767.0071744918823,
+          "top": 103.7034912109375,
+          "width": 33.784725189208984,
+          "height": 21.4351863861084
+        },
+        "select": {
+          "left": 729.9469900131226,
+          "top": 102.98590087890625,
+          "width": 18.993057250976562,
+          "height": 17.9976863861084
+        }
+      },
+      "dateFrom": {
+        "input": {
+          "left": 1391.7414613258181,
+          "top": -33.333343505859375,
+          "width": 326.79400634765625,
+          "height": 24
+        },
+        "label": {
+          "left": 1724.5354676734744,
+          "top": -33.333343505859375,
+          "width": 36,
+          "height": 24
+        }
+      },
+      "dateTo": {
+        "input": {
+          "left": 1391.7414613258181,
+          "top": 8.14813232421875,
+          "width": 328.79400634765625,
+          "height": 35.63657760620117
+        },
+        "label": {
+          "left": 1726.5354676734744,
+          "top": 8.14813232421875,
+          "width": 36,
+          "height": 35.63657760620117
+        }
+      },
+      "dateRangeEnabled": {
+        "input": {
+          "left": 1824.1395049583255,
+          "top": -16.86224365234375,
+          "width": 12.997685432434082,
+          "height": 33.1944465637207
+        },
+        "label": {
+          "left": 1744.1395049583255,
+          "top": -16.86224365234375,
+          "width": 75,
+          "height": 20
+        }
+      }
+    },
+    "preserveHorizontalBounds": true
+  },
+  "toolbar": {
+    "header": {
+      "x": 0.6134029999996642,
+      "y": 0.000022300000352970528,
+      "width": 1502.00244140625,
+      "height": 207.39584350585938,
+      "backgroundColor": "#f7e18a",
+      "heightMode": "fit"
+    },
+    "searchInput": {
+      "x": -6.66681,
+      "y": 0.0115048
+    },
+    "searchOption:startsWith": {
+      "x": -6.66681,
+      "y": 0.0115048
+    },
+    "searchOption:contains": {
+      "x": -6.66681,
+      "y": 0.0115048
+    },
+    "searchOption:exact": {
+      "x": -6.66681,
+      "y": 0.0115048
+    },
+    "searchReverse": {
+      "x": -5.18523,
+      "y": 51.9677
+    },
+    "title": {
+      "x": -132.593,
+      "y": 0.011613
+    },
+    "counter": {
+      "x": -131.852,
+      "y": 2.91661
+    },
+    "ledgerTotal:all:labels": {
+      "x": -36.3342,
+      "y": -16.4074,
+      "width": 76.5509262084961,
+      "height": 24
+    },
+    "ledgerTotal:filtered:labels": {
+      "x": -35.9265,
+      "y": 3.98848,
+      "width": 80.77546691894531,
+      "height": 24
+    },
+    "ledgerTotal:all:incoming": {
+      "x": 9.18748,
+      "y": -22.8915,
+      "width": 164.6527862548828,
+      "columnWidthBase": 153.91575317382814,
+      "height": 35.77546310424805
+    },
+    "ledgerTotal:filtered:incoming": {
+      "x": 8.95135,
+      "y": -1.74072,
+      "width": 164.69908142089844,
+      "columnWidthBase": 153.91575317382814,
+      "height": 32.74305725097656
+    },
+    "ledgerTotal:all:balance": {
+      "x": -1.35654,
+      "y": -22.6692,
+      "width": 178.44908142089844,
+      "columnWidthBase": 193.78843383789064,
+      "height": 35.77546310424805
+    },
+    "ledgerTotal:all:outgoing": {
+      "x": 3.95137,
+      "y": -22.6692,
+      "width": 164.69908142089844,
+      "columnWidthBase": 153.91575317382814,
+      "height": 35.77546310424805
+    },
+    "ledgerTotal:filtered:outgoing": {
+      "x": 3.95137,
+      "y": -1.74072,
+      "width": 164.69908142089844,
+      "columnWidthBase": 153.91575317382814,
+      "height": 32.74305725097656
+    },
+    "ledgerTotal:filtered:balance": {
+      "x": -1.35655,
+      "y": -1.74072,
+      "width": 177.442138671875,
+      "columnWidthBase": 193.78843383789064,
+      "height": 32.74305725097656
+    }
+  },
+  "table": {
+    "id": "trade-stock-movements",
+    "title": {
+      "fa": "گردش موجودی",
+      "en": "گردش موجودی",
+      "zh": "گردش موجودی"
+    },
+    "columns": [
+      {
+        "id": "date",
+        "label": {
+          "fa": "تاریخ ورود یا خروج",
+          "en": "تاریخ ورود یا خروج",
+          "zh": "تاریخ ورود یا خروج"
+        },
+        "width": 211.3773193359375,
+        "valueType": "text",
+        "binding": {
+          "kind": "dataField",
+          "dataFieldId": "date"
+        },
+        "sourceFieldIds": []
+      },
+      {
+        "id": "reference",
+        "label": {
+          "fa": "شماره فاکتور / سند",
+          "en": "شماره فاکتور / سند",
+          "zh": "شماره فاکتور / سند"
+        },
+        "width": 204.76852416992188,
+        "valueType": "text",
+        "binding": {
+          "kind": "dataField",
+          "dataFieldId": "reference"
+        },
+        "sourceFieldIds": []
+      },
+      {
+        "id": "documentDate",
+        "label": {
+          "fa": "تاریخ سند",
+          "en": "تاریخ سند",
+          "zh": "تاریخ سند"
+        },
+        "width": 151.9213104248047,
+        "valueType": "text",
+        "binding": {
+          "kind": "dataField",
+          "dataFieldId": "documentDate"
+        },
+        "sourceFieldIds": []
+      },
+      {
+        "id": "warehouse",
+        "label": {
+          "fa": "انبار",
+          "en": "انبار",
+          "zh": "انبار"
+        },
+        "width": 125.49768829345703,
+        "valueType": "text",
+        "binding": {
+          "kind": "dataField",
+          "dataFieldId": "warehouse"
+        },
+        "sourceFieldIds": []
+      },
+      {
+        "id": "color",
+        "label": {
+          "fa": "رنگ",
+          "en": "رنگ",
+          "zh": "رنگ"
+        },
+        "width": 118.8888931274414,
+        "valueType": "text",
+        "binding": {
+          "kind": "dataField",
+          "dataFieldId": "color"
+        },
+        "sourceFieldIds": []
+      },
+      {
+        "id": "incoming",
+        "label": {
+          "fa": "ورود (کیلوگرم)",
+          "en": "ورود (کیلوگرم)",
+          "zh": "ورود (کیلوگرم)"
+        },
+        "width": 198,
+        "valueType": "number",
+        "binding": {
+          "kind": "dataField",
+          "dataFieldId": "incoming"
+        },
+        "sourceFieldIds": []
+      },
+      {
+        "id": "outgoing",
+        "label": {
+          "fa": "خروج (کیلوگرم)",
+          "en": "خروج (کیلوگرم)",
+          "zh": "خروج (کیلوگرم)"
+        },
+        "width": 197,
+        "valueType": "number",
+        "binding": {
+          "kind": "dataField",
+          "dataFieldId": "outgoing"
+        },
+        "sourceFieldIds": []
+      },
+      {
+        "id": "balance",
+        "label": {
+          "fa": "مانده (کیلوگرم)",
+          "en": "مانده (کیلوگرم)",
+          "zh": "مانده (کیلوگرم)"
+        },
+        "width": 248,
+        "valueType": "number",
+        "binding": {
+          "kind": "dataField",
+          "dataFieldId": "balance"
+        },
+        "sourceFieldIds": []
+      }
+    ],
+    "rowHeight": 41,
+    "headerHeight": 51,
+    "columnStyles": {
+      "incoming": {
+        "backgroundColor": "#d8efcf"
+      },
+      "outgoing": {
+        "backgroundColor": "#f9e3d8"
+      }
+    }
+  },
+  "fields": [
+    {
+      "id": "dateRangeEnabled",
+      "label": {
+        "fa": "بازهٔ تاریخ",
+        "en": "بازهٔ تاریخ",
+        "zh": "بازهٔ تاریخ"
+      },
+      "componentId": "definition.field"
+    },
+    {
+      "id": "dateFrom",
+      "label": {
+        "fa": "از تاریخ",
+        "en": "از تاریخ",
+        "zh": "از تاریخ"
+      },
+      "componentId": "base-form.date-input"
+    },
+    {
+      "id": "dateTo",
+      "label": {
+        "fa": "تا تاریخ",
+        "en": "تا تاریخ",
+        "zh": "تا تاریخ"
+      },
+      "componentId": "base-form.date-input"
+    },
+    {
+      "id": "incoming",
+      "label": {
+        "fa": "ورود",
+        "en": "ورود",
+        "zh": "ورود"
+      },
+      "componentId": "definition.field"
+    },
+    {
+      "id": "outgoing",
+      "label": {
+        "fa": "خروج",
+        "en": "خروج",
+        "zh": "خروج"
+      },
+      "componentId": "definition.field"
+    }
+  ],
+  "behaviorContract": {
+    "personalCustomization": {
+      "version": 1,
+      "permissions": {
+        "fontAndTypography": "customization.typography",
+        "allColorsAndBackgrounds": "customization.colors",
+        "tablePresentationPermissionIsRequiredForVisualStyles": false
+      },
+      "menu": {
+        "component": "designer-context-menu",
+        "groups": [
+          "text",
+          "appearance"
+        ],
+        "fontPanel": "DesignerFontPanel",
+        "colorPicker": "ExcelColorPicker"
+      },
+      "fixedPositionTargets": [
+        "form-title"
+      ],
+      "resizableTargets": {
+        "form-header": "formHeaderHeight",
+        "action-bar": "actionBarHeight",
+        "form-editor": "editorRatio",
+        "grid-toolbar": "toolbarHeight",
+        "table-header:{columnId}": "headerHeight"
+      },
+      "resizeInteraction": {
+        "handle": "visible-bottom-grip",
+        "focusHandleOnSelection": true,
+        "pointer": "drag",
+        "keyboard": {
+          "decrease": "ArrowUp",
+          "increase": "ArrowDown",
+          "stepPx": 2
+        },
+        "settingsMode": "save-or-discard",
+        "persistence": "localStorage-keyed-by-user-and-form-id",
+        "targets": {
+          "form-header": {
+            "preference": "formHeaderHeight",
+            "permission": "customization.formSize",
+            "minimum": 48,
+            "maximum": 180
+          },
+          "action-bar": {
+            "preference": "actionBarHeight",
+            "permission": "customization.tablePresentation or customization.formSize",
+            "handle": "visible-top-grip",
+            "keyboard": {
+              "decrease": "ArrowDown",
+              "increase": "ArrowUp"
+            },
+            "minimum": 36,
+            "maximum": 160
+          },
+          "grid-toolbar": {
+            "preference": "gridLayouts.toolbarHeight",
+            "permission": "customization.tablePresentation",
+            "width": "match-full-table-width",
+            "minimum": 56,
+            "maximum": 260
+          }
+        }
+      },
+      "toolbarParts": [
+        "expand",
+        "title",
+        "counter",
+        "search",
+        "searchInput",
+        "searchReverse",
+        "searchOptions",
+        "searchOption:startsWith",
+        "searchOption:contains",
+        "searchOption:exact",
+        "columns",
+        "header"
+      ],
+      "targets": [
+        {
+          "id": "form-header",
+          "selector": ".form-laboratory-banner, .form-laboratory-banner *",
+          "backgroundSelector": ".form-laboratory-banner",
+          "borderSelector": ".form-laboratory-banner",
+          "label": {
+            "fa": "هدر فرم",
+            "en": "Form header"
+          },
+          "positionEditable": false,
+          "resize": "formHeaderHeight"
+        },
+        {
+          "id": "form-title",
+          "selector": ".form-laboratory-banner .laboratory-banner-title, .form-laboratory-banner .laboratory-banner-title *",
+          "backgroundSelector": ".form-laboratory-banner .laboratory-banner-title",
+          "borderSelector": ".form-laboratory-banner .laboratory-banner-title",
+          "label": {
+            "fa": "عنوان فرم",
+            "en": "Form title"
+          },
+          "positionEditable": false,
+          "resize": "formHeaderHeight"
+        },
+        {
+          "id": "form-editor",
+          "selector": ".person-editor",
+          "backgroundSelector": ".person-editor, .person-editor .person-form-grid",
+          "borderSelector": ".person-editor",
+          "label": {
+            "fa": "زمینهٔ پنل فرم",
+            "en": "Form panel background"
+          },
+          "positionEditable": false,
+          "resize": "editorRatio"
+        },
+        {
+          "id": "action-bar",
+          "selector": "[data-operational-action-bar]",
+          "label": {
+            "fa": "نوار دکمه‌های پایین فرم",
+            "en": "Form action bar"
+          },
+          "positionEditable": false,
+          "resize": "actionBarHeight"
+        },
+        {
+          "id": "form-fields",
+          "selector": ".person-form-grid, .person-form-grid .designer-label-part, .person-form-grid .designer-input-part, .person-form-grid .designer-input-part *",
+          "backgroundSelector": ".person-form-grid .designer-input-part, .person-form-grid .designer-input-part :is(input,textarea,select)",
+          "borderSelector": ".person-form-grid .designer-input-part, .person-form-grid .designer-input-part :is(input,textarea,select)",
+          "label": {
+            "fa": "سطح فیلدهای فرم",
+            "en": "Form fields"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "form-notice",
+          "selector": ".operational-form-notice, .operational-form-notice *",
+          "backgroundSelector": ".operational-form-notice",
+          "borderSelector": ".operational-form-notice",
+          "label": {
+            "fa": "پیام فرم",
+            "en": "Form message"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "grid-panel",
+          "selector": ".person-grid-panel",
+          "backgroundSelector": ".person-grid-panel",
+          "borderSelector": ".person-grid-panel",
+          "label": {
+            "fa": "قاب جدول",
+            "en": "Table panel"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "grid-toolbar",
+          "selector": ".grid-toolbar-panels > .grid-toolbar[data-toolbar-part=\"header\"]",
+          "backgroundSelector": ".grid-toolbar-panels > .grid-toolbar[data-toolbar-part=\"header\"]",
+          "borderSelector": ".grid-toolbar-panels > .grid-toolbar[data-toolbar-part=\"header\"]",
+          "label": {
+            "fa": "نوار ابزار جدول",
+            "en": "Table toolbar"
+          },
+          "positionEditable": false,
+          "resize": "toolbarHeight"
+        },
+        {
+          "id": "grid-table",
+          "selector": ".base-grid-table-wrap, .base-grid-table",
+          "backgroundSelector": ".base-grid-table-wrap, .base-grid-table",
+          "borderSelector": ".base-grid-table",
+          "label": {
+            "fa": "زمینهٔ جدول",
+            "en": "Table background"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "table-headers",
+          "selector": ".base-grid-table thead, .base-grid-table thead th, .base-grid-table thead th *",
+          "backgroundSelector": ".base-grid-table thead th",
+          "borderSelector": ".base-grid-table thead th",
+          "label": {
+            "fa": "همهٔ سرستون‌ها",
+            "en": "All table headers"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "table-rows",
+          "selector": ".base-grid-table tbody tr, .base-grid-table tbody tr *",
+          "backgroundSelector": ".base-grid-table tbody tr, .base-grid-table tbody td",
+          "borderSelector": ".base-grid-table tbody td",
+          "label": {
+            "fa": "ردیف‌های جدول",
+            "en": "Table rows"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "table-cells",
+          "selector": ".base-grid-table tbody td, .base-grid-table tbody td *",
+          "backgroundSelector": ".base-grid-table tbody td",
+          "borderSelector": ".base-grid-table tbody td",
+          "label": {
+            "fa": "داده‌های جدول",
+            "en": "Table data"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "toolbar:{part}",
+          "selector": ".grid-toolbar-panels [data-toolbar-part=\"{part}\"], .grid-toolbar-panels [data-toolbar-part=\"{part}\"] *",
+          "backgroundSelector": ".grid-toolbar-panels [data-toolbar-part=\"{part}\"], .grid-toolbar-panels [data-toolbar-part=\"{part}\"] :is(input,button,select)",
+          "borderSelector": ".grid-toolbar-panels [data-toolbar-part=\"{part}\"], .grid-toolbar-panels [data-toolbar-part=\"{part}\"] :is(input,button,select)",
+          "label": {
+            "fa": "جزء نوار جدول",
+            "en": "Table toolbar part"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "toolbar:searchInput",
+          "selector": ".grid-toolbar-panels [data-toolbar-part=\"searchInput\"] input:not(:focus), .grid-toolbar-panels [data-toolbar-part=\"searchInput\"] input:not(:focus)::placeholder",
+          "backgroundSelector": ".grid-toolbar-panels [data-toolbar-part=\"searchInput\"] input:not(:focus)",
+          "borderSelector": ".grid-toolbar-panels [data-toolbar-part=\"searchInput\"] input:not(:focus)",
+          "label": {
+            "fa": "کادر جست‌وجو بدون فوکوس",
+            "en": "Search input without focus"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "toolbar:searchInput:focus",
+          "selector": ".grid-toolbar-panels [data-toolbar-part=\"searchInput\"] input:focus, .grid-toolbar-panels [data-toolbar-part=\"searchInput\"] input:focus::placeholder",
+          "backgroundSelector": ".grid-toolbar-panels [data-toolbar-part=\"searchInput\"] input:focus",
+          "borderSelector": ".grid-toolbar-panels [data-toolbar-part=\"searchInput\"] input:focus",
+          "label": {
+            "fa": "کادر جست‌وجو هنگام فوکوس",
+            "en": "Search input while focused"
+          },
+          "positionEditable": false
+        },
+        {
+          "id": "table-header:{columnId}",
+          "selector": ".base-grid-table thead th[data-column=\"{columnId}\"], .base-grid-table thead th[data-column=\"{columnId}\"] *",
+          "backgroundSelector": ".base-grid-table thead th[data-column=\"{columnId}\"]",
+          "borderSelector": ".base-grid-table thead th[data-column=\"{columnId}\"]",
+          "label": {
+            "fa": "سرستون",
+            "en": "Table column header"
+          },
+          "positionEditable": false,
+          "resize": "headerHeight"
+        },
+        {
+          "id": "table-column:{columnId}",
+          "selector": ".base-grid-table tbody td[data-column=\"{columnId}\"], .base-grid-table tbody td[data-column=\"{columnId}\"] *",
+          "backgroundSelector": ".base-grid-table tbody td[data-column=\"{columnId}\"]",
+          "borderSelector": ".base-grid-table tbody td[data-column=\"{columnId}\"]",
+          "label": {
+            "fa": "داده‌های ستون",
+            "en": "Table column data"
+          },
+          "positionEditable": false
+        }
+      ],
+      "styleProperties": [
+        "fontFamily",
+        "fontSize",
+        "bold",
+        "italic",
+        "underline",
+        "strikeThrough",
+        "script",
+        "textColor",
+        "backgroundColor",
+        "borderColor"
+      ],
+      "fontDialog": "Reuse draggable FormDocumentDialog title bar; controls never initiate dragging. Load effective rendered typography. Explicit none means no underline/script, never a truthy enabled effect. Bold customization applies to selected tree path. Apply button retains identical green background, white text and border on hover/focus/active. Live draft previews immediately on the actual target; Cancel/close restores pre-dialog typography; Apply retains the chosen typography in the settings draft."
+    }
+  },
+  "sourceBaselineDigest": "aea3c18a2c8c148efa8ca0b49cd2f32402368e581e37d8ae298b473048cf57c3"
+}

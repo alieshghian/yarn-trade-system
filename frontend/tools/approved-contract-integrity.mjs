@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 
 export const frontend = new URL('../', import.meta.url)
 export const root = new URL('../../', import.meta.url)
 export const registryFile = 'frontend/tests/approved-form-contracts.json'
+const protectedTestSources = 'frontend/tests/approved-test-sources.json'
 export const lanes = ['unit', 'production', 'integration', 'theme-security', 'brands-operational', 'approved-yarns', 'product-group-operational', 'person-brand-lookup', 'warehouses']
 export const readRegistry = async () => JSON.parse(await readFile(new URL(registryFile, root)))
 
@@ -22,6 +24,11 @@ export function assertGitBase(registry, ref) {
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
   if (!git(['ls-tree', ref, '--', registryFile])) return // First introduction to this branch.
   assertAppendOnly(JSON.parse(git(['show', `${ref}:${registryFile}`])), registry)
+  if (git(['ls-tree', ref, '--', protectedTestSources])) {
+    const baseline = JSON.parse(git(['show', ref + ':' + protectedTestSources]))
+    const current = JSON.parse(readFileSync(new URL(protectedTestSources, root), 'utf8'))
+    assert.deepEqual(current.entries.slice(0, baseline.entries.length), baseline.entries, 'Protected test-source revisions are append-only')
+  }
 }
 
 export function digest(bytes, format) {
@@ -32,6 +39,32 @@ function checkedPath(file, pattern) {
   assert.match(file, pattern)
   assert.ok(!file.split('/').some(segment => segment === '..' || segment === '.'), `Invalid registered path: ${file}`)
   return new URL(file, frontend)
+}
+
+export async function verifyProtectedTestSources(registry, { checkout = root } = {}) {
+  const manifest = JSON.parse(await readFile(new URL(protectedTestSources, checkout), 'utf8'))
+  assert.equal(manifest.format, 1)
+  const latest = new Map()
+  for (const entry of manifest.entries) {
+    const prior = latest.get(entry.file)
+    assert.equal(entry.revision, (prior?.revision ?? 0) + 1, 'Invalid protected test revision: ' + entry.file)
+    assert.match(entry.file, /^frontend\/(src|tests)\/[\w./-]+\.(?:(?:test|browser|scenarios)\.mjs|fixture\.tsx?)$/)
+    assert.ok(!entry.file.split('/').some(part => part === '.' || part === '..'))
+    assert.match(entry.sha256, /^[a-f0-9]{64}$/)
+    if (prior) {
+      assert.equal(entry.previousSha256, prior.sha256)
+      assert.ok(entry.change?.trim(), 'A revised test needs its behavior and evidence recorded')
+    }
+    latest.set(entry.file, entry)
+  }
+  for (const suite of registry.suites.filter(suite => suite.file)) {
+    const entry = latest.get('frontend/' + suite.file)
+    assert.ok(entry, 'Required test source is unprotected: ' + suite.file)
+  }
+  for (const entry of latest.values()) {
+    const source = await readFile(new URL(entry.file, checkout), 'utf8')
+    assert.equal(digest(source.replace(/\r\n/g, '\n')), entry.sha256, 'Protected test source drift: ' + entry.file)
+  }
 }
 
 export async function validateRegistry(registry) {

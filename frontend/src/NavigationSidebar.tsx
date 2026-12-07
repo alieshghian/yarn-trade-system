@@ -8,9 +8,9 @@ import { defaultNavigation, defaultPreferences, icons, moveNavigation, orderedCh
 
 type Layout = { nodes: NavigationNode[], preferences: NavigationPreferences, rowVersion: string }
 type GlobalLayout = { nodes: NavigationNode[], defaults: NavigationNode[], routes: { id: MenuKey, icon: MenuKey }[], rowVersion: string, recoveryRequired?: boolean }
-type Props = { language: Language, userId?: string, administrator: boolean, demoMode: boolean, allowedRoutes: readonly MenuKey[], active: MenuKey, returnRoute?: MenuKey, onOpen: (route: MenuKey) => void, onOpenDesign?: (id:string)=>void, commerceCount: number }
+type Props = { language: Language, userId?: string, administrator: boolean, demoMode: boolean, allowedRoutes: readonly MenuKey[], active: MenuKey, returnRoute?: MenuKey, onOpen: (route: MenuKey) => void, onOpenDesign?: (id:string)=>void, purchasePublished?: boolean, commerceCount: number }
 
-export default function NavigationSidebar({ language, userId, administrator, demoMode, allowedRoutes, active, returnRoute, onOpen, onOpenDesign, commerceCount }: Props) {
+export default function NavigationSidebar({ language, userId, administrator, demoMode, allowedRoutes, active, returnRoute, onOpen, onOpenDesign, purchasePublished, commerceCount }: Props) {
   const fa = language === 'fa', t = text[language]
   const [nodes, setNodes] = useState<NavigationNode[]>([])
   const [preferences, setPreferences] = useState(defaultPreferences)
@@ -128,7 +128,7 @@ export default function NavigationSidebar({ language, userId, administrator, dem
           {node.routeId === 'commerce' && commerceCount > 0 && <i className="menu-badge">{commerceCount}</i>}
         </button>
         {expanded && tree(node.id, depth + 1)}
-        {node.routeId==='formLaboratory'&&onOpenDesign&&<PendingFormDesignMenu userId={userId} onOpen={onOpenDesign} onOpenOperational={onOpen} nodes={permitted} language={language}/>}
+        {node.routeId==='formLaboratory'&&onOpenDesign&&<PendingFormDesignMenu userId={userId} onOpen={onOpenDesign} onOpenOperational={onOpen} nodes={permitted} language={language} purchasePublished={purchasePublished}/>}
       </div>
     })
   }

@@ -10,11 +10,13 @@ public sealed partial class YarnPurchasePhaseOneController
 {
     private IQueryable<FreightCargo> FreightCargoRows(Guid invoiceId) => db.Database.SqlQuery<FreightCargo>($"""
         SELECT a.Id, a.RowVersion, a.ShipmentContainerId AS ContainerId, i.PurchaseInvoiceId AS InvoiceId,
-            p.InternalNumber AS InvoiceNumber, p.Status AS InvoiceStatus, i.OriginalDescription AS Goods, a.CommercialCbm AS Cbm, a.NetWeightKg,
+            p.InternalNumber AS InvoiceNumber, p.Status AS InvoiceStatus, i.OriginalDescription AS Goods, supplier.DisplayName AS Supplier,
+            a.CommercialCbm AS Cbm, a.NetWeightKg,
             s.PercentOfFreight, s.OriginalAmount, s.BookedUsd, s.Cbm AS PreviousCbm, s.NetWeightKg AS PreviousNetWeight
         FROM dbo.YarnPurchaseCargoAllocations a
         JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
         JOIN dbo.PurchaseInvoices p ON p.Id = i.PurchaseInvoiceId
+        JOIN dbo.Persons supplier ON supplier.Id=p.SupplierId
         LEFT JOIN dbo.YarnPurchaseContainerFreightShares s ON s.AllocationId = a.Id
         WHERE a.Status = 'Allocated' AND EXISTS (
             SELECT 1 FROM dbo.YarnPurchaseCargoAllocations candidate
@@ -26,13 +28,18 @@ public sealed partial class YarnPurchasePhaseOneController
     [HttpGet("invoices/{invoiceId:guid}/freight-shares"), RequirePermission("commerce.view"), RequirePermission("purchases.view")]
     public async Task<IActionResult> FreightShares(Guid invoiceId, CancellationToken ct)
     {
-        if (!Enabled || !await db.PurchaseInvoices.AnyAsync(invoice => invoice.Id == invoiceId, ct)) return NotFound();
+        if (!Enabled) return NotFound();
+        var invoice = await db.PurchaseInvoices.AsNoTracking().Where(x => x.Id == invoiceId).Select(x => new { x.SupplierId }).SingleOrDefaultAsync(ct);
+        if (invoice is null) return NotFound();
         var containers = await FreightRows(invoiceId).OrderBy(row => row.ContainerNumber).ThenBy(row => row.ContainerId).ToListAsync(ct);
         var rows = (await FreightCargoRows(invoiceId).OrderBy(row => row.Id).ToListAsync(ct)).ToLookup(row => row.ContainerId);
         var rates = new Dictionary<(Guid, string), WaybillRate?>();
         if (runtime.Restored)
             foreach (var key in containers.Select(c => (c.BillId, c.EquipmentType)).Distinct())
                 rates[key] = await ReadWaybillRate(key.BillId, key.EquipmentType, ct);
+        var billIds = containers.Select(x => x.BillId).Distinct().ToArray();
+        var costs = runtime.Restored && billIds.Length > 0
+            ? await FreightCosts().Where(x => billIds.Contains(x.BillId)).ToArrayAsync(ct) : [];
         return Ok(containers.Select(container =>
         {
             var cargo = rows[container.ContainerId].ToArray();
@@ -41,6 +48,8 @@ public sealed partial class YarnPurchasePhaseOneController
             return new
             {
                 container.ContainerId, container.ContainerNumber, container.RowVersion,
+                Bill = runtime.Restored ? container.BillNumber : null,
+                Costs = FreightCostOptions(costs, container.BillId, container.ContainerId, invoice.SupplierId),
                 Tariff = runtime.Restored && container.Currency is null or Currency.USD ? new {
                     Bill = container.BillNumber, Type = container.EquipmentType,
                     Base = Exact(rates[(container.BillId, container.EquipmentType)]?.BaseUsd),
@@ -54,7 +63,7 @@ public sealed partial class YarnPurchasePhaseOneController
                 ReconfirmationRequired = container.Amount.HasValue && cargo.Any(row => row.PreviousCbm != row.Cbm || row.PreviousNetWeight != row.NetWeightKg),
                 Items = cargo.Select(row => new
                 {
-                    row.Id, row.RowVersion, row.Goods, row.InvoiceNumber, Cbm = Exact(row.Cbm), Weight = Exact(row.NetWeightKg),
+                    row.Id, row.RowVersion, row.Goods, row.InvoiceNumber, row.Supplier, Cbm = Exact(row.Cbm), Weight = Exact(row.NetWeightKg),
                     Percent = Exact(row.PercentOfFreight), Amount = Exact(row.OriginalAmount), Usd = Exact(row.BookedUsd),
                     UsdPerKg = row.BookedUsd.HasValue ? Exact(row.BookedUsd / row.NetWeightKg) : null,
                     SuggestedPercent = suggested is null ? null : Exact(suggested[row.Id].Percent)
@@ -187,6 +196,7 @@ public sealed partial class YarnPurchasePhaseOneController
         public int InvoiceStatus { get; set; }
         public byte[] RowVersion { get; set; } = [];
         public string Goods { get; set; } = "";
+        public string Supplier { get; set; } = "";
         public decimal Cbm { get; set; }
         public decimal NetWeightKg { get; set; }
         public decimal? PercentOfFreight { get; set; }

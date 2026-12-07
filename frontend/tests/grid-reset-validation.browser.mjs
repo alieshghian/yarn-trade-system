@@ -106,8 +106,14 @@ try {
   console.log('PASS purchase order uses shared filter and close preserves the selection')
   console.log('PASS F8 local/portal/remote/modal isolation; validation tooltip no reflow, retained focus and clear on typing');
 } finally {
-  if (socket) socket.close()
-  browser.kill()
-  await new Promise(resolveExit => { if (browser.exitCode !== null) resolveExit(); else { browser.once('exit', resolveExit); setTimeout(resolveExit, 5000) } })
-  await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+  if (browser.exitCode === null && browser.signalCode === null) {
+    const exited = new Promise(resolveExit => browser.once('exit', () => resolveExit(true)))
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ id: ++sequence, method: 'Browser.close' }))
+    if (!await Promise.race([exited,pause(5000).then(()=>false)])) {
+      browser.kill()
+      await Promise.race([exited,pause(5000)])
+    }
+  }
+  socket?.close()
+  await rm(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 })
 }

@@ -1,27 +1,108 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { appendFileSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { qualityIdentity, verifyReleaseReceipt } from './quality-identity.mjs'
+import { mkdir, mkdtemp, readFile, rm, rmdir, symlink, writeFile } from 'node:fs/promises'
 import { createServer as createSocket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  assertGitBase, browserEvidence, frontend, lanes, readRegistry, requireEvidence, root, tapEvidence, trxEvidence, validateRegistry,
+  assertGitBase, browserEvidence, frontend, lanes, readRegistry, requireEvidence, root, tapEvidence, trxEvidence, validateRegistry, verifyProtectedTestSources,
 } from './approved-contract-integrity.mjs'
 
 const [mode = 'frontend', selection, extra] = process.argv.slice(2)
 const fixtures = lanes.filter(lane => !['unit', 'production', 'integration', 'theme-security'].includes(lane))
 const npmCli = process.env.npm_execpath
+const observed = new Map()
+const evidenceRoot = fileURLToPath(new URL('test-results/approved-gate/', frontend))
+let runDirectory
+let lockDirectory
+
+function writeCommandLog(output) {
+  appendFileSync(join(runDirectory, 'commands.log'), output)
+}
+
+function diagnosticLines(output) {
+  return output.split(/\r?\n/).filter(line => /^(?:not ok |(?:[A-Za-z]*Error|Assertion failed):)|timed out|Missing PASS|^\s*error/i.test(line)).slice(-10)
+}
+
+function dateCacheKey(suite) {
+  const sources = ['src/dateEntry.test.mjs', 'src/dateCalendar.ts', 'src/persianDate.ts',
+    'tools/approved-form-gate.mjs', 'tools/approved-contract-integrity.mjs']
+  const hash = createHash('sha256')
+  hash.update(JSON.stringify([suite, process.versions, process.platform, process.arch, process.execPath, process.env.TZ ?? '', process.env.NODE_OPTIONS ?? '']))
+  for (const name of sources) hash.update(JSON.stringify([name, createHash('sha256').update(readFileSync(new URL(name, frontend))).digest('hex')]))
+  return hash.digest('hex')
+}
+
+async function checkDateSuite(suite) {
+  const before = dateCacheKey(suite)
+  const path = join(evidenceRoot, 'date-' + before + '.json')
+  if (process.env.APPROVED_TEST_FORCE !== '1') {
+    try {
+      const cached = JSON.parse(await readFile(path, 'utf8'))
+      assert.equal(cached.key, before)
+      assert.match(cached.run, /^run-[a-zA-Z0-9]+$/)
+      const log = await readFile(join(evidenceRoot, cached.run, 'commands.log'), 'utf8')
+      assert.equal(createHash('sha256').update(log).digest('hex'), cached.sha256)
+      recordEvidence(suite, tapEvidence(log.replace(/\r\n/g, '\n')))
+      console.log('Reused verified date evidence:', path)
+      return
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.log('Date receipt rejected; running the suite.')
+    }
+  }
+  await checkNode([suite])
+  assert.equal(dateCacheKey(suite), before, 'Date dependencies changed while testing')
+  const log = await readFile(join(runDirectory, 'commands.log'))
+  await writeFile(path, JSON.stringify({
+    key: before, run: runDirectory.split(/[\\/]/).at(-1), sha256: createHash('sha256').update(log).digest('hex'),
+  }))
+}
+const identity = () => qualityIdentity(fileURLToPath(root))
+
+function recordEvidence(suite, evidence) {
+  requireEvidence(suite, evidence)
+  observed.set(suite.id, [...evidence].sort())
+}
+
+async function writeReleaseReceipt(source, suites, coverage) {
+  const directory = fileURLToPath(new URL('test-results/release-gate/', frontend))
+  await mkdir(directory, { recursive: true })
+  const evidenceDirectory = await mkdtemp(join(directory, 'release-'))
+  const records = []
+  for (const suite of suites) {
+    const evidence = JSON.stringify(observed.get(suite.id))
+    assert.ok(evidence, 'Missing executed suite: ' + suite.id)
+    await writeFile(join(evidenceDirectory, suite.id + '.json'), evidence, { flag: 'wx' })
+    records.push({ id: suite.id, status: 'passed', sha256: createHash('sha256').update(evidence).digest('hex') })
+  }
+  const receipt = { format: 1, mode: 'all', status: 'RELEASE PASS', identity: source, suites: records }
+  assert.ok(verifyReleaseReceipt(receipt, identity(), coverage, suites, id => readFileSync(join(evidenceDirectory, id + '.json'))), 'Invalid release receipt')
+  const path = join(evidenceDirectory, 'receipt.json')
+  await writeFile(path, JSON.stringify(receipt, null, 2), { flag: 'wx' })
+  console.log('RELEASE PASS', path)
+}
 const isBackend = lane => lane === 'integration' || lane === 'theme-security'
 
 function run(command, args, { cwd = frontend, env = process.env } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
+    writeCommandLog('\n> ' + [command, ...args].join(' ') + '\n')
+    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let output = ''
-    child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; process.stdout.write(chunk) })
+    let diagnostics = ''
+    child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; writeCommandLog(chunk) })
+    child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics += chunk; writeCommandLog(chunk) })
     child.once('error', reject)
     child.once('close', (code, signal) => {
       if (code === 0) resolve(output.replace(/\r\n/g, '\n'))
-      else reject(new Error(`${args.join(' ')} failed (${signal ?? code})`))
+      else {
+        for (const line of diagnosticLines(output + '\n' + diagnostics)) console.error(line)
+        reject(new Error(`${args.join(' ')} failed (${signal ?? code}). Log: ${join(runDirectory, 'commands.log')}`))
+      }
     })
   })
 }
@@ -38,7 +119,7 @@ async function checkNode(suites, env, archivedGeometry) {
     const output = await run(process.execPath, unit ? ['--test', '--test-reporter=tap', file] : [file], { env })
     const evidence = unit ? tapEvidence(output) : browserEvidence(output)
     if (file === 'tests/app-lazy-loading.browser.mjs' && archivedGeometry) evidence.add(archivedGeometry)
-    for (const suite of checks) requireEvidence(suite, evidence)
+    for (const suite of checks) recordEvidence(suite, evidence)
   }
 }
 
@@ -93,7 +174,7 @@ async function checkProduction(suites) {
   const temporary = await mkdtemp(join(tmpdir(), 'yarn-approved-build-'))
   let server
   try {
-    const historicalEvidence = suites.some(suite => suite.id === 'persons.rendered-geometry')
+    const historicalEvidence = mode !== 'all' && suites.some(suite => suite.id === 'persons.rendered-geometry')
       ? await checkArchivedPersonsGeometry(preview, temporary) : undefined
     await npm('build', ['--outDir', temporary])
     server = await preview({
@@ -151,7 +232,7 @@ async function checkBackend(suites, lane, targeted) {
       '--logger', 'console;verbosity=minimal',
     ], { cwd: root, env: { ...process.env, DOTNET_ROLL_FORWARD: 'LatestPatch' } })
     const evidence = trxEvidence(await readFile(join(temporary, 'approved.trx'), 'utf8'))
-    for (const suite of suites) requireEvidence(suite, evidence)
+    for (const suite of suites) recordEvidence(suite, evidence)
   } finally {
     await rm(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
   }
@@ -160,15 +241,34 @@ async function checkBackend(suites, lane, targeted) {
 try {
   const registry = await readRegistry()
   const counts = await validateRegistry(registry)
+  await verifyProtectedTestSources(registry)
   assertGitBase(registry, process.env.APPROVAL_BASE_REF)
   console.log('Approved contract coverage', JSON.stringify(counts))
-  const argsValid = !extra && (mode === 'form' ? Boolean(selection) : !selection)
-  if (!argsValid || !['startup', 'frontend', 'all', 'form', ...lanes].includes(mode)) {
-    throw new Error('Usage: npm run test:approved -- [startup | frontend | all | form <id> | <CI lane>]')
+  const argsValid = !extra && (['form', 'verify', 'changed', 'suite'].includes(mode) ? Boolean(selection) : !selection)
+  if (!argsValid || !['startup', 'frontend', 'all', 'form', 'verify', 'changed', 'suite', ...lanes].includes(mode)) {
+    throw new Error('Usage: npm run test:approved -- [startup | frontend | all | form <id> | suite <id> | changed <base SHA> | verify <receipt> | <CI lane>]')
   }
+  if (mode === 'startup') {
+    console.log('STARTUP READY', JSON.stringify(identity()))
+    process.exit(0)
+  }
+  if (mode === 'verify') {
+    const receiptPath = resolve(selection)
+    const receipt = JSON.parse(await readFile(receiptPath, 'utf8'))
+    assert.ok(verifyReleaseReceipt(receipt, identity(), counts, registry.suites, id => readFileSync(join(dirname(receiptPath), id + '.json'))), 'Invalid release receipt')
+    console.log('Verified release receipt', receiptPath)
+    process.exit(0)
+  }
+  const before = mode === 'all' ? identity() : undefined
   let suites = registry.suites
-  if (mode === 'startup') suites = []
-  else if (mode === 'form') {
+  if (mode === 'changed') {
+    assert.match(selection, /^[a-f0-9]{40}$/i, 'Affected validation requires a comparison commit SHA')
+    const { affectedSuites } = await import('./quality-impact.mjs')
+    suites = affectedSuites(fileURLToPath(root), selection, registry)
+    console.log('Selected checks', suites.map(suite => suite.id).join(', '))
+  } else if (mode === 'suite') {
+    suites = suites.filter(suite => suite.id === selection)
+  } else if (mode === 'form') {
     const forms = registry.forms.filter(form => form.id === selection)
     if (!forms.length) throw new Error(`Unknown form: ${selection}`)
     const required = new Set(forms.flatMap(form => form.capabilities.flatMap(capability => capability.checks)))
@@ -176,17 +276,36 @@ try {
   } else if (mode === 'frontend') suites = suites.filter(suite => !isBackend(suite.lane))
   else if (mode === 'production') suites = suites.filter(suite => ['unit', 'production'].includes(suite.lane))
   else if (mode !== 'all') suites = suites.filter(suite => suite.lane === mode)
-  if (mode !== 'startup' && !suites.length) throw new Error(`No required suites selected for ${mode}`)
+  if (mode === 'changed' && !suites.length) {
+    console.log('Integrity verified; no executable files changed.')
+    process.exit(0)
+  }
+  if (!suites.length) throw new Error(`No required suites selected for ${mode}`)
+  await mkdir(evidenceRoot, { recursive: true })
+  const lock = join(evidenceRoot, 'active')
+  try { await mkdir(lock) } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+    throw new Error('Another approved-form validation holds the checkout lock: ' + lock)
+  }
+  lockDirectory = lock
+  runDirectory = await mkdtemp(join(evidenceRoot, 'run-'))
   const groups = Map.groupBy(suites, suite => suite.lane)
-  if (groups.has('unit')) await checkNode(groups.get('unit'))
+  if (mode === 'suite' && selection === 'shared.date-entry') await checkDateSuite(suites[0])
+  else if (groups.has('unit')) await checkNode(groups.get('unit'))
   const browserSuites = suites.filter(suite => fixtures.includes(suite.lane))
   if (browserSuites.length) await checkFixtures(browserSuites)
   if (groups.has('production')) await checkProduction(groups.get('production'))
   for (const lane of ['theme-security', 'integration']) {
-    if (groups.has(lane)) await checkBackend(groups.get(lane), lane, mode === 'form')
+    if (groups.has(lane)) await checkBackend(groups.get(lane), lane, ['form', 'changed', 'suite'].includes(mode))
   }
-  console.log(`PASS central approved-form gate: ${mode}${selection ? ' ' + selection : ''}`)
+  if (mode === 'all') {
+    assert.deepEqual(identity(), before, 'Effective source changed during validation')
+    assert.ok(!counts.partial && !counts.unverified, 'Release coverage is incomplete')
+    await writeReleaseReceipt(before, suites, counts)
+  } else console.log(`PASS central approved-form checks: ${mode}${selection ? ' ' + selection : ''}`)
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1
+} finally {
+  if (lockDirectory) await rmdir(lockDirectory)
 }

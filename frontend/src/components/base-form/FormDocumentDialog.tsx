@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 type CloseGuard = { dirty: boolean; onSave?: () => boolean | void; onDiscard?: () => void }
@@ -11,7 +11,11 @@ export function DocumentDialogCloseButton({children}:{children:ReactNode}) {
   const dialog=useContext(DialogContext)
   return <button type="button" onClick={()=>dialog?.close()}>{children}</button>
 }
-export function FormDocumentDialog({language,title,children,onClose,dirty=false,onSave,onDiscard,hidden=false,panelClassName=''}:{language:'fa'|'en'|'zh';title:string;children:ReactNode;onClose:()=>void;hidden?:boolean;panelClassName?:string}&Partial<CloseGuard>) {
+type RenderHeader = (actions: ReactNode, style?: CSSProperties) => ReactNode
+type DialogBody = { children: ReactNode; renderBody?: never } | { children?: never; renderBody: (header: RenderHeader) => ReactNode }
+
+export function FormDocumentDialog({language,title,children,renderBody,onClose,dirty=false,onSave,onDiscard,hidden=false,panelClassName=''}:
+  {language:'fa'|'en'|'zh';title:string;onClose:()=>void;hidden?:boolean;panelClassName?:string}&Partial<CloseGuard>&DialogBody) {
   const [confirm,setConfirm]=useState(false), [position,setPosition]=useState({x:0,y:0}), [dragging,setDragging]=useState(false), guard=useRef<CloseGuard|null>(null), section=useRef<HTMLElement|null>(null)
   const drag=useRef<{pointerId:number;pointerX:number;pointerY:number;left:number;top:number;width:number;height:number;x:number;y:number}|null>(null)
   const register=useCallback((value:CloseGuard|null)=>{guard.current=value},[])
@@ -45,11 +49,20 @@ export function FormDocumentDialog({language,title,children,onClose,dirty=false,
     return()=>{if(previous?.isConnected)previous.focus({preventScroll:true})}
   },[hidden,confirm])
   useLayoutEffect(()=>{if(hidden){drag.current=null;setPosition({x:0,y:0});setDragging(false)}},[hidden])
+  const renderHeader: RenderHeader = (actions, style) => <header
+    className={'form-document-dialog-header' + (renderBody ? ' form-laboratory-banner' : '') + (dragging ? ' is-dragging' : '')}
+    style={style} onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={finishDrag}
+    onLostPointerCapture={() => { drag.current=null;setDragging(false) }}>
+    <h2 className={renderBody ? 'laboratory-banner-title' : undefined}>{title}</h2>
+    {actions}
+    <button type="button" className="form-document-dialog-close" aria-label="بستن پنجره" title="بستن (Escape)" onClick={close}>×</button>
+  </header>
   return createPortal(<DialogContext.Provider value={{close,register}}><div className="form-document-dialog-backdrop" style={hidden?{display:'none'}:undefined} role="dialog" aria-modal="true" aria-label={title} dir={language==='fa'?'rtl':'ltr'} onKeyDownCapture={event=>{
     if((event.target as Element).closest('[role="dialog"]')!==event.currentTarget)return
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(confirm)setConfirm(false);else close()}
     if(event.key==='Tab'){const root=confirm?section.current?.querySelector('[role="alertdialog"]'):section.current;const controls=[...(root?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]')??[])].filter(item=>item.getClientRects().length);const first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}}
-  }}><section ref={section} className={'form-document-dialog '+panelClassName} style={position.x||position.y?{left:position.x,top:position.y}:undefined}><header className={'form-document-dialog-header'+(dragging?' is-dragging':'')} onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={()=>{drag.current=null;setDragging(false)}}><h2>{title}</h2><button type="button" className="form-document-dialog-close" aria-label="بستن پنجره" title="بستن (Escape)" onClick={close}>×</button></header>{children}
+  }}><section ref={section} className={'form-document-dialog '+panelClassName} style={position.x||position.y?{left:position.x,top:position.y}:undefined}>
+    {renderBody ? renderBody(renderHeader) : <>{renderHeader(null)}{children}</>}
     {confirm&&<div className="form-dialog-confirm-shade"><div className="form-dialog-close-confirm" role="alertdialog" aria-label="تغییرات ثبت‌نشده"><p>تغییرات ثبت‌نشده دارید. چگونه پنجره بسته شود؟</p><div className="form-document-settings-buttons"><button type="button" disabled={!activeGuard().onSave} onClick={()=>{const saved=activeGuard().onSave?.();setConfirm(false);if(saved!==false)onClose()}}>ثبت و بستن</button><button type="button" onClick={()=>{activeGuard().onDiscard?.();setConfirm(false);onClose()}}>بستن بدون ثبت</button><button type="button" autoFocus onClick={()=>setConfirm(false)}>ادامهٔ ویرایش</button></div></div></div>}
   </section></div></DialogContext.Provider>,document.body)
 }
