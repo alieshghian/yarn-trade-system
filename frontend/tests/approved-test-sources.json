@@ -316,6 +316,20 @@
       "previousSha256": "700214068343154957a67ebcbf3563bb0c3a2d1e791cec2ce1120aa7da66c83d",
       "sha256": "e6cf6888a42915f4e9b2d9ba168b39e20c2bfd94f4fcc34057ad9666737dde97",
       "change": "Allow isolated parity verification while keeping all default browser checks."
+    },
+    {
+      "file": "frontend/tests/focus-navigation.browser.mjs",
+      "revision": 2,
+      "previousSha256": "9018ab33ac5934c3f27ecd79017bee76889f0fa6072c4b4462ea294342461f76",
+      "sha256": "72df00fe468a2681c219e02d2223f785cf1c7524a3302bb37215ffa98c89d0c1",
+      "change": "Run the required Persons keyboard and deleted-design assertions in the focused lane; preserve the full focus suite in Laboratory regression."
+    },
+    {
+      "file": "frontend/tests/product-group-operational.browser.mjs",
+      "revision": 2,
+      "previousSha256": "b13bce5336d7eed68fab8fa42cdb94cc02bc1081b7d78dcd9d3142d38fec4794",
+      "sha256": "341d1aff09897a7adf37a1006ceb564e6c3858ad7cee78a7b60e8491af75862e",
+      "change": "Record both heights for visual-parity failures while keeping the approved tolerance."
     }
   ]
 }

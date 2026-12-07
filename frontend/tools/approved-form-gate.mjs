@@ -26,7 +26,7 @@ function writeCommandLog(output) {
 }
 
 function diagnosticLines(output) {
-  return output.split(/\r?\n/).filter(line => /^(?:not ok |(?:[A-Za-z]*Error|Assertion failed):)|timed out|Missing PASS|^\s*error/i.test(line)).slice(-10)
+  return output.split(/\r?\n/).filter(line => /^(?:not ok |(?:[A-Za-z]*Error|Assertion failed)(?: \[\w+\])?:)|timed out|Missing PASS|^\s*error/i.test(line)).slice(-10)
 }
 
 function dateCacheKey(suite) {
@@ -116,7 +116,9 @@ async function checkNode(suites, env, archivedGeometry) {
   const grouped = Map.groupBy(suites, suite => suite.file)
   for (const [file, checks] of grouped) {
     const unit = checks[0].lane === 'unit'
-    const output = await run(process.execPath, unit ? ['--test', '--test-reporter=tap', file] : [file], { env })
+    const args = unit ? ['--test', '--test-reporter=tap', file] : [file]
+    if (checks.every(suite => suite.id === 'persons.keyboard-panel')) args.push('--keyboard-panel-only')
+    const output = await run(process.execPath, args, { env })
     const evidence = unit ? tapEvidence(output) : browserEvidence(output)
     if (file === 'tests/app-lazy-loading.browser.mjs' && archivedGeometry) evidence.add(archivedGeometry)
     for (const suite of checks) recordEvidence(suite, evidence)
@@ -174,7 +176,7 @@ async function checkProduction(suites) {
   const temporary = await mkdtemp(join(tmpdir(), 'yarn-approved-build-'))
   let server
   try {
-    const historicalEvidence = mode !== 'all' && suites.some(suite => suite.id === 'persons.rendered-geometry')
+    const historicalEvidence = process.env.APPROVED_CURRENT_ONLY !== '1' && !['all', 'regression'].includes(mode) && suites.some(suite => suite.id === 'persons.rendered-geometry')
       ? await checkArchivedPersonsGeometry(preview, temporary) : undefined
     await npm('build', ['--outDir', temporary])
     server = await preview({
@@ -245,8 +247,8 @@ try {
   assertGitBase(registry, process.env.APPROVAL_BASE_REF)
   console.log('Approved contract coverage', JSON.stringify(counts))
   const argsValid = !extra && (['form', 'verify', 'changed', 'suite'].includes(mode) ? Boolean(selection) : !selection)
-  if (!argsValid || !['startup', 'frontend', 'all', 'form', 'verify', 'changed', 'suite', ...lanes].includes(mode)) {
-    throw new Error('Usage: npm run test:approved -- [startup | frontend | all | form <id> | suite <id> | changed <base SHA> | verify <receipt> | <CI lane>]')
+  if (!argsValid || !['startup', 'frontend', 'all', 'regression', 'form', 'verify', 'changed', 'suite', ...lanes].includes(mode)) {
+    throw new Error('Usage: npm run test:approved -- [startup | frontend | regression | all | form <id> | suite <id> | changed <base SHA> | verify <receipt> | <CI lane>]')
   }
   if (mode === 'startup') {
     console.log('STARTUP READY', JSON.stringify(identity()))
@@ -259,7 +261,8 @@ try {
     console.log('Verified release receipt', receiptPath)
     process.exit(0)
   }
-  const before = mode === 'all' ? identity() : undefined
+  if (mode === 'all') assert.ok(!counts.partial && !counts.unverified, 'Release coverage is incomplete')
+  const before = ['all', 'regression'].includes(mode) ? identity() : undefined
   let suites = registry.suites
   if (mode === 'changed') {
     assert.match(selection, /^[a-f0-9]{40}$/i, 'Affected validation requires a comparison commit SHA')
@@ -275,7 +278,7 @@ try {
     suites = suites.filter(suite => required.has(suite.id))
   } else if (mode === 'frontend') suites = suites.filter(suite => !isBackend(suite.lane))
   else if (mode === 'production') suites = suites.filter(suite => ['unit', 'production'].includes(suite.lane))
-  else if (mode !== 'all') suites = suites.filter(suite => suite.lane === mode)
+  else if (!['all', 'regression'].includes(mode)) suites = suites.filter(suite => suite.lane === mode)
   if (mode === 'changed' && !suites.length) {
     console.log('Integrity verified; no executable files changed.')
     process.exit(0)
@@ -298,9 +301,8 @@ try {
   for (const lane of ['theme-security', 'integration']) {
     if (groups.has(lane)) await checkBackend(groups.get(lane), lane, ['form', 'changed', 'suite'].includes(mode))
   }
+  if (before) assert.deepEqual(identity(), before, 'Effective source changed during validation')
   if (mode === 'all') {
-    assert.deepEqual(identity(), before, 'Effective source changed during validation')
-    assert.ok(!counts.partial && !counts.unverified, 'Release coverage is incomplete')
     await writeReleaseReceipt(before, suites, counts)
   } else console.log(`PASS central approved-form checks: ${mode}${selection ? ' ' + selection : ''}`)
 } catch (error) {

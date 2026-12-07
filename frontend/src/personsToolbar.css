@@ -102,7 +102,7 @@
   border-radius: 12px;
   flex-wrap: nowrap;
   align-items: center;
-  padding-block: 8px;
+  padding-block: 6px;
 }
 .persons-page .form-document-header > .persons-settings-controls {
   flex-direction: row;

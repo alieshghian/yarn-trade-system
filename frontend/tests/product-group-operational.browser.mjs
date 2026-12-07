@@ -108,7 +108,7 @@ try {
   for(const [id,expected] of Object.entries(referenceVisual)) {
     const actual=operationalVisual[id];assert.ok(actual && expected,'Missing visual target '+id)
     for(const key of ['font','fontSize','fontWeight','color','background','radius']) assert.equal(actual[key],expected[key],id+' '+key)
-    assert.ok(Math.abs(actual.height-expected.height)<0.25,id+' height')
+    assert.ok(Math.abs(actual.height-expected.height)<0.25,id+' height: operational '+actual.height+'px; approved preview '+expected.height+'px')
     assert.ok(Math.abs((id==='body'?actual.viewportInset:actual.width)-(id==='body'?expected.viewportInset:expected.width))<0.25,id+' width/insets')
   }
   assert.deepEqual(operationalExtra,referenceExtra)
