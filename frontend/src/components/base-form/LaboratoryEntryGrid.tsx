@@ -69,6 +69,11 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
   const [editingId, setEditingId] = useState<string | number | null>(null)
   const scrollHost = useRef<HTMLDivElement>(null)
   const pendingCell = useRef<{ id: Row['id']; column: string } | null>(null)
+  // Generic sample grids edit their supplied rows directly. Invoice grids keep
+  // their established row activation and blank display tracks.
+  const sampleGrid = !demo.invoiceSummary && !demo.operational && !demo.readRecordedAmounts &&
+    !demo.transportModes && table.id !== 'demo.items'
+  const sampleEntry = sampleGrid && table.settings?.demoReadOnly !== true && !props.designerMode
   const inlineEntry = Boolean(productLookup && editable)
   const cargoSelection = invoiceLoading?.cargoSelection
   const [previewNumber, setPreviewNumber] = useState('')
@@ -907,7 +912,8 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         groupEndBeforeColumn={rosterCards ? 'billOfLading' : undefined}
         billGroupEnds={shipmentContext ? visible => rosterCards || !demo.operational ? invoiceBillGroupEnds(visible)
           : new Set([...invoiceBillGroupEnds(visible)].filter(index => completedBills.has(shipmentKey(invoiceBillNumber(visible[index]))))) : undefined}
-        rows={demo.invoiceSummary?rows:displayRows} readOnly={Boolean(!editable && props.designerMode)} designerMode={!editable && props.designerMode} remoteQuery={remoteItemQuery} remoteQueryOnInteraction remoteQueryScope={savedId}
+        entryMode={sampleEntry} columns={sampleEntry ? props.columns.map(column => ({ ...column, filterable: false })) : props.columns}
+        rows={sampleGrid||demo.invoiceSummary?rows:displayRows} readOnly={Boolean(!editable && props.designerMode)} designerMode={!editable && props.designerMode} remoteQuery={remoteItemQuery} remoteQueryOnInteraction remoteQueryScope={savedId}
         selectedRowId={realRow(selectedId) ? String(selectedId) : null}
         onRowSelectionChange={row => setSelectedId(row && realRow(row.id) ? row.id : null)}
         onRowDoubleClick={editable ? editRow : undefined} localCellSpans={demo.invoiceSummary ? computeSpans : undefined}
@@ -993,7 +999,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         if (invoiceLoading && id==='cbm') editor={...editor,type:'number'}
         if (invoiceLoading && id==='packaging') editor={...editor,type:'select',options:[...new Set([...(editor?.options??[]),'کارتن','گونی','پالت'])]}
         const container = id === 'containerNumber' ? invoiceContainerNumber(row) : ''
-        if (container && Boolean(findEquipment) || row.id !== editing || !editor || editor.readOnly) {
+        if (container && Boolean(findEquipment) || (!sampleEntry && row.id !== editing) || !editor || editor.readOnly) {
           if (!container) return displayInvoiceCell(row,id)
           const aggregateRows = shipmentDisplay ? cargoByEquipment.get(containerKey(container)) : undefined
           const used = aggregateRows ? occupiedVolume(aggregateRows) : volumeFor(container), capacity = capacityFor(container)

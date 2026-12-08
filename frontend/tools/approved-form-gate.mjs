@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { qualityIdentity, verifyReleaseReceipt } from './quality-identity.mjs'
+import { qualityIdentity, verifyDevelopmentReceipt, verifyReleaseReceipt } from './quality-identity.mjs'
 import { mkdir, mkdtemp, readFile, rm, rmdir, symlink, writeFile } from 'node:fs/promises'
 import { createServer as createSocket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -17,6 +17,15 @@ const [mode = 'frontend', selection, extra] = process.argv.slice(2)
 const fixtures = lanes.filter(lane => !['unit', 'production', 'integration', 'theme-security', 'operational-runtime'].includes(lane))
 const npmCli = process.env.npm_execpath
 const observed = new Map()
+const developmentChecks = [
+  { id: 'laboratory.entry-grid-ssr', lane: 'unit', file: 'src/components/base-form/formSchemaPresentation.behavior.test.mjs',
+    required: ['opt-in entry grids retain only actual stable rows and hide view-only search and column actions'] },
+  { id: 'laboratory.private-stock-baseline', lane: 'unit', file: 'src/components/base-form/formCatalogAndTheme.test.mjs',
+    required: ['the stock ledger receipt activates only the approved dialog release and never a duplicate menu route'] },
+]
+const developmentSuites = registry => [...registry.suites.map(suite => suite.id === 'persons.rendered-geometry'
+  ? { ...suite, required: ['Persons Golden editor geometry survives the shared toolbar', ...suite.required.slice(1)] }
+  : suite), ...developmentChecks]
 const evidenceRoot = fileURLToPath(new URL('test-results/approved-gate/', frontend))
 let runDirectory
 let lockDirectory
@@ -69,8 +78,10 @@ function recordEvidence(suite, evidence) {
   observed.set(suite.id, [...evidence].sort())
 }
 
-async function writeReleaseReceipt(source, suites, coverage) {
-  const directory = fileURLToPath(new URL('test-results/release-gate/', frontend))
+async function writeReceipt(source, suites, coverage, development) {
+  const receiptMode = development ? 'development' : 'all'
+  const status = development ? 'DEVELOPMENT PASS' : 'RELEASE PASS'
+  const directory = fileURLToPath(new URL(development ? 'test-results/development-gate/' : 'test-results/release-gate/', frontend))
   await mkdir(directory, { recursive: true })
   const evidenceDirectory = await mkdtemp(join(directory, 'release-'))
   const records = []
@@ -80,11 +91,12 @@ async function writeReleaseReceipt(source, suites, coverage) {
     await writeFile(join(evidenceDirectory, suite.id + '.json'), evidence, { flag: 'wx' })
     records.push({ id: suite.id, status: 'passed', sha256: createHash('sha256').update(evidence).digest('hex') })
   }
-  const receipt = { format: 1, mode: 'all', status: 'RELEASE PASS', identity: source, suites: records }
-  assert.ok(verifyReleaseReceipt(receipt, identity(), coverage, suites, id => readFileSync(join(evidenceDirectory, id + '.json'))), 'Invalid release receipt')
+  const receipt = { format: 1, mode: receiptMode, status, identity: source, suites: records }
+  const verify = development ? verifyDevelopmentReceipt : verifyReleaseReceipt
+  assert.ok(verify(receipt, identity(), coverage, suites, id => readFileSync(join(evidenceDirectory, id + '.json'))), 'Invalid acceptance receipt')
   const path = join(evidenceDirectory, 'receipt.json')
   await writeFile(path, JSON.stringify(receipt, null, 2), { flag: 'wx' })
-  console.log('RELEASE PASS', path)
+  console.log(status, path)
 }
 const isBackend = lane => lane === 'integration' || lane === 'theme-security'
 
@@ -176,7 +188,7 @@ async function checkProduction(suites) {
   const temporary = await mkdtemp(join(tmpdir(), 'yarn-approved-build-'))
   let server
   try {
-    const historicalEvidence = process.env.APPROVED_CURRENT_ONLY !== '1' && !['all', 'regression'].includes(mode) && suites.some(suite => suite.id === 'persons.rendered-geometry')
+    const historicalEvidence = process.env.APPROVED_CURRENT_ONLY !== '1' && !['all', 'regression', 'development'].includes(mode) && suites.some(suite => suite.id === 'persons.rendered-geometry')
       ? await checkArchivedPersonsGeometry(preview, temporary) : undefined
     await npm('build', ['--outDir', temporary])
     server = await preview({
@@ -232,7 +244,7 @@ async function checkBackend(suites, lane, targeted) {
       'test', 'tests/YarnTrade.Tests/YarnTrade.Tests.csproj', '--filter', filter,
       '--results-directory', temporary, '--logger', 'trx;LogFileName=approved.trx',
       '--logger', 'console;verbosity=minimal',
-    ], { cwd: root, env: { ...process.env, DOTNET_ROLL_FORWARD: 'LatestPatch' } })
+    ], { cwd: root, env: { ...process.env, DOTNET_ROLL_FORWARD: process.env.DOTNET_ROLL_FORWARD ?? 'LatestPatch' } })
     const evidence = trxEvidence(await readFile(join(temporary, 'approved.trx'), 'utf8'))
     for (const suite of suites) recordEvidence(suite, evidence)
   } finally {
@@ -246,19 +258,22 @@ try {
   await verifyProtectedTestSources(registry)
   assertGitBase(registry, process.env.APPROVAL_BASE_REF)
   console.log('Approved contract coverage', JSON.stringify(counts))
-  const argsValid = !extra && (['form', 'verify', 'changed', 'suite'].includes(mode) ? Boolean(selection) : !selection)
-  if (!argsValid || !['startup', 'frontend', 'all', 'regression', 'release-check', 'form', 'verify', 'changed', 'suite', ...lanes].includes(mode)) {
-    throw new Error('Usage: npm run test:approved -- [startup | frontend | regression | release-check | all | form <id> | suite <id> | changed <base SHA> | verify <receipt> | <CI lane>]')
+  const argsValid = !extra && (['form', 'verify', 'changed', 'suite', 'verify-development'].includes(mode) ? Boolean(selection) : !selection)
+  if (!argsValid || !['startup', 'development', 'verify-development', 'frontend', 'all', 'regression', 'release-check', 'form', 'verify', 'changed', 'suite', ...lanes].includes(mode)) {
+    throw new Error('Usage: npm run test:approved -- [startup | development | verify-development <receipt> | frontend | regression | release-check | all | form <id> | suite <id> | changed <base SHA> | verify <receipt> | <CI lane>]')
   }
   if (mode === 'startup') {
     console.log('STARTUP READY', JSON.stringify(identity()))
     process.exit(0)
   }
-  if (mode === 'verify') {
+  if (mode === 'verify' || mode === 'verify-development') {
     const receiptPath = resolve(selection)
     const receipt = JSON.parse(await readFile(receiptPath, 'utf8'))
-    assert.ok(verifyReleaseReceipt(receipt, identity(), counts, registry.suites, id => readFileSync(join(dirname(receiptPath), id + '.json'))), 'Invalid release receipt')
-    console.log('Verified release receipt', receiptPath)
+    const development = mode === 'verify-development'
+    const verify = development ? verifyDevelopmentReceipt : verifyReleaseReceipt
+    const suites = development ? developmentSuites(registry) : registry.suites
+    assert.ok(verify(receipt, identity(), counts, suites, id => readFileSync(join(dirname(receiptPath), id + '.json'))), 'Invalid acceptance receipt')
+    console.log('Verified', receipt.status, receiptPath)
     process.exit(0)
   }
   if (mode === 'all' || mode === 'release-check') {
@@ -268,8 +283,8 @@ try {
       process.exit(0)
     }
   }
-  const before = ['all', 'regression'].includes(mode) ? identity() : undefined
-  let suites = registry.suites
+  const before = ['all', 'regression', 'development'].includes(mode) ? identity() : undefined
+  let suites = mode === 'development' ? developmentSuites(registry) : registry.suites
   if (mode === 'changed') {
     assert.match(selection, /^[a-f0-9]{40}$/i, 'Affected validation requires a comparison commit SHA')
     const { affectedSuites } = await import('./quality-impact.mjs')
@@ -284,7 +299,7 @@ try {
     suites = suites.filter(suite => required.has(suite.id))
   } else if (mode === 'frontend') suites = suites.filter(suite => !isBackend(suite.lane) && suite.lane !== 'operational-runtime')
   else if (mode === 'production') suites = suites.filter(suite => ['unit', 'production'].includes(suite.lane))
-  else if (!['all', 'regression'].includes(mode)) suites = suites.filter(suite => suite.lane === mode)
+  else if (!['all', 'regression', 'development'].includes(mode)) suites = suites.filter(suite => suite.lane === mode)
   if (mode === 'changed' && !suites.length) {
     console.log('Integrity verified; no executable files changed.')
     process.exit(0)
@@ -305,15 +320,15 @@ try {
   if (browserSuites.length) await checkFixtures(browserSuites)
   if (groups.has('production')) await checkProduction(groups.get('production'))
   for (const lane of ['theme-security', 'integration']) {
-    if (groups.has(lane)) await checkBackend(groups.get(lane), lane, ['form', 'changed', 'suite'].includes(mode))
+    if (groups.has(lane)) await checkBackend(groups.get(lane), lane, ['form', 'changed', 'suite', 'development'].includes(mode))
   }
   if (groups.has('operational-runtime')) {
     const { withApprovedOperationalRuntime } = await import('./approved-operational-runtime.mjs')
     await withApprovedOperationalRuntime(before ?? identity(), env => checkNode(groups.get('operational-runtime'), env))
   }
   if (before) assert.deepEqual(identity(), before, 'Effective source changed during validation')
-  if (mode === 'all') {
-    await writeReleaseReceipt(before, suites, counts)
+  if (mode === 'all' || mode === 'development') {
+    await writeReceipt(before, suites, counts, mode === 'development')
   } else console.log(`PASS central approved-form checks: ${mode}${selection ? ' ' + selection : ''}`)
 } catch (error) {
   console.error(error.message)
