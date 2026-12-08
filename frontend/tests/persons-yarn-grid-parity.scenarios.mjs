@@ -20,6 +20,7 @@ export async function checkPersonsYarnGridParity({ base, send, evaluate, until }
     layouts[name] = []
     for (const [width, height] of [[1440,900],[1600,900],[1920,1080],[740,900]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await until(`(() => { const toolbar = (${grid})?.querySelector('.grid-toolbar'); return innerWidth === ${width} && toolbar?.dataset.toolbarCompact === String(toolbar.clientWidth < 720) })()`, name + ' toolbar has applied the measured width')
       const measurement = await evaluate(`(async()=> {
         await document.fonts.ready
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))

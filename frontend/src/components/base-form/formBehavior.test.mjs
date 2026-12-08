@@ -13,7 +13,7 @@ const schema={schemaVersion:1,version:1,id:'form-laboratory',mode:'operational',
 test('reopened demo records retain independent line data across edit, cancel and invoice deletion',()=>{
  const first={id:'invoice.1',values:{code:'one',__invoiceGrid:JSON.stringify({rows:[{id:'line.1',netWeight:6}]})}}
  const second={id:'invoice.2',values:{code:'two',__invoiceGrid:JSON.stringify({rows:[{id:'line.2',netWeight:4}]})}}
- let state=formTestReducer(initialFormTest(),{type:'loadRecords',records:JSON.parse(JSON.stringify([first,second]))})
+ let state=formTestReducer(initialFormTest(),{type:'loaded',records:JSON.parse(JSON.stringify([first,second]))})
  assert.equal(state.selectedId,first.id)
  state=formTestReducer(state,{type:'edit'})
  state=formTestReducer(state,{type:'change',field:'__invoiceGrid',value:'changed'})

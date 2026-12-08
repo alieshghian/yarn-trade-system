@@ -363,6 +363,13 @@
       "previousSha256": "12f3baa06842636ac3cd9f581821c160dd560671cec81cdfd83bbfb6072eec1c",
       "sha256": "02fc44082f4153b327f3fa1e334ebc28d733e3bd333a5f873daa99856e3ae588",
       "change": "Capture portable narrow toolbar coordinates when parity fails, with the original assertions intact."
+    },
+    {
+      "file": "frontend/tests/persons-yarn-grid-parity.scenarios.mjs",
+      "revision": 4,
+      "previousSha256": "02fc44082f4153b327f3fa1e334ebc28d733e3bd333a5f873daa99856e3ae588",
+      "sha256": "6871ed67124c204048c9248fc5af6544375850cf524d82c501113ccc94a98b7e",
+      "change": "Wait for the ResizeObserver to apply the declared compact layout before matching the unmodified geometry criteria."
     }
   ]
 }
