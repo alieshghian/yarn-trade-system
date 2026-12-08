@@ -246,6 +246,15 @@ try {
   await evaluate("document.querySelector('.development-login button').click()")
  }
  const scope = "document.querySelector('[data-registered-yarn-purchase-preview]')"
+ const openPurchaseSupplierSearch = async () => {
+  const supplier = scope+'?.querySelector("[data-field-id=supplierId] .system-lookup[data-lookup-source=purchase-suppliers]")'
+  const arrow = supplier+'?.querySelector(".number-chevron:not(:disabled)")'
+  const search = supplier+'?.querySelector("textarea[role=combobox][data-field=supplierId][aria-expanded=true]:not([readonly]):not(:disabled)")'
+  await until(arrow,'purchase supplier picker is enabled')
+  await evaluate(arrow+'.click()')
+  await until(search+' && document.activeElement === '+search,'opening supplier lookup focuses its editable inline search')
+  return search
+ }
  const checkDateInk = async expression => {
   const style = await evaluate(`(() => {const s=getComputedStyle(${expression});return [s.color,Number(s.fontWeight),s.outlineStyle,s.borderTopWidth,s.boxShadow]})()`)
   assert.equal(style[0],'rgb(0, 0, 0)')
@@ -519,6 +528,14 @@ try {
    assert.ok(Math.abs(edges.left - 20) <= 1 && Math.abs(edges.right - 20) <= 1, JSON.stringify(edges))
    assert.ok(edges.gapLeft >= 12 && edges.gapRight >= 12 && edges.previewWidth > 420, JSON.stringify(edges))
    await send('Emulation.clearDeviceMetricsOverride')
+   const supplierSearch = await openPurchaseSupplierSearch()
+   await send('Input.insertText',{text:'XINSLI'})
+   assert.ok(await evaluate(supplierSearch+' === document.activeElement && '+supplierSearch+'.value === "XINSLI"'),'typing immediately reaches the focused supplier search')
+   const supplierResult = `[...document.getElementById((${supplierSearch}).getAttribute('aria-controls')).querySelectorAll('[role=option] textarea')].find(input=>input.value.includes('XINSLI'))`
+   await until(supplierResult,'the linked list renders the matching supplier')
+   await evaluate(supplierResult+'.closest("[role=option]").click()')
+   await until(scope+'?.querySelector("[data-field-id=supplierId] textarea[aria-expanded=false]")?.value.includes("XINSLI")','the filtered supplier is selected in the invoice')
+   console.log('PASS purchase supplier combobox receives focus, searches and selects the matching supplier')
    await send('Page.navigate',{url:base+'/?form=sales'})
    await until("document.querySelector('.invoice-sale-surface .shortcut-bar button.primary')",'sales opens')
    await evaluate("document.querySelector('.invoice-sale-surface .shortcut-bar button.primary').click()")
@@ -1162,9 +1179,7 @@ try {
   }
   await evaluate(create+'.click()')
   if (process.env.FORM_TEST_CURRENT_CONTAINER === '1') {
-   const supplier = scope+'.querySelector("[data-field-id=supplierId] .system-lookup")'
-   await evaluate(supplier+'.querySelector(".number-chevron").click()')
-   await until('document.activeElement.matches(".component-choice-search")','supplier lookup focuses')
+   await openPurchaseSupplierSearch()
    await send('Input.insertText',{text:'bb'})
    const choice = '[...document.querySelectorAll("[role=option] textarea")].find(input=>input.value.endsWith("bb"))'
    await until(choice,'test supplier found')
@@ -1770,8 +1785,7 @@ try {
   await until(create,'isolated purchase create action')
   await evaluate(create+'.click()')
   const supplier = scope+'.querySelector("[data-field-id=supplierId] .system-lookup")'
-  await evaluate(supplier+'.querySelector(".number-chevron").click()')
-  await until('document.activeElement.matches(".component-choice-search")','supplier lookup focuses')
+  await openPurchaseSupplierSearch()
   await send('Input.insertText',{text:'bb'})
   await until('[...document.querySelectorAll("[role=option] textarea")].some(input=>input.value.endsWith("bb"))','test supplier found')
   await evaluate('[...document.querySelectorAll("[role=option] textarea")].find(input=>input.value.endsWith("bb")).closest("[role=option]").click()')

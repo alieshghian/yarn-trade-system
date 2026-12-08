@@ -405,6 +405,13 @@
       "previousSha256": "5ff218ddbecdd5c4c69f753f9c5c36839c77b38f933e3075047ed0fd5860d4b6",
       "sha256": "4f387028e2be124ee1ff76c67fbd3e2e25775f618e4feff0107722958515400a",
       "change": "Verify wide purchase header edge anchors with unchanged field dimensions and vertical offsets, shared type selection and per-container server draft decisions."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 6,
+      "previousSha256": "4f387028e2be124ee1ff76c67fbd3e2e25775f618e4feff0107722958515400a",
+      "sha256": "e718343d0c88798e88edd4f13efb1cacdf386e9f9964500d3c8f52bf8050415f",
+      "change": "Require keyboard focus on the expanded inline supplier search and verify actual typing, filtering and selection on the operational route."
     }
   ]
 }
