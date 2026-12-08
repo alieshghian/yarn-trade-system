@@ -407,6 +407,18 @@ try {
  }else if(process.env.FORM_TEST_INVOICE_LAYOUT==='1'){
    const invoice=scope+"?.querySelector('[data-field-id=internalNumber] input')"
    await until(scope+"?.querySelector('[data-operational-entry=true] [data-runtime-action=previous]:not(:disabled)') && "+invoice+"?.value",'latest saved purchase')
+   const savedAppearance = await evaluate(`(() => {
+     const form = ${scope};
+     const number = ${invoice};
+     const button = form?.querySelector('.laboratory-footer [data-runtime-action=previous]:not(:disabled)');
+     if (!number || !button) return false;
+     const label = number.closest('[data-field-id=internalNumber]').querySelector('.designer-label-part');
+     const style = getComputedStyle(number), rect = button.getBoundingClientRect();
+     return { top:rect.top, bottom:rect.bottom, height:rect.height, viewport:innerHeight, background:style.backgroundColor, border:style.borderTopColor, weight:Number(style.fontWeight), font:parseFloat(style.fontSize), label:parseFloat(getComputedStyle(label).fontSize), readOnly:number.readOnly, disabled:number.disabled };
+   })()`);
+   const {top,bottom,height,viewport,background,border,weight,font,label} = savedAppearance;
+   assert.ok(top >= 0 && bottom <= viewport && height > 0 && background === 'rgba(0, 0, 0, 0)' && border === 'rgba(0, 0, 0, 0)' && weight >= 700 && font >= label + 2,
+     'the saved invoice footer is visible and the assigned number is bold and unboxed: ' + JSON.stringify(savedAppearance))
    const initial=await evaluate(invoice+'.value')
    const walk=Number(process.env.FORM_TEST_PURCHASE_HISTORY_COUNT||0)
    if(walk>1){
@@ -489,7 +501,11 @@ try {
        for(const axis of ['x','y'])assert.ok(Math.abs((rects[id][axis]-rects.invoiceDate[axis])-(purchase[id][axis]-purchase.invoiceDate[axis]))<=0.1,form+' '+id+' offset '+axis)
        if(id!=='invoiceDate')for(const axis of ['x','y','w','h'])assert.ok(Math.abs(rects[id].label[axis]-purchase[id].label[axis])<=0.1,form+' '+id+' label '+axis)
      }
-     for(const name of Object.keys(purchaseStyle))assert.deepEqual(styles[name],purchaseStyle[name],form+' '+name)
+     for(const name of Object.keys(purchaseStyle)) {
+       // Dispatch uses that slot for a system-assigned warehouse release number.
+       const reference = form === 'dispatch' && name === 'reference' ? 'number' : name
+       assert.deepEqual(styles[name],purchaseStyle[reference],form+' '+name)
+     }
    }
    const saleRoot='.form-tab-pane.active .invoice-sale-surface'
    const splitter=JSON.stringify(saleRoot+' .base-form-splitter')
@@ -511,7 +527,8 @@ try {
    const dragged=await tracks()
    assert.ok(Math.abs(startTracks[0]-dragged[0]-12)<=.1 && Math.abs(dragged[1]-startTracks[1]-12)<=.1,'pointer transfers height to the table')
    await dragSplitter(12)
-   assert.ok((await tracks()).every((height,index)=>Math.abs(height-startTracks[index])<=.1),'pointer restores both tracks')
+   const restoredTracks = await tracks()
+   assert.ok(restoredTracks.every((height,index)=>Math.abs(height-startTracks[index])<=.1),'pointer restores both tracks: '+JSON.stringify({startTracks,dragged,restoredTracks}))
    console.log(JSON.stringify({purchase,sale,purchaseStyle,saleStyle}))
    verifyReference('sale',sale,saleStyle)
    await send('Page.navigate',{url:base+'/?form=dispatchOrders'})
