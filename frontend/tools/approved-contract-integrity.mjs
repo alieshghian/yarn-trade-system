@@ -8,7 +8,7 @@ export const frontend = new URL('../', import.meta.url)
 export const root = new URL('../../', import.meta.url)
 export const registryFile = 'frontend/tests/approved-form-contracts.json'
 const protectedTestSources = 'frontend/tests/approved-test-sources.json'
-export const lanes = ['unit', 'production', 'integration', 'theme-security', 'brands-operational', 'approved-yarns', 'product-group-operational', 'person-brand-lookup', 'warehouses']
+export const lanes = ['unit', 'production', 'integration', 'theme-security', 'brands-operational', 'approved-yarns', 'product-group-operational', 'person-brand-lookup', 'warehouses', 'operational-runtime']
 export const readRegistry = async () => JSON.parse(await readFile(new URL(registryFile, root)))
 
 export function assertAppendOnly(base, current) {
@@ -107,6 +107,14 @@ export async function validateRegistry(registry) {
       assert.ok(!ids.has(capability.id), `Duplicate capability: ${form.id}/${capability.id}`)
       ids.add(capability.id)
       assert.ok(capability.contract.trim(), `Missing contract for ${form.id}/${capability.id}`)
+      if (capability.gapKind === 'owner-reference') {
+        assert.equal(capability.status, 'partial', 'A missing owner reference must remain partial')
+      } else if (capability.gapKind === 'outside-approved-contract') {
+        assert.equal(form.id + '/' + capability.id, 'business-contract.rules/grid-tools',
+          'Only the documented unapproved grid controls are outside the approved contract')
+        assert.equal(capability.status, 'unverified')
+        assert.equal(capability.checks.length, 0)
+      } else assert.equal(capability.gapKind, undefined, 'Unknown coverage gap kind')
       if (capability.status === 'unverified') {
         assert.equal(capability.checks.length, 0)
         continue
@@ -143,7 +151,11 @@ export async function validateRegistry(registry) {
   const capabilities = [...latest.values()].flatMap(form => form.capabilities)
   const counts = Object.fromEntries(['covered', 'partial', 'unverified'].map(status =>
     [status, capabilities.filter(capability => capability.status === status).length]))
-  return { forms: latest.size, assets: assets.size, suites: suites.size, capabilities: capabilities.length, ...counts }
+  const ownerReference = capabilities.filter(capability => capability.gapKind === 'owner-reference').length
+  const outsideApprovedContract = capabilities.filter(capability => capability.gapKind === 'outside-approved-contract').length
+  const requiredPending = counts.partial + counts.unverified - outsideApprovedContract
+  return { forms: latest.size, assets: assets.size, suites: suites.size, capabilities: capabilities.length,
+    ...counts, ownerReference, outsideApprovedContract, requiredPending }
 }
 
 export function requireEvidence(suite, output) {

@@ -16,6 +16,17 @@ function editorContentFloor(editor: HTMLElement | null): number {
   // A horizontal scrollbar consumes vertical space inside the pane. Include it
   // in the floor so real horizontal overflow cannot hide the bottom of fields.
   const scrollbar = Math.max(0, editor.offsetHeight - editor.clientHeight - (parseFloat(style.borderTopWidth) || 0) - (parseFloat(style.borderBottomWidth) || 0))
+  const treeBody = editor.querySelector<HTMLElement>('.laboratory-editor[data-tree-editor] .cascading-tree-body')
+  if (treeBody) {
+    // The tree body stretches to the assigned editor track. Its toolbar and
+    // column scroller are the content floor, including their actual layout gap.
+    const bottom = Math.max(...Array.from(treeBody.children)
+      .filter(child => child.getClientRects().length > 0)
+      .map(child => child.getBoundingClientRect().bottom))
+    const bodyStyle = getComputedStyle(treeBody)
+    const inset = (parseFloat(bodyStyle.paddingBottom) || 0) + (parseFloat(bodyStyle.borderBottomWidth) || 0)
+    return Math.max(220, bottom - origin.top + editor.scrollTop + inset + padding + scrollbar)
+  }
   return Math.ceil(Math.max(220, ...parts.map(part => part.getBoundingClientRect().bottom - origin.top + editor.scrollTop + padding + scrollbar + 8)))
 }
 

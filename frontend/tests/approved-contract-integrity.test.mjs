@@ -54,3 +54,14 @@ test('coverage counts the latest version and successors preserve prior evidence'
   successor.capabilities[0] = {...initial,status:'partial',gap:'Tested promotion guard'}
   await assert.rejects(validateRegistry(modified), /Successor demoted verified capability/)
 })
+
+test('unapproved grid functionality cannot excuse other missing release evidence', async () => {
+  const registry = await readRegistry()
+  const counts = await validateRegistry(registry)
+  assert.equal(counts.outsideApprovedContract, 1)
+  assert.equal(counts.requiredPending, counts.partial + counts.unverified - 1)
+  assert.ok(counts.ownerReference > 0)
+  const other = registry.forms.findLast(form => form.id === 'sales.invoice')
+  other.capabilities[0].gapKind = 'outside-approved-contract'
+  await assert.rejects(validateRegistry(registry), /documented unapproved grid controls/)
+})

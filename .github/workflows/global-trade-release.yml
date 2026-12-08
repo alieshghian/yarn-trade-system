@@ -1,0 +1,82 @@
+name: Global Trade release decision
+
+on:
+  push:
+    branches:
+      - review/quality-gate-unification
+      - release/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: global-trade-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Require complete approved release coverage
+        env:
+          APPROVAL_BASE_REF: ${{ github.event.before && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '88ce605da328b6a1ff10a8537d7edfd73c7a2458' }}
+        run: node frontend/tools/approved-form-gate.mjs release-check
+
+  release-receipt:
+    needs: release-coverage
+    runs-on: ${{ vars.GLOBAL_TRADE_RELEASE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    env:
+      APPROVED_OPERATIONAL_API_URL: ${{ vars.GLOBAL_TRADE_RELEASE_ISOLATED_API_URL }}
+      DOTNET_ROLL_FORWARD: LatestPatch
+      APPROVAL_BASE_REF: ${{ github.event.before && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '88ce605da328b6a1ff10a8537d7edfd73c7a2458' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Prepare disposable SQL Server
+        shell: bash
+        run: |
+          password="Gt!$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          docker run -d --name release-sql -p 127.0.0.1::1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$password" mcr.microsoft.com/mssql/server:2022-latest
+          port=$(docker port release-sql 1433/tcp | cut -d: -f2)
+          export SQLCMDPASSWORD="$password"
+          for attempt in $(seq 1 60); do
+            if docker exec -e SQLCMDPASSWORD release-sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q 'SELECT 1' >/dev/null 2>&1; then
+              echo "YARN_TRADE_SQL_TEST_CONNECTION=Server=127.0.0.1,$port;Database=master;User Id=sa;Password=$password;TrustServerCertificate=True" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Prove and verify the release on the checked-out SHA
+        shell: bash
+        working-directory: frontend
+        run: |
+          export FORM_TEST_BROWSER="$(command -v google-chrome)"
+          test -n "$FORM_TEST_BROWSER"
+          npm ci
+          npm run test:approved -- all
+          mapfile -t receipts < <(find test-results/release-gate -name receipt.json -type f)
+          test "${#receipts[@]}" -eq 1
+          npm run test:approved -- verify "${receipts[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-evidence-${{ github.sha }}
+          path: frontend/test-results/release-gate
+          if-no-files-found: ignore

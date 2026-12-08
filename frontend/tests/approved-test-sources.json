@@ -330,6 +330,18 @@
       "previousSha256": "b13bce5336d7eed68fab8fa42cdb94cc02bc1081b7d78dcd9d3142d38fec4794",
       "sha256": "341d1aff09897a7adf37a1006ceb564e6c3858ad7cee78a7b60e8491af75862e",
       "change": "Record both heights for visual-parity failures while keeping the approved tolerance."
+    },
+    {
+      "file": "frontend/tests/approved-contract-integrity.test.mjs",
+      "revision": 2,
+      "previousSha256": "246b6eacef968bd2a6c6d01b9f00f875a8dc8a09abf667e748c6a6c402c541d9",
+      "sha256": "c0b1f964ff2d61845acf4e199546550902f6c25386509fa77a43037ad1d1f297",
+      "change": "Protect release scope so the unapproved contract grid cannot excuse required evidence for other forms."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 1,
+      "sha256": "4560e2060ac83e2b11763ba17a20d8530a71c2222408d6d4b90ee8f49810356b"
     }
   ]
 }

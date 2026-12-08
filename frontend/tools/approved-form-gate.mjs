@@ -14,7 +14,7 @@ import {
 } from './approved-contract-integrity.mjs'
 
 const [mode = 'frontend', selection, extra] = process.argv.slice(2)
-const fixtures = lanes.filter(lane => !['unit', 'production', 'integration', 'theme-security'].includes(lane))
+const fixtures = lanes.filter(lane => !['unit', 'production', 'integration', 'theme-security', 'operational-runtime'].includes(lane))
 const npmCli = process.env.npm_execpath
 const observed = new Map()
 const evidenceRoot = fileURLToPath(new URL('test-results/approved-gate/', frontend))
@@ -247,8 +247,8 @@ try {
   assertGitBase(registry, process.env.APPROVAL_BASE_REF)
   console.log('Approved contract coverage', JSON.stringify(counts))
   const argsValid = !extra && (['form', 'verify', 'changed', 'suite'].includes(mode) ? Boolean(selection) : !selection)
-  if (!argsValid || !['startup', 'frontend', 'all', 'regression', 'form', 'verify', 'changed', 'suite', ...lanes].includes(mode)) {
-    throw new Error('Usage: npm run test:approved -- [startup | frontend | regression | all | form <id> | suite <id> | changed <base SHA> | verify <receipt> | <CI lane>]')
+  if (!argsValid || !['startup', 'frontend', 'all', 'regression', 'release-check', 'form', 'verify', 'changed', 'suite', ...lanes].includes(mode)) {
+    throw new Error('Usage: npm run test:approved -- [startup | frontend | regression | release-check | all | form <id> | suite <id> | changed <base SHA> | verify <receipt> | <CI lane>]')
   }
   if (mode === 'startup') {
     console.log('STARTUP READY', JSON.stringify(identity()))
@@ -261,7 +261,13 @@ try {
     console.log('Verified release receipt', receiptPath)
     process.exit(0)
   }
-  if (mode === 'all') assert.ok(!counts.partial && !counts.unverified, 'Release coverage is incomplete')
+  if (mode === 'all' || mode === 'release-check') {
+    assert.equal(counts.requiredPending, 0, 'Release coverage is incomplete')
+    if (mode === 'release-check') {
+      console.log('Release coverage preflight accepted')
+      process.exit(0)
+    }
+  }
   const before = ['all', 'regression'].includes(mode) ? identity() : undefined
   let suites = registry.suites
   if (mode === 'changed') {
@@ -276,7 +282,7 @@ try {
     if (!forms.length) throw new Error(`Unknown form: ${selection}`)
     const required = new Set(forms.flatMap(form => form.capabilities.flatMap(capability => capability.checks)))
     suites = suites.filter(suite => required.has(suite.id))
-  } else if (mode === 'frontend') suites = suites.filter(suite => !isBackend(suite.lane))
+  } else if (mode === 'frontend') suites = suites.filter(suite => !isBackend(suite.lane) && suite.lane !== 'operational-runtime')
   else if (mode === 'production') suites = suites.filter(suite => ['unit', 'production'].includes(suite.lane))
   else if (!['all', 'regression'].includes(mode)) suites = suites.filter(suite => suite.lane === mode)
   if (mode === 'changed' && !suites.length) {
@@ -300,6 +306,10 @@ try {
   if (groups.has('production')) await checkProduction(groups.get('production'))
   for (const lane of ['theme-security', 'integration']) {
     if (groups.has(lane)) await checkBackend(groups.get(lane), lane, ['form', 'changed', 'suite'].includes(mode))
+  }
+  if (groups.has('operational-runtime')) {
+    const { withApprovedOperationalRuntime } = await import('./approved-operational-runtime.mjs')
+    await withApprovedOperationalRuntime(before ?? identity(), env => checkNode(groups.get('operational-runtime'), env))
   }
   if (before) assert.deepEqual(identity(), before, 'Effective source changed during validation')
   if (mode === 'all') {

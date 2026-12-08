@@ -29,7 +29,7 @@ export function qualityIdentity(root) {
 
 export function verifyReleaseReceipt(receipt, identity, approvals, required, readEvidence) {
   if (receipt?.format !== 1 || receipt.mode !== 'all' || receipt.status !== 'RELEASE PASS') return false
-  if (!required.length || approvals.partial || approvals.unverified) return false
+  if (!required.length || (approvals.requiredPending ?? (approvals.partial + approvals.unverified)) !== 0) return false
   if (Object.keys(identity).some(key => receipt.identity?.[key] !== identity[key])) return false
   if (!Array.isArray(receipt.suites) || receipt.suites.length !== required.length) return false
   const byId = new Map(receipt.suites.map(suite => [suite?.id, suite]))
