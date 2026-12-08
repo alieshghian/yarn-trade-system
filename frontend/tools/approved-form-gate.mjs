@@ -112,8 +112,11 @@ function run(command, args, { cwd = frontend, env = process.env } = {}) {
     child.once('close', (code, signal) => {
       if (code === 0) resolve(output.replace(/\r\n/g, '\n'))
       else {
-        for (const line of diagnosticLines(output + '\n' + diagnostics)) console.error(line)
-        reject(new Error(`${args.join(' ')} failed (${signal ?? code}). Log: ${join(runDirectory, 'commands.log')}`))
+        const lines = diagnosticLines(output + '\n' + diagnostics)
+        for (const line of lines) console.error(line)
+        const error = new Error(`${args.join(' ')} failed (${signal ?? code}). Log: ${join(runDirectory, 'commands.log')}`)
+        error.browserTransportTimeout = lines.length === 1 && /^Error: CDP timeout: (Runtime\.evaluate|Page\.navigate)$/.test(lines[0])
+        reject(error)
       }
     })
   })
@@ -130,7 +133,11 @@ async function checkNode(suites, env, archivedGeometry) {
     const unit = checks[0].lane === 'unit'
     const args = unit ? ['--test', '--test-reporter=tap', file] : [file]
     if (checks.every(suite => suite.id === 'persons.keyboard-panel')) args.push('--keyboard-panel-only')
-    const output = await run(process.execPath, args, { env })
+    const output = await run(process.execPath, args, { env }).catch(error => {
+      if (mode !== 'development' || unit || !error.browserTransportTimeout) throw error
+      console.error('Retrying browser transport once:', file)
+      return run(process.execPath, args, { env })
+    })
     const evidence = unit ? tapEvidence(output) : browserEvidence(output)
     if (file === 'tests/app-lazy-loading.browser.mjs' && archivedGeometry) evidence.add(archivedGeometry)
     for (const suite of checks) recordEvidence(suite, evidence)
