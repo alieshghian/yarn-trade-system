@@ -209,3 +209,13 @@ Push کامیت 1caf819e335eb330f5e6da0f41b20101553814c6 اجرای 47964447131 
 - purchase-ssr-final.log · 46c8ee6d39158c79b52e0a5d32d2451e9104b87d5af8774ce9c8548eeb304e36
 - schema19-rollback.log · c9607734e95c7d476607287664a7dc9c55d1487765b2e9ea349c4538a0c560c2
 - canonical-post-restart.log · e4f365e2beb2cbad319872655b6ff59c416c6ef4a7c10ee6c34331428913283c
+
+## فوکوس جست‌وجوی تأمین‌کننده و رسید توسعه
+
+علت شکست در آزمون بود. جست‌وجوی مصوب تأمین‌کننده داخل فیلد بازشونده انجام می‌شود. آزمون منتظر کادر جداگانهٔ `.component-choice-search` می‌ماند که این حالت اصلاً رندر نمی‌کند. کامیت `4185608` فقط آزمون مرورگر و هش ثبت‌شدهٔ آن را تغییر داد. آزمون پس از کلیک روی فلش، فوکوس واقعی روی جست‌وجوی باز و قابل‌ویرایش را کنترل کرد. سپس تایپ مستقیم، نمایش نتیجه در فهرست متصل و انتقال تأمین‌کنندهٔ انتخاب‌شده به فاکتور را در مسیر عملیاتی بررسی کرد.
+
+رسید قبلی به کامیت `76a5e02` تعلق داشت و اعتبارسنجی آن برای نسخهٔ فعلی رد شد. دروازهٔ موجود توسعه پس از اصلاح آزمون، ۷۳ مجموعه را در ۷۰۰٫۲۴ ثانیه با کد صفر اجرا کرد. `verify-development` رسید تازه را تأیید کرد. پس از اجرای مجدد راه‌انداز، هویت UI و API روی هر دو نشانی پورت ۵۱۷۳ با کامیت آزموده‌شده یکسان بود و ورود خودکار مدیر HTTP ۲۰۰ داد.
+
+- رسید `frontend/test-results/development-gate/release-jjuv8R/receipt.json` · SHA-256 `1073c33484d0712122f27d224c8dadff8552e0a93451f7159ce37e4b4fed2228`
+- لاگ `development-supplier-final.log` · SHA-256 `d477f740e1ee3ea4b0e123cd078c15010860774ef6a322f77387e1cf554461e3`
+- گواه مرورگر `frontend/test-results/approved-gate/run-hQ7Ybj/commands.log` · `PASS purchase supplier combobox receives focus, searches and selects the matching supplier`
