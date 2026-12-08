@@ -27,7 +27,7 @@ type Line = { yarnCode?:string;yarnName?:string;id: string; yarnItemId: string; 
 type Purchase = { id: string; internalNumber: string; invoiceDate: string; supplierId: string; externalInvoiceNumber?: string; paymentTerms?: string; orderNumber?: string; rowVersion: string; items: Line[] }
 type Workbench = { people: { items: Choice[] }; yarns: { items: { id: string; code: string; nameFa?: string; comprehensiveName?: string }[] } }
 type Choices = { workbench: Workbench; orders: Order[]; contracts: Contract[] }
-type FreightRequest = { quotes: FreightContainerQuote[]; payer: string; supplier?: string; withTax: boolean; equipment?: DraftFreightEquipment[];
+type FreightRequest = { quotes: FreightContainerQuote[]; payer: string; supplier?: string; withTax: boolean; equipment?: DraftFreightEquipment[]; defer?: () => Promise<void>;
   finish: (input: FreightContainerSave[], equipment: DraftFreightEquipment[], costs: FreightCostTarget[]) => void; cancel: () => void }
 type FreightPreview = { id: string; baseUsd: string | null; extraUsd: string | null; existingAmount: string | null
   currency?: FreightContainerQuote['currency']; frozen?: boolean; costs?: FreightCost[]
@@ -249,7 +249,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
       } }
     }
     async function confirmFreight(quotes: FreightContainerQuote[], values: Readonly<Record<string,string>>, signal: AbortSignal, review: boolean,
-      equipment: DraftFreightEquipment[] = [], settings?: PurchaseFormSettings) {
+      equipment: DraftFreightEquipment[] = [], settings?: PurchaseFormSettings, retainDraft?: () => Promise<void>) {
       if (!needsFreightReview(quotes, review, equipment.length === 0))
         return { freight: [], equipment, costs: [] }
       const withTax = quotes.some(quote => quote.bill || quote.tariff)
@@ -263,7 +263,11 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
         signal.addEventListener('abort', cancel, { once: true })
         setFreight({ quotes, equipment: equipment.length ? equipment : undefined, payer: values.payer,
           supplier,
-          withTax, cancel, finish: (input, confirmed, costs) => { close(); resolve({ freight: input, equipment: confirmed, costs }) } })
+          withTax, cancel, defer: retainDraft && (async () => {
+            signal.throwIfAborted()
+            await retainDraft()
+            if (!signal.aborted) cancel()
+          }), finish: (input, confirmed, costs) => { close(); resolve({ freight: input, equipment: confirmed, costs }) } })
       })
     }
     return {
@@ -384,7 +388,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
         const list = await apiRequest<{ items: { id: string }[] }>('/api/purchases?page=1&pageSize=25', { signal })
         return Promise.all([...new Set([...(initialInvoiceId ? [initialInvoiceId] : []), ...list.items.map(item => item.id)])].map(id => load(id, signal)))
       },
-      save: async ({ mode, recordId, values, reviewFreight = false }, signal) => {
+      save: async ({ mode, recordId, values, reviewFreight = false, retainDraft }, signal) => {
         if (viewOnly) throw new Error('This purchase view is read-only.')
         if (!payerChoices.includes(values.payer))
           throw new Error(language === 'fa' ? 'متعهد پرداخت را انتخاب کنید.' : language === 'zh' ? '请选择付款责任方。' : 'Select the party responsible for payment.')
@@ -549,7 +553,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
         }
         const { freight, equipment, costs } = await confirmFreight(quotes, values, signal, reviewFreight, containers.map(container => ({
           id: container.id, type: container.type, verifiedPayloadKg: container.verifiedPayloadKg,
-        })), settings)
+        })), settings, retainDraft)
         const purchase = await apiRequest<{ id: string }>(`${phase}/${containers.length ? 'shipment-drafts' : 'drafts'}`, { method: 'POST', signal,
           body: JSON.stringify(containers.length ? { invoice, billRosters: draftGrid.shipment?.rosters
             ?.filter(roster => containers.some(container => container.billNumber === roster.number.trim().toUpperCase())), containers: containers.map(container => ({
@@ -579,6 +583,6 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
     {settingsOpen && <YarnPurchaseFormSettings language={language} onSaved={setPurchaseSettings} onClose={() => setSettingsOpen(false)}/>}
     {freight && <YarnPurchaseFreightSaveDialog language={language} quotes={freight.quotes} draftEquipment={freight.equipment}
       payer={freight.payer} supplier={freight.supplier} withTax={freight.withTax}
-      fixedEquipment={import.meta.env.DEV && restoredPreview} onCancel={freight.cancel} onConfirm={freight.finish}/>}
+      fixedEquipment={import.meta.env.DEV && restoredPreview} onCancel={freight.cancel} onConfirm={freight.finish} onDefer={freight.defer}/>}
   </>
 }

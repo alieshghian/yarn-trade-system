@@ -1,6 +1,6 @@
 const baseUrl = import.meta.env.VITE_API_URL ?? ''
-let token = sessionStorage.getItem('accessToken')
-let permissions = new Set<string>(JSON.parse(sessionStorage.getItem('permissions') ?? '[]') as string[])
+let token = globalThis.sessionStorage?.getItem('accessToken') ?? null
+let permissions = new Set<string>(JSON.parse(globalThis.sessionStorage?.getItem('permissions') ?? '[]') as string[])
 
 export type EmailChallenge = { requiresVerification: true, challenge: string, resendAfterSeconds: number }
 type Session = { accessToken: string; refreshToken?:string }
@@ -152,7 +152,7 @@ export async function apiFile(path: string, init: RequestInit = {}) {
 export function isAuthenticated() { return Boolean(token) }
 export function setAccessPermissions(values: string[]) { permissions = new Set(values); sessionStorage.setItem('permissions', JSON.stringify(values)) }
 export function hasPermission(value: string) { return permissions.has(value) }
-export function currentUserKey() { return sessionStorage.getItem('currentUser') ?? 'anonymous' }
+export function currentUserKey() { return globalThis.sessionStorage?.getItem('currentUser') ?? 'anonymous' }
 export function logout() {
   activeSession = {}
   const currentToken = token

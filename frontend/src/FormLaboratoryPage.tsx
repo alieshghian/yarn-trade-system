@@ -3052,7 +3052,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const preserveReportPlacement = typeof reportPlacementOverride === 'boolean' ? reportPlacementOverride : sectionId === stockMovementPresentation.filtersSectionId
     const resolvedLayout = resolveFormLayout(layoutSchema, designerDraft, activePreviewFrame.device, activePreviewFrame.width,
       {cropEmptyCanvas:Boolean(activeManagedForm) && !preserveReportPlacement, originX:canvasViewOrigins.current.get(viewKey)})
-    const layout = resolvedLayout.canvas && purchaseTransportHeader && !operationalAdapter?.preserveApprovedCanvas && sectionId==='demo.header'
+    const layout = resolvedLayout.canvas && purchaseTransportHeader && sectionId==='demo.header' &&
+      (!operationalAdapter?.preserveApprovedCanvas || operationalAdapter.invoiceProductLookup)
       ? {...resolvedLayout,canvas:projectPurchaseTransportHeader(resolvedLayout.canvas)} : resolvedLayout
     const editorCanvas = layout.canvas
     const viewport = editorViewport(layoutSchema.sections.find(section => section.id === (sectionId ?? layoutSchema.sections.find(item => item.kind === 'editor')?.id)))
@@ -4233,7 +4234,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       if (operationalAdapter) {
         const mode = runtime.mode
         persistOperation(async signal => {
-          const record = await operationalAdapter.save({mode, recordId:runtime.selectedId, values:draft, reviewFreight}, signal)
+          const retainDraft = draftStorage
+            ? () => draftStorage.write({mode, recordId:runtime.selectedId, values:runtime.draft})
+            : undefined
+          const record = await operationalAdapter.save({mode, recordId:runtime.selectedId, values:draft, reviewFreight, retainDraft}, signal)
           if (signal.aborted) return
           const records = runtime.records.some(item => item.id === record.id)
             ? runtime.records.map(item => item.id === record.id ? record : item) : [record, ...runtime.records]

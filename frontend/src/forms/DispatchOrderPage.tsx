@@ -201,7 +201,7 @@ export default function DispatchOrderPage({language,selected,onClose,onChanged,o
           {source:dispatchHeaderSources.customerId,content:<div data-field-id="dispatch-customer" data-focus-order="2"><Field className="invoice-header-field" label="مشتری" container="div">{editing?<SystemLookup field="dispatch-customer" label="مشتری"
             language={language} required disabled={busy} value={buyer} onChange={setBuyer} sourceOverride={buyers}
             onSelected={()=>focused('.dispatch-immediate input')}/>:<input data-form-field-surface="single" value={header?.customer??''} readOnly/>}</Field></div>},
-          {source:dispatchHeaderSources.releaseNumber,content:<Field className="invoice-header-field" label="شمارهٔ حوالهٔ انبار"><input data-form-field-surface="single" value={header?.releaseNumber??''} readOnly/></Field>},
+          {source:dispatchHeaderSources.releaseNumber,content:<Field className="invoice-header-field" label="شمارهٔ حوالهٔ انبار"><input data-system-document-number data-form-field-surface="single" value={header?.releaseNumber??''} readOnly/></Field>},
           {source:dispatchHeaderSources.allowImmediateIssue,content:<label className="dispatch-immediate"><input type="checkbox" checked={editing?permission:header?.allowImmediateIssue??false}
             disabled={!editing||busy} onChange={event=>setPermission(event.target.checked)}
             onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();focused('code')}}}/> اجازهٔ خروج پس از آماده‌سازی</label>}

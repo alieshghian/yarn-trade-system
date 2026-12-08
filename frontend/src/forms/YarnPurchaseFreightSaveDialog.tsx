@@ -74,14 +74,28 @@ function review(quote: FreightContainerQuote, entry: Entry) {
   return { shares, parts, save, valid: readOnly || pending || Boolean(parts) }
 }
 
-export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment, fixedEquipment, payer, supplier, withTax, onConfirm, onCancel }: {
+export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment, fixedEquipment, payer, supplier, withTax, onConfirm, onCancel, onDefer }: {
   language: Language; quotes: readonly FreightContainerQuote[]
   draftEquipment?: readonly DraftFreightEquipment[]
   fixedEquipment?: boolean
   payer: string; supplier?: string; withTax: boolean
   onConfirm: (inputs: FreightContainerSave[], equipment: DraftFreightEquipment[], costs: FreightCostTarget[]) => void; onCancel: () => void
+  onDefer?: () => Promise<void>
 }) {
   const fa = language === 'fa'
+  const [deferring, setDeferring] = useState(false)
+  const [draftError, setDraftError] = useState(false)
+  const deferDraft = async () => {
+    if (!onDefer || deferring) return
+    setDeferring(true)
+    setDraftError(false)
+    try {
+      await onDefer()
+    } catch {
+      setDraftError(true)
+      setDeferring(false)
+    }
+  }
   const [entries, setEntries] = useState<Entry[]>(() => quotes.map(quote => ({
     amount: quote.amount ?? '',
     manual: !quote.reconfirmationRequired && quote.items.length > 0 && quote.items.every(item => item.percent !== null),
@@ -167,7 +181,7 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment
   return <FormDocumentDialog language={language} title={fa ? 'کرایه حمل' : 'Freight'} onClose={onCancel} panelClassName="yarn-freight-dialog">
     <form ref={part} onSubmit={event => {
       event.preventDefault()
-      if ((!partial.length || partialConfirmed) && equipmentValid && costsValid && results.every(result => result.valid)) onConfirm(results.flatMap(result => result.save ? [result.save] : []),
+      if (!deferring && (!partial.length || partialConfirmed) && equipmentValid && costsValid && results.every(result => result.valid)) onConfirm(results.flatMap(result => result.save ? [result.save] : []),
         equipment.map(item => ({ ...item, verifiedPayloadKg: decimal(units(item.verifiedPayloadKg)!) })), collectCosts())
     }}>
       {[...groups].map(([key, group]) => {
@@ -241,9 +255,13 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment
       {partial.length > 0 && <label><input data-freight-partial="" type="checkbox" checked={partialConfirmed} onChange={event => setPartialConfirmed(event.target.checked)}/>
         {fa ? 'ثبت فاکتور را با این کانتینرهای نیمه‌پر تأیید می‌کنم' : 'Save this invoice with these partially loaded containers'} — {partial.map(q => q.containerNumber).join('، ')}
       </label>}
+      {draftError && <p role="alert">{fa ? 'ذخیرهٔ پیش‌نویس در این مرورگر انجام نشد.' : 'The draft could not be saved in this browser.'}</p>}
       <div className="form-document-settings-buttons">
-        <button type="submit" disabled={!equipmentValid || !costsValid || results.some(result => !result.valid) || Boolean(partial.length && !partialConfirmed)}>{fa ? 'تأیید و ذخیره' : 'Confirm and save'}</button>
-        <button type="button" onClick={onCancel}>{fa ? 'انصراف' : 'Cancel'}</button>
+        <button type="submit" disabled={deferring || !equipmentValid || !costsValid || results.some(result => !result.valid) || Boolean(partial.length && !partialConfirmed)}>{fa ? 'تأیید و ذخیره' : 'Confirm and save'}</button>
+        {partial.length > 0 && onDefer && <button type="button" disabled={deferring} data-freight-defer onClick={deferDraft}>
+          {fa ? 'ذخیرهٔ نیمه‌تمام و تکمیل بعداً' : 'Save draft and finish later'}
+        </button>}
+        <button type="button" disabled={deferring} onClick={onCancel}>{fa ? 'انصراف' : 'Cancel'}</button>
       </div>
     </form>
   </FormDocumentDialog>

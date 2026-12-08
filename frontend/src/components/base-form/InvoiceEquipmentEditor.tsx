@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { currentUserKey } from '../../api'
 import { FormDocumentDialog } from './FormDocumentDialog'
 import { containerKey, type EquipmentMatch } from './invoiceShipments'
 
@@ -23,8 +24,13 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
 }) {
   const fa = language === 'fa'
   const road = mode === 'ROAD'
+  const eligibleContainerTypes = fittingTypes ?? (mode === 'RAIL' ? ['40HQ', '40GP'] : ['40HQ', '40GP', '20GP'])
+  const preferenceKey = 'invoice-equipment-default:' + currentUserKey() + ':' + mode
+  const [preferredType, setPreferredType] = useState(() => globalThis.localStorage?.getItem(preferenceKey) ?? '40HQ')
+  const defaultType = eligibleContainerTypes.includes(preferredType) ? preferredType
+    : eligibleContainerTypes.includes('40HQ') ? '40HQ' : eligibleContainerTypes[0] ?? '40HQ'
   const [input, setInput] = useState(road ? '' : number)
-  const [selected, setSelected] = useState(road ? 'TRUCK' : !type || type === '40HC' ? '40HQ' : type)
+  const [selected, setSelected] = useState(road ? 'TRUCK' : type === '40HC' ? '40HQ' : type || defaultType)
   const [error, setError] = useState('')
   const [numberInvalid, setNumberInvalid] = useState(false)
   const [chosen, setChosen] = useState<Candidate>()
@@ -161,7 +167,7 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
         controller.signal.throwIfAborted()
         const registeredType = match.containerType === '40HC' ? '40HQ' : match.containerType
         const existingType = containerKey(match.number)===containerKey(number) ? (type==='40HC' ? '40HQ' : type) : ''
-        const nextType = registeredType || chosen?.equipment.containerType || existingType || (road ? 'TRUCK' : fittingTypes?.[0] ?? '40HQ')
+        const nextType = registeredType || chosen?.equipment.containerType || existingType || (road ? 'TRUCK' : defaultType)
         if ((match.transportMode && match.transportMode !== mode) || (nextType && (nextType === 'TRUCK') !== road)) {
           setError(fa ? 'روش حمل با وسیلهٔ ثبت‌شده مطابقت ندارد.' : 'The transport method does not match the registered equipment.')
           return
@@ -235,8 +241,12 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
         <span>{label} <bdi>{registration.number}</bdi></span>
         <label>{fa?'نوع کانتینر جدید':'New container type'}<select ref={typeControl} dir="ltr" value={selected}
           onChange={event=>setSelected(event.target.value)}>
-          {(fittingTypes ?? (mode==='RAIL' ? ['40HQ','40GP'] : ['40HQ','40GP','20GP'])).map(type=><option key={type}>{type}</option>)}
+          {eligibleContainerTypes.map(type=><option key={type}>{type}</option>)}
         </select></label>
+        <button type="button" disabled={selected === defaultType} onClick={()=>{
+          localStorage.setItem(preferenceKey, selected)
+          setPreferredType(selected)
+        }}>{fa?'ذخیرهٔ نوع پیش‌فرض':'Save type as default'}</button>
         <button type="button" onClick={()=>{
           setRegistration(undefined)
           requestAnimationFrame(()=>numberControl.current?.focus())

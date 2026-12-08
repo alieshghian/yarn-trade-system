@@ -1758,3 +1758,18 @@ html[lang^="fa"] .person-table-wrap .person-table{direction:rtl}
 }
 .excel-filter-resize-left { --grip-direction: -1; }
 .excel-filter-resize:is(:hover, :focus-visible) { background: #e3f0ed; }
+
+/* A system-assigned document number occupies its saved field without an input surface. */
+:is([data-registered-yarn-purchase-preview], .purchase-invoice-appearance) [data-field-id="internalNumber"] input[readonly],
+input[data-system-document-number][readonly] {
+  --lab-bg:transparent!important;
+  --lab-disabled:transparent!important;
+  --lab-entry-field-bg:transparent!important;
+  background:transparent!important;
+  border-color:transparent!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+  color:var(--ink,#122c25)!important;
+  font-size:calc(var(--form-label-size,13px) + 4px)!important;
+  font-weight:700!important;
+}
