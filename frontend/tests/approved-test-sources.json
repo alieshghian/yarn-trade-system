@@ -370,6 +370,13 @@
       "previousSha256": "02fc44082f4153b327f3fa1e334ebc28d733e3bd333a5f873daa99856e3ae588",
       "sha256": "6871ed67124c204048c9248fc5af6544375850cf524d82c501113ccc94a98b7e",
       "change": "Wait for the ResizeObserver to apply the declared compact layout before matching the unmodified geometry criteria."
+    },
+    {
+      "file": "frontend/tests/persons-toolbar.scenarios.mjs",
+      "revision": 2,
+      "previousSha256": "181fe95530cd4e09bd0e37c6bf201575df489d684f94174fa08e7c3cc24d9bfe",
+      "sha256": "3a0de0497cc35751fa16393b3df0d8f8b688b4e209b9b9773ca31b9c43a2209d",
+      "change": "Reload the current fixture document explicitly, requiring the same new-document and ready-row checks."
     }
   ]
 }

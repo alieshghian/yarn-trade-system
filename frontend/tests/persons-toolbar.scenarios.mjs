@@ -32,9 +32,10 @@ export async function checkPersonsToolbar({ base, send, evaluate, until, profile
     await writeFile(process.env.PERSONS_SCREENSHOTS + '-' + suffix + '.png', Buffer.from(image.data, 'base64'))
   }
   const load = async () => {
-    const previousDocument = await evaluate('performance.timeOrigin')
-    await send('Page.navigate', { url })
-    await until(`performance.timeOrigin!==${previousDocument}&&location.href===${JSON.stringify(url)}&&!!${find(panel + ' tr[data-record-id]')}`, 'Synthetic Persons loaded')
+    const previousDocument = await evaluate('({ timeOrigin: performance.timeOrigin, url: location.href })')
+    if (previousDocument.url === url) await send('Page.reload')
+    else await send('Page.navigate', { url })
+    await until(`performance.timeOrigin!==${previousDocument.timeOrigin}&&location.href===${JSON.stringify(url)}&&!!${find(panel + ' tr[data-record-id]')}`, 'Synthetic Persons loaded')
   }
   const select = async (selector, value) => evaluate(`(()=>{const e=${find(selector)};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));return e.value})()`)
   const selected = () => evaluate(`${find(panel + ' tr.is-selected')}?.dataset.recordId`)
