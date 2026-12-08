@@ -50,15 +50,30 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - name: Start isolated development fixture server
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          Database__AutoMigrate: 'false'
+          Seed__Enabled: 'false'
+          VITE_API_PROXY_TARGET: http://127.0.0.1:5223
         run: |
           mkdir -p ../review-artifacts
+          export YARN_TRADE_SOURCE_ID="$(node tools/quality-identity.mjs)"
+          test -n "$YARN_TRADE_SOURCE_ID"
+          api_project=../src/YarnTrade.Api/YarnTrade.Api.csproj
+          dotnet build "$api_project" --nologo
+          dotnet run --no-build --no-launch-profile --project "$api_project" -- --urls "$VITE_API_PROXY_TARGET" > /tmp/yarn-form-api.log 2>&1 &
           npm run dev -- --host 127.1.0.1 --strictPort > /tmp/yarn-form-vite.log 2>&1 &
+          origin=http://127.1.0.1:5173
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.1.0.1:5173/tests/form-designer.html > /dev/null; then exit 0; fi
+            if [ "$(curl --fail --silent "$origin/__yarntrade/source")" = "$YARN_TRADE_SOURCE_ID" ] &&
+               [ "$(curl --fail --silent "$origin/health/source")" = "$YARN_TRADE_SOURCE_ID" ]; then exit 0; fi
             sleep 1
           done
-          cat /tmp/yarn-form-vite.log
+          cat /tmp/yarn-form-api.log /tmp/yarn-form-vite.log
           exit 1
       - name: Behavioral tests, TypeScript and real browser geometry
         working-directory: .

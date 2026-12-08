@@ -356,6 +356,13 @@
       "previousSha256": "04346edd3822a6578b30ad70d23ebff31d5c02687e40dd99673a6e7fd92874a3",
       "sha256": "2fadc19784dc928eda473087ba54f212cc4a21a14195037742510d3e5b2cbb70",
       "change": "Exercise the shared inline lookup through the Warehouse custodian chevron and search field, retaining selection, clear and keyboard assertions. Save browser captures outside tracked reference images. Allow the browser to close before deleting its profile. Assert the API-compatible warehouse code remains in the field."
+    },
+    {
+      "file": "frontend/tests/persons-yarn-grid-parity.scenarios.mjs",
+      "revision": 3,
+      "previousSha256": "12f3baa06842636ac3cd9f581821c160dd560671cec81cdfd83bbfb6072eec1c",
+      "sha256": "02fc44082f4153b327f3fa1e334ebc28d733e3bd333a5f873daa99856e3ae588",
+      "change": "Capture portable narrow toolbar coordinates when parity fails, with the original assertions intact."
     }
   ]
 }
