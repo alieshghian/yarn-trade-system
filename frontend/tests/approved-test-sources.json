@@ -384,6 +384,13 @@
       "previousSha256": "4560e2060ac83e2b11763ba17a20d8530a71c2222408d6d4b90ee8f49810356b",
       "sha256": "7fda1e72881f5aca84125339f91d35b7819bceec1777eec443cea27781ab1059",
       "change": "Verify browse footer visibility and the assigned number visual treatment; retain shared geometry and navigation checks."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 3,
+      "previousSha256": "7fda1e72881f5aca84125339f91d35b7819bceec1777eec443cea27781ab1059",
+      "sha256": "700a8fc7e6d638bc9439bac6140a1f7aeb4524a37bf85c9514d31ae2ef60219d",
+      "change": "Verify the existing approved payment-field widths in the operational purchase header."
     }
   ]
 }

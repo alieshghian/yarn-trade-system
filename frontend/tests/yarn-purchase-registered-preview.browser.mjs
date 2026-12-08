@@ -419,6 +419,9 @@ try {
    const {top,bottom,height,viewport,background,border,weight,font,label} = savedAppearance;
    assert.ok(top >= 0 && bottom <= viewport && height > 0 && background === 'rgba(0, 0, 0, 0)' && border === 'rgba(0, 0, 0, 0)' && weight >= 700 && font >= label + 2,
      'the saved invoice footer is visible and the assigned number is bold and unboxed: ' + JSON.stringify(savedAppearance))
+   const paymentWidths=await evaluate(`[...(${scope}).querySelectorAll('[data-invoice-loading-peer=paymentTerms] .designer-input-part,[data-invoice-loading-peer=payer] .designer-input-part,[data-field-id="field.8625c812-66b0-4d45-9252-bd3f7ccab843"] .designer-input-part')].map(e=>e.getBoundingClientRect().width).sort((a,b)=>a-b)`)
+   assert.equal(paymentWidths.length,3)
+   assert.ok(paymentWidths.every((width,index)=>Math.abs(width-[99,114,147][index])<1),'purchase leaves room for loading preview: '+JSON.stringify(paymentWidths))
    const initial=await evaluate(invoice+'.value')
    const walk=Number(process.env.FORM_TEST_PURCHASE_HISTORY_COUNT||0)
    if(walk>1){
