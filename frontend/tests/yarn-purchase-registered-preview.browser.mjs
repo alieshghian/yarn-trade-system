@@ -1699,6 +1699,23 @@ try {
    await press('Escape','Escape',27)
    await until('!'+freightDialog,'cancelling freight returns to the intact draft')
    assert.ok(await evaluate('Boolean('+incomplete+')'))
+   await press('F3','F3',114)
+   const defer = freightDialog+'?.querySelector("[data-freight-defer]")'
+   await until(defer,'a partial shipment offers to save the complete local invoice draft')
+   await evaluate(defer+'.click()')
+   await until('!'+freightDialog,'deferring returns to the invoice')
+   assert.ok(await evaluate('Boolean('+incomplete+')'),'deferring keeps the incomplete row instead of applying the server submission filter')
+   assert.ok(await evaluate(`new Promise((resolve,reject) => {
+     const request=indexedDB.open('global-trade-offline-drafts',1);
+     request.onerror=()=>reject(request.error);
+     request.onsuccess=()=>{
+       const db=request.result;
+       const records=db.transaction('forms').objectStore('forms').getAll();
+       records.onerror=()=>{db.close();reject(records.error)};
+       records.onsuccess=()=>{db.close();resolve(records.result.some(record=>record.mode==='create' && record.values.internalNumber===${invoiceId} &&
+         Object.values(record.values).some(value=>value.includes('FALLBACKTRUCK${suffix}'))))};
+     };
+   })`),'the local draft was committed with its shipment details')
    const truckGauge = scope+'.querySelector('+JSON.stringify('[data-invoice-container="FALLBACKTRUCK'+suffix+'"]')+')'
    await evaluate(truckGauge+'.closest("tr").querySelector("td[data-column=grossWeight]").click()')
    await until(numeric('grossWeight'),'the truck row can be corrected')

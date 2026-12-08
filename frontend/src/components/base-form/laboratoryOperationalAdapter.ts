@@ -22,6 +22,7 @@ export type OperationalRecordSave = {
   recordId: string | null
   values: Readonly<Record<string, string>>
   reviewFreight?: boolean
+  retainDraft?: () => Promise<void>
 }
 
 /** An explicitly mounted operational form owns all access to persistent records. */

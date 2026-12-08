@@ -26,7 +26,7 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
   const road = mode === 'ROAD'
   const eligibleContainerTypes = fittingTypes ?? (mode === 'RAIL' ? ['40HQ', '40GP'] : ['40HQ', '40GP', '20GP'])
   const preferenceKey = 'invoice-equipment-default:' + currentUserKey() + ':' + mode
-  const [preferredType, setPreferredType] = useState(() => localStorage.getItem(preferenceKey) ?? '40HQ')
+  const [preferredType, setPreferredType] = useState(() => globalThis.localStorage?.getItem(preferenceKey) ?? '40HQ')
   const defaultType = eligibleContainerTypes.includes(preferredType) ? preferredType
     : eligibleContainerTypes.includes('40HQ') ? '40HQ' : eligibleContainerTypes[0] ?? '40HQ'
   const [input, setInput] = useState(road ? '' : number)

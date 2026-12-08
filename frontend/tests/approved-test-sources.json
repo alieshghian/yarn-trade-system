@@ -391,6 +391,13 @@
       "previousSha256": "7fda1e72881f5aca84125339f91d35b7819bceec1777eec443cea27781ab1059",
       "sha256": "700a8fc7e6d638bc9439bac6140a1f7aeb4524a37bf85c9514d31ae2ef60219d",
       "change": "Verify the existing approved payment-field widths in the operational purchase header."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 4,
+      "previousSha256": "700a8fc7e6d638bc9439bac6140a1f7aeb4524a37bf85c9514d31ae2ef60219d",
+      "sha256": "5ff218ddbecdd5c4c69f753f9c5c36839c77b38f933e3075047ed0fd5860d4b6",
+      "change": "Require deferred partial equipment to retain the editable invoice and persist its unfiltered local draft."
     }
   ]
 }
