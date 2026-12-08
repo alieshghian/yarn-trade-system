@@ -11,7 +11,7 @@ export const invoiceAllocationWeightContract = {
 } as const
 export { containerKey, shipmentKey }
 export type BillRoster = { number: string; containers: string[]; truck?:boolean }
-export type EquipmentMatch = { number: string; containerType?: string; transportMode?: string; verifiedPayloadKg?: number; roster?: BillRoster }
+export type EquipmentMatch = { number: string; containerType?: string; transportMode?: string; verifiedPayloadKg?: number; roster?: BillRoster; loadingClosed?: boolean }
 export type ContainerDocuments = { container: string; packingList?: string; photos?: string; other?: string }
 export type ShipmentData = { rosters?: BillRoster[]; containerDocuments?: ContainerDocuments[]; commercialInvoice?: string; billAttachments?: Record<string,string> }
 export type ShipmentInvoice = { id: string; number: string; supplier: string; rows: InvoiceItem[]; shipment?: ShipmentData }

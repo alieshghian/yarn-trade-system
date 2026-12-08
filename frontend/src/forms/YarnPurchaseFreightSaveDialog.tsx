@@ -33,7 +33,8 @@ export type FreightContainerSave = {
   rows: { id: string; rowVersion: string; percent?: string }[]
 }
 type Entry = { amount: string; manual: boolean; percentages: string[] }
-export type DraftFreightEquipment = { id: string; type: string; verifiedPayloadKg: string }
+type LoadingDecision = 'keepOpen' | 'close'
+export type DraftFreightEquipment = { id: string; type: string; verifiedPayloadKg: string; loadingDecision?: LoadingDecision }
 
 const historicalCurrency = (quote: FreightContainerQuote) => quote.currency !== null && quote.currency !== 'USD'
 
@@ -113,6 +114,7 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment
     return [key, { base: stored?.base ?? group.find(quote => quote.amount !== null)?.amount ?? '', extra: stored?.extra ?? '' }]
   })))
   const partial = quotes.filter(quote => quote.partial || quote.tariff?.partial)
+  const [decisions, setDecisions] = useState<Record<string, LoadingDecision>>({})
   const [costEdits, setCostEdits] = useState<Record<string, FreightCost>>({})
   const part = useRef<HTMLFormElement>(null)
   useLayoutEffect(() => {
@@ -123,6 +125,9 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment
     first?.focus()
   }, [])
   const [partialConfirmed, setPartialConfirmed] = useState(false)
+  const partialReady = draftEquipment
+    ? partial.every(quote => Boolean(decisions[quote.containerId]))
+    : partial.length === 0 || partialConfirmed
   const results = quotes.map((quote, index) => {
     if (!quote.tariff) return review(quote, entries[index])
     if (quote.frozen) return { valid: true, save: undefined, parts: undefined, shares: undefined }
@@ -178,11 +183,11 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment
     return [...targets].map(([containerId, costs]) => ({ containerId, costs }))
   }
   const update = (index: number, patch: Partial<Entry>) => setEntries(current => current.map((entry, cursor) => cursor === index ? { ...entry, ...patch } : entry))
-  return <FormDocumentDialog language={language} title={fa ? 'کرایه حمل' : 'Freight'} onClose={onCancel} panelClassName="yarn-freight-dialog">
+  return <FormDocumentDialog language={language} title={fa ? 'کرایه حمل' : 'Freight'} onClose={() => { if (!deferring) onCancel() }} panelClassName="yarn-freight-dialog">
     <form ref={part} onSubmit={event => {
       event.preventDefault()
-      if (!deferring && (!partial.length || partialConfirmed) && equipmentValid && costsValid && results.every(result => result.valid)) onConfirm(results.flatMap(result => result.save ? [result.save] : []),
-        equipment.map(item => ({ ...item, verifiedPayloadKg: decimal(units(item.verifiedPayloadKg)!) })), collectCosts())
+      if (!deferring && partialReady && equipmentValid && costsValid && results.every(result => result.valid)) onConfirm(results.flatMap(result => result.save ? [result.save] : []),
+        equipment.map(item => ({ ...item, verifiedPayloadKg: decimal(units(item.verifiedPayloadKg)!), loadingDecision: decisions[item.id] })), collectCosts())
     }}>
       {[...groups].map(([key, group]) => {
         const tariff = group[0].tariff!
@@ -252,12 +257,22 @@ export function YarnPurchaseFreightSaveDialog({ language, quotes, draftEquipment
         })}
       </div>}
       {!costsValid && <p role="alert">{fa ? 'مبلغ هزینه باید حداکثر ۱۴ رقم صحیح و ۶ رقم اعشار داشته باشد.' : 'Use up to 14 whole digits and 6 decimal digits for the cost.'}</p>}
-      {partial.length > 0 && <label><input data-freight-partial="" type="checkbox" checked={partialConfirmed} onChange={event => setPartialConfirmed(event.target.checked)}/>
+      {draftEquipment ? partial.map(quote => <fieldset key={quote.containerId}>
+        <legend>{fa ? 'کانتینر نیمه‌پر' : 'Partially loaded container'} <bdi>{quote.containerNumber}</bdi></legend>
+        <label><input type="radio" name={'loading-' + quote.containerId} data-freight-partial="keepOpen"
+          checked={decisions[quote.containerId] === 'keepOpen'} onChange={() => setDecisions(current => ({...current, [quote.containerId]:'keepOpen'}))}/>
+          {fa ? 'باز برای تکمیل با فاکتور دیگر' : 'Keep open for another invoice'}
+        </label>
+        <label><input type="radio" name={'loading-' + quote.containerId} data-freight-partial="close"
+          checked={decisions[quote.containerId] === 'close'} onChange={() => setDecisions(current => ({...current, [quote.containerId]:'close'}))}/>
+          {fa ? 'بستن با ظرفیت خالی' : 'Close with unused capacity'}
+        </label>
+      </fieldset>) : partial.length > 0 && <label><input data-freight-partial="" type="checkbox" checked={partialConfirmed} onChange={event => setPartialConfirmed(event.target.checked)}/>
         {fa ? 'ثبت فاکتور را با این کانتینرهای نیمه‌پر تأیید می‌کنم' : 'Save this invoice with these partially loaded containers'} — {partial.map(q => q.containerNumber).join('، ')}
       </label>}
-      {draftError && <p role="alert">{fa ? 'ذخیرهٔ پیش‌نویس در این مرورگر انجام نشد.' : 'The draft could not be saved in this browser.'}</p>}
+      {draftError && <p role="alert">{fa ? 'ذخیرهٔ پیش‌نویس روی سرور انجام نشد. دوباره تلاش کنید.' : 'The draft could not be saved to the server. Try again.'}</p>}
       <div className="form-document-settings-buttons">
-        <button type="submit" disabled={deferring || !equipmentValid || !costsValid || results.some(result => !result.valid) || Boolean(partial.length && !partialConfirmed)}>{fa ? 'تأیید و ذخیره' : 'Confirm and save'}</button>
+        <button type="submit" disabled={deferring || !equipmentValid || !costsValid || results.some(result => !result.valid) || !partialReady}>{fa ? 'تأیید و ذخیره' : 'Confirm and save'}</button>
         {partial.length > 0 && onDefer && <button type="button" disabled={deferring} data-freight-defer onClick={deferDraft}>
           {fa ? 'ذخیرهٔ نیمه‌تمام و تکمیل بعداً' : 'Save draft and finish later'}
         </button>}

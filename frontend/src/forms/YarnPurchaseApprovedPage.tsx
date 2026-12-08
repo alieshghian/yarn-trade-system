@@ -18,7 +18,7 @@ import { invoiceAttachmentFiles } from '../components/base-form/InvoiceAttachmen
 import type { InvoiceItem } from '../components/base-form/invoiceItemGroups'
 import { YarnPurchaseFreightSaveDialog, needsFreightReview, type DraftFreightEquipment, type FreightContainerQuote, type FreightContainerSave, type FreightCost, type FreightCostTarget } from './YarnPurchaseFreightSaveDialog'
 import { purchasePackageWeights, YarnPurchaseFormSettings, yarnPurchaseFormSettingsPath, type PurchaseFormSettings } from './YarnPurchaseFormSettings'
-import { operationalDraftStorage } from '../components/base-form/operationalDraftStorage'
+import { operationalDraftStorage, type OperationalDraft } from '../components/base-form/operationalDraftStorage'
 
 type Choice = { id: string; displayName: string }
 type Order = { id: string; orderNumber: string; preferredSupplierId: string }
@@ -30,7 +30,7 @@ type Choices = { workbench: Workbench; orders: Order[]; contracts: Contract[] }
 type FreightRequest = { quotes: FreightContainerQuote[]; payer: string; supplier?: string; withTax: boolean; equipment?: DraftFreightEquipment[]; defer?: () => Promise<void>;
   finish: (input: FreightContainerSave[], equipment: DraftFreightEquipment[], costs: FreightCostTarget[]) => void; cancel: () => void }
 type FreightPreview = { id: string; baseUsd: string | null; extraUsd: string | null; existingAmount: string | null
-  currency?: FreightContainerQuote['currency']; frozen?: boolean; costs?: FreightCost[]
+  currency?: FreightContainerQuote['currency']; frozen?: boolean; costs?: FreightCost[]; loadingClosed?: boolean
   cargo: { id: string; goods: string; invoiceNumber: string; cbm: string; weight: string; gross: string }[] }
 type FormPageInvoice = { deferred:boolean; header: Omit<Purchase,'items'> & { payer?:string; supplierDispatchReference?:string; supplierName?:string; hasAllocations:boolean };
   items:(Line & { unitPriceCny:string | null })[] }
@@ -270,6 +270,30 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
           }), finish: (input, confirmed, costs) => { close(); resolve({ freight: input, equipment: confirmed, costs }) } })
       })
     }
+    const localDraft = colorVariants && !viewOnly ? operationalDraftStorage(userId, approved.form.id) : undefined
+    let draftVersion: string | null = null
+    const draftPath = phase + '/entry-draft'
+    const draftStorage = localDraft && hasPermission('commerce.edit') && hasPermission('purchases.edit') ? {
+      ...localDraft,
+      read: async () => {
+        const saved = await apiRequest<{ draft: OperationalDraft; version: string } | null>(draftPath)
+        draftVersion = saved?.version ?? null
+        return saved?.draft ?? localDraft.read()
+      },
+      retain: async (draft: OperationalDraft) => {
+        const saved = await apiRequest<{ version: string }>(draftPath, {
+          method: 'PUT', body: JSON.stringify({ draft, version: draftVersion }),
+        })
+        draftVersion = saved.version
+      },
+      clear: async () => {
+        if (draftVersion) {
+          await apiRequest(draftPath + '?' + new URLSearchParams({ version: draftVersion }), { method: 'DELETE' })
+          draftVersion = null
+        }
+        await localDraft.clear()
+      },
+    } : localDraft
     return {
       approved, onClose, viewOnly, preserveApprovedCanvas,
       invoiceCurrencyQuote: (date, id, signal) => {
@@ -277,7 +301,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
         if (id && id !== 'draft') query.set('invoiceId', id)
         return apiRequest(`${phase}/currency-quote?${query}`, { signal })
       },
-      draftStorage: colorVariants && !viewOnly ? operationalDraftStorage(userId, approved.form.id) : undefined,
+      draftStorage,
       openFormSettings: colorVariants && !viewOnly && hasPermission('settings.edit') ? () => setSettingsOpen(true) : undefined,
       invoiceFreightReview: colorVariants,
       invoiceOrderSource: colorVariants ? (yarnId,supplierId) => ({
@@ -426,7 +450,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
             || rows.some(row => row.containerNumber || row.billOfLading || row.orderReference !== values.__orderNumber))
             throw new Error('تغییر تأمین‌کننده، سفارش یا تخصیص بارگیری از این مسیر ثبت نمی‌شود.')
           const quotes = await apiRequest<FreightContainerQuote[]>(`${invoicePath(recordId)}/freight-shares`, { signal })
-          const { freight, costs: freightCosts } = await confirmFreight(quotes, values, signal, reviewFreight)
+          const { freight, costs: freightCosts } = await confirmFreight(quotes, values, signal, reviewFreight, [], undefined, retainDraft)
           await apiRequest(`${invoicePath(recordId)}/approved-form`, { method: 'PUT', body: JSON.stringify({ ...body, rowVersion: values.__purchaseVersion, freight, freightCosts }), signal })
           return load(recordId, signal)
         }
@@ -543,6 +567,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
           quote.currency = prior.currency ?? 'USD'
           quote.frozen = prior.frozen ?? false
           quote.costs = prior.costs
+          if (prior.loadingClosed) throw new Error(group.number + ' — بارگیری این کانتینر بسته شده است.')
           quote.partial = group.type!=='TRUCK' && cbm < capacity-1e-8 && gross < Number(group.verifiedPayloadKg)
           if (quote.currency === 'USD') quote.tariff = {bill:group.billNumber,type:group.type,base:prior.baseUsd,extra:prior.extraUsd,partial:quote.partial}
           quote.amount = prior.existingAmount
@@ -564,7 +589,7 @@ export function YarnPurchaseApprovedPage({ approved, language, userId, initialOr
             rate: freight.find(item => item.containerId === container.id)?.rate,
             costs: costs.find(item => item.containerId === container.id)?.costs,
             priorCbm: preview.has(container.id) ? preview.get(container.id)!.cargo.reduce((sum,item)=>sum+Number(item.cbm),0).toFixed(6) : undefined,
-            confirmPartial: quotes.find(q=>q.containerId===container.id)?.partial,
+            loadingDecision: equipment.find(item => item.id === container.id)?.loadingDecision,
           })) } : invoice) })
         if (draftGrid.shipment?.billAttachments && Object.keys(draftGrid.shipment.billAttachments).length) {
           writeBillUpload(invoice.internalNumber,{id:purchase.id,completed:new Set()})

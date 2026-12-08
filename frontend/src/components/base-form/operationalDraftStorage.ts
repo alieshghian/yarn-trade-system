@@ -7,6 +7,7 @@ export type OperationalDraft = {
 export type OperationalDraftStorage = {
   read: () => Promise<OperationalDraft | undefined>
   write: (draft: OperationalDraft) => Promise<void>
+  retain?: (draft: OperationalDraft) => Promise<void>
   clear: () => Promise<void>
 }
 

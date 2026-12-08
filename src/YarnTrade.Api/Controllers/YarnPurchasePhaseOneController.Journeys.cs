@@ -188,6 +188,8 @@ public sealed partial class YarnPurchasePhaseOneController
             var equipment = await RegisterContainer(bill.Id, new(Guid.NewGuid(), input.ContainerNumber, type, payload, input.TransportMode), ct);
             if (equipment is not OkObjectResult { Value: Container container }) return equipment;
             var id = container.Id;
+            if (await IsLoadingClosed(id, ct))
+                return Conflict(new { code = "CONTAINER_LOADING_CLOSED", error = "بارگیری این کانتینر بسته شده است." });
             var current = await Journeys().SingleOrDefaultAsync(x => x.Id == id, ct);
             if (current != null && (current.Stage != "loaded" || current.LoadedOn != null && (current.LoadedOn != input.Date ||
                 current.Origin != input.Origin.Trim() || current.Destination != input.Destination.Trim()))) return Conflict("مشخصات مسیر یا وضعیت کانتینر قابل تغییر نیست.");

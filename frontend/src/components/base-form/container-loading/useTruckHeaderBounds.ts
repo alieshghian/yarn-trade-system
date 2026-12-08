@@ -34,8 +34,11 @@ export function useTruckHeaderBounds(ref:RefObject<HTMLElement|null>, preview:'T
       }
       const notice = preview === '40HQ' ? surface?.querySelector<HTMLElement>('[data-unmeasured-cargo]') : undefined
       const footer = notice ? notice.offsetHeight + 3 : 0
-      const width=preview==='TRUCK'?available:Math.min(available, available/displayedTruckTo40HQ*purchaseHeader40HQScale)
-      const height=preview==='TRUCK'?width*truckHeaderViewBox.height/truckHeaderViewBox.width:width/compactContainerAspect
+      const aspect = preview === 'TRUCK' ? truckHeaderViewBox.width / truckHeaderViewBox.height : compactContainerAspect
+      const requestedWidth = preview === 'TRUCK' ? available : available / displayedTruckTo40HQ * purchaseHeader40HQScale
+      const usableHeight = Math.max(base.height / scale, (base.bottom - canvas.getBoundingClientRect().top - label.offsetHeight - 8) / scale)
+      const width = Math.min(available, requestedWidth, Math.max(0, usableHeight - footer) * aspect)
+      const height = width / aspect
       const left=(sides[0].right+gap-base.left)/scale+(available-width)/2
       const captionY=Math.min(0,(base.bottom-label.getBoundingClientRect().bottom)/scale-height-footer-3)
       for (const [index,value] of [left,width,height,captionY].entries()) {

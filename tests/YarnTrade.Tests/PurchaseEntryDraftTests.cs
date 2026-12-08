@@ -1,0 +1,142 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using YarnTrade.Api.Controllers;
+using YarnTrade.Api.Data;
+using YarnTrade.Api.Domain;
+using YarnTrade.Api.Services;
+using static YarnTrade.Api.Controllers.YarnPurchasePhaseOneController;
+
+namespace YarnTrade.Tests;
+
+[Collection("Restored purchase database")]
+public sealed class PurchaseEntryDraftTests
+{
+    private sealed class VerifiedDraftDatabaseFactAttribute : FactAttribute
+    {
+        public VerifiedDraftDatabaseFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("YARN_ENTRY_DRAFT_SQL_TEST") != "1")
+                Skip = "Requires the verified local purchase restore and entry draft schema.";
+        }
+    }
+
+    [VerifiedDraftDatabaseFact]
+    public async Task Server_draft_survives_reload_and_protects_other_users_and_newer_revisions()
+    {
+        const string connection = "Server=.;Database=YarnTrade_LocalPurchaseRestore_ac221c709d;Trusted_Connection=True;TrustServerCertificate=True";
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(connection).Options);
+        Assert.Equal(Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
+            $"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync());
+        await using var rollback = await db.Database.BeginTransactionAsync();
+        var runtime = new YarnPurchaseRuntime(true, true);
+        var actor = Guid.NewGuid();
+        YarnPurchasePhaseOneController Session(Guid id) => new(db, new PostingService(db, null!, null!, runtime), runtime)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())]))
+                }
+            }
+        };
+        var first = Session(actor);
+        var second = Session(actor);
+        var other = Session(Guid.NewGuid());
+        var draft = new EntryDraft("create", null, new() { ["internalNumber"] = "DRAFT-TEST", ["items"] = "incomplete row" });
+        Assert.IsType<NoContentResult>(await first.ReadEntryDraft(default));
+        var written = Assert.IsType<OkObjectResult>(await first.WriteEntryDraft(new(draft, null), default));
+        var initial = JsonSerializer.SerializeToElement(written.Value).GetProperty("version").GetBytesFromBase64();
+        Assert.Equal(initial, JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(
+            await first.WriteEntryDraft(new(draft, null), default)).Value).GetProperty("Version").GetBytesFromBase64());
+        Assert.IsType<NoContentResult>(await other.ReadEntryDraft(default));
+        var read = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(
+            await second.ReadEntryDraft(default)).Value).GetProperty("draft");
+        Assert.Equal("incomplete row", read.GetProperty("Values").GetProperty("items").GetString());
+        var revised = draft with { Values = new() { ["internalNumber"] = "DRAFT-TEST", ["items"] = "completed row" } };
+        var updated = Assert.IsType<OkObjectResult>(await second.WriteEntryDraft(new(revised, initial), default));
+        var current = JsonSerializer.SerializeToElement(updated.Value).GetProperty("version").GetBytesFromBase64();
+        Assert.IsType<ConflictObjectResult>(await first.WriteEntryDraft(new(draft, initial), default));
+        Assert.IsType<ConflictObjectResult>(await first.DeleteEntryDraft(Convert.ToBase64String(initial), default));
+        Assert.IsType<NoContentResult>(await other.DeleteEntryDraft(Convert.ToBase64String(current), default));
+        Assert.IsType<OkObjectResult>(await second.ReadEntryDraft(default));
+        Assert.IsType<NoContentResult>(await second.DeleteEntryDraft(Convert.ToBase64String(current), default));
+        Assert.IsType<NoContentResult>(await first.ReadEntryDraft(default));
+    }
+
+    [VerifiedDraftDatabaseFact]
+    public async Task An_open_container_can_receive_another_invoice_until_explicitly_closed()
+    {
+        const string connection = "Server=.;Database=YarnTrade_LocalPurchaseRestore_ac221c709d;Trusted_Connection=True;TrustServerCertificate=True";
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(connection).Options);
+        Assert.Equal(Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
+            $"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync());
+        await using var rollback = await db.Database.BeginTransactionAsync();
+        var runtime = new YarnPurchaseRuntime(true, true);
+        var actor = await db.Users.Select(user => user.Id).FirstAsync();
+        var controller = new YarnPurchasePhaseOneController(db, new PostingService(db, null!, null!, runtime), runtime)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, actor.ToString())]))
+                }
+            }
+        };
+        var settings = Assert.IsType<PurchaseFormSettings>(Assert.IsType<OkObjectResult>(await controller.ReadFormSettings(default)).Value);
+        Assert.IsType<OkObjectResult>(await controller.SaveFormSettings(settings with { RequireOrder = false }, default));
+        var date = DateOnly.FromDateTime(DateTime.Today);
+        var contract = await db.BusinessContractVersions.Where(x => x.PartnerPersonId != null && x.EffectiveFrom <= date)
+            .OrderByDescending(x => x.EffectiveFrom).Select(x => x.Id).FirstAsync();
+        var supplier = await db.Persons.Where(x => x.IsActive).Select(x => x.Id).FirstAsync();
+        var package = await (from coefficient in db.Set<YarnPackagingCoefficient>()
+            join yarn in db.YarnItems on coefficient.YarnId equals yarn.Id
+            join reference in db.Set<YarnDefinitionReference>() on coefficient.PackagingId equals reference.Id
+            where yarn.IsActive && reference.FieldId == "packaging" && reference.Name == "گونی" && coefficient.CbmPerTon > 0
+            orderby coefficient.CbmPerTon
+            select coefficient).FirstAsync();
+        var fieldsJson = await db.Set<YarnDefinitionState>().Where(x => x.YarnId == package.YarnId)
+            .Select(x => x.ValuesJson).SingleOrDefaultAsync();
+        var fields = JsonSerializer.Deserialize<Dictionary<string, string>>(fieldsJson ?? "{}") ?? [];
+        var usesGross = fields.TryGetValue("__packagingGrossLoadReferences", out var loads) &&
+            (JsonSerializer.Deserialize<Dictionary<Guid, JsonElement>>(loads)?.ContainsKey(package.PackagingId) ?? false);
+        var tag = "LOAD-" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
+        var bill = tag + "-BILL";
+        var number = tag + "-BOX";
+        decimal Volume(decimal net, decimal gross) =>
+            decimal.Round((usesGross ? gross : net) * package.CbmPerTon / 1000, 6, MidpointRounding.AwayFromZero);
+        var volume = Volume(100, 110);
+        ShipmentDraft Shipment(string suffix, decimal prior, string? decision, decimal net = 100, decimal gross = 110) =>
+            new(new(tag + suffix, null, null, date, supplier, null, contract,
+                [new(package.YarnId, net, gross, 1, 21m)], null, null),
+                [new(Guid.NewGuid(), bill, number, "40HQ", 27_000m, null, [new(0, "SACK", package.PackagingId, Volume(net, gross))],
+                    TransportMode: "SEA", TruckNumber: null, Rate: new(100, 0), PriorCbm: prior, LoadingDecision: decision)],
+                [new(bill, [number])]);
+        async Task ExpectConflict(ShipmentDraft shipment, string message)
+        {
+            await rollback.CreateSavepointAsync("before_rejection");
+            var result = Assert.IsType<ConflictObjectResult>(await controller.CreateShipmentDraft(shipment, default));
+            Assert.Contains(message, JsonSerializer.SerializeToElement(result.Value).GetProperty("error").GetString());
+            await rollback.RollbackToSavepointAsync("before_rejection");
+            db.ChangeTracker.Clear();
+        }
+
+        await ExpectConflict(Shipment("-NO-DECISION", 0m, null), "نیمه‌پر");
+        var first = Shipment("-FIRST", 0m, "keepOpen");
+        Assert.IsType<OkObjectResult>(await controller.CreateShipmentDraft(first, default));
+        await ExpectConflict(first, "قبلاً ثبت شده");
+        await ExpectConflict(Shipment("-STALE", 0m, "keepOpen"), "تغییر کرده");
+        await ExpectConflict(Shipment("-OVER", volume, "close", 27_000m, 27_001m), "وزن ناخالص");
+        Assert.IsType<OkObjectResult>(await controller.CreateShipmentDraft(Shipment("-SECOND", volume, "close"), default));
+        var preview = Assert.IsType<OkObjectResult>(await controller.ShipmentFreightPreview(
+            [new(Guid.NewGuid(), bill, number, "40HQ", supplier)], default));
+        var saved = JsonSerializer.SerializeToElement(preview.Value)[0];
+        Assert.True(saved.GetProperty("loadingClosed").GetBoolean());
+        Assert.Equal(2, saved.GetProperty("cargo").GetArrayLength());
+        await ExpectConflict(Shipment("-CLOSED", volume * 2, "keepOpen"), "بسته شده");
+    }
+}

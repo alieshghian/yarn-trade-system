@@ -11,7 +11,7 @@ public sealed partial class YarnPurchasePhaseOneController
     public sealed record WaybillRate(decimal BaseUsd, decimal ExtraUsd);
     private sealed record FreightPreviewRow(Guid Id, decimal? BaseUsd, decimal? ExtraUsd, decimal? ExistingAmount,
         Guid? AllocationId, string? InvoiceNumber, string? Goods, decimal? Cbm, decimal? Weight, decimal? Gross,
-        Guid? BillId, Guid? ContainerId, Guid SupplierId, int? CargoStatus, int? FreightCurrency);
+        Guid? BillId, Guid? ContainerId, Guid SupplierId, int? CargoStatus, int? FreightCurrency, bool LoadingClosed);
 
     [HttpPost("shipment-freight-preview"), RequirePermission("commerce.view"), RequirePermission("purchases.view")]
     public async Task<IActionResult> ShipmentFreightPreview(IReadOnlyList<FreightPreviewInput> inputs, CancellationToken ct)
@@ -24,12 +24,13 @@ public sealed partial class YarnPurchasePhaseOneController
         var rows = await db.Database.SqlQuery<FreightPreviewRow>($"""
             SELECT q.Id, r.BaseUsd, r.ExtraUsd, f.Amount AS ExistingAmount, a.Id AS AllocationId,
                 b.Id AS BillId, c.Id AS ContainerId, COALESCE(q.SupplierId,'00000000-0000-0000-0000-000000000000') AS SupplierId,
-                p.Status AS CargoStatus, f.Currency AS FreightCurrency,
+                p.Status AS CargoStatus, f.Currency AS FreightCurrency, CAST(CASE WHEN closed.ContainerId IS NULL THEN 0 ELSE 1 END AS bit) AS LoadingClosed,
                 p.InternalNumber AS InvoiceNumber, i.OriginalDescription AS Goods, a.CommercialCbm AS Cbm, a.NetWeightKg AS Weight, a.GrossWeightKg AS Gross
             FROM OPENJSON({json}) WITH (Id uniqueidentifier, BillNumber nvarchar(120), Number nvarchar(40), Type nvarchar(24), SupplierId uniqueidentifier) q
             LEFT JOIN dbo.YarnPurchaseBillsOfLading b ON b.BillNumber = q.BillNumber
             LEFT JOIN dbo.YarnPurchaseWaybillRates r ON r.BillId = b.Id AND r.EquipmentType = q.Type
             LEFT JOIN dbo.YarnPurchaseShipmentContainers c ON c.BillOfLadingId = b.Id AND c.ContainerNumber = q.Number
+            LEFT JOIN dbo.YarnPurchaseContainerLoadingClosures closed ON closed.ContainerId = c.Id
             LEFT JOIN dbo.YarnPurchaseContainerFreight f ON f.ContainerId = c.Id
             LEFT JOIN dbo.YarnPurchaseCargoAllocations a ON a.ShipmentContainerId = c.Id AND a.Status = 'Allocated'
             LEFT JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
@@ -39,6 +40,7 @@ public sealed partial class YarnPurchasePhaseOneController
         var costs = billIds.Length == 0 ? [] : await FreightCosts().Where(x => billIds.Contains(x.BillId)).ToArrayAsync(ct);
         return Ok(rows.GroupBy(x => x.Id).Select(g => new {
             id = g.Key, baseUsd = Exact(g.First().BaseUsd), extraUsd = Exact(g.First().ExtraUsd),
+            loadingClosed = g.First().LoadingClosed,
             currency = (YarnTrade.Api.Domain.Currency?)g.First().FreightCurrency,
             frozen = g.Any(x => x.CargoStatus.HasValue && x.CargoStatus != (int)YarnTrade.Api.Domain.DocumentStatus.Draft),
             costs = FreightCostOptions(costs, g.First().BillId, g.First().ContainerId, g.First().SupplierId),

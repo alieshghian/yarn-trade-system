@@ -13,7 +13,7 @@ import { hasInvoiceCargo, invoiceShipmentIssue, invoiceShipmentTable, type Shipm
 import { containerKey, invoiceBillNumber, invoiceContainerNumber } from './components/base-form/invoiceItemGroups'
 import { invoiceTruckLoading, isTruckAllocation, planTruckCargo, readTruckCargo, truckIssueMessage } from './components/base-form/container-loading/invoiceTruckLoading'
 import { truckLimits } from './components/base-form/container-loading/truckLaboratory'
-import { projectPurchaseTransportHeader } from './components/base-form/container-loading/purchaseTransportHeader'
+import { fitPurchaseTransportHeader, projectPurchaseTransportHeader } from './components/base-form/container-loading/purchaseTransportHeader'
 import { invoiceContainerBinding, invoiceContainerIndicatorId, invoiceContainerLoad, type InvoiceContainerLoad } from './components/base-form/invoiceContainerBinding'
 import { invoicePackagingVolume, type InvoicePackagingProfile } from './components/base-form/invoicePackaging'
 import type { InvoiceItem } from './components/base-form/invoiceItemGroups'
@@ -3067,6 +3067,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       return source && source.input.left !== field.input.left
     }) ? canvasViewOrigins.current.get(viewKey) ?? 0 : 0
     const editorViewportWidth = editorViewportWidths[sectionId ?? layoutSchema.sections.find(section => section.kind === 'editor')?.id ?? ''] ?? 0
+    const transportProjection = editorCanvas && layout !== resolvedLayout && operationalAdapter?.invoiceProductLookup
+      ? fitPurchaseTransportHeader(editorCanvas, editorViewportWidth) : undefined
     const measuredCanvasViewport = editorCanvas && editorViewportWidth > 0
       ? sectionId === stockMovementPresentation.filtersSectionId
         ? fitStockMovementFilters(editorCanvas, editorViewportWidth, fa, layoutSchema.fields.map(field => field.id))
@@ -3074,13 +3076,13 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         ? { canvas: { ...editorCanvas, centeredFieldIds: layoutSchema.fields.map(field => field.id) },
           shift: fa ? Math.max(0, editorViewportWidth - editorCanvas.width) : 0,
           overflowing: editorViewportWidth < editorCanvas.width }
-        : fitDesignerCanvasToViewportWithHysteresis(editorCanvas, editorViewportWidth, layoutSchema.fields.map(field => field.id), previousProjection?.overflowing)
+        : transportProjection ?? fitDesignerCanvasToViewportWithHysteresis(editorCanvas, editorViewportWidth, layoutSchema.fields.map(field => field.id), previousProjection?.overflowing)
       : undefined
     // Keep a manual geometry edit visible at the current viewport width. The
     // normal fit projection centers the entire group on every render; after a
     // one-pixel nudge that would cancel the movement on screen. A later resize
     // recomputes the projection and restores equal side margins as usual.
-    const canvasViewport = measuredCanvasViewport && !preserveReportPlacement && editorCanvas?.preserveHorizontalBounds === true
+    const canvasViewport = !transportProjection && measuredCanvasViewport && !preserveReportPlacement && editorCanvas?.preserveHorizontalBounds === true
       && previousProjection?.width === editorViewportWidth
       ? { ...measuredCanvasViewport, shift: previousProjection.shift + coordinateOriginX - previousProjection.originX }
       : measuredCanvasViewport
@@ -3111,7 +3113,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const disabled = readOnly || !dataEntryActive
     const editor = <div className="person-editor panel laboratory-editor" data-tree-editor={treeOnly || undefined} onClick={event=>{if(designerOpen&&!componentTestMode&&(!readOnly||designerSelectable)&&!(event.target as Element).closest('[data-field-id],button,input,select,textarea,[role="menu"]'))clearDesignerSelection()}} style={{ ...designerAppearanceStyle(designerDraft), ...(treeOnly ? { '--lab-tree-body-fill': treeBodyFill, '--lab-tree-body-radius': treeBodyRadius, '--lab-tree-header-radius': treeHeaderRadius, backgroundColor: 'var(--surface,#fff)' } : {}), overflowX: toolbarCanvas ? 'visible' : canvasViewport && displayCanvas!.width > editorViewportWidth ? 'auto' : viewport.overflowX, overflowY: toolbarCanvas ? 'visible' : viewport.overflowY, ...(editorCanvas && !toolbarCanvas ? { scrollbarGutter: 'stable' } : {}) } as CSSProperties}><div ref={node => {
       if (!node) return
-      renderedLayoutRoots.current.set(node, embeddedLedger && displayCanvas ? { ...layout, canvas: displayCanvas } : layout)
+      const renderProjection = embeddedLedger || layout !== resolvedLayout
+      renderedLayoutRoots.current.set(node, renderProjection && displayCanvas ? { ...layout, canvas: displayCanvas } : layout)
       if (!(readOnly && !designerSelectable || sectionId && sectionId !== editorSectionId)) formGridRef.current = node
       return () => { renderedLayoutRoots.current.delete(node); if (formGridRef.current === node) formGridRef.current = null }
     }} className={'person-form-grid laboratory-form-grid' + (editorCanvas ? ' has-fixed-geometry' : '')} data-layout-guides={designerOpen&&!componentTestMode&&layoutGuideStep>0||undefined} data-manual-guides={editorGuides.length>0||undefined} data-layout-form-id={layout.formId} data-layout-kind={layout.kind} data-layout-device={layout.device} data-layout-columns={layout.columns} data-canvas-view-shift={canvasViewport?.shift} data-canvas-coordinate-origin={coordinateOriginX} data-canvas-overflowing={canvasViewport?.overflowing ? 'true' : undefined} data-canvas-stored-width={editorCanvas?.width ?? ''} style={{ ...(layoutGuideStep>0?{'--designer-guide-step':layoutGuideStep+'px'}:{}), ...(displayCanvas ? { width: canvasViewport ? displayCanvas.width : displayCanvas.centeredFieldIds?.length?'100%':displayCanvas.width, '--lab-center-shift': canvasViewport ? `${canvasViewport.shift}px` : displayCanvas.centeredFieldIds?.length?`calc(50% - ${displayCanvas.width/2}px)`:'0px', height: visibleCanvasHeight, minWidth: canvasViewport ? displayCanvas.width : displayCanvas.centeredFieldIds?.length?0:displayCanvas.width, marginInlineStart: canvasViewport ? 0 : displayCanvas.centeredFieldIds?.length?'auto':0, marginInlineEnd: canvasViewport ? 0 : 'auto' } : {}), ...(layout.columns ? { '--form-schema-grid-columns': String(layout.columns) } : {}), ...(layout.minimumWidth ? { '--form-schema-grid-min-width': `${layout.minimumWidth}px` } : {}) } as CSSProperties} data-section-id={sectionId ?? layoutSchema.sections.find(section => section.kind === 'editor')?.id} tabIndex={designerOpen && geometryEditable ? -1 : undefined} onClick={event => {
@@ -4234,8 +4237,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       if (operationalAdapter) {
         const mode = runtime.mode
         persistOperation(async signal => {
-          const retainDraft = draftStorage
-            ? () => draftStorage.write({mode, recordId:runtime.selectedId, values:runtime.draft})
+          const retainDraft = draftStorage?.retain
+            ? () => draftStorage.retain!({mode, recordId:runtime.selectedId, values:runtime.draft})
             : undefined
           const record = await operationalAdapter.save({mode, recordId:runtime.selectedId, values:draft, reviewFreight, retainDraft}, signal)
           if (signal.aborted) return
@@ -4281,7 +4284,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     setOperationalError('')
     try {
       if (discard) await draftStorage.clear()
-      else await draftStorage.write({mode:runtime.mode, recordId:runtime.selectedId, values:runtime.draft})
+      else await (draftStorage.retain ?? draftStorage.write)({mode:runtime.mode, recordId:runtime.selectedId, values:runtime.draft})
       if (request.signal.aborted) return
       setDraftClose(null)
       dispatchRuntime({type:'loaded', records:runtime.records, selectedId:operationalPreviousRecord.current})

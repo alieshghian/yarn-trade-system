@@ -1,4 +1,4 @@
-import type { DesignerCanvas } from '../designer'
+import { fieldGroupRect, translateCanvasField, type DesignerCanvas } from '../designer'
 
 // Approximated from the owner's unsaved Laboratory screenshot, at Canvas scale.
 const fieldWidths = [
@@ -12,6 +12,11 @@ const fieldWidths = [
 export const displayedTruckTo40HQ = 15 / 12
 // The owner reduced the enlarged laboratory preview by 10%.
 export const purchaseHeader40HQScale = 1.10 * 0.90
+const leftHeader = ['internalNumber', 'externalInvoiceNumber', 'field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc']
+const rightHeader = ['invoiceDate', 'supplierId', ...fieldWidths.map(([id]) => id)]
+const indicatorId = 'demo.containerLoadIndicator'
+const edgeInset = 20
+const previewGap = 16
 
 export function projectPurchaseTransportHeader(canvas:DesignerCanvas) {
   const peers=fieldWidths.map(([id,maxWidth])=>({id,maxWidth,field:canvas.fields[id]}))
@@ -34,4 +39,30 @@ export function projectPurchaseTransportHeader(canvas:DesignerCanvas) {
     }
   }
   return {...canvas,fields}
+}
+
+export function fitPurchaseTransportHeader(canvas: DesignerCanvas, width: number) {
+  const indicator = canvas.fields[indicatorId]
+  if (!indicator || [...leftHeader, ...rightHeader].some(id => !canvas.fields[id])) return
+  const bounds = (ids: readonly string[]) => ids.map(id => fieldGroupRect(canvas.fields[id]))
+  const groupExtent = (ids: readonly string[]) => {
+    const rects = bounds(ids)
+    const left = Math.min(...rects.map(rect => rect.left))
+    const right = Math.max(...rects.map(rect => rect.left + rect.width))
+    return { left, right, width:right - left }
+  }
+  const left = groupExtent(leftHeader)
+  const right = groupExtent(rightHeader)
+  const previewWidth = width - 2 * (edgeInset + previewGap) - left.width - right.width
+  if (previewWidth < indicator.input.width) return
+  const fields = {...canvas.fields}
+  for (const id of leftHeader) fields[id] = translateCanvasField(fields[id], edgeInset - left.left, 0)
+  for (const id of rightHeader) fields[id] = translateCanvasField(fields[id], width - edgeInset - right.right, 0)
+  const previewLeft = edgeInset + left.width + previewGap
+  fields[indicatorId] = {
+    ...indicator,
+    input: {...indicator.input, left: previewLeft, width: previewWidth},
+    label: {...indicator.label, left:previewLeft, width:previewWidth},
+  }
+  return { canvas: {...canvas, width, fields, centeredFieldIds: []}, shift: 0, overflowing: false }
 }

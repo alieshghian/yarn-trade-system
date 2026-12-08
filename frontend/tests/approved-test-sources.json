@@ -398,6 +398,13 @@
       "previousSha256": "700a8fc7e6d638bc9439bac6140a1f7aeb4524a37bf85c9514d31ae2ef60219d",
       "sha256": "5ff218ddbecdd5c4c69f753f9c5c36839c77b38f933e3075047ed0fd5860d4b6",
       "change": "Require deferred partial equipment to retain the editable invoice and persist its unfiltered local draft."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 5,
+      "previousSha256": "5ff218ddbecdd5c4c69f753f9c5c36839c77b38f933e3075047ed0fd5860d4b6",
+      "sha256": "4f387028e2be124ee1ff76c67fbd3e2e25775f618e4feff0107722958515400a",
+      "change": "Verify wide purchase header edge anchors with unchanged field dimensions and vertical offsets, shared type selection and per-container server draft decisions."
     }
   ]
 }

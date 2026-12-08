@@ -27,7 +27,7 @@ public sealed partial class YarnPurchasePhaseOneController
         number = Normalize(number);
         if (number.Length is 0 or > 40) return BadRequest();
         var matches = await db.Database.SqlQuery<EquipmentMatch>($"""
-            SELECT b.BillNumber, b.EquipmentRosterJson, c.ContainerType, c.TransportMode, c.VerifiedPayloadKg
+            SELECT b.BillNumber, b.EquipmentRosterJson, c.Id AS ContainerId, c.ContainerType, c.TransportMode, c.VerifiedPayloadKg
             FROM dbo.YarnPurchaseBillsOfLading b
             LEFT JOIN dbo.YarnPurchaseShipmentContainers c ON c.BillOfLadingId = b.Id AND c.ContainerNumber = {number}
             WHERE c.Id IS NOT NULL OR EXISTS (
@@ -44,7 +44,8 @@ public sealed partial class YarnPurchasePhaseOneController
             WHERE b.BillNumber = {match.BillNumber}
             """).OrderBy(value => value).ToListAsync(ct);
         var roster = JsonSerializer.Deserialize<string[]>(match.EquipmentRosterJson ?? "[]") ?? [];
-        return Ok(new { number, match.ContainerType, match.TransportMode, match.VerifiedPayloadKg,
+        var loadingClosed = runtime.Restored && match.ContainerId is Guid id && await IsLoadingClosed(id, ct);
+        return Ok(new { number, match.ContainerType, match.TransportMode, match.VerifiedPayloadKg, loadingClosed,
             roster = new { number = match.BillNumber, containers = roster.Concat(containers.Where(value => !roster.Contains(value))).ToArray() } });
     }
 
@@ -52,6 +53,7 @@ public sealed partial class YarnPurchasePhaseOneController
     {
         public string BillNumber { get; set; } = "";
         public string? EquipmentRosterJson { get; set; }
+        public Guid? ContainerId { get; set; }
         public string? ContainerType { get; set; }
         public string? TransportMode { get; set; }
         public decimal? VerifiedPayloadKg { get; set; }
@@ -98,7 +100,9 @@ public sealed partial class YarnPurchasePhaseOneController
         if (!Enabled) return NotFound();
         if (request.Invoice?.Items is not { Count: > 0 and <= 200 } || request.Containers is not { Count: > 0 and <= 200 }
             || request.Containers.Any(x => x is null || x.Id == Guid.Empty || x.Lines is not { Count: > 0 }
-                || !ValidEquipment(x) || Normalize(x.BillNumber).Length == 0)
+                || !ValidEquipment(x) || Normalize(x.BillNumber).Length == 0
+                || x.LoadingDecision is not (null or "keepOpen" or "close")
+                || x.LoadingDecision is not null && (!runtime.Restored || Normalize(x.Type) == "TRUCK"))
             || request.Containers.Select(x => x.Id).Distinct().Count() != request.Containers.Count
             || request.Containers.Select(x => (Normalize(x.BillNumber), EquipmentNumber(x))).Distinct().Count() != request.Containers.Count)
             return BadRequest(new { error = "روش حمل، شمارهٔ کانتینر یا تراک، بارنامه و ردیف‌های هر وسیله را بررسی کنید." });
@@ -202,8 +206,17 @@ public sealed partial class YarnPurchasePhaseOneController
                         container = (await LockContainer(container.Id, ct))!;
                     }
                     if (equipment.PriorCbm.HasValue && vehicle != "TRUCK" && used < planningCbm &&
-                        grossUsed < physicalLimit && !equipment.ConfirmPartial)
+                        grossUsed < physicalLimit && !equipment.ConfirmPartial && equipment.LoadingDecision is null)
                         throw new ShipmentDraftFailure(caption, "ثبت فاکتور با کانتینر نیمه‌پر نیاز به تأیید دارد.");
+                    if (equipment.LoadingDecision == "close")
+                    {
+                        if (ActorId is not Guid actor)
+                            throw new ShipmentDraftFailure(caption, "بستن بارگیری نیاز به حساب معتبر دارد.");
+                        await db.Database.ExecuteSqlInterpolatedAsync($"""
+                            INSERT dbo.YarnPurchaseContainerLoadingClosures (ContainerId, ClosedBy, ClosedUtc)
+                            VALUES ({container.Id}, {actor}, SYSUTCDATETIME())
+                            """, ct);
+                    }
                     var quote = await FreightRows(created.Id).SingleAsync(x => x.ContainerId == container.Id, ct);
                     if (runtime.Restored && quote.Currency is not (null or Currency.USD))
                         throw new ShipmentDraftFailure(caption, "کرایهٔ تاریخی این وسیله با ارز دیگری ثبت شده و تخصیص تازه به آن ممکن نیست.");
@@ -348,6 +361,7 @@ public sealed partial class YarnPurchasePhaseOneController
     public sealed record ShipmentDraftBillRoster(string Number, IReadOnlyList<string> Containers, bool? Truck = null);
     public sealed record ShipmentDraftContainer(Guid Id, string BillNumber, string? Number, string Type, decimal VerifiedPayloadKg,
         decimal? FreightUsd, IReadOnlyList<ShipmentDraftLine> Lines, string TransportMode, string? TruckNumber, bool ConfirmOverage = false,
-        WaybillRate? Rate = null, decimal? PriorCbm = null, bool ConfirmPartial = false, IReadOnlyList<FreightCostEdit>? Costs = null);
+        WaybillRate? Rate = null, decimal? PriorCbm = null, bool ConfirmPartial = false, IReadOnlyList<FreightCostEdit>? Costs = null,
+        string? LoadingDecision = null);
     public sealed record ShipmentDraftLine(int Index, string Packaging, Guid PackagingId, decimal Cbm);
 }

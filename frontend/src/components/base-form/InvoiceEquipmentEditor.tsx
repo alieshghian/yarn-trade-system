@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { currentUserKey } from '../../api'
 import { FormDocumentDialog } from './FormDocumentDialog'
+import { FormValueList } from './FormValueList'
 import { containerKey, type EquipmentMatch } from './invoiceShipments'
 
 type Candidate = { equipment: EquipmentMatch; verify?:boolean; index?:number; unavailable?:string; review: {
@@ -42,7 +43,7 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
   const swapReview = swap ? onSwap(swap,false) : undefined
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController | null>(null)
-  const typeControl = useRef<HTMLSelectElement>(null)
+  const typeControl = useRef<HTMLDivElement>(null)
   const confirm = useRef<HTMLButtonElement>(null)
   const numberControl = useRef<HTMLInputElement>(null)
   const correction = useRef<HTMLButtonElement>(null)
@@ -62,7 +63,7 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
   }, [])
   useLayoutEffect(() => {
     if (busy) return
-    if (registration) typeControl.current?.focus({preventScroll:true})
+    if (registration) typeControl.current?.querySelector('input')?.focus({preventScroll:true})
     else if (checked?.review.issue) correction.current?.focus({preventScroll:true})
   }, [busy,registration,checked])
   const validNumber = (value: string) => road || /^[A-Z0-9]+$/i.test(value) || (number !== '' && value === number)
@@ -130,14 +131,14 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
 
   return <FormDocumentDialog language={language} title={label} onClose={onClose}>
     <form className="invoice-shipment-form" noValidate onKeyDown={event => {
-      if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement || event.target === typeControl.current ||
+      if (event.key !== 'Enter' || typeControl.current?.contains(event.target as Node) || !(event.target instanceof HTMLInputElement ||
         event.target === confirm.current || event.target instanceof HTMLButtonElement && event.target.hasAttribute('data-equipment-candidate')) || event.nativeEvent.isComposing) return
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat || busy) return
       if (road && event.target===numberControl.current && canCorrect) { correction.current?.focus(); return }
       if (event.target instanceof HTMLButtonElement && event.target.hasAttribute('data-equipment-candidate')) event.target.click()
-      else if (event.target === typeControl.current || (chosen && event.target===numberControl.current)) confirm.current?.focus()
+      else if (chosen && event.target===numberControl.current) confirm.current?.focus()
       else if (event.target===numberControl.current) {
         const candidate = road ? undefined : inputCandidate() ?? (!input && !newNumber ? firstAvailable ?? firstCorrectable : undefined)
         if (candidate) pickFromInput(candidate)
@@ -165,6 +166,11 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
       try {
         const match = await find(input.trim(), controller.signal)
         controller.signal.throwIfAborted()
+        if (match.loadingClosed && containerKey(match.number) !== containerKey(number)) {
+          setNumberInvalid(true)
+          setError(fa ? 'بارگیری این کانتینر بسته شده است.' : 'Loading for this container is closed.')
+          return
+        }
         const registeredType = match.containerType === '40HC' ? '40HQ' : match.containerType
         const existingType = containerKey(match.number)===containerKey(number) ? (type==='40HC' ? '40HQ' : type) : ''
         const nextType = registeredType || chosen?.equipment.containerType || existingType || (road ? 'TRUCK' : defaultType)
@@ -239,10 +245,17 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
       </>}
       {registration && <div className="invoice-equipment-fields" data-equipment-registration>
         <span>{label} <bdi>{registration.number}</bdi></span>
-        <label>{fa?'نوع کانتینر جدید':'New container type'}<select ref={typeControl} dir="ltr" value={selected}
-          onChange={event=>setSelected(event.target.value)}>
-          {eligibleContainerTypes.map(type=><option key={type}>{type}</option>)}
-        </select></label>
+        <div ref={typeControl} data-equipment-type>
+          <span>{fa?'نوع کانتینر جدید':'New container type'}</span>
+          <FormValueList field="container-type" label={fa?'نوع کانتینر جدید':'New container type'}
+            primary={selected} listPrimary={defaultType} numbers={[...eligibleContainerTypes]} disabled={busy} fa={fa}
+            listLabel={fa?'نمایش نوع کانتینر':'Show container types'} fitResults browseOnly canAdd={false}
+            canEdit={()=>false} canRemove={()=>false} onChange={()=>false}
+            onSelectValue={value=>{
+              setSelected(value)
+              requestAnimationFrame(()=>requestAnimationFrame(()=>confirm.current?.focus({preventScroll:true})))
+            }}/>
+        </div>
         <button type="button" disabled={selected === defaultType} onClick={()=>{
           localStorage.setItem(preferenceKey, selected)
           setPreferredType(selected)

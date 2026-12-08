@@ -156,6 +156,8 @@ public sealed partial class YarnPurchasePhaseOneController(AppDbContext db, Post
             var existing = await ReadAllocation(request.RequestId, ct);
             if (existing is not null) return existing.Matches(containerId, request)
                 ? Ok(new { allocation = existing, container }) : Conflict(new { error = "شناسهٔ درخواست قبلاً با مقادیر دیگری ثبت شده است." });
+            if (runtime.Restored && await IsLoadingClosed(containerId, ct))
+                return Conflict(new { code = "CONTAINER_LOADING_CLOSED", error = "بارگیری این کانتینر بسته شده است." });
             if (runtime.Restored && await db.Database.SqlQuery<int>($"""
                 SELECT 1 AS Value FROM dbo.YarnPurchaseFreightCosts cost
                 JOIN dbo.YarnPurchaseShipmentContainers c ON c.BillOfLadingId=cost.BillId

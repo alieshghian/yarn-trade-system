@@ -423,6 +423,14 @@ try {
    assert.equal(paymentWidths.length,3)
    assert.ok(paymentWidths.every((width,index)=>Math.abs(width-[99,114,147][index])<1),'purchase leaves room for loading preview: '+JSON.stringify(paymentWidths))
    const initial=await evaluate(invoice+'.value')
+   const purchaseVisualDir = process.env.FORM_TEST_PURCHASE_VISUAL_DIR
+   const capturePurchaseVisual = async name => {
+     if (!purchaseVisualDir) return
+     await mkdir(purchaseVisualDir,{recursive:true})
+     const {data}=await send('Page.captureScreenshot',{format:'png'})
+     await writeFile(join(purchaseVisualDir,name+'.png'),Buffer.from(data,'base64'))
+   }
+   await capturePurchaseVisual('after-purchase-browse')
    const walk=Number(process.env.FORM_TEST_PURCHASE_HISTORY_COUNT||0)
    if(walk>1){
      const seen=[initial]
@@ -471,6 +479,7 @@ try {
      return [id,{x:r.x,y:r.y,w:r.width,h:r.height,label:l&&{x:l.x-r.x,y:l.y-r.y,w:l.width,h:l.height}}]
    }))`)
    const purchase=await captureHeader('[data-registered-yarn-purchase-preview]')
+   await capturePurchaseVisual('after-purchase-entry')
    const captureAppearance=(selector,isPurchase)=>evaluate(`(() => {
      const root=document.querySelector(${JSON.stringify(selector)}), reference=${isPurchase}
      const get=s=>root.querySelector(s)
@@ -492,6 +501,24 @@ try {
      }
    })()`)
    const purchaseStyle=await captureAppearance('[data-registered-yarn-purchase-preview]',true)
+   const currentViewport = await evaluate('({width:innerWidth,height:innerHeight})')
+   await send('Emulation.setDeviceMetricsOverride',{width:2200,height:currentViewport.height,deviceScaleFactor:1,mobile:false})
+   const purchaseEdges = `(() => {
+     const editor = document.querySelector('[data-registered-yarn-purchase-preview] .form-document-editor')
+     const rect = id => editor.querySelector('[data-field-id="'+id+'"] .designer-input-part').getBoundingClientRect()
+     const leftFields = ['internalNumber','externalInvoiceNumber','field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc'].map(rect)
+     const date = rect('invoiceDate'), terms = rect('paymentTerms')
+     const indicator = rect('demo.containerLoadIndicator'), panel = editor.querySelector('.laboratory-form-grid').getBoundingClientRect()
+     return {left:Math.min(...leftFields.map(field=>field.left))-panel.left,right:panel.right-date.right,
+       gapLeft:indicator.left-Math.max(...leftFields.map(field=>field.right)),gapRight:terms.left-indicator.right,
+       previewWidth:indicator.width,panelWidth:panel.width}
+   })()`
+   await until(`(${purchaseEdges}).panelWidth>1700 && (${purchaseEdges}).left < 48`,'wide purchase header follows the available viewport')
+   const edges = await evaluate(purchaseEdges)
+   await capturePurchaseVisual('after-purchase-wide')
+   assert.ok(Math.abs(edges.left - 20) <= 1 && Math.abs(edges.right - 20) <= 1, JSON.stringify(edges))
+   assert.ok(edges.gapLeft >= 12 && edges.gapRight >= 12 && edges.previewWidth > 420, JSON.stringify(edges))
+   await send('Emulation.clearDeviceMetricsOverride')
    await send('Page.navigate',{url:base+'/?form=sales'})
    await until("document.querySelector('.invoice-sale-surface .shortcut-bar button.primary')",'sales opens')
    await evaluate("document.querySelector('.invoice-sale-surface .shortcut-bar button.primary').click()")
@@ -501,7 +528,11 @@ try {
    const verifyReference=(form,rects,styles)=>{
      for(const id of ['invoiceDate','internalNumber','supplierId','externalInvoiceNumber']){
        for(const axis of ['w','h'])assert.ok(Math.abs(rects[id][axis]-purchase[id][axis])<=0.1,form+' '+id+' '+axis)
-       for(const axis of ['x','y'])assert.ok(Math.abs((rects[id][axis]-rects.invoiceDate[axis])-(purchase[id][axis]-purchase.invoiceDate[axis]))<=0.1,form+' '+id+' offset '+axis)
+       for(const axis of ['x','y']){
+         const anchor = axis === 'x' && id === 'externalInvoiceNumber' ? 'internalNumber' :
+           axis === 'x' && id === 'internalNumber' ? 'externalInvoiceNumber' : 'invoiceDate'
+         assert.ok(Math.abs((rects[id][axis]-rects[anchor][axis])-(purchase[id][axis]-purchase[anchor][axis]))<=0.1,form+' '+id+' offset '+axis)
+       }
        if(id!=='invoiceDate')for(const axis of ['x','y','w','h'])assert.ok(Math.abs(rects[id].label[axis]-purchase[id].label[axis])<=0.1,form+' '+id+' label '+axis)
      }
      for(const name of Object.keys(purchaseStyle)) {
@@ -1190,9 +1221,16 @@ try {
   await openCell(equipment)
   await type('RAIL'+suffix)
   await press('Enter','Enter',13)
-  const railTypes = form+'?.querySelector("[data-equipment-registration] select")'
+  const railTypes = form+'?.querySelector("[data-equipment-type] input")'
+  const typePopup = 'document.querySelector("[data-component-popup][data-component-definition=\\\"base-form.value-list\\\"]")'
+  const typeChoices = typePopup+'?.querySelectorAll(".person-number-row .number-row-value")'
   await until(railTypes,'a new rail container shows its eligible types')
-  assert.deepEqual(await evaluate('[...('+railTypes+').options].map(option=>option.value)'),['40HQ','40GP'])
+  await press('Enter','Enter',13)
+  await until(typeChoices+'?.length','shared value list opens with rail types')
+  assert.deepEqual(await evaluate('[...('+typeChoices+')].map(option=>option.textContent)'),['40HQ','40GP'])
+  assert.ok(await evaluate('!'+typePopup+'.querySelector(".number-row-add,.number-row-edit,.new-number-row")'),'fixed types cannot be added or edited')
+  await press('Escape','Escape',27)
+  await until('!'+typePopup+' && '+form,'Escape closes only the shared type list')
   await press('Escape','Escape',27)
   await until('!'+form,'cancelling rail registration keeps the row editable')
   await changeMode('SEA')
@@ -1205,12 +1243,15 @@ try {
   assert.equal(await evaluate(textBox+'.value'),'A')
   await evaluate(textBox+'.select()')
   await type('SEA'+suffix)
-  assert.equal(await evaluate(form+'.querySelector("select")'),null,'type is report-only in the picker')
+  assert.equal(await evaluate(form+'.querySelector("[data-equipment-type]")'),null,'type is report-only in the picker')
   await press('Enter','Enter',13)
-  await until('document.activeElement==='+form+'.querySelector("select")','Enter advances to the type selector')
-  assert.equal(await evaluate(form+'.querySelector("[data-equipment-registration] select").value'),'40HQ')
+  await until('document.activeElement==='+railTypes,'Enter advances to the shared type selector')
+  assert.equal(await evaluate(railTypes+'.value'),'40HQ')
+  await press('Enter','Enter',13)
+  await until(typeChoices+'?.length===3','all three sea types are offered')
+  await evaluate(typePopup+'.querySelector(".person-primary").focus()')
   await press('ArrowDown','ArrowDown',40)
-  assert.equal(await evaluate(form+'.querySelector("select").value'),'40GP')
+  assert.equal(await evaluate('document.activeElement.closest(".person-number-row").querySelector(".number-row-value").textContent'),'40GP')
   await press('ArrowUp','ArrowUp',38)
   await press('Enter','Enter',13)
   await until('document.activeElement==='+form+'.querySelector("button[type=submit]")','type Enter advances to Confirm')
@@ -1604,7 +1645,10 @@ try {
    assert.equal(await evaluate('document.activeElement==='+textBox+' && !'+textBox+'.value'),true)
    await type('UNLISTED'+suffix)
    await press('Enter','Enter',13)
-   await until('document.activeElement==='+form+'?.querySelector("[data-equipment-registration] select")','a genuinely new number opens the registration step')
+   await until('document.activeElement==='+railTypes,'a genuinely new number opens the registration step')
+   await press('Enter','Enter',13)
+   await until(typeChoices+'?.length','the type choice opens in the shared list')
+   await evaluate(typePopup+'.querySelector(".person-primary").focus()')
    await press('Enter','Enter',13)
    await press('Enter','Enter',13)
    await until('!'+form+'&&document.activeElement.dataset.invoiceRowEditor==="billOfLading"','typing a number outside the roster returns to the waybill cell')
@@ -1685,9 +1729,9 @@ try {
    await until(freightDialog,'accepting the warning advances to freight for the complete rows')
    assert.equal(await evaluate(freightDialog+'.querySelectorAll("tbody tr").length'),0,'ordinary freight entry does not display allocations')
    assert.ok(await evaluate('document.activeElement.matches("[data-freight-needed]")'),'the first unset rate receives focus')
-   const partialConsent = freightDialog+'.querySelector("[data-freight-partial]")'
-   assert.ok(await evaluate(partialConsent+' && '+freightDialog+'.querySelector("button[type=submit]").disabled'),'partial equipment requires explicit confirmation')
-   await evaluate(partialConsent+'.click()')
+   const partialConsent = freightDialog+'.querySelectorAll("[data-freight-partial=keepOpen]")'
+   assert.ok(await evaluate(partialConsent+'.length >= 2 && '+freightDialog+'.querySelector("button[type=submit]").disabled'),'each partially loaded container requires a separate decision')
+   await evaluate(partialConsent+'[0].click()')
    assert.ok(await evaluate(freightDialog+'.querySelector("button[type=submit]").disabled'),'partial confirmation still requires a freight rate')
    const rateInputs = freightDialog+'.querySelectorAll("input[required]")'
    assert.equal(await evaluate(rateInputs+'.length'),2,'two sea containers of the same type share one rate, and the truck has its own rate')
@@ -1695,27 +1739,21 @@ try {
     await evaluate(rateInputs+'['+index+'].focus()')
     await type('15000')
    }
+   assert.ok(await evaluate(freightDialog+'.querySelector("button[type=submit]").disabled'),'a second partial container still needs its own decision')
+   await evaluate('Array.from('+partialConsent+').slice(1).forEach(choice=>choice.click())')
    assert.ok(await evaluate('!'+freightDialog+'.querySelector("button[type=submit]").disabled'))
    await press('Escape','Escape',27)
    await until('!'+freightDialog,'cancelling freight returns to the intact draft')
    assert.ok(await evaluate('Boolean('+incomplete+')'))
    await press('F3','F3',114)
    const defer = freightDialog+'?.querySelector("[data-freight-defer]")'
-   await until(defer,'a partial shipment offers to save the complete local invoice draft')
+   await until(defer,'a partial shipment offers to save the complete invoice draft to the server')
    await evaluate(defer+'.click()')
    await until('!'+freightDialog,'deferring returns to the invoice')
    assert.ok(await evaluate('Boolean('+incomplete+')'),'deferring keeps the incomplete row instead of applying the server submission filter')
-   assert.ok(await evaluate(`new Promise((resolve,reject) => {
-     const request=indexedDB.open('global-trade-offline-drafts',1);
-     request.onerror=()=>reject(request.error);
-     request.onsuccess=()=>{
-       const db=request.result;
-       const records=db.transaction('forms').objectStore('forms').getAll();
-       records.onerror=()=>{db.close();reject(records.error)};
-       records.onsuccess=()=>{db.close();resolve(records.result.some(record=>record.mode==='create' && record.values.internalNumber===${invoiceId} &&
-         Object.values(record.values).some(value=>value.includes('FALLBACKTRUCK${suffix}'))))};
-     };
-   })`),'the local draft was committed with its shipment details')
+   assert.ok(await evaluate(`fetch('/api/yarn-purchase-phase1/entry-draft',{headers:{Authorization:'Bearer '+sessionStorage.getItem('accessToken')}})
+     .then(response=>response.json()).then(({draft})=>draft.mode==='create' && draft.values.internalNumber===${invoiceId} &&
+       Object.values(draft.values).some(value=>value.includes('FALLBACKTRUCK${suffix}')))`),'the server can read the entire saved draft')
    const truckGauge = scope+'.querySelector('+JSON.stringify('[data-invoice-container="FALLBACKTRUCK'+suffix+'"]')+')'
    await evaluate(truckGauge+'.closest("tr").querySelector("td[data-column=grossWeight]").click()')
    await until(numeric('grossWeight'),'the truck row can be corrected')
