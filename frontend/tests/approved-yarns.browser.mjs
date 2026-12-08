@@ -163,7 +163,7 @@ try {
   await until("document.querySelector('.filter-values > label input')",'filtered column values');
   await evaluate("document.querySelector('.filter-values > label input').click()")
   await evaluate("document.querySelector('.filter-actions .primary').click()")
-  await until(`!${tool('clearFilters')}.disabled && ${tool('clearFilters')}.querySelector('.grid-filter-count')?.textContent===${JSON.stringify(count.toLocaleString('fa'))}`,'filter count '+count)
+  await until(`!${tool('clearFilters')}.disabled && ${tool('clearFilters')}.closest('[data-grid-tool=clearFilters]').querySelector('.grid-filter-count')?.textContent===${JSON.stringify(count.toLocaleString('fa'))}`,'filter count '+count)
  }
  await evaluate(tool('clearFilters')+'.click()')
  await until("(() => {const body=approvedYarnCalls.filter(c=>c.path.endsWith('definition-grid')&&!c.body.optionsColumn).at(-1)?.body;return body?.search==='DTY'&&body.sort.length&&Object.keys(body.filters).length===0})()",'filter clear preserves query and sort')
@@ -281,7 +281,17 @@ try {
  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('تعریف اشخاص')).click()");
  await until("[...document.querySelectorAll('.persons-page button')].some(b=>b.textContent.includes('شخص جدید')&&!b.disabled)",'Persons create action');
  await evaluate("[...document.querySelectorAll('.persons-page button')].find(b=>b.textContent.includes('شخص جدید')).click()");
- await until("document.querySelector('.persons-page[data-record-presentation=entry] [data-field=personCode]:focus')",'focused person code');
+ await until("document.querySelector('.persons-page[data-record-presentation=entry] [data-field=jobId]:focus')",'initial focus on person role');
+ assert.equal(await evaluate("document.querySelector('.persons-page [data-field=personCode]').disabled"),true,'person code waits for role');
+ await evaluate(`(() => {
+  const role = document.querySelector('.persons-page [data-field=jobId]');
+  const firstRole = Array.from(role.options).find(option => option.value && !option.disabled);
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(role, firstRole.value);
+  role.dispatchEvent(new Event('change', { bubbles: true }));
+ })()`);
+ await until("!document.querySelector('.persons-page [data-field=personCode]').disabled",'person code enabled after role');
+ await press('Enter','Enter',13);
+ await until("document.querySelector('.persons-page [data-field=personCode]:focus')",'focused person code');
  const personPalette = selector => evaluate(`(async()=>{const field=document.querySelector(${JSON.stringify(selector)});await Promise.allSettled(field.getAnimations().map(animation=>animation.finished));const s=getComputedStyle(field);return [s.backgroundColor,s.borderColor,s.boxShadow,s.outlineStyle]})()`);
  const focusedPalette = ['rgb(255, 255, 224)','rgb(203, 210, 206)','rgb(203, 210, 206) 0px 0px 0px 2px','none'];
  assert.deepEqual(await personPalette('[data-field=personCode]'),focusedPalette,'person code matches the Yarn focus colors');
@@ -295,10 +305,21 @@ try {
  console.log('PASS operational Persons fields and column-filter search use the exact Yarn focus palette');
  assert.deepEqual(errors,[]);console.log('PASS approved immutable schema, empty API dataset, master/colors grid binding, populated grid during edit, derived name, saved identity, one-click Save, bounded 100000-total report and sticky header controls');
 } finally {
-  if (socket) socket.close()
-  browser.kill()
-  await new Promise(resolveExit => { if (browser.exitCode !== null) resolveExit(); else { browser.once('exit', resolveExit); setTimeout(resolveExit, 5000) } })
-  await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ id: ++sequence, method: 'Browser.close' }))
+  } else {
+    browser.kill()
+  }
+  if (browser.exitCode === null && browser.signalCode === null) {
+    await new Promise(resolveExit => {
+      const timeout = setTimeout(() => browser.kill(), 5000)
+      browser.once('exit', () => {
+        clearTimeout(timeout)
+        resolveExit()
+      })
+    })
+  }
+  await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 })
 }
 
 

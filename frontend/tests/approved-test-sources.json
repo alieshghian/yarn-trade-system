@@ -342,6 +342,13 @@
       "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
       "revision": 1,
       "sha256": "4560e2060ac83e2b11763ba17a20d8530a71c2222408d6d4b90ee8f49810356b"
+    },
+    {
+      "file": "frontend/tests/approved-yarns.browser.mjs",
+      "revision": 2,
+      "previousSha256": "b97f754dacbfa38b93a4a2f701e350e845cd954211005bfe68f83890bab081a8",
+      "sha256": "a8349e870f4ed36069021c9df9e6a0698ccbd65701bd8eb92a9df3dd3148a2fa",
+      "change": "Locate the badge on its existing filter toolbar slot; retain exact count and disabled-state assertions. Check the approved role-first Persons flow before asserting person-code styling. Close Chromium cleanly before removing its temporary profile."
     }
   ]
 }
