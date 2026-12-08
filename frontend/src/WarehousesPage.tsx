@@ -12,8 +12,7 @@ import {FormValueList} from './components/base-form/FormValueList'
 import {SystemLookup} from './components/base-form/SystemLookup'
 import {formActionVisible} from './components/base-form/formBehavior'
 import {designerAppearanceStyle,designerStyleForPart,type DesignerDraft} from './components/base-form/designer'
-import {codeInputProps} from './components/base-form/serialCode'
-import {brandCodeSettings} from './forms/brandDesign'
+import {codeInputProps,defaultCodeComponentSettings} from './components/base-form/serialCode'
 import {warehouseSchema as schema,warehouseDesigner,warehouseFrame,warehouseCustomization,warehouseBehavior} from './forms/warehouseDesign'
 import type {GridPage,GridQuery} from './components/base-form/excelGrid'
 import './warehouses.css'
@@ -24,6 +23,7 @@ export type WarehouseRecord={id:string;code:string;nameFa:string;floorCount:numb
 type Report={id:string;rowVersion:string;code:string;name:string;custodian:string;address:string;description:string}
 type Draft={code:string;name:string;floorCount:number;location:string|null;address:string;addresses:string[];description:string;custodianPersonId:string;custodianChangeReason:string}
 type Period={id:string;displayName:string;startedAtUtc:string;endedAtUtc:string|null;reason:string|null}
+const warehouseCodeSettings={...defaultCodeComponentSettings,maxLength:30,suffixWidth:1}
 const empty=():Draft=>({code:'',name:'',floorCount:1,location:null,address:'',addresses:[],description:'',custodianPersonId:'',custodianChangeReason:''})
 const fromRecord=(row:WarehouseRecord):Draft=>{let addresses:string[]=[];try{addresses=JSON.parse(row.addressesJson??'[]')}catch{/* Legacy warehouses have one address. */}return {code:row.code,name:row.nameFa,floorCount:row.floorCount??1,location:row.location??null,address:row.address??'',addresses:addresses.length?addresses:row.address?[row.address]:[],description:row.description??'',custodianPersonId:row.custodianPersonId??'',custodianChangeReason:''}}
 const endpoint='/api/warehouses'
@@ -80,7 +80,7 @@ function WarehouseContent(p:{restoreReady:boolean;bulkDeleteRows:(rows:Report[])
     else if(key==='custodianPersonId')control=<SystemLookup field={key} label={f.label[p.language]} language={p.language} value={p.draft.custodianPersonId} disabled={common.disabled} settings={{sourceId:'persons',returnMode:'saveAndSelect',selectedDisplay:'name'}} listSettings={{allowEmpty:!f.required}} onChange={id=>p.onChange(key,id)} onCreationChange={p.onComponentOpen}/>
     else if(key==='floorCount')control=<input {...common} type="number" min={1} max={5} onInvalid={e=>e.currentTarget.setCustomValidity('تعداد طبقات باید بین ۱ تا ۵ باشد.')} onInput={e=>e.currentTarget.setCustomValidity('')} value={p.draft.floorCount} onChange={e=>p.onChange(key,e.target.value)}/>
     else if(key==='location')control=<select {...common} value={p.draft.location??''} onChange={e=>p.onChange(key,e.target.value)} onInvalid={e=>e.currentTarget.setCustomValidity('موقعیت انبار را مشخص کنید.')} onInput={e=>e.currentTarget.setCustomValidity('')}><option value="">انتخاب کنید…</option><option value="inside">داخل محوطه شرکت</option><option value="outside">خارج از محوطه شرکت</option></select>
-    else if(key==='code')control=<input {...codeInputProps(p.draft.code,brandCodeSettings,v=>p.onChange(key,v))} {...common} value={p.draft.code} ref={p.codeInput} maxLength={30}/>
+    else if(key==='code')control=<input {...codeInputProps(p.draft.code,warehouseCodeSettings,v=>p.onChange(key,v))} {...common} value={p.draft.code} ref={p.codeInput} maxLength={30}/>
     else control=<input {...common} value={String(p.draft[key]??'')} maxLength={key==='name'?200:4000} onChange={e=>p.onChange(key,e.target.value)}/>
     const rect=(part:'input'|'label'):CSSProperties=>box?{position:'absolute',left:`calc(50% - 372px + ${box[part].left}px)`,top:box[part].top,width:box[part].width,height:box[part].height}:{}
     return <div key={f.id} data-field-id={f.id} data-focus-order={f.focusOrder} style={{display:'contents'}}><Field container="div" label={f.label[p.language]} className="laboratory-designer-field lab-custom-field" labelContent={<span className="designer-label-part" style={{...rect('label'),...designerStyleForPart(d,f.id,'label')}}>{f.label[p.language]}{f.required?' *':''}</span>} controlContent={<span className="designer-input-part" data-entry-focus-indicator={p.editing&&focus===f.id||undefined} style={rect('input')}>{control}</span>}><span/></Field></div>

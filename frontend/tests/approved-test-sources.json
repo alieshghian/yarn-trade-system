@@ -349,6 +349,13 @@
       "previousSha256": "b97f754dacbfa38b93a4a2f701e350e845cd954211005bfe68f83890bab081a8",
       "sha256": "a8349e870f4ed36069021c9df9e6a0698ccbd65701bd8eb92a9df3dd3148a2fa",
       "change": "Locate the badge on its existing filter toolbar slot; retain exact count and disabled-state assertions. Check the approved role-first Persons flow before asserting person-code styling. Close Chromium cleanly before removing its temporary profile."
+    },
+    {
+      "file": "frontend/tests/warehouses.browser.mjs",
+      "revision": 2,
+      "previousSha256": "04346edd3822a6578b30ad70d23ebff31d5c02687e40dd99673a6e7fd92874a3",
+      "sha256": "2fadc19784dc928eda473087ba54f212cc4a21a14195037742510d3e5b2cbb70",
+      "change": "Exercise the shared inline lookup through the Warehouse custodian chevron and search field, retaining selection, clear and keyboard assertions. Save browser captures outside tracked reference images. Allow the browser to close before deleting its profile. Assert the API-compatible warehouse code remains in the field."
     }
   ]
 }

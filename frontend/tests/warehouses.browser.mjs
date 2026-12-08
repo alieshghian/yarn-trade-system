@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { connectChromeDevTools } from './chrome-devtools.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 
@@ -44,6 +44,13 @@ try {
     const deadline = Date.now() + 15000
     while (Date.now() < deadline) { if (await evaluate(expression)) return; await pause(100) }
     throw new Error('Timed out: ' + label + '\n' + await evaluate('document.body.innerText.slice(0,1500)'))
+  }
+
+  const screenshots = resolve('test-results', 'warehouse-browser')
+  await mkdir(screenshots, { recursive: true })
+  const capture = async filename => {
+    const { data } = await send('Page.captureScreenshot', { format: 'png' })
+    await writeFile(join(screenshots, filename), Buffer.from(data, 'base64'))
   }
 
   for (const size of [100, 1000, 10000, 50000]) {
@@ -221,22 +228,25 @@ try {
   await until("!document.querySelector('.warehouse-zones-page th[data-column=description]')&&!!document.querySelector('.warehouse-zones-page th[data-column=code]')",'Zone hides only the chosen report column')
   await clickZoneControl('document.querySelector('+choose+')')
   console.log('PASS Zone report controls and RTL geometry survive floor copy with the receiving row available')
-  await send('Page.captureScreenshot',{format:'png'}).then(r=>import('node:fs/promises').then(fs=>fs.writeFile(resolve('..','artifacts','warehouse-floors','zone-form.png'),Buffer.from(r.data,'base64'))))
+  await capture('zone-form.png')
   await evaluate("document.querySelector('.form-document-dialog-close').click()")
   await until("!document.querySelector('[role=dialog]')",'close modal')
   await evaluate("[...document.querySelectorAll('.laboratory-footer button')].find(b=>b.textContent.includes('Insert')).click()")
   await until("!document.querySelector('[data-field=name]').disabled",'edit')
   await until("document.querySelector('.warehouse-page .base-grid-table')?.innerText.includes('انبار تست')",'rows retained during edit')
   assert.equal(await evaluate("document.querySelector('.warehouse-page input[placeholder*=جست]').disabled"),false)
-  await evaluate("document.querySelector('[data-field=custodianPersonId]').click()")
-  await until("[...document.querySelectorAll('.person-number-list textarea')].some(e=>e.value.includes('P001'))",'custodian code and name in results')
+  const custodian = '[data-field=custodianPersonId]'
+  const custodianToggle = '.system-lookup:has(' + custodian + ') .number-chevron'
+  const openCustodian = () => evaluate('document.querySelector(' + JSON.stringify(custodianToggle) + ').click()')
+  await openCustodian()
+  await until("[...document.querySelectorAll('.person-number-list textarea')].some(e=>e.value.includes('P001')&&e.value.includes('انباردار تست'))",'custodian code and name in results')
   assert.equal(await evaluate("document.querySelector('.component-clear-choice').getAttribute('aria-pressed')"),'true')
   assert.ok(await evaluate("document.querySelector('.component-clear-choice').getBoundingClientRect().height>=32"))
-  await fill('.component-choice-search','P001')
+  await until("document.activeElement===document.querySelector('[data-field=custodianPersonId]')",'custodian search remains in the field')
+  await send('Input.insertText',{text:'P001'})
   await until("document.querySelector('.person-number-row.is-active-row textarea')?.value.includes('P001')",'typed result selected')
   assert.equal(await evaluate("document.querySelector('.component-clear-choice').getAttribute('aria-pressed')"),'false')
   await until("!document.querySelector('[data-component-popup][aria-busy=true]')",'lookup search completed before confirming')
-  await evaluate("document.querySelector('.component-choice-search').focus()")
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13})
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13})
 
@@ -246,7 +256,7 @@ try {
   await pause(100)
   await evaluate("[...document.querySelectorAll('.address-list button')].find(b=>b.textContent.includes('انصراف'))?.click()")
   await until("!document.querySelector('.person-number-list')",'next-field popup closed before reopening lookup')
-  await evaluate("document.querySelector('[data-field=custodianPersonId]').click()")
+  await openCustodian()
   await until("!!document.querySelector('.person-number-list .component-clear-choice')",'optional empty choice')
   await evaluate("document.querySelector('.person-number-list .component-clear-choice').click()")
   await until("document.querySelector('[data-field=custodianPersonId]').value===''",'custodian cleared')
@@ -287,6 +297,7 @@ try {
   await pause(100)
   assert.equal(await evaluate('document.activeElement.dataset.field'),'code','pointer cannot bypass duplicate validation')
   await fill('[data-field=code]','OFFLINE')
+  assert.equal(await evaluate("document.querySelector('[data-field=code]').value"),'OFFLINE','warehouse code accepts the API alphanumeric format')
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13})
   await until("document.querySelector('[data-field=code]').dataset.fieldValidationError?.includes('اتصال')",'network failure stays at field')
   assert.equal(await evaluate('document.activeElement.value'),'OFFLINE','network failure preserves input')
@@ -321,11 +332,22 @@ try {
   await evaluate("document.querySelector('[data-field=address]').click()")
   await until(typingButtonAt('.address-list .new-number-row textarea'),'portalled component retains language button inside owning modal')
   assert.deepEqual(errors,[])
-  await send('Page.captureScreenshot',{format:'png'}).then(r=>import('node:fs/promises').then(fs=>fs.writeFile(resolve('..','artifacts','warehouse-check','warehouse-browser.png'),Buffer.from(r.data,'base64'))))
+  await capture('warehouse-browser.png')
   console.log('PASS warehouse frame, empty server grid, create/F3/cancel, dock dialog, footer visibility and stable height')
 } finally {
-  if (socket) socket.close()
-  browser.kill()
-  await new Promise(resolveExit => { if (browser.exitCode !== null) resolveExit(); else { browser.once('exit', resolveExit); setTimeout(resolveExit, 5000) } })
-  await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ id: ++sequence, method: 'Browser.close' }))
+  } else {
+    browser.kill()
+  }
+  if (browser.exitCode === null && browser.signalCode === null) {
+    await new Promise(resolveExit => {
+      const timeout = setTimeout(() => browser.kill(), 5000)
+      browser.once('exit', () => {
+        clearTimeout(timeout)
+        resolveExit()
+      })
+    })
+  }
+  await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 })
 }
