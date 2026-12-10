@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using TextilePricingApp.Services;
+using TextilePricingApp.Models;
 
 namespace TextilePricingApp.Pages;
 
@@ -36,10 +37,12 @@ public class AuditLogsModel : PageModel
     public string? Search { get; set; }
 
     [BindProperty(SupportsGet = true)]
-    public DateTime? From { get; set; }
+    [ModelBinder(typeof(ProductionAnalysisDateBinder))]
+    public DateOnly? From { get; set; }
 
     [BindProperty(SupportsGet = true)]
-    public DateTime? To { get; set; }
+    [ModelBinder(typeof(ProductionAnalysisDateBinder))]
+    public DateOnly? To { get; set; }
 
     [BindProperty(SupportsGet = true)]
     public int Take { get; set; } = 300;
@@ -59,8 +62,8 @@ public class AuditLogsModel : PageModel
             Operation = Operation,
             ChangeKind = ChangeKind,
             Search = Search,
-            From = From,
-            To = To,
+            From = From?.ToDateTime(TimeOnly.MinValue),
+            To = To?.ToDateTime(TimeOnly.MinValue),
             Take = Take
         });
     }

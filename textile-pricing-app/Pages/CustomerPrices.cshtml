@@ -1,7 +1,10 @@
 @page
 @model CustomerPricesModel
+@inject TextilePricingApp.Services.PageAccessService Access
+@using TextilePricingApp.Models
 @{
     ViewData["Title"] = "قیمت مشتریان";
+    var canViewTemporaryPrice = Access.CanView("TemporaryPrice");
 }
 
 <section class="page-heading no-print">
@@ -10,11 +13,19 @@
     </div>
 </section>
 
+<form id="customer-pdf-snapshot" method="post" asp-page-handler="CreateSnapshot" hidden>
+    <input type="hidden" name="CustomerId" value="@Model.CustomerId" />
+    <input type="hidden" name="Query" value="@Model.Query" />
+    <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+    <input type="hidden" name="SortDirection" value="@Model.SortDirection" />
+</form>
+
 <section class="crud-layout customer-prices-layout no-print">
     <aside class="side-panel settings-panel factory-price-side-panel">
         <h2 class="panel-title">فیلتر</h2>
         <form method="get" class="toolbar-form product-search factory-filter-form" data-live-search-form>
-            <input id="Query" name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد، نام یا گروه محصول..." autocomplete="off" data-live-search-input />
+            <input type="search" id="Query" name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد، نام یا گروه محصول..." autocomplete="off" data-live-search-input />
 
             <select name="CustomerId" id="CustomerId" class="form-select" data-live-search-submit-on-change>
                 <option value="" selected="@(Model.CustomerId is null)">همه مشتریان</option>
@@ -57,18 +68,9 @@
     </aside>
 
     <main class="report-panel factory-price-panel">
-        <div class="customer-side-actions customer-report-actions no-print">
-            <form method="post" asp-page-handler="CreateSnapshot" class="inline-form">
-                <input type="hidden" name="CustomerId" value="@Model.CustomerId" />
-                <input type="hidden" name="Query" value="@Model.Query" />
-                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
-                <input type="hidden" name="SortBy" value="@Model.SortBy" />
-                <input type="hidden" name="SortDirection" value="@Model.SortDirection" />
-                <button class="btn btn-dark" type="submit">ثبت اسنپ‌شات PDF</button>
-            </form>
-            <button class="btn btn-outline-dark" type="button" onclick="window.print()">چاپ</button>
+        <div class="report-table-toolbar no-print">
+            <partial name="_ReportOutputActions" model='new ReportOutputActions(PrintPage: true, SnapshotFormId: "customer-pdf-snapshot")' />
         </div>
-
         <div class="factory-price-list">
             @foreach (var row in Model.Rows)
             {
@@ -85,7 +87,7 @@
                             }
                         </div>
                         <div class="product-row-copy">
-                            <strong>@row.ProductCode</strong>
+                            <strong><partial name="_DollarRateIndicator" model="row.UsesDollarRate" />@row.ProductCode</strong>
                             @if (!string.IsNullOrWhiteSpace(row.ProductName))
                             {
                                 <span>@row.ProductName</span>
@@ -122,8 +124,16 @@
                         <strong class="price-with-percent">@Money(row.CustomerPrice) <small class="factory-profit-inline @row.CreditProfitCssClass">(@SignedPercent(row.CreditProfitPercent))</small></strong>
                     </div>
 
-                    <div class="factory-price-row__print">
-                        <a class="btn btn-sm btn-outline-dark" asp-page="/CustomerPrint" asp-route-CustomerId="@row.CustomerId" asp-route-ProductCode="@row.ProductCode" asp-route-RowCashDiscountPercent="@Invariant(row.CashDiscountPercent)" asp-route-RowCreditDiscountPercent="@Invariant(row.CreditDiscountPercent)" target="_blank">چاپ</a>
+                    <div class="factory-price-row__print customer-price-row__actions">
+                        @if (canViewTemporaryPrice)
+                        {
+                            <a class="btn btn-sm btn-outline-dark customer-price-row__temporary"
+                               asp-page="/TemporaryPrice" asp-route-ProductCode="@row.ProductCode" asp-route-CustomerId="@(row.CustomerId > 0 ? row.CustomerId : null)"
+                               data-open-workspace-tab="قیمت موقت" aria-label="قیمت موقت محصول @row.ProductCode">قیمت موقت</a>
+                        }
+                        <a class="report-output-action report-output-action-compact" asp-page="/CustomerPrint" asp-route-CustomerId="@row.CustomerId" asp-route-ProductCode="@row.ProductCode" asp-route-RowCashDiscountPercent="@Invariant(row.CashDiscountPercent)" asp-route-RowCreditDiscountPercent="@Invariant(row.CreditDiscountPercent)" target="_blank" rel="noopener" title="چاپ ردیف" aria-label="چاپ ردیف">
+                            <partial name="_ReportOutputIcon" model='false' />
+                        </a>
                     </div>
                 </article>
             }
@@ -169,7 +179,7 @@
                     var row = Model.Rows[index];
                     <tr>
                         <td>@(index + 1)</td>
-                        <td>@row.ProductCode</td>
+                        <td><partial name="_DollarRateIndicator" model="row.UsesDollarRate" />@row.ProductCode</td>
                         <td>@Money(row.CustomerCashPrice)</td>
                         <td>@Money(row.CustomerPrice)</td>
                     </tr>

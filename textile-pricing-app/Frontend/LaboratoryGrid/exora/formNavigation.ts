@@ -29,11 +29,12 @@ export function focusAdjacentField(current: HTMLElement, offset = 1) {
     .filter(field => field.closest(scopeSelector) === scope)
   const date = current.closest('.system-date-input')
   const index = fields.findIndex(field => date ? date.contains(field) : field === current)
-  const skipped=current.closest('[data-enter-enabled="false"]')
-  const following=index<0?[]:skipped?(offset<0?[...fields].reverse():fields):offset<0?fields.slice(0,index).reverse():fields.slice(index+1)
-  const next=following.find(field=>!field.closest('[data-enter-enabled="false"]'))
-  next?.focus()
-  return Boolean(next)
+  if (index < 0) return false
+  const following = offset < 0 ? fields.slice(0, index).reverse() : fields.slice(index + 1)
+  const next = following.find(field => !field.closest('[data-enter-enabled="false"]'))
+  if (!next) return false
+  next.focus()
+  return scope.ownerDocument.activeElement === next
 }
 
 export function navigateFormFields(event: KeyboardEvent<HTMLElement>) {

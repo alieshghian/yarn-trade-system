@@ -19,7 +19,7 @@
 .date-label-with-equivalent{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}
 .date-label-with-equivalent>.date-label-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .date-label-with-equivalent .system-date-equivalent{flex:none;width:auto;min-height:0;margin:0 0 0 7px;
-  padding:0;font-size:11px;opacity:.9;white-space:nowrap}
+  padding:0;font-size:12px;opacity:.9;white-space:nowrap}
 .date-label-with-equivalent .system-date-equivalent.gregorian{direction:rtl}
 .date-label-with-equivalent .system-date-equivalent-value{grid-template-columns:auto 4px auto 4px auto}
 @container (width < 268px){

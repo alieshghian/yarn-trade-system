@@ -1,5 +1,6 @@
 @page
 @model CustomerPanelModel
+@using TextilePricingApp.Models
 @{
     ViewData["Title"] = "پنل مشتریان";
 }
@@ -10,11 +11,19 @@
     </div>
 </section>
 
+<form id="customer-pdf-snapshot" method="post" asp-page-handler="CreateSnapshot" hidden>
+    <input type="hidden" name="CustomerId" value="@Model.CustomerId" />
+    <input type="hidden" name="Query" value="@Model.Query" />
+    <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+    <input type="hidden" name="SortDirection" value="@Model.SortDirection" />
+</form>
+
 <section class="crud-layout customer-panel-layout no-print">
     <aside class="side-panel settings-panel factory-price-side-panel">
         <h2 class="panel-title">فیلتر</h2>
         <form method="get" class="toolbar-form product-search factory-filter-form" data-live-search-form>
-            <input id="Query" name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد، نام یا گروه محصول..." autocomplete="off" data-live-search-input />
+            <input type="search" id="Query" name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد، نام یا گروه محصول..." autocomplete="off" data-live-search-input />
 
             <select name="CustomerId" id="CustomerId" class="form-select" data-live-search-submit-on-change>
                 <option value="" selected="@(Model.CustomerId is null)">همه مشتریان</option>
@@ -57,18 +66,9 @@
     </aside>
 
     <main class="report-panel customer-panel-report">
-        <div class="customer-side-actions customer-report-actions no-print">
-            <form method="post" asp-page-handler="CreateSnapshot" class="inline-form">
-                <input type="hidden" name="CustomerId" value="@Model.CustomerId" />
-                <input type="hidden" name="Query" value="@Model.Query" />
-                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
-                <input type="hidden" name="SortBy" value="@Model.SortBy" />
-                <input type="hidden" name="SortDirection" value="@Model.SortDirection" />
-                <button class="btn btn-dark" type="submit">ثبت اسنپ‌شات PDF</button>
-            </form>
-            <button class="btn btn-outline-dark" type="button" onclick="window.print()">چاپ</button>
+        <div class="report-table-toolbar no-print">
+            <partial name="_ReportOutputActions" model='new ReportOutputActions(PrintPage: true, SnapshotFormId: "customer-pdf-snapshot")' />
         </div>
-
         <div class="customer-panel-table-wrap">
             <table class="customer-panel-table">
                 <colgroup>
@@ -107,7 +107,7 @@
                                         }
                                     </div>
                                     <div class="product-row-copy">
-                                        <strong>@row.ProductCode</strong>
+                                        <strong><partial name="_DollarRateIndicator" model="row.UsesDollarRate" />@row.ProductCode</strong>
                                         @if (!string.IsNullOrWhiteSpace(row.ProductName))
                                         {
                                             <span>@row.ProductName</span>
@@ -138,7 +138,9 @@
                             <td class="customer-panel-price">@Money(row.CustomerCashPrice)</td>
                             <td class="customer-panel-price customer-panel-price--primary">@Money(row.CustomerPrice)</td>
                             <td class="customer-panel-print">
-                                <a class="btn btn-sm btn-outline-dark" asp-page="/CustomerPrint" asp-route-CustomerId="@row.CustomerId" asp-route-ProductCode="@row.ProductCode" target="_blank">چاپ</a>
+                                <a class="report-output-action report-output-action-compact" asp-page="/CustomerPrint" asp-route-CustomerId="@row.CustomerId" asp-route-ProductCode="@row.ProductCode" target="_blank" rel="noopener" title="چاپ ردیف" aria-label="چاپ ردیف">
+                                    <partial name="_ReportOutputIcon" model='false' />
+                                </a>
                             </td>
                         </tr>
                     }
@@ -186,7 +188,7 @@
                     var row = Model.Rows[index];
                     <tr>
                         <td>@(index + 1)</td>
-                        <td>@row.ProductCode</td>
+                        <td><partial name="_DollarRateIndicator" model="row.UsesDollarRate" />@row.ProductCode</td>
                         <td>@Money(row.CustomerCashPrice)</td>
                         <td>@Money(row.CustomerPrice)</td>
                     </tr>

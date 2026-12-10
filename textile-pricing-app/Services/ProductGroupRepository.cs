@@ -25,7 +25,7 @@ public sealed class ProductGroupRepository
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, Name
+            SELECT Id, Name, FabricColor
             FROM ProductGroups
             ORDER BY Name
             """;
@@ -46,7 +46,7 @@ public sealed class ProductGroupRepository
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, Name
+            SELECT Id, Name, FabricColor
             FROM ProductGroups
             WHERE Id = $id
             """;
@@ -78,10 +78,11 @@ public sealed class ProductGroupRepository
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO ProductGroups (Name)
-            VALUES ($name)
+            INSERT INTO ProductGroups (Name, FabricColor)
+            VALUES ($name, $fabricColor)
             """;
         command.Parameters.AddWithValue("$name", input.Name.Trim());
+        command.Parameters.AddWithValue("$fabricColor", (object?)input.FabricColor?.ToString() ?? DBNull.Value);
         command.ExecuteNonQuery();
 
         using var idCommand = connection.CreateCommand();
@@ -101,11 +102,12 @@ public sealed class ProductGroupRepository
         command.Transaction = transaction;
         command.CommandText = """
             UPDATE ProductGroups
-            SET Name = $name
+            SET Name = $name, FabricColor = $fabricColor
             WHERE Id = $id
             """;
         command.Parameters.AddWithValue("$id", input.Id);
         command.Parameters.AddWithValue("$name", input.Name.Trim());
+        command.Parameters.AddWithValue("$fabricColor", (object?)input.FabricColor?.ToString() ?? DBNull.Value);
         command.ExecuteNonQuery();
 
         if (old is not null)
@@ -155,17 +157,30 @@ public sealed class ProductGroupRepository
 
             Directory.CreateDirectory(Path.GetDirectoryName(_databasePath)!);
             using var connection = OpenConnection();
+            using var transaction = connection.BeginTransaction(deferred: false);
             using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = """
                 CREATE TABLE IF NOT EXISTS ProductGroups (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    Name TEXT NOT NULL
+                    Name TEXT NOT NULL,
+                    FabricColor TEXT NULL
                 );
 
                 CREATE UNIQUE INDEX IF NOT EXISTS IX_ProductGroups_Name ON ProductGroups (Name);
                 """;
             command.ExecuteNonQuery();
-            SeedFromExistingRecipes(connection);
+            command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('ProductGroups') WHERE name='FabricColor'";
+            if (Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+            {
+                command.CommandText = "ALTER TABLE ProductGroups ADD COLUMN FabricColor TEXT NULL";
+                command.ExecuteNonQuery();
+            }
+            SeedFromExistingRecipes(connection, transaction);
+            command.CommandText = "INSERT OR IGNORE INTO ProductGroups (Name) VALUES ($knitGroup)";
+            command.Parameters.AddWithValue("$knitGroup", FabricCatalogView.CircularKnitGroup);
+            command.ExecuteNonQuery();
+            transaction.Commit();
 
             _initialized = true;
         }
@@ -178,9 +193,10 @@ public sealed class ProductGroupRepository
         return connection;
     }
 
-    private static void SeedFromExistingRecipes(SqliteConnection connection)
+    private static void SeedFromExistingRecipes(SqliteConnection connection, SqliteTransaction transaction)
     {
         using var tableCheck = connection.CreateCommand();
+        tableCheck.Transaction = transaction;
         tableCheck.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'ProductRecipes'";
         if (Convert.ToInt32(tableCheck.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
         {
@@ -188,6 +204,7 @@ public sealed class ProductGroupRepository
         }
 
         using var columnCheck = connection.CreateCommand();
+        columnCheck.Transaction = transaction;
         columnCheck.CommandText = "PRAGMA table_info(ProductRecipes)";
         var hasGroupColumn = false;
         using (var reader = columnCheck.ExecuteReader())
@@ -205,6 +222,7 @@ public sealed class ProductGroupRepository
         }
 
         using var seed = connection.CreateCommand();
+        seed.Transaction = transaction;
         seed.CommandText = """
             INSERT OR IGNORE INTO ProductGroups (Name)
             SELECT DISTINCT trim(ProductGroupName)
@@ -216,12 +234,15 @@ public sealed class ProductGroupRepository
 
     private static ProductGroup ReadGroup(SqliteDataReader reader)
     {
-        return new ProductGroup
-        {
-            Id = reader.GetInt32(0),
-            Name = reader.GetString(1)
-        };
+        var name = reader.GetString(1);
+        var defined = !reader.IsDBNull(2) && Enum.TryParse<FabricGroupColor>(reader.GetString(2), out var color)
+            ? color : DefaultFabricColor(name);
+        return new ProductGroup { Id = reader.GetInt32(0), Name = name, FabricColor = defined };
     }
+
+    private static FabricGroupColor DefaultFabricColor(string name) =>
+        ProductionColor.FromProductName(name) == ProductionColor.Dyed || ProductionColor.RequiresDyeing(ProductType.WeavingAndFinishing, name)
+            ? FabricGroupColor.Dyed : FabricGroupColor.Colored;
 
     private static IReadOnlyList<AuditLogInput> BuildGroupLogs(ProductGroup? oldGroup, ProductGroup? newGroup, string operation)
     {
@@ -229,7 +250,9 @@ public sealed class ProductGroupRepository
         var entityName = newGroup?.Name ?? oldGroup?.Name ?? "";
         return
         [
-            AuditLogRepository.Create("اطلاعات پایه", "گروه محصول", entityId, entityName, "نام گروه", oldGroup?.Name, newGroup?.Name, operation, "Text", "ProductGroups")
+            AuditLogRepository.Create("اطلاعات پایه", "گروه محصول", entityId, entityName, "نام گروه", oldGroup?.Name, newGroup?.Name, operation, "Text", "ProductGroups"),
+            AuditLogRepository.Create("اطلاعات پایه", "گروه محصول", entityId, entityName, "حالت رنگ گروه",
+                oldGroup?.FabricColor.ToString(), newGroup?.FabricColor.ToString(), operation, "Text", "ProductGroups")
         ];
     }
 }

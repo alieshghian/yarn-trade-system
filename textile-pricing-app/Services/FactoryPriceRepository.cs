@@ -67,30 +67,35 @@ public sealed class FactoryPriceRepository
     {
         EnsureInitialized();
         var inputItems = prices.ToList();
+        if (inputItems.Count == 0) return;
         var oldItems = GetAllDetails();
         var auditItems = new List<AuditLogInput>();
 
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO FactorySalePrices (ProductCode, Price, LastEditedAt, BaseProfitPercent)
+            VALUES ($productCode, $price, $lastEditedAt, $baseProfitPercent)
+            ON CONFLICT(ProductCode) DO UPDATE
+            SET Price = excluded.Price,
+                LastEditedAt = excluded.LastEditedAt,
+                BaseProfitPercent = excluded.BaseProfitPercent
+            """;
+        var productCode = command.Parameters.Add("$productCode", SqliteType.Text);
+        var amount = command.Parameters.Add("$price", SqliteType.Text);
+        command.Parameters.AddWithValue("$lastEditedAt", StoreDateTime(DateTime.UtcNow));
+        var profit = command.Parameters.Add("$baseProfitPercent", SqliteType.Text);
+        command.Prepare();
         foreach (var price in inputItems)
         {
             oldItems.TryGetValue(price.ProductCode.Trim(), out var oldPrice);
             var roundedPrice = decimal.Round(price.Price, 0, MidpointRounding.AwayFromZero);
             var roundedBaseProfit = decimal.Round(price.BaseProfitPercent, 4, MidpointRounding.AwayFromZero);
-            using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = """
-                INSERT INTO FactorySalePrices (ProductCode, Price, LastEditedAt, BaseProfitPercent)
-                VALUES ($productCode, $price, $lastEditedAt, $baseProfitPercent)
-                ON CONFLICT(ProductCode) DO UPDATE
-                SET Price = excluded.Price,
-                    LastEditedAt = excluded.LastEditedAt,
-                    BaseProfitPercent = excluded.BaseProfitPercent
-                """;
-            command.Parameters.AddWithValue("$productCode", price.ProductCode.Trim());
-            command.Parameters.AddWithValue("$price", StoreDecimal(roundedPrice));
-            command.Parameters.AddWithValue("$lastEditedAt", StoreDateTime(DateTime.UtcNow));
-            command.Parameters.AddWithValue("$baseProfitPercent", StoreDecimal(roundedBaseProfit));
+            productCode.Value = price.ProductCode.Trim();
+            amount.Value = StoreDecimal(roundedPrice);
+            profit.Value = StoreDecimal(roundedBaseProfit);
             var changed = command.ExecuteNonQuery();
             if (changed > 0)
             {

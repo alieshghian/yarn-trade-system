@@ -8,8 +8,8 @@
     {
         <input type="hidden" name="@Model.FieldName" value="@Model.Id" data-weft-field="YarnId" />
     }
-    <input type="text" class="form-control" value="@Model.DisplayText" data-production-yarn-picker
-           aria-label="نخ" placeholder="کد یا نام نخ" autocomplete="off" maxlength="120"
+    <input type="search" class="form-control" value="@Model.DisplayText" data-production-yarn-picker
+           required aria-label="نخ" placeholder="کد یا نام نخ" autocomplete="off" maxlength="120"
            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="production-yarn-options" />
     <button type="button" class="production-code-arrow" data-production-yarn-trigger tabindex="-1"
             aria-label="باز کردن فهرست نخ‌ها" aria-controls="production-yarn-options">

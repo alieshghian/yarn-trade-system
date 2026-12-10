@@ -21,23 +21,32 @@
     <button type="button" class="btn btn-dark" data-rubika-confirm>تأیید و ارسال</button>
     <button type="button" class="btn btn-outline-secondary" data-rubika-dismiss>انصراف</button>
 </dialog>
-<div class="assignment-workspace" data-assignment-workspace>
+<div class="assignment-workspace" data-assignment-workspace data-explicit-save-scope>
     <form hidden data-assignment-token>@Html.AntiForgeryToken()</form>
+    <template data-assignment-row-template>
+        <div class="assignment-row">
+            <input type="checkbox" hidden />
+            <button type="button" class="assignment-select"><strong></strong><span></span></button>
+            <span class="assignment-count" data-assignment-count></span>
+            @if (canEdit) { <button type="button" class="btn btn-sm btn-outline-dark assignment-edit">ویرایش</button> }
+        </div>
+    </template>
     <section class="assignment-panel" data-side="product">
-        <h2>کالاها <small>(@Model.Products.Count)</small></h2>
+        <h2>کالاها <small data-assignment-total>(@Model.Products.Total)</small></h2>
         <input class="form-control" type="search" placeholder="جست‌وجوی نام یا کد کالا" aria-label="جست‌وجوی کالا" data-assignment-search />
         <div class="assignment-list">
             <div class="assignment-list-heading"><span>کالا</span><span class="assignment-count">تعداد مشتریان</span>@if (canEdit) { <span class="assignment-edit-heading">عملیات</span> }</div>
-            @foreach (var item in Model.Products)
+            @foreach (var item in Model.Products.Rows)
             {
                 <div class="assignment-row" data-id="@item.Id" data-label="@item.Name" data-code="@item.Code">
                     <input type="checkbox" hidden aria-label="اختصاص @item.Name" />
                     <button type="button" class="assignment-select"><strong>@item.Code</strong><span>@item.Name</span></button>
-                    <span class="assignment-count" data-assignment-count aria-label="تعداد مشتریان">@Model.Counts.Products.GetValueOrDefault(item.Id)</span>
+                    <span class="assignment-count" data-assignment-count aria-label="تعداد مشتریان">@item.Count</span>
                     @if (canEdit) { <button type="button" class="btn btn-sm btn-outline-dark assignment-edit" aria-label="ویرایش ارتباط‌های @item.Name">ویرایش</button> }
                 </div>
             }
-            @if (Model.Products.Count == 0) { <p class="text-muted">کالایی ثبت نشده است.</p> }
+            <p class="text-muted" data-assignment-empty hidden="@(Model.Products.Total > 0)">موردی پیدا نشد.</p>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-assignment-more hidden="@(!Model.Products.HasMore)">نمایش ردیف‌های بعدی</button>
         </div>
     </section>
     <section class="assignment-panel assignment-panel--middle">
@@ -46,25 +55,26 @@
         <div class="alert" hidden role="status" aria-live="polite" data-assignment-message></div>
         <div class="assignment-list" data-assignment-relations></div>
         <div class="assignment-actions" hidden data-assignment-actions>
-            <button type="button" class="btn btn-dark" data-assignment-save>ذخیره ارتباط‌ها</button>
+            <button type="button" class="btn btn-dark" data-assignment-save data-explicit-save>ذخیره ارتباط‌ها</button>
             <button type="button" class="btn btn-outline-secondary" data-assignment-cancel>انصراف</button>
         </div>
     </section>
     <section class="assignment-panel" data-side="customer">
-        <h2>مشتریان <small>(@Model.Customers.Count)</small></h2>
+        <h2>مشتریان <small data-assignment-total>(@Model.Customers.Total)</small></h2>
         <input class="form-control" type="search" placeholder="جست‌وجوی مشتری" aria-label="جست‌وجوی مشتری" data-assignment-search />
         <div class="assignment-list">
             <div class="assignment-list-heading"><span>مشتری</span><span class="assignment-count">تعداد کالاها</span>@if (canEdit) { <span class="assignment-edit-heading">عملیات</span> }</div>
-            @foreach (var item in Model.Customers)
+            @foreach (var item in Model.Customers.Rows)
             {
                 <div class="assignment-row" data-id="@item.Id" data-label="@item.Name" data-code="">
                     <input type="checkbox" hidden aria-label="اختصاص @item.Name" />
                     <button type="button" class="assignment-select"><span>@item.Name</span></button>
-                    <span class="assignment-count" data-assignment-count aria-label="تعداد کالاها">@Model.Counts.Customers.GetValueOrDefault(item.Id)</span>
+                    <span class="assignment-count" data-assignment-count aria-label="تعداد کالاها">@item.Count</span>
                     @if (canEdit) { <button type="button" class="btn btn-sm btn-outline-dark assignment-edit" aria-label="ویرایش ارتباط‌های @item.Name">ویرایش</button> }
                 </div>
             }
-            @if (Model.Customers.Count == 0) { <p class="text-muted">مشتری ثبت نشده است.</p> }
+            <p class="text-muted" data-assignment-empty hidden="@(Model.Customers.Total > 0)">موردی پیدا نشد.</p>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-assignment-more hidden="@(!Model.Customers.HasMore)">نمایش ردیف‌های بعدی</button>
         </div>
     </section>
 </div>
@@ -83,8 +93,10 @@
     const message = root.querySelector('[data-assignment-message]');
     const actions = root.querySelector('[data-assignment-actions]');
     const save = root.querySelector('[data-assignment-save]');
+    const template = root.querySelector('[data-assignment-row-template]');
     let selected = null, editing = false, busy = false, original = new Set(), draft = new Set();
-    const opposite = () => panels.find(panel => panel.dataset.side !== selected.side);
+    let related = new Map();
+    const rowLabel = row => ({ id: Number(row.dataset.id), code: row.dataset.code, name: row.dataset.label });
     const showMessage = (text, error = false) => {
         message.textContent = text;
         message.className = 'alert ' + (error ? 'alert-danger' : 'alert-success');
@@ -113,13 +125,13 @@
         if (!selected) return;
         heading.textContent = (selected.side === 'product' ? 'مشتریانِ ' : 'کالاهایِ ') + selected.label;
         hint.textContent = editing ? 'در ستون مقابل تیک بزنید یا بردارید، سپس ارتباط‌ها را ذخیره کنید.' : 'برای تغییر ارتباط‌ها، دکمهٔ ویرایش ردیف را بزنید.';
-        const rows = [...opposite().querySelectorAll('.assignment-row')].filter(row => draft.has(Number(row.dataset.id)));
+        const rows = [...draft].map(id => related.get(id)).filter(Boolean);
         rows.forEach(row => {
             const entry = document.createElement('div');
             entry.className = 'assignment-relation';
-            entry.dataset.id = row.dataset.id;
+            entry.dataset.id = row.id;
             const label = document.createElement('span');
-            label.textContent = [row.dataset.code, row.dataset.label].filter(Boolean).join(' — ');
+            label.textContent = [row.code, row.name].filter(Boolean).join(' — ');
             entry.append(label);
             if (editing) {
                 const remove = document.createElement('button');
@@ -154,15 +166,68 @@
             const result = await response.json();
             selected = { side, id: Number(row.dataset.id), label: row.dataset.label };
             original = new Set(result.ids); draft = new Set(result.ids); editing = edit;
+            const opposite = panels.find(panel => panel.dataset.side !== side);
+            const entries = result.related ?? [...opposite.querySelectorAll('.assignment-row')].map(rowLabel);
+            related = new Map(entries.map(item => [item.id, item]));
         } catch { showMessage('دریافت ارتباط‌ها انجام نشد. دوباره تلاش کنید.', true); }
         finally { busy = false; render(); }
     };
     panels.forEach(panel => {
-        panel.querySelector('[data-assignment-search]').addEventListener('input', event => {
-            const normalize = text => text.replace(/ي/g, 'ی').replace(/ك/g, 'ک').toLocaleLowerCase();
-            const query = normalize(event.target.value.trim());
-            panel.querySelectorAll('.assignment-row').forEach(row => row.hidden = !normalize(row.dataset.label + ' ' + row.dataset.code).includes(query));
+        const search = panel.querySelector('[data-assignment-search]');
+        const more = panel.querySelector('[data-assignment-more]');
+        const empty = panel.querySelector('[data-assignment-empty]');
+        const total = panel.querySelector('[data-assignment-total]');
+        let page = 1, timer, pending;
+        const loadChoices = async nextPage => {
+            pending?.abort();
+            const controller = new AbortController();
+            pending = controller;
+            more.disabled = true;
+            const url = new URL(window.location.href);
+            url.searchParams.set('handler', 'Choices');
+            url.searchParams.set('side', panel.dataset.side);
+            url.searchParams.set('query', search.value.trim());
+            url.searchParams.set('page', nextPage);
+            try {
+                const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+                if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error();
+                const result = await response.json();
+                if (controller.signal.aborted) return;
+                if (nextPage === 1) panel.querySelectorAll('.assignment-row').forEach(row => row.remove());
+                const rows = document.createDocumentFragment();
+                for (const item of result.rows) {
+                    const row = template.content.firstElementChild.cloneNode(true);
+                    Object.assign(row.dataset, { id: item.id, label: item.name, code: item.code });
+                    row.querySelector('input').setAttribute('aria-label', 'اختصاص ' + item.name);
+                    const code = row.querySelector('strong');
+                    if (item.code) code.textContent = item.code;
+                    else code.remove();
+                    row.querySelector('.assignment-select span').textContent = item.name;
+                    const count = row.querySelector('[data-assignment-count]');
+                    count.textContent = item.count;
+                    count.setAttribute('aria-label', panel.dataset.side === 'product' ? 'تعداد مشتریان' : 'تعداد کالاها');
+                    row.querySelector('.assignment-edit')?.setAttribute('aria-label', 'ویرایش ارتباط‌های ' + item.name);
+                    rows.append(row);
+                }
+                empty.before(rows);
+                empty.hidden = result.total !== 0;
+                more.hidden = !result.hasMore;
+                total.textContent = '(' + result.total + ')';
+                page = nextPage;
+                render();
+            } catch {
+                if (!controller.signal.aborted) showMessage('جست‌وجو انجام نشد. دوباره تلاش کنید.', true);
+            } finally {
+                if (pending === controller) { pending = null; more.disabled = false; }
+            }
+        };
+        search.addEventListener('input', () => {
+            pending?.abort();
+            clearTimeout(timer);
+            more.disabled = true;
+            timer = setTimeout(() => loadChoices(1), search.value.trim() ? 175 : 0);
         });
+        more.addEventListener('click', () => loadChoices(page + 1));
         panel.addEventListener('click', event => {
             const button = event.target.closest('button');
             if (!button) return;
@@ -172,8 +237,11 @@
         });
         panel.addEventListener('change', event => {
             if (!editing || busy || panel.dataset.side === selected?.side || event.target.type !== 'checkbox') return;
-            const id = Number(event.target.closest('.assignment-row').dataset.id);
-            if (event.target.checked) draft.add(id); else draft.delete(id);
+            const row = rowLabel(event.target.closest('.assignment-row'));
+            if (event.target.checked) {
+                related.set(row.id, row);
+                draft.add(row.id);
+            } else draft.delete(row.id);
             render(); showMessage('');
         });
     });

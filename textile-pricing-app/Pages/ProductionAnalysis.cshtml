@@ -2,71 +2,188 @@
 @model TextilePricingApp.Pages.ProductionAnalysisModel
 @using System.Globalization
 @using TextilePricingApp.Models
+@using TextilePricingApp.Services
 @{
     ViewData["Title"] = "ثبت آنالیز تولید";
     var currentProduct = Model.CurrentProduct;
+    var bom = Model.Bom;
+    var bomMode = bom is not null;
+    var catalogColorFamily = currentProduct is not null && ProductionColor.Supports(currentProduct.ProductType)
+        ? ProductionColor.Family(currentProduct.ProductType).ToString() : "";
+    var showKindChoice = !bomMode && (Model.Input.TemporaryCode ||
+        Model.StartInEntry && catalogColorFamily.Length > 0 && currentProduct?.CatalogDyeType is null);
+    var bomIdentity = Model.CurrentBomIdentity;
+    var bomDigitIndex = bom?.DigitIndex ?? bomIdentity?.DigitIndex;
+    var productCode = Model.Input.Code;
+    var productName = Model.Input.TemporaryCode ? Model.Input.TemporaryDescription : currentProduct?.Name;
+    if (bomIdentity is not null && currentProduct is not null)
+    {
+        var shortName = FabricCatalogView.FabricShortName(currentProduct.Name);
+        if (shortName == bomIdentity.RootCode || shortName == bomIdentity.Stem) shortName = productCode;
+        productName = FabricCatalogView.FabricFullName(shortName, null, currentProduct.WeftDesign, currentProduct.WeftDensity);
+    }
+    if (bomMode) productName = Model.BomProductName;
+    var nameStartsWithCode = !string.IsNullOrEmpty(productCode) && productName is not null &&
+        (productName == productCode || productName.StartsWith(productCode + " ", StringComparison.Ordinal));
+    var analysisNumber = ProductionWorkbenchRow.DisplayNumber(Model.Input.DraftProductId,
+        Model.StartInEntry ? null : Model.LegacyRecipe?.Id);
+    var photos = Model.PhotoIds;
+    var unfinished = Model.UnfinishedForEntry;
+    var photoCount = photos.Count + (unfinished?.Photos.Count ?? 0);
+    var otherErrors = ViewData.ModelState.Where(pair => pair.Key != "Input.ReedCm")
+        .SelectMany(pair => pair.Value!.Errors).Select(error => error.ErrorMessage).Distinct().ToArray();
+    var weights = Model.Estimate is { } reportEstimate ? new ProductionWeightReport(reportEstimate) : null;
+    var weftWeights = weights?.WeftRows;
+    var design = Model.Input.WeftDesign;
+    var variableWeft = design?.Variable == true;
+    var nominalWeftDensity = design?.VariableAverageDensity();
+    var zoneCycleSummary = variableWeft ? string.Join(" · ", design!.Zones.Select((_, index) =>
+    {
+        var picks = Model.Input.WeftZones.ElementAtOrDefault(index)?.CyclePicks ??
+            Model.Input.Weft.Sum(step => (long)(step.ZoneRepeats.ElementAtOrDefault(index) ?? 0));
+        return $"زون {index + 1}: {(picks > 0 ? picks.ToString(CultureInfo.InvariantCulture) : "—")}";
+    })) : "";
+    var savedPickCount = Model.Input.Weft.Sum(step => (long)(step.Repeat ?? 0));
+    var weftPickCount = Model.Input.WeftPickCount ?? (Model.Input.DraftProductId.HasValue &&
+        HttpMethods.IsGet(Model.HttpContext.Request.Method) && savedPickCount is > 0 and <= FabricWeftDesign.MaximumPicks ? (int?)savedPickCount : null);
+    var fixedWeftRepeats = Model.RequireEnteredWeftCycle && (weftPickCount == Model.Input.Weft.Count || (weftPickCount.HasValue && Model.Input.Weft.Count == 1));
+    var beamWeights = weights?.Beams;
+    var beamsForEntry = Model.Input.Beams.OrderBy(beam => beam.Slot switch
+    {
+        ProductionBeamSlot.Lower => 0, ProductionBeamSlot.Upper => 1, ProductionBeamSlot.Third => 2, _ => 0
+    }).ToArray();
+    if (beamsForEntry.Length == 0)
+        beamsForEntry = [new ProductionBeamInput { Slot = ProductionBeamSlot.Single, Steps = [new()] }];
+    var lineWeights = weights?.Lines;
     var blankZeroDefaults = HttpMethods.IsGet(Model.HttpContext.Request.Method) && !Model.Input.DraftProductId.HasValue;
     List<RecordAction> actions = [];
-    if (Model.CanEdit)
+    if (bomMode)
     {
-        actions.Add(new("Space", "آنالیز جدید", "new"));
-        if (Model.Input.DraftProductId.HasValue) actions.Add(new("Insert", "ویرایش", "edit"));
-        actions.Add(new("F3", "ذخیرهٔ پیش‌نویس", "save", Submit: true, EntryOnly: true));
+        actions.Add(new("F3", "ثبت BOM جدید", "save", Submit: true, EntryOnly: true));
+        actions.Add(new("Esc", "بازگشت به آنالیز مبنا", "cancel", EntryOnly: true));
+    }
+    else if (Model.CanEdit)
+    {
+        actions.Add(new("Space", Model.HasUnfinished ? "ادامهٔ آنالیز نیمه‌تمام" : "آنالیز جدید", "new"));
+        actions.Add(new("Insert", "ویرایش", "edit", Disabled: true));
+        actions.Add(new("Delete", "حذف", "delete", Disabled: true, Danger: true));
+        actions.Add(new("", "ثبت مصرف واقعی", "weigh", Disabled: true));
+        actions.Add(new("F3", "ذخیرهٔ آنالیز", "save", Submit: true, EntryOnly: true));
+        actions.Add(new("", "خروج نیمه‌تمام", "keep-unfinished", EntryOnly: true));
         actions.Add(new("Esc", "انصراف", "cancel", EntryOnly: true));
     }
-    actions.Add(new("Esc", "خروج", "exit"));
+    if (!bomMode)
+    {
+        actions.Add(new("", "باز کردن آنالیز", "open", Disabled: true));
+        actions.Add(new("", Model.Worklist ? "همهٔ آنالیزها" : "کارتابل بررسی", "worklist"));
+        actions.Add(new("Esc", "خروج", "exit"));
+    }
     string Number(decimal value) => value.ToString(CultureInfo.InvariantCulture);
     string BeamLabel(ProductionBeamSlot slot) => slot switch {
         ProductionBeamSlot.Upper => "چلهٔ بالا", ProductionBeamSlot.Lower => "چلهٔ پایین", ProductionBeamSlot.Third => "چلهٔ سوم", _ => "چلهٔ تکی"
     };
 }
-<div dir="rtl" class="standard-record-workbench pricing-laboratory-grid production-analysis-workbench">
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
-        @if (Model.CanReviewYarns)
-        {
-            <a class="btn btn-outline-secondary" asp-page="/ProductionYarns">بررسی درخواست نخ</a>
-        }
-    </div>
-    @if (TempData["ProductionNotice"] is string notice)
+@{
+    async Task RenderEditor()
     {
-        <p class="alert alert-info">@notice</p>
-    }
-    @if (Model.Drafts.Count > 0)
-    {
-        <form method="get" class="d-flex gap-2 mb-3" data-no-ajax-get>
-            <select name="draft" class="form-select" aria-label="پیش‌نویس‌های تولید">
-                @foreach (var draft in Model.Drafts)
+        <fieldset class="record-workbench-editor">
+            <partial name="_RecordLayoutSeed" model="@("production-analysis")" />
+            <h2 id="production-analysis-title" data-record-estimated="@((Model.Trial?.Status != "قطعی").ToString().ToLowerInvariant())">@(bomMode ? "ثبت BOM جدید" : "ثبت آنالیز تولید")</h2>
+            <div data-record-caption>
+                @if (bomMode)
                 {
-                    <option value="@draft.Id" selected="@(draft.Id == Model.Input.DraftProductId)">شماره @draft.Id — @draft.Code — نسخه @draft.Version @(draft.NeedsConfirmation ? "— تخمینی، نیازمند تأیید" : "")</option>
+                    <partial name="_ProductionBom" model="Model" />
                 }
-            </select>
-            <button type="submit" class="btn btn-outline-secondary text-nowrap">باز کردن</button>
-        </form>
-    }
-    <form method="post" asp-page-handler="Save" asp-route-returnDraft="@Model.ReturnDraftId" id="production-estimate" class="record-workbench-layout" tabindex="0" data-form-navigation data-enter-submit data-no-f3 data-enter-opens-selects
-          data-blank-zero-defaults="@(blankZeroDefaults ? "true" : "false")" data-no-ajax-post="true"
-          data-fabric-grid-url="@Url.Page("/FabricCatalog", "Grid")" data-editable="@(Model.CanEdit ? "true" : "false")"
-          data-start-entry="@(Model.StartInEntry ? "true" : "false")"
-          data-preferences-key="pricing.production-analysis.@Model.EditorUserId"
-          data-new-url="@Url.Page("/ProductionAnalysis", new { entry = true, returnDraft = Model.Input.DraftProductId })"
-          data-browse-url="@Url.Page("/ProductionAnalysis", new { draft = Model.Input.DraftProductId ?? Model.ReturnDraftId })"
-          data-exit-url="@Url.Page("/Home")">
-        <input type="hidden" asp-for="Input.DraftProductId" />
-        <input type="hidden" asp-for="Input.BaseVersion" />
-        <input type="hidden" asp-for="Input.UseSuggestedWeftWaste" />
-        <div asp-validation-summary="All" class="text-danger"></div>
-        <fieldset disabled="@(!Model.CanEdit)" class="record-workbench-editor">
-            <h2 id="production-analysis-title">ثبت آنالیز تولید</h2>
+                else if (Model.CanEdit)
+                {
+                    <div data-record-header-actions class="d-flex flex-wrap gap-2">
+                        @if (!Model.StartInEntry && Model.Input is { DraftProductId: int sourceDraft, ExistingProductId: not null, KnittedGsm: null } && Model.CurrentProduct?.KnittedGsm is null && Model.Input.Weft.Count > 0)
+                        {
+                            <a class="btn btn-sm btn-outline-secondary" asp-route-bomDraft="@sourceDraft" asp-route-bomVersion="@Model.Input.BaseVersion">BOM جدید از این کالا</a>
+                        }
+                        @if (!Model.Input.DraftProductId.HasValue)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-production-copy-trigger hidden disabled
+                                    data-record-entry-control aria-haspopup="listbox" aria-controls="production-copy-options"
+                                    aria-expanded="false">کپی از آنالیز دیگر</button>
+                        }
+                    </div>
+                }
+            @if (otherErrors.Length > 0)
+            {
+                <ul class="text-danger" role="alert">
+                    @foreach (var message in otherErrors) { <li>@message</li> }
+                </ul>
+            }
+        <aside id="production-quality" class="alert production-quality" data-blocked="@Model.Quality.Blocked.ToString().ToLowerInvariant()"
+               hidden="@(Model.Quality.Issues.Count == 0)" role="alert">
+            <div><strong data-quality-heading>@(Model.Quality.Blocked ? "ثبت آنالیز متوقف شد" : Model.Quality.LowWeftConfirmation is not null ? "مصرف کم نخ پود" : "وزن غیرمعمول پارچه")</strong>
+                <ul data-quality-issues class="mb-0">
+                    @foreach (var issue in Model.Quality.Issues)
+                    {
+                        <li data-confirm-low-weft="@(issue.ConfirmLowWeft ? "true" : null)">@issue.Message</li>
+                    }
+                </ul>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-quality-dismiss>بستن پیام</button>
+        </aside>
+            @if (TempData["ProductionNotice"] is string notice)
+            {
+                <p class="alert alert-info">@notice</p>
+            }
+            @if (Model.LegacyRecipe is { } legacy)
+            {
+                <details class="my-2">
+                    <summary>اطلاعات قبلی پارچهٔ @legacy.Code · وزن ثبت‌شده @legacy.GramPerMeter گرم در متر</summary>
+                    <ul>
+                        @foreach (var component in legacy.Components)
+                        {
+                            <li>@component.MaterialName · @component.Quantity @component.MeasurementUnit</li>
+                        }
+                    </ul>
+                </details>
+            }
+            </div>
             <div data-record-fields class="row g-3">
             <div class="col-md-6" data-layout-control="Input_Code">
-                <label for="Input_Code" class="form-label">کد کالا</label>
+                <div class="production-photo-row">
+                    <label for="Input_Code" class="form-label">کد کالا</label>
+                    <span data-temporary-caption hidden="@(!Model.Input.TemporaryCode)">موقت · <strong data-temporary-designer>@Model.Input.TemporaryDesigner</strong></span>
+                    @if (photoCount > 0)
+                    {
+                        <button type="button" class="production-photo-link" popovertarget="production-saved-photos">عکس‌ها (@photoCount)</button>
+                        <div id="production-saved-photos" class="production-photos-dialog" popover>
+                            <ul class="mb-0">
+                                @foreach (var photo in photos.Select((id, index) => (id, index)))
+                                {
+                                    <li><a asp-page-handler="Photo" asp-route-draft="@Model.Input.DraftProductId" asp-route-version="@Model.Input.BaseVersion"
+                                           asp-route-photo="@photo.id" target="_blank" rel="noopener">عکس @(photo.index + 1)</a></li>
+                                }
+                                @if (unfinished is not null)
+                                {
+                                    for (var index = 0; index < unfinished.Photos.Count; index++)
+                                    {
+                                        <li><a asp-page-handler="UnfinishedPhoto" asp-route-token="@unfinished.Token" asp-route-index="@index"
+                                               target="_blank" rel="noopener">عکس @(photos.Count + index + 1)</a></li>
+                                    }
+                                }
+                            </ul>
+                        </div>
+                    }
+                    @if (Model.CanEditVersion && !bomMode)
+                    {
+                        <button type="button" class="production-photo-link" data-production-photos>ضمیمهٔ عکس</button>
+                        <button type="button" class="production-photo-link" data-production-temp-edit hidden="@(!Model.Input.TemporaryCode)">جزئیات</button>
+                        <output data-production-photo-count hidden></output>
+                    }
+                </div>
                 <div id="production-catalog" class="production-lookup">
                     <input asp-for="Input.ExistingProductId" type="hidden" />
-                    @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
+                    @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue && !bomMode)
                     {
                         <div class="production-code-control">
-                            <input asp-for="Input.Code" type="text" class="form-control" maxlength="80" autocomplete="off"
-                                   role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="production-catalog-options"
+                            <input asp-for="Input.Code" type="search" class="form-control" maxlength="80" autocomplete="off"
+                                   role="combobox" aria-expanded="false" aria-controls="production-catalog-options"
                                    data-production-code-picker placeholder="کد یا نام پارچه" />
                             <button id="production-catalog-trigger" type="button" class="production-code-arrow"
                                     aria-label="باز کردن فهرست پارچه‌ها" aria-expanded="false" aria-controls="production-catalog-options">
@@ -75,15 +192,12 @@
                                 </svg>
                             </button>
                         </div>
-                        <div id="production-catalog-popup" class="production-lookup-popup" popover="auto">
-                            <div id="production-catalog-options" class="production-lookup-results" role="listbox" aria-label="کالاها">
-                                <p data-catalog-empty role="status" hidden>کالایی پیدا نشد.</p>
-                            </div>
-                            <div class="production-lookup-actions">
-                                <button id="production-new-product" type="button">تعریف پارچهٔ جدید <kbd>Insert</kbd></button>
-                                <button id="production-browse-products" type="button">فهرست پارچه‌ها</button>
-                                <button id="production-lookup-cancel" type="button">انصراف <kbd>Esc</kbd></button>
-                            </div>
+                    }
+                    else if (bomDigitIndex.HasValue)
+                    {
+                        <div class="production-identity-display">
+                            <input asp-for="Input.Code" class="form-control" readonly />
+                            <span class="production-identity-text" data-bom-code-display aria-hidden="true"><partial name="_ProductionFabricCode" model='(productCode, bomDigitIndex)' /></span>
                         </div>
                     }
                     else
@@ -93,143 +207,461 @@
                 </div>
             </div>
             <div class="col-md-3" data-layout-control="production-catalog-trigger" data-layout-skip-entry>
-                <label for="production-product-name" class="form-label">نام کالا</label>
-                <input id="production-product-name" class="form-control" value="@currentProduct?.Name" readonly />
+                <div class="production-rename-label">
+                    <label for="production-product-name" class="form-label">نام کالا</label>
+                    @if (Model.CanEdit && !bomMode && Model.Input.DraftProductId.HasValue && currentProduct is not null)
+                    {
+                        <button type="button" class="production-photo-link" popovertarget="production-rename-product"
+                                data-rename-product="@currentProduct.Id" data-rename-current-name="@FabricCatalogView.FabricShortName(productName ?? currentProduct.Name)">ویرایش نام کالا</button>
+                    }
+                </div>
+                @if (bomDigitIndex.HasValue)
+                {
+                    <div class="production-identity-display @(bomMode ? "production-bom-name-field" : null)">
+                        <input id="production-product-name" class="form-control" value="@productName"
+                               type="text" name="@(bomMode ? "bomName" : null)" readonly="@(!bomMode)"
+                               data-bom-edit="@(bomMode ? "true" : null)" required="@bomMode" maxlength="250" />
+                        <span class="production-identity-text" data-bom-name-display aria-hidden="true" hidden="@string.IsNullOrEmpty(productName)">@if (nameStartsWithCode)
+                            {<partial name="_ProductionFabricCode" model='(productCode, bomDigitIndex)' /><strong>@(productName![productCode.Length..])</strong>}
+                            else
+                            {<strong>@productName</strong>}</span>
+                    </div>
+                }
+                else
+                {
+                    <input id="production-product-name" class="form-control" value="@productName" readonly />
+                }
             </div>
-            <div class="col-md-3"><label asp-for="Input.Group" class="form-label">گروه کالا</label><input asp-for="Input.Group" class="form-control" maxlength="150" /></div>
-            <div data-layout-control="production-analysis-number" data-inline-record-label data-layout-skip-entry>
-                <label for="production-analysis-number" class="form-label">شمارهٔ آنالیز</label>
-                <input id="production-analysis-number" type="text" class="form-control" readonly tabindex="-1"
-                       value="@Model.Input.DraftProductId" placeholder="پس از ذخیره" />
+            <div class="col-md-3" data-layout-control="Input_Group" data-layout-label="گروه کالا">
+                <label for="Input_Group" class="form-label">گروه کالا</label>
+                <input id="Input_Group" data-catalog-group class="form-control" value="@Model.CurrentProduct?.ProductGroupName" readonly tabindex="-1" hidden="@Model.Input.TemporaryCode" />
+                <div data-temporary-identity hidden="@(!Model.Input.TemporaryCode)">
+                <label for="Input_TemporaryGroup" class="visually-hidden">گروه کالا</label>
+                <select asp-for="Input.Group" id="Input_TemporaryGroup" class="form-select" disabled="@(!Model.Input.TemporaryCode)"
+                    data-group-create-url="@(Model.CanAddProductGroup ? Url.Page("/ProductionAnalysis", "CreateGroup") : null)"
+                    data-group-options-url="@Url.Page("/ProductionAnalysis", "GroupChoices")"
+                    data-group-form-url="@(Model.CanViewProductGroups ? Url.Page("/ProductGroups") : null)">
+                    <option value="">انتخاب گروه</option>
+                    @foreach (var group in Model.ProductGroups.Select(group => group.Name).Append(Model.Input.Group).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct())
+                    {
+                        <option value="@group">@group</option>
+                    }
+                </select></div>
             </div>
-            <div data-layout-control="production-analysis-date" data-layout-label="تاریخ آنالیز" data-inline-record-label>
+            <div data-layout-control="production-analysis-number" data-layout-label="شمارهٔ آنالیز" data-inline-record-label data-layout-skip-entry>
+                <span class="form-label" id="production-analysis-number-label">شمارهٔ آنالیز:</span>
+                <output id="production-analysis-number" class="system-document-number" aria-labelledby="production-analysis-number-label"
+                        title="@(analysisNumber is null ? "شماره پس از ذخیره نمایش داده می‌شود." : null)">@(analysisNumber ?? "—")</output>
+            </div>
+            <div data-layout-control="production-analysis-date" data-layout-label="تاریخ آنالیز" data-inline-record-label data-record-date-readonly="@(bomMode ? "true" : null)">
                 <span class="form-label">تاریخ آنالیز</span>
                 <input type="hidden" name="Input.AnalysisDate" value="@Model.Input.AnalysisDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" data-shared-date />
             </div>
             <div class="col-md-6" data-layout-hideable><label asp-for="Input.Description" class="form-label">شرح</label><input asp-for="Input.Description" class="form-control" maxlength="250" required /></div>
-            <div class="col-md-3">
-                <label asp-for="Input.ProductType" class="form-label">نوع کالا</label>
-                <select asp-for="Input.ProductType" class="form-select">
-                    @foreach (var type in Model.ProductTypes)
+            <div class="col-md-3" data-layout-control="Input_ProductType" data-layout-label="نوع کالا">
+                <label for="Input_ProductType" class="form-label">نوع کالا</label>
+                <input id="Input_ProductType" data-catalog-kind data-catalog-family="@catalogColorFamily" data-catalog-color-defined="@(currentProduct?.CatalogDyeType is not null ? "true" : "false")" class="form-control"
+                       value="@(currentProduct is not null || Model.Input.TemporaryCode || bomMode ? ProductionColor.Label(Model.Input.ProductType, Model.Input.DyeType) : "")"
+                       readonly tabindex="-1" hidden="@showKindChoice" />
+                <div data-production-kind-choice hidden="@(!showKindChoice)">
+                <label for="Input_TemporaryKind" class="visually-hidden">نوع کالا</label>
+                <select asp-for="Input.ProductKind" id="Input_TemporaryKind" class="form-select" disabled="@(!showKindChoice)">
+                    @foreach (var type in ProductionColor.Options)
                     {
                         <option value="@type.Value">@type.Label</option>
                     }
-                </select>
+                </select></div>
             </div>
             <div class="col-md-3">
                 <label asp-for="Input.Unit" class="form-label">مبنای پارچه</label>
-                <select asp-for="Input.Unit" class="form-select">
-                    @foreach (var unit in MeasurementUnitCatalog.Options)
-                    {
-                        <option value="@unit">@unit</option>
-                    }
-                </select>
+                <input asp-for="Input.Unit" class="form-control" readonly tabindex="-1" />
             </div>
-            <div class="col-md-3"><label asp-for="Input.ReedCm" class="form-label">عرض شانه (سانتی‌متر)</label><input asp-for="Input.ReedCm" data-default-zero type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3"><label asp-for="Input.RawWidthCm" class="form-label">عرض خام (سانتی‌متر)</label><input asp-for="Input.RawWidthCm" data-default-zero type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3"><label asp-for="Input.WeftPerCm" class="form-label">تراکم پود در سانتی‌متر</label><input asp-for="Input.WeftPerCm" data-default-zero type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3"><label asp-for="Input.PickExtraCm" class="form-label">اضافه‌طول هر پود (سانتی‌متر)</label><input asp-for="Input.PickExtraCm" type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WarpExtraPercent" class="form-label">اضافه‌طول عمومی تار ٪</label><input asp-for="Input.WarpExtraPercent" data-default-zero type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WarpWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ تار ٪</label><input asp-for="Input.WarpWastePercent" data-default-zero type="number" step="any" class="form-control" /></div>
-            <div class="col-md-3" data-layout-hideable><label asp-for="Input.WeftWastePercent" class="form-label">ضایعات برنامه‌ریزی‌شدهٔ پود ٪</label><input asp-for="Input.WeftWastePercent" data-default-zero type="number" step="any" class="form-control" /></div>
-            <div class="col-md-2"><label asp-for="Input.CycleCapacity" class="form-label">ظرفیت سیکل پود</label><input asp-for="Input.CycleCapacity" type="number" min="1" max="12" class="form-control" /></div>
-            <div class="col-md-2"><label asp-for="Input.StartPick" class="form-label">شروع سیکل</label><input asp-for="Input.StartPick" type="number" min="1" max="12" class="form-control" /></div>
-            <div class="col-12" data-layout-control="production-beams" data-layout-label="چله‌ها">
-                <div class="d-flex align-items-center gap-3 mb-2">
-                    <h2 class="h5 mb-0">چله‌ها</h2>
-                    <label>تعداد چله‌ها
-                        <select id="production-toggle-beam" class="form-select" data-max-beams="@Model.Limits.Beams">
-                            @for (var count = 1; count <= Math.Max(Model.Limits.Beams, Model.Input.Beams.Count); count++)
+            <div class="col-md-3" data-production-woven-field><label asp-for="Input.ReedCm" class="form-label">عرض شانه (سانتی‌متر)</label><input asp-for="Input.ReedCm" data-default-zero type="number" required min="0.000001" max="2000" step="any" class="form-control" aria-describedby="production-error-ReedCm" /><span id="production-error-ReedCm" class="record-field-error" data-field-error role="alert" asp-validation-for="Input.ReedCm"></span></div>
+            <div class="col-md-3" data-production-woven-field>
+                <label asp-for="Input.WeftPerCm" class="form-label">تراکم پود در سانتی‌متر</label>
+                @if (bomMode)
+                {
+                    <input id="Input_WeftPerCm" name="Input.WeftPerCm" value="@Number(Model.BomRequestedDensity)"
+                           type="number" step="any" required class="form-control" data-bom-edit />
+                }
+                else if (variableWeft)
+                {
+                    <input id="Input_WeftPerCm" name="Input.WeftPerCm" value="@nominalWeftDensity?.ToString("0.###", CultureInfo.InvariantCulture)"
+                           type="number" step="any" class="form-control" readonly tabindex="-1" />
+                }
+                else
+                {
+                    <input asp-for="Input.WeftPerCm" data-default-zero type="number" step="any" class="form-control" />
+                }
+            </div>
+            <div class="col-md-3" data-production-woven-field><label asp-for="Input.PickExtraCm" class="form-label">اضافه‌طول هر پود (سانتی‌متر)</label><input asp-for="Input.PickExtraCm" type="number" step="any" class="form-control" /></div>
+            <div class="col-md-3" data-layout-control="weft-row-count" data-production-woven-field>
+                    <label for="production-weft-count" class="form-label" data-weft-count-caption>@(variableWeft ? "تعداد نخ‌های پود در کل طرح" : "تعداد نخ‌های پود")</label>
+                    <input id="production-weft-count" name="Input.WeftStageCount" type="number" min="1" max="@(variableWeft ? Model.WeftCycleCapacity : 12)"
+                           required class="form-control" value="@(Model.Input.WeftStageCount ?? Math.Max(1, Model.Input.Weft.Count))" />
+            </div>
+            <div class="col-md-3" data-layout-control="weft-pick-count" data-production-woven-field>
+                    <label for="@(variableWeft ? "production-zone-cycle-summary" : "production-weft-picks")" class="form-label"
+                           title="تعداد تکرار هر پود تا الگو دوباره از اول شروع شود" data-weft-cycle-label>@(variableWeft ? "تعداد پود در سیکل زون‌ها" : "طول سیکل پود (جمع تکرارها)")</label>
+                    <input id="production-weft-picks" name="Input.WeftPickCount" type="number" min="1" max="@FabricWeftDesign.MaximumPicks"
+                           required class="form-control" value="@weftPickCount" aria-describedby="production-weft-budget"
+                           readonly="@(!Model.RequireEnteredWeftCycle)" tabindex="@(Model.RequireEnteredWeftCycle ? null : "-1")" hidden="@variableWeft" disabled="@variableWeft" />
+                    <input id="production-zone-cycle-summary" type="text" class="form-control" dir="rtl" value="@zoneCycleSummary" title="@zoneCycleSummary"
+                           aria-label="تعداد پود در سیکل زون‌ها" readonly tabindex="-1" hidden="@(!variableWeft)" />
+            </div>
+            <div class="col-md-3" data-layout-control="weft-plan-picks" data-production-woven-field data-weft-plan-field data-catalog-plan-message="@FabricWeftDesign.MissingCatalogTotalPicks">
+                <label asp-for="Input.WeftPlanPickCount" class="form-label production-weft-plan-label">
+                    <span>تعداد کل پود نقشه</span>
+                    <span data-production-plan-text hidden="@(currentProduct is null && !variableWeft)">@(design?.PlanTotalPicks ?? Model.Input.WeftPlanPickCount)</span>
+                    <span id="production-weft-plan-status" role="status"></span>
+                </label>
+                <input id="Input_WeftPlanPickCount" name="Input.WeftPlanPickCount" type="number" min="1" max="@FabricWeftDesign.MaximumPicks"
+                       step="1" class="form-control" aria-describedby="production-weft-plan-status"
+                       value="@(design?.PlanTotalPicks ?? Model.Input.WeftPlanPickCount)"
+                       readonly="@(currentProduct is not null || variableWeft)" hidden="@(currentProduct is not null || variableWeft)"
+                       tabindex="@(currentProduct is not null || variableWeft ? "-1" : null)" />
+            </div>
+            <div class="col-12" data-layout-control="production-weft" data-production-woven-field data-layout-label="ترتیب سیکل پود">
+                <div class="production-column-heading">
+                    <h2 class="production-column-title" aria-label="پود">پـــود</h2>
+                    <partial name="_ProductionConsumption" model='("weft", "جمع پود", weights?.Weft)' />
+                </div>
+                <div id="production-weft">
+                    @for (var i = 0; i < Model.Input.Weft.Count; i++)
+                    {
+                        var step = Model.Input.Weft[i];
+                        <div class="row g-2 align-items-start mb-2" data-weft-row>
+                            <div class="col-md-6 production-yarn-field" data-bom-yarn="@(bomMode ? "true" : null)">
+                                <span class="production-row-caption" data-weft-row-caption>پود @(i + 1)</span>
+                                <partial name="_ProductionYarnPicker" model='((int?)step.YarnId, Model.YarnLabel(step.YarnId), $"Input.Weft[{i}].YarnId", false)' />
+                                <div class="production-row-note"><partial name="_ProductionConsumption" model='("weft-row", "مصرف نخ", weftWeights?[i])' /></div>
+                            </div>
+                            <label class="col-md-3"><span class="production-row-caption">تکرار</span><input name="Input.Weft[@i].Repeat" data-weft-field="Repeat" type="number" min="1" max="@FabricWeftDesign.MaximumPicks" required class="form-control" value="@step.Repeat" readonly="@fixedWeftRepeats" tabindex="@(fixedWeftRepeats ? "-1" : null)" /></label>
+                            <div data-zone-repeats hidden="@(!variableWeft)">
+                                @if (variableWeft)
+                                {
+                                    @for (var z = 0; z < Model.Input.WeftDesign!.Zones.Count; z++)
+                                    {
+                                        <label class="form-label">تکرار زون @(z + 1)
+                                            <input class="form-control" type="number" value="@step.ZoneRepeats.ElementAtOrDefault(z)" disabled />
+                                        </label>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div data-production-zone-fields hidden="@(!variableWeft)">
+                    <div class="production-field-note" data-zone-pattern-summary aria-live="polite">
+                        @if (Model.Estimate?.WeftPattern is { } pattern)
+                        {
+                            <span>طول طرح @pattern.LengthCm.ToString("0.###") سانتی‌متر · @pattern.RepetitionsPerMeter.ToString("0.###") تکرار طرح در هر متر · تراکم مؤثر @pattern.EffectiveDensity.ToString("0.###") پود در سانتی‌متر</span>
+                        }
+                    </div>
+                    <div data-production-zones>
+                        @if (variableWeft)
+                        {
+                            var firstPick = 1;
+                            @for (var z = 0; z < Model.Input.WeftDesign!.Zones.Count; z++)
                             {
-                                <option value="@count" selected="@(Math.Max(1, Model.Input.Beams.Count) == count)" disabled="@(count > Model.Limits.Beams)">@(count == 1 ? "تک‌چله" : count == 2 ? "دوچله" : "سه‌چله")</option>
+                                var lastPick = firstPick + Model.Input.WeftDesign.Zones[z].Picks - 1;
+                                <div class="production-zone-fields">
+                                    <label class="form-label">زون @(z + 1) · پود @firstPick تا @lastPick · تراکم
+                                        <input class="form-control" type="number" value="@Number(Model.Input.WeftZones.ElementAtOrDefault(z)?.Density ?? Model.Input.WeftDesign.Zones[z].Density)" disabled />
+                                    </label>
+                                    <label class="form-label">تعداد پود در سیکل
+                                        <input class="form-control" type="number" value="@Model.Input.Weft.Sum(step => step.ZoneRepeats.ElementAtOrDefault(z) ?? 0)" disabled />
+                                    </label>
+                                </div>
+                                firstPick = lastPick + 1;
+                            }
+                        }
+                    </div>
+                </div>
+                <script type="application/json" id="production-weft-design">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { design = Model.Input.WeftDesign, densities = Model.Input.WeftZones.Select(zone => zone.Density), cycles = Model.Input.WeftZones.Select(zone => zone.CyclePicks), repeats = Model.Input.Weft.Select(step => step.ZoneRepeats), pattern = Model.Estimate?.WeftPattern, zoneWeftRows = weights?.ZoneWeftRows }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)))</script>
+                <output id="production-weft-budget" class="production-field-note text-danger" aria-live="polite"></output>
+                <output id="production-weft-row-warning" popover="manual" class="production-weft-row-warning"></output>
+            </div>
+            <div class="col-12" data-layout-control="production-beams" data-production-woven-field data-layout-label="چله‌ها">
+                <div class="production-column-heading">
+                    <h2 class="production-column-title" aria-label="تار">تــــار</h2>
+                    <partial name="_ProductionConsumption" model='("warp", Model.Input.Beams.Count <= 1 ? "مصرف نخ‌های چله" : "جمع چله‌ها", weights?.Warp)' />
+                </div>
+                <div class="production-beam-selector-row">
+                    <label class="production-beam-selector" for="production-toggle-beam">
+                        <span class="production-row-caption">تعداد چله‌ها</span>
+                        @{ var selectableBeams = Math.Min(2, Model.Limits.Beams); }
+                        <select id="production-toggle-beam" class="form-select" data-max-beams="@selectableBeams">
+                            @for (var count = 1; count <= Math.Max(selectableBeams, beamsForEntry.Length); count++)
+                            {
+                                <option value="@count" selected="@(beamsForEntry.Length == count)" disabled="@(count > selectableBeams)">@(count == 1 ? "تک‌چله" : count == 2 ? "دوچله" : "سه‌چله")</option>
                             }
                         </select>
                     </label>
                 </div>
                 <div id="production-beams" class="row g-3">
-                    @for (var i = 0; i < Model.Input.Beams.Count; i++)
+                    @for (var i = 0; i < beamsForEntry.Length; i++)
                     {
-                        var beam = Model.Input.Beams[i];
+                        var beam = beamsForEntry[i];
+                        var endsCaption = beamsForEntry.Length == 1 ? "تعداد سرنخ" : $"تعداد سرنخ {BeamLabel(beam.Slot)}";
+                        var warpWeights = weights?.WarpRows.GetValueOrDefault(beam.Slot.ToString());
+                                var density = beam.Ends is > 0 && Model.Input.ReedCm > 0
+                                    ? $"روی شانه {Number(beam.Ends.Value / Model.Input.ReedCm)} سرنخ/سانتی‌متر"
+                                    : "";
                         <div class="col-12" data-beam>
-                            <section class="border rounded p-3">
-                                <h3 class="h6" data-beam-title>@BeamLabel(beam.Slot)</h3>
+                            <section class="production-beam-card" aria-label="@BeamLabel(beam.Slot)">
                                 <input type="hidden" name="Input.Beams[@i].Slot" data-beam-field="Slot" value="@beam.Slot" />
-                                <label class="form-label">تعداد سرنخ
-                                    <input name="Input.Beams[@i].Ends" data-beam-field="Ends" type="number" min="1" class="form-control" value="@beam.Ends" />
-                                </label>
-                                <partial name="_ProductionBeamAllocation" model="(beam, i, Model.Yarns, Model.Limits.YarnTypes)" />
-                                <output class="d-block text-muted small" data-beam-density></output>
+                                <div class="production-beam-ends">
+                                    <div class="production-beam-start">
+                                        <label class="form-label"><span class="production-row-caption" data-beam-ends-caption title="@endsCaption">@endsCaption</span>
+                                            <input name="Input.Beams[@i].Ends" data-beam-field="Ends" type="number" min="1" required class="form-control" value="@beam.Ends" />
+                                        </label>
+                                    </div>
+                                    <div class="production-row-note"><output class="production-field-note" data-beam-density>@density</output></div>
+                                    <div class="production-row-note" data-beam-subtotal hidden="@(Model.Input.Beams.Count <= 1)">
+                                        <partial name="_ProductionConsumption" model='("beam", "مصرف این چله", beamWeights?.GetValueOrDefault(beam.Slot.ToString()))' />
+                                    </div>
+                                </div>
+                                <partial name="_ProductionBeamAllocation" model="(beam, i)" />
                                 <div data-warp-rows>
                                     @for (var j = 0; j < beam.Steps.Count; j++)
                                     {
                                         var step = beam.Steps[j];
-                                        <div class="row g-2 align-items-end mb-2" data-warp-row>
-                                            <div class="col-md-5 production-yarn-field">نخ
+                                        <div class="row g-2 align-items-start mb-2" data-warp-row>
+                                            <div class="col-md-5 production-yarn-field">
+                                                <span class="production-row-caption">نخ</span>
                                                 <partial name="_ProductionYarnPicker" model='((int?)step.YarnId, Model.YarnLabel(step.YarnId), $"Input.Beams[{i}].Steps[{j}].YarnId", true)' />
+                                                <div class="production-row-note"><partial name="_ProductionConsumption" model='("warp-row", "مصرف نخ", warpWeights?[j])' /></div>
                                             </div>
-                                            <label class="col-md-2"><span data-warp-quantity-label>تکرار الگو</span><input name="Input.Beams[@i].Steps[@j].Repeat" data-warp-field="Repeat" type="number" min="1" class="form-control" value="@step.Repeat" /></label>
-                                            <label class="col-md-3">اضافه‌طول ٪<input name="Input.Beams[@i].Steps[@j].ExtraPercent" data-warp-field="ExtraPercent" type="number" step="any" class="form-control" value="@(blankZeroDefaults && step.ExtraPercent == 0 ? "" : Number(step.ExtraPercent))" /></label>
-                                            <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
+                                            <label class="col-md-2"><span data-warp-quantity-label>@(beam.Allocation == WarpAllocation.Exact ? "تعداد سرنخ این نخ" : "تکرار الگو")</span><input name="Input.Beams[@i].Steps[@j].Repeat" data-warp-field="Repeat" type="number" min="1" class="form-control" value="@step.Repeat" /></label>
+                                            <label class="col-md-3"><span class="production-row-caption" title="اضافه‌طول (سانتی‌متر در هر متر)">اضافه‌طول <bdi>CM</bdi></span><input name="Input.Beams[@i].Steps[@j].ExtraPercent" data-warp-field="ExtraPercent" type="number" min="0" max="100" step="any" class="form-control" value="@(blankZeroDefaults && step.ExtraPercent == 0 ? "" : Number(step.ExtraPercent))" /></label>
                                         </div>
                                     }
                                 </div>
-                                <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن مرحله به الگوی تار</button>
                             </section>
                         </div>
                     }
                 </div>
             </div>
-            <div class="col-12" data-layout-control="production-weft" data-layout-label="ترتیب سیکل پود">
-                <h2 class="h5">ترتیب سیکل پود</h2>
-                <output id="production-cycle" class="d-block small mb-2 text-muted"></output>
-                <div id="production-weft">
-                    @for (var i = 0; i < Model.Input.Weft.Count; i++)
-                    {
-                        var step = Model.Input.Weft[i];
-                        <div class="row g-2 align-items-end mb-2" data-weft-row>
-                            <div class="col-md-6 production-yarn-field">نخ
-                                <partial name="_ProductionYarnPicker" model='((int?)step.YarnId, Model.YarnLabel(step.YarnId), $"Input.Weft[{i}].YarnId", false)' />
-                            </div>
-                            <label class="col-md-3">تکرار<input name="Input.Weft[@i].Repeat" data-weft-field="Repeat" type="number" min="1" max="12" class="form-control" value="@step.Repeat" /></label>
-                            <div class="col-md-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف مرحله</button></div>
-                        </div>
-                    }
-                </div>
-                <button type="button" class="btn btn-outline-secondary btn-sm" id="production-add-weft">افزودن مرحلهٔ پود</button>
             </div>
+        <section class="row g-3 mt-1" data-record-extra-fields data-production-knit-fields hidden="@(!Model.Input.KnittedGsm.HasValue)">
+            <div class="col-md-4">
+                <label for="production-knitted-gsm" class="production-row-caption">وزن اسمی گردباف (گرم بر متر مربع)</label>
+                <input id="production-knitted-gsm" class="form-control" value="@(Model.Input.KnittedGsm?.ToString(CultureInfo.InvariantCulture))" readonly />
             </div>
-        </fieldset>
-        <button type="button" class="record-pane-grip" data-record-resize=".record-workbench-editor"
-                aria-label="تغییر ارتفاع پنل فیلدها"></button>
+            <div class="col-md-4">
+                <span class="production-row-caption">نخ زیر</span>
+                <partial name="_ProductionYarnPicker" model='(Model.Input.KnitUnderYarnId, Model.YarnLabel(Model.Input.KnitUnderYarnId), "Input.KnitUnderYarnId", false)' />
+            </div>
+            <div class="col-md-4">
+                <span class="production-row-caption">نخ رو</span>
+                <partial name="_ProductionYarnPicker" model='(Model.Input.KnitFaceYarnId, Model.YarnLabel(Model.Input.KnitFaceYarnId), "Input.KnitFaceYarnId", false)' />
+            </div>
+            <div class="col-md-4">
+                <label asp-for="Input.KnitUnderGrams" class="production-row-caption">مصرف نخ زیر در هر کیلو (گرم)</label>
+                <input asp-for="Input.KnitUnderGrams" type="number" step="any" min="0" max="@ProductionAnalysisInput.KnitBasisGrams" class="form-control"
+                       data-knit-yarn="Input.KnitUnderYarnId" />
+            </div>
+            <div class="col-md-4">
+                <label asp-for="Input.KnitFaceGrams" class="production-row-caption">مصرف نخ رو در هر کیلو (گرم)</label>
+                <input asp-for="Input.KnitFaceGrams" type="number" class="form-control" readonly
+                       data-knit-yarn="Input.KnitFaceYarnId" />
+            </div>
+            <div class="col-md-4">
+                <label asp-for="Input.KnitWastePercent" class="production-row-caption">درصد ضایعات</label>
+                <input asp-for="Input.KnitWastePercent" type="number" min="0" max="100" step="any" class="form-control"
+                       placeholder="مثلاً ۲ یا ۳" data-knit-last-field />
+            </div>
+            <div class="col-md-4">
+                <label for="production-knit-meters" class="production-row-caption">طول پارچه در هر کیلوگرم (متر)</label>
+                <input id="production-knit-meters" class="form-control" value="@(Model.Input.KnitMetersPerKg?.ToString(CultureInfo.InvariantCulture))" readonly />
+            </div>
+            <div class="col-md-4">
+                <label for="production-knit-linear-weight" class="production-row-caption">وزن هر متر (گرم)</label>
+                <input id="production-knit-linear-weight" class="form-control" value="@(FabricCatalogView.KnitGramsPerMeter(Model.Input.KnitMetersPerKg)?.ToString("0.###", CultureInfo.InvariantCulture))" readonly />
+            </div>
+        </section>
         <p id="production-layout-status" class="text-danger mb-0" role="status"></p>
+        <section id="production-lame-usage" class="border-top mt-3 pt-3" hidden="@(Model.LameYarns.Count == 0)">
+            <h2 class="h5">مصرف لمهٔ بدون نمره در یک متر پارچه</h2>
+            <p>تا ثبت وزن اندازه‌گیری‌شده، مصرف تخمینی نیازمند راستی‌آزمایی است. سابقهٔ اندازه‌گیری همان نخ بر اساس طول نخ مصرفی اعمال می‌شود.</p>
+            <div data-lame-rows>
+                @foreach (var yarn in Model.LameYarns)
+                {
+                    var usage = Model.Input.LameUsages.GetValueOrDefault(yarn.Id);
+                    <section class="mb-2" data-lame-id="@yarn.Id">
+                        <h3 class="h6" data-lame-name>@yarn.Name</h3>
+                        <p data-lame-verified hidden="@(!yarn.VerifiedGramsPerYarnMeter.HasValue)">سابقهٔ اندازه‌گیری برای همین نخ موجود است.</p>
+                        <div class="row g-2">
+                            <label class="col-sm-6">مصرف تخمینی (گرم/متر پارچه)
+                                <input name="Input.LameUsages[@yarn.Id].EstimatedGrams" type="number" min="0" max="100000" step="any" class="form-control"
+                                       value="@(usage?.EstimatedGrams > 0 ? Number(usage.EstimatedGrams) : "")" />
+                            </label>
+                            <label class="col-sm-6">مصرف اندازه‌گیری‌شده (گرم/متر پارچه)
+                                <input name="Input.LameUsages[@yarn.Id].MeasuredGrams" type="number" min="0" max="100000" step="any" class="form-control"
+                                       value="@(usage?.MeasuredGrams > 0 ? Number(usage.MeasuredGrams) : "")" />
+                            </label>
+                        </div>
+                    </section>
+                }
+            </div>
+        </section>
         <ul id="production-errors" class="text-danger mt-2 mb-0" aria-live="polite"></ul>
-        <section class="border-top mt-3 pt-3" aria-live="polite">
-            <h2 class="h5">برآورد نظری مصرف در هر متر</h2>
+        <section class="border-top mt-3 pt-3" data-production-woven-report hidden="@Model.Input.KnittedGsm.HasValue" aria-live="polite">
+            <h2 class="h5">برآورد نظری مصرف در هر متر <small data-provisional-weft-plan class="text-danger" hidden>· مغایرت سیکل پود</small>
+                <small data-provisional-weft-density class="text-danger" hidden>· تراکم خارج از محدودهٔ ثبت</small></h2>
+            <p class="mb-2" data-production-estimate-status hidden="@(weights is not null)">با ورود عرض، تراکم و مشخصات نخ، مصرف ردیف‌های قابل محاسبه اینجا نمایش داده می‌شود.</p>
+            <div id="production-length-suggestions" class="mb-2" hidden>
+                <button type="button" class="btn btn-outline-primary btn-sm" data-length-suggestion="pickExtra" hidden></button>
+            </div>
+            <partial name="_ProductionWeightSummary" model="weights?.Total" />
+            <p class="mb-2" data-production-waste-breakdown hidden="@(weights is null)">
+                ضایعات تار <strong data-waste-warp>@weights?.Warp.Waste</strong> گرم ·
+                ضایعات پود <strong data-waste-weft>@weights?.Weft.Waste</strong> گرم
+            </p>
+            <details id="production-legacy-references" class="mb-2" hidden="@(Model.Quality.LegacyReferences?.Count is null or 0)">
+                <summary>سابقهٔ مصرف همین نخ‌ها در قیمت‌دهی</summary>
+                <ul class="mb-0">
+                    @foreach (var reference in Model.Quality.LegacyReferences ?? [])
+                    {
+                        <li>@reference</li>
+                    }
+                </ul>
+            </details>
             <div id="production-result">
                 @if (Model.Estimate is { } estimate)
                 {
                     <p class="mb-1">
-                        تراکم روی شانه @estimate.ReedWarpDensity.ToString("0.###") · تراکم در عرض خام @estimate.WarpDensity.ToString("0.###") سرنخ/سانتی‌متر · طول هر پود @estimate.PickLengthCm سانتی‌متر ·
-                        @estimate.GramsPerMeter.ToString("0.###") گرم/متر · GSM @estimate.Gsm.ToString("0.###") ·
-                        ضایعات جداگانه @estimate.PlannedWasteGrams.ToString("0.###") گرم/متر
+                        تراکم روی شانه @estimate.ReedWarpDensity.ToString("0.###") · طول نخ برای هر پود با اضافه‌طول @estimate.PickLengthCm سانتی‌متر
                     </p>
-                    @if (estimate.NeedsConfirmation) { <p class="text-warning-emphasis">تخمینی، نیازمند تأیید مشخصات نخ</p> }
+                    @if (estimate.NeedsConfirmation) { <p class="text-warning-emphasis">راستی‌آزمایی مصرف یا تأیید مشخصات نخ لازم است.</p> }
                     <ul>
-                        @foreach (var line in estimate.Lines)
+                        @for (var index = 0; index < estimate.Lines.Count; index++)
                         {
-                            <li>@(line.Field == "Weft" ? "پود" : BeamLabel(Enum.Parse<ProductionBeamSlot>(line.Field))) — @Model.Yarns[line.YarnId].Name — @line.Count — @line.Meters.ToString("0.###") متر نخ — @line.Grams.ToString("0.###") گرم/متر @(line.NeedsConfirmation ? "— تخمینی" : "")</li>
+                            var line = estimate.Lines[index];
+                            var issues = Model.Quality.Issues.Where(issue => issue.Affects(line)).ToArray();
+                            var blocked = issues.Any(issue => issue.Blocking);
+                            var review = !blocked && (line.NeedsConfirmation || issues.Length > 0);
+                            <li class="@(blocked ? "production-report-blocked text-danger" : review ? "production-report-review" : null)">
+                                @(line.Field == "Weft" ? "پود" : BeamLabel(Enum.Parse<ProductionBeamSlot>(line.Field))) — @Model.Yarns[line.YarnId].Name — @line.Count @(line.Field == "Weft" ? "پود" : "سرنخ") — @line.Meters.ToString("0.###") متر نخ در پارچه — <partial name="_ProductionConsumption" model='("detail", "مصرف نخ", lineWeights?[index])' />
+                                @if (review)
+                                {
+                                    <span class="production-review-badge">نیازمند بررسی</span>
+                                }
+                            </li>
                         }
                     </ul>
                 }
                 else
                 {
-                    <p class="text-muted">پس از تکمیل اطلاعات و انتخاب نخ تأییدشده، برآورد نمایش داده می‌شود.</p>
                 }
             </div>
         </section>
+        </fieldset>
+    }
+}
+@if (Model.EditorPanelOnly)
+{
+    Layout = null;
+    <div id="production-estimate" data-production-circular-knit="@(Model.Input.KnittedGsm.HasValue ? "true" : "false")"
+         data-production-estimator-density="@(variableWeft ? "variable" : "fixed")"
+         data-new-url="@Url.Page("/ProductionAnalysis", new { entry = true, returnDraft = Model.Input.DraftProductId })">
+        @{ await RenderEditor(); }
+    </div>
+    return;
+}
+<div dir="rtl" class="standard-record-workbench pricing-laboratory-grid production-analysis-workbench">
+    <form method="post" enctype="multipart/form-data" asp-page-handler="@(bomMode ? "SaveBom" : "Save")" asp-route-returnDraft="@Model.ReturnDraftId" id="production-estimate" class="record-workbench-layout" data-record-split tabindex="0" data-form-navigation data-enter-submit data-no-f3 data-enter-opens-selects
+          data-production-bom="@(bomMode ? "true" : null)" data-bom-base-density="@(bomMode ? Number(Model.BomBaseDensity) : null)"
+          data-production-data-changed="@(TempData["ProductionDataChanged"] is true ? "true" : null)"
+          data-production-circular-knit="@(Model.Input.KnittedGsm.HasValue ? "true" : "false")" data-production-estimator-density="@(variableWeft ? "variable" : "fixed")" data-density-tolerance="@(bomMode ? ProductionAnalysisRepository.BomDensityTolerance : Model.WeftDensityTolerance)" data-cycle-capacity="@Model.WeftCycleCapacity" data-weft-cycle-manual="@(Model.RequireEnteredWeftCycle ? "true" : "false")" data-require-fixed-plan-picks="@(Model.RequireFixedPlanPicks ? "true" : "false")" data-weft-cycle-max="@FabricWeftDesign.MaximumPicks" data-saved-cycle-capacity="@Model.Input.CycleCapacity"
+          data-blank-zero-defaults="@(blankZeroDefaults && !bomMode ? "true" : "false")" data-no-ajax-post="true"
+          data-fabric-grid-url="@Url.Page("/FabricCatalog", "Grid")" data-editable="@(Model.CanEdit ? "true" : "false")"
+          data-workbench-grid-url="@Url.Page("/ProductionAnalysis", "WorkbenchGrid")"
+          data-row-id="@Model.SelectedRowId" data-worklist="@Model.Worklist.ToString().ToLowerInvariant()"
+          data-open-url="@Url.Page("/ProductionAnalysis")"
+          data-delete-url="@Url.Page("/ProductionAnalysis", "Delete")"
+          data-start-entry="@(Model.StartInEntry ? "true" : "false")"
+          data-edit-version="@Model.CanEditVersion.ToString().ToLowerInvariant()"
+          data-preferences-key="pricing.production-analysis.@Model.EditorUserId"
+          data-has-unfinished="@Model.HasUnfinished.ToString().ToLowerInvariant()"
+          data-keep-unfinished-url="@Url.Page("/ProductionAnalysis", "KeepUnfinished", new { returnDraft = Model.ReturnDraftId })"
+          data-new-url="@Url.Page("/ProductionAnalysis", new { entry = true, returnDraft = Model.Input.DraftProductId })"
+          data-browse-url="@Url.Page("/ProductionAnalysis", new { draft = bom?.SourceDraft ?? Model.Input.DraftProductId ?? Model.ReturnDraftId, version = bom?.SourceVersion })"
+          data-exit-url="@Url.Page("/Home")">
+        @if (bom is not null)
+        {
+            <input type="hidden" name="bomDraft" value="@bom.SourceDraft" />
+            <input type="hidden" name="bomVersion" value="@bom.SourceVersion" />
+            <input type="hidden" name="bomAlreadyZero" value="@bom.PublishedZero.ToString().ToLowerInvariant()" />
+            <input type="hidden" name="expectedCode" value="@bom.Code" />
+        }
+        <input type="hidden" name="lowWeftConfirmation" data-low-weft-confirmation="@Model.Quality.LowWeftConfirmation" />
+        <input type="hidden" name="unfinishedToken" value="@unfinished?.Token" />
+        <input type="hidden" asp-for="Input.DraftProductId" />
+        <input type="hidden" asp-for="Input.BaseVersion" />
+        <input type="hidden" asp-for="Input.TemporaryCode" />
+        <input type="hidden" asp-for="Input.TemporaryDesigner" />
+        <input type="hidden" asp-for="Input.TemporaryDescription" />
+        <input type="hidden" name="TemporaryCircularKnit" value="@((Model.Input.TemporaryCode && Model.Input.KnittedGsm.HasValue).ToString().ToLowerInvariant())" />
+        <input type="hidden" name="TemporaryKnitGsm" value="@(Model.Input.TemporaryCode ? Model.Input.KnittedGsm?.ToString(CultureInfo.InvariantCulture) : "")" />
+        <input type="hidden" name="TemporaryKnitMeters" value="@(Model.Input.TemporaryCode ? Model.Input.KnitMetersPerKg?.ToString(CultureInfo.InvariantCulture) : "")" />
+        <input type="hidden" asp-for="Input.StartPick" />
+        @{ await RenderEditor(); }
+        <partial name="_RecordSplitGrip" />
+        <output data-production-selection-status class="visually-hidden" aria-live="polite"></output>
+        <section id="production-workbench-grid" data-record-split-grid data-form-scope data-no-f3>
+            <template data-grid-output-actions>
+                <partial name="_ReportOutputActions" model='new ReportOutputActions(PrintUrl: Url.Page("/ProductionAnalysis", "Report"), PdfUrl: Url.Page("/ProductionAnalysis", "Report", new { download = true }), PdfFileName: "production-analysis.pdf")' />
+            </template>
+        </section>
+        <template id="production-lame-row">
+            <section class="mb-2" data-lame-id="">
+                <h3 class="h6" data-lame-name></h3>
+                <p data-lame-verified hidden>سابقهٔ اندازه‌گیری برای همین نخ موجود است.</p>
+                <div class="row g-2">
+                    <label class="col-sm-6">مصرف تخمینی (گرم/متر پارچه)
+                        <input data-lame-field="EstimatedGrams" type="number" min="0" max="100000" step="any" class="form-control" />
+                    </label>
+                    <label class="col-sm-6">مصرف اندازه‌گیری‌شده (گرم/متر پارچه)
+                        <input data-lame-field="MeasuredGrams" type="number" min="0" max="100000" step="any" class="form-control" />
+                    </label>
+                </div>
+            </section>
+        </template>
+        @if (Model.CanEdit && !Model.Input.DraftProductId.HasValue && !bomMode)
+        {
+            <div id="production-copy-popup" class="production-lookup-popup" popover="auto" data-no-f3
+                 data-copy-sources-url="@Url.Page("/ProductionAnalysis", "CopySources")">
+                <div data-copy-search class="production-lookup-search">
+                    <input type="search" class="form-control" aria-label="جست‌وجوی آنالیز ثبت‌شده"
+                           aria-controls="production-copy-options" placeholder="کد یا نام پارچهٔ مبنا" autocomplete="off" />
+                </div>
+                <div id="production-copy-options" class="production-lookup-results" role="listbox" aria-label="آنالیزهای ثبت‌شده">
+                    <p data-catalog-empty role="status" hidden></p>
+                </div>
+            </div>
+            <div id="production-catalog-popup" class="production-lookup-popup" popover="auto" data-no-f3>
+                <div id="production-catalog-search" class="production-lookup-search">
+                    <input type="search" class="form-control" aria-label="جست‌وجوی پارچه" aria-controls="production-catalog-options"
+                           placeholder="کد یا نام پارچه" autocomplete="off" />
+                </div>
+                <div id="production-catalog-options" class="production-lookup-results" role="listbox" aria-label="کالاها">
+                    <p data-catalog-empty role="status" hidden>کالایی پیدا نشد.</p>
+                </div>
+                <div class="production-lookup-actions">
+                    <button type="button" data-production-temp>موقت</button>
+                    <button id="production-new-product" type="button">تعریف پارچهٔ جدید <kbd>Insert</kbd></button>
+                    <button id="production-browse-products" type="button">فهرست پارچه‌ها</button>
+                    <button type="button" data-lookup-expand aria-pressed="false">بزرگ‌نمایی</button>
+                    <button id="production-lookup-cancel" type="button">انصراف <kbd>Esc</kbd></button>
+                </div>
+                <button type="button" data-lookup-resize aria-label="تغییر اندازهٔ فهرست پارچه‌ها" title="برای تغییر اندازه، گوشهٔ فهرست را بکشید"></button>
+            </div>
+        }
         <div id="production-yarn-popup" class="production-lookup-popup" popover="auto"
              data-options-url="@Url.Page("/ProductionAnalysis", "YarnOptions")"
-             data-create-url="@(Model.CanDefineYarn ? Url.Page("/Materials", new { KindFilter = "نخ", NewYarn = true }) : null)">
+             data-create-url="@(Model.CanDefineYarn ? Url.Page("/Materials", new { KindFilter = "نخ", NewYarn = true, PickYarn = true, embedded = 1 }) : null)">
             <div id="production-yarn-options" class="production-lookup-results" role="listbox" aria-label="نخ‌ها">
                 <p data-catalog-empty role="status" hidden></p>
             </div>
@@ -241,55 +673,157 @@
                 <button type="button" data-cancel-yarn>انصراف <kbd>Esc</kbd></button>
             </div>
         </div>
+        @if (Model.CanEditVersion && !bomMode)
+        {
+            <input id="production-photos-upload" type="file" name="photos" multiple hidden />
+            <dialog id="production-photos-dialog" class="production-photos-dialog" data-no-f3 aria-labelledby="production-photos-title"
+                    data-saved-photos="@photoCount" data-maximum-photos="@ProductionAnalysisRepository.MaximumPhotos" data-maximum-bytes="@ProductionAnalysisRepository.MaximumPhotoBytes">
+                <h2 id="production-photos-title">ضمیمهٔ عکس</h2>
+                <div data-temporary-fields hidden>
+                    <label class="form-label" for="production-temporary-code">کد موقت</label>
+                    <input id="production-temporary-code" class="form-control" maxlength="80" readonly="@Model.Input.DraftProductId.HasValue" autocomplete="off" />
+                    <label class="form-label" for="production-temporary-designer">نام طراح</label>
+                    <input id="production-temporary-designer" class="form-control" maxlength="120" />
+                    <label class="form-label" for="production-temporary-description">شرح پارچه</label>
+                    <input id="production-temporary-description" class="form-control" maxlength="250" />
+                    <label class="form-label" for="production-temporary-construction">نوع بافت</label>
+                    <select id="production-temporary-construction" class="form-select">
+                        <option value="woven">تاری‌پودی</option>
+                        <option value="knit">گردباف</option>
+                    </select>
+                    <div class="row g-2" data-temporary-knit-details hidden>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="production-temporary-gsm">وزن اسمی (گرم بر متر مربع)</label>
+                            <input id="production-temporary-gsm" type="number" class="form-control" min="0.001" max="2000" step="any" />
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="production-temporary-meters">متر در هر کیلوگرم</label>
+                            <input id="production-temporary-meters" type="number" class="form-control" min="0.001" max="1000" step="any" />
+                        </div>
+                    </div>
+                </div>
+                <label class="form-label" for="production-photos-picker">عکس‌های پارچه</label>
+                <input id="production-photos-picker" class="form-control" type="file" multiple accept="image/jpeg,image/png,image/webp" />
+                <small>تا ۵ عکس JPEG، PNG یا WebP، هر کدام حداکثر ۵ مگابایت</small>
+                <div class="d-flex gap-2 mt-3">
+                    <button type="button" class="btn btn-primary" data-apply-photos>تأیید</button>
+                    <button type="button" class="btn btn-outline-secondary" data-cancel-photos>انصراف</button>
+                </div>
+            </dialog>
+        }
+        @if (Model.CanEdit && !bomMode)
+        {
+            <dialog id="production-cycle-settings" class="production-photos-dialog" data-no-f3 aria-labelledby="production-cycle-settings-title">
+                <h2 id="production-cycle-settings-title">تنظیمات عملیاتی</h2>
+                <label for="production-cycle-setting" class="form-label">حداکثر تعداد نخ‌های متفاوت پود در دستگاه</label>
+                <input id="production-cycle-setting" type="number" class="form-control" min="1" max="@FabricWeftDesign.MaximumYarns" step="1" />
+                <label for="production-cycle-mode" class="form-label mt-2">روش تعیین طول سیکل پود</label>
+                <select id="production-cycle-mode" class="form-select" aria-describedby="production-cycle-help">
+                    <option value="false">محاسبه از تکرارها</option>
+                    <option value="true">ورود تعداد پود در سیکل</option>
+                </select>
+                <p id="production-cycle-help" class="small mt-2">تعداد تکرار هر پود را وارد کنید تا الگو دوباره از اول شروع شود.</p>
+                <label for="production-plan-picks-setting" class="form-label mt-2">تعداد کل پود نقشه در تراکم ثابت</label>
+                <select id="production-plan-picks-setting" class="form-select">
+                    <option value="false">اختیاری</option>
+                    <option value="true">اجباری</option>
+                </select>
+                <p class="text-danger" data-cycle-settings-error role="alert" hidden></p>
+                <div class="d-flex gap-2 mt-3">
+                    <button type="button" class="btn btn-primary" data-cycle-settings-save data-explicit-save>ذخیرهٔ تنظیمات</button>
+                    <button type="button" class="btn btn-outline-secondary" data-cycle-settings-cancel>انصراف</button>
+                    <button type="button" class="btn btn-outline-secondary" data-density-settings-open>دامنهٔ تراکم پود</button>
+                </div>
+            </dialog>
+        }
+        @if (Model.CanEdit && !bomMode)
+        {
+            <dialog id="production-density-settings" class="production-photos-dialog" data-no-f3 aria-labelledby="production-density-settings-title">
+                <h2 id="production-density-settings-title">دامنهٔ تغییر تراکم پود</h2>
+                <label for="production-density-setting" class="form-label">حداکثر درصد تغییر نسبت به تراکم تعریف‌شدهٔ کالا (±)</label>
+                <input id="production-density-setting" type="number" class="form-control" min="0" max="100" step="1" />
+                <p class="text-danger" data-density-settings-error role="alert" hidden></p>
+                <div class="d-flex gap-2 mt-3">
+                    <button type="button" class="btn btn-primary" data-density-settings-save data-explicit-save>ذخیرهٔ دامنه</button>
+                    <button type="button" class="btn btn-outline-secondary" data-density-settings-cancel>انصراف</button>
+                </div>
+            </dialog>
+        }
         <partial name="_RecordActions" model="actions" />
     </form>
-    @if (Model.CanEdit)
-    {
-        <form method="post" asp-page-handler="RequestYarn" class="card p-3 mt-3">
-            <input type="hidden" name="draft" value="@Model.Input.DraftProductId" />
-            <label for="production-request" class="form-label">درخواست تعریف یا تکمیل مشخصات نخ</label>
-            <div class="d-flex gap-2">
-                <input id="production-request" name="description" maxlength="250" class="form-control" required />
-                <button class="btn btn-outline-primary text-nowrap" type="submit">ثبت درخواست</button>
-            </div>
-            <small class="text-muted mt-2">پیش از ارسال درخواست، تغییرات فرم آنالیز را ذخیره کنید.</small>
-        </form>
-    }
 </div>
-@if (Model.CanEdit && !Model.Input.DraftProductId.HasValue)
+@if (Model.CanEdit && !bomMode)
+{
+    <section id="production-rename-product" class="production-photos-dialog" popover aria-labelledby="production-rename-title"
+             data-save-url="@Url.Page("/ProductionAnalysis", "CreateProduct")" data-no-f3>
+        <h2 id="production-rename-title">ویرایش نام کالا</h2>
+        <label for="production-rename-name" class="form-label">نام محصول</label>
+        <input id="production-rename-name" class="form-control" maxlength="250" required />
+        <p data-rename-error class="text-danger" role="alert" hidden></p>
+        <div class="d-flex gap-2 mt-3">
+            <button type="button" class="btn btn-primary" data-save-name data-explicit-save>ذخیرهٔ نام</button>
+            <button type="button" class="btn btn-outline-secondary" popovertarget="production-rename-product" popovertargetaction="hide">انصراف</button>
+        </div>
+    </section>
+}
+@if (Model.Trial is { } trial && Model.CanEdit)
+{
+    <partial name="_ProductionConsumptionTrial" model="(trial, Model.OpenTrial)" />
+}
+@if (Model.CanEdit && !Model.Input.DraftProductId.HasValue && !bomMode)
 {
     <dialog id="production-catalog-dialog" class="pricing-laboratory-grid standard-record-workbench" dir="rtl" aria-modal="true" aria-labelledby="production-catalog-title">
-        <partial name="_FabricCatalog" model="new FabricCatalogView(Model.ProductGroups, Model.ProductTypes, Model.EditorUserId, true, true)" />
+        <partial name="_FabricCatalog" model="new FabricCatalogView(Model.ProductGroups, Model.ProductTypes, Model.EditorUserId, true, true, Model.RequireFixedPlanPicks)" />
+    </dialog>
+}
+@if (Model.CanEdit && Model.CanDefineYarn)
+{
+    <dialog id="production-yarn-catalog" class="production-yarn-catalog-dialog" aria-label="تعریف و انتخاب نخ">
+        <p class="text-danger mb-0" role="alert" hidden></p>
+        <iframe title="تعریف و انتخاب نخ"></iframe>
     </dialog>
 }
 <template id="production-beam-template">
-    <div class="col-12" data-beam><section class="border rounded p-3">
-        <h3 class="h6" data-beam-title></h3>
+    <div class="col-12" data-beam><section class="production-beam-card">
         <input type="hidden" data-beam-field="Slot" />
-        <label class="form-label">تعداد سرنخ<input data-beam-field="Ends" type="number" min="1" class="form-control" /></label>
-        <partial name="_ProductionBeamAllocation" model="(new ProductionBeamInput { YarnTypes = 1 }, 0, Model.Yarns, Model.Limits.YarnTypes)" />
-        <output class="d-block text-muted small" data-beam-density></output>
+        <div class="production-beam-ends">
+            <div class="production-beam-start">
+                <label class="form-label"><span class="production-row-caption" data-beam-ends-caption>تعداد سرنخ</span><input data-beam-field="Ends" type="number" min="1" required class="form-control" /></label>
+            </div>
+            <div class="production-row-note"><output class="production-field-note" data-beam-density></output></div>
+            <div class="production-row-note" data-beam-subtotal hidden>
+                <partial name="_ProductionConsumption" model='("beam", "مصرف این چله", (ProductionWeightAmount?)null)' />
+            </div>
+        </div>
+        <partial name="_ProductionBeamAllocation" model="(new ProductionBeamInput(), 0)" />
         <div data-warp-rows></div>
-        <button type="button" class="btn btn-outline-secondary btn-sm" data-add-warp>افزودن مرحله به الگوی تار</button>
     </section></div>
 </template>
 <template id="production-warp-template">
-    <div class="row g-2 align-items-end mb-2" data-warp-row>
-        <div class="col-md-5 production-yarn-field">نخ<partial name="_ProductionYarnPicker" model="((int?)null, string.Empty, (string?)null, true)" /></div>
+    <div class="row g-2 align-items-start mb-2" data-warp-row>
+        <div class="col-md-5 production-yarn-field">
+            <span class="production-row-caption">نخ</span>
+            <partial name="_ProductionYarnPicker" model="((int?)null, string.Empty, (string?)null, true)" />
+            <div class="production-row-note"><partial name="_ProductionConsumption" model='("warp-row", "مصرف نخ", (ProductionWeightAmount?)null)' /></div>
+        </div>
         <label class="col-md-2"><span data-warp-quantity-label>تکرار الگو</span><input data-warp-field="Repeat" type="number" min="1" class="form-control" /></label>
-        <label class="col-md-3">اضافه‌طول ٪<input data-warp-field="ExtraPercent" type="number" step="any" class="form-control" /></label>
-        <div class="col-md-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف</button></div>
+        <label class="col-md-3"><span class="production-row-caption" title="اضافه‌طول (سانتی‌متر در هر متر)">اضافه‌طول <bdi>CM</bdi></span><input data-warp-field="ExtraPercent" type="number" min="0" max="100" step="any" class="form-control" /></label>
     </div>
 </template>
 <template id="production-weft-template">
-    <div class="row g-2 align-items-end mb-2" data-weft-row>
-        <div class="col-md-6 production-yarn-field">نخ<partial name="_ProductionYarnPicker" model="((int?)null, string.Empty, (string?)null, false)" /></div>
-        <label class="col-md-3">تکرار<input data-weft-field="Repeat" type="number" min="1" max="12" class="form-control" value="1" /></label>
-        <div class="col-md-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-remove-row>حذف مرحله</button></div>
+    <div class="row g-2 align-items-start mb-2" data-weft-row>
+        <div class="col-md-6 production-yarn-field">
+            <span class="production-row-caption" data-weft-row-caption>پود</span>
+            <partial name="_ProductionYarnPicker" model="((int?)null, string.Empty, (string?)null, false)" />
+            <div class="production-row-note"><partial name="_ProductionConsumption" model='("weft-row", "مصرف نخ", (ProductionWeightAmount?)null)' /></div>
+        </div>
+        <label class="col-md-3"><span class="production-row-caption">تکرار</span><input data-weft-field="Repeat" type="number" min="1" max="@FabricWeftDesign.MaximumPicks" value="1" required class="form-control" /></label>
+        <div data-zone-repeats hidden></div>
     </div>
 </template>
+@section Styles {
+    <partial name="_RecordGridModule" model="@("production-grid-module")" />
+}
 @section Scripts {
-    <link rel="stylesheet" href="~/laboratory-grid/pricing-grid.css" asp-append-version="true" />
-    <script id="production-grid-module" src="~/laboratory-grid/pricing-grid.js" asp-append-version="true" type="module"></script>
     <script src="~/js/production-analysis.js" asp-append-version="true" type="module"></script>
 }

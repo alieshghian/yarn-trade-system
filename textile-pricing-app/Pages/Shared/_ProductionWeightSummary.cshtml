@@ -1,0 +1,9 @@
+@using TextilePricingApp.Models
+@model ProductionWeightAmount?
+<div class="production-weight-summary" data-production-weight aria-live="polite" hidden="@(Model is null)">
+    <div class="production-weight-totals" data-weight-totals hidden="@(Model is null)">
+        <span>وزن یک متر پارچه <strong><bdi data-weight-fabric>@(Model is null ? null : Model.Net)</bdi> گرم</strong></span>
+        <span>ضایعات نخ <strong><bdi data-weight-waste>@(Model is null ? null : Model.Waste)</bdi> گرم</strong></span>
+        <span>کل نخ موردنیاز (با ضایعات) <strong><bdi data-weight-yarn>@(Model is null ? null : Model.Total)</bdi> گرم</strong></span>
+    </div>
+</div>

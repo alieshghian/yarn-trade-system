@@ -47,21 +47,23 @@ public sealed class SemiFinishedMaterialService
     public void Synchronize(int productId, ProductRecipe? previousProduct = null)
     {
         var product = _analysis.GetById(productId);
-        if (product is null)
-        {
-            return;
-        }
+        if (product is not null)
+            SynchronizeProduct(product, previousProduct, ReadMaterials,
+                item => CalculateCashFactoryPrice(item, _factoryPrices.GetAll(), _settings.Get()));
+    }
 
+    private IReadOnlyList<MaterialItem> ReadMaterials() => _materials.GetAll(take: 5000);
+
+    private bool SynchronizeProduct(ProductRecipe product, ProductRecipe? previousProduct,
+        Func<IReadOnlyList<MaterialItem>> readMaterials, Func<ProductRecipe, decimal> calculatePrice)
+    {
         if (product.ProductStatus != ProductStatus.SemiFinished)
-        {
-            RemoveManagedMaterial(product, previousProduct);
-            return;
-        }
+            return RemoveManagedMaterial(product, previousProduct, readMaterials);
 
         var materialName = string.IsNullOrWhiteSpace(product.Name) ? product.Code.Trim() : product.Name.Trim();
         if (string.IsNullOrWhiteSpace(materialName))
         {
-            return;
+            return false;
         }
 
         var candidates = new[]
@@ -71,9 +73,9 @@ public sealed class SemiFinishedMaterialService
             previousProduct?.Name.Trim() ?? "",
             previousProduct?.Code.Trim() ?? ""
         }.Where(value => !string.IsNullOrWhiteSpace(value)).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
-        var existing = _materials.GetAll(take: 5000)
+        var existing = readMaterials()
             .FirstOrDefault(material => candidates.Contains(material.Name.Trim()));
-        var cashFactoryPrice = CalculateCashFactoryPrice(product);
+        var cashFactoryPrice = calculatePrice(product);
         var input = new MaterialInput
         {
             Id = existing?.Id ?? 0,
@@ -88,6 +90,7 @@ public sealed class SemiFinishedMaterialService
         if (existing is null)
         {
             _materials.Add(input);
+            return true;
         }
         else if (existing.Name != input.Name ||
                  existing.Kind != input.Kind ||
@@ -97,33 +100,45 @@ public sealed class SemiFinishedMaterialService
                  existing.RialPrice != input.RialPrice)
         {
             _materials.Update(input);
+            return true;
         }
+        return false;
     }
 
     public void SynchronizeAll()
     {
         var products = _analysis.GetAll(take: 5000);
+        IReadOnlyList<MaterialItem>? materials = null;
+        IReadOnlyDictionary<string, decimal>? storedPrices = null;
+        PricingSettings? settings = null;
+        IReadOnlyList<MaterialItem> Materials() => materials ??= ReadMaterials();
+        decimal Price(ProductRecipe product) => CalculateCashFactoryPrice(product,
+            storedPrices ??= _factoryPrices.GetAll(), settings ??= _settings.Get());
+        void SynchronizeRow(ProductRecipe product)
+        {
+            if (SynchronizeProduct(product, null, Materials, Price)) materials = null;
+        }
         foreach (var product in products.Where(product => product.ProductStatus == ProductStatus.ReadyForSale))
         {
-            Synchronize(product.Id);
+            SynchronizeRow(product);
         }
 
-        var productIds = products
+        var semiFinished = products
             .Where(product => product.ProductStatus == ProductStatus.SemiFinished)
-            .Select(product => product.Id)
             .ToList();
 
         // Two passes also refresh products whose analysis consumes another semi-finished product.
         for (var pass = 0; pass < 2; pass++)
         {
-            foreach (var productId in productIds)
+            foreach (var product in semiFinished)
             {
-                Synchronize(productId);
+                SynchronizeRow(product);
             }
         }
     }
 
-    private void RemoveManagedMaterial(ProductRecipe product, ProductRecipe? previousProduct)
+    private bool RemoveManagedMaterial(ProductRecipe product, ProductRecipe? previousProduct,
+        Func<IReadOnlyList<MaterialItem>> readMaterials)
     {
         var candidates = new[]
         {
@@ -135,10 +150,10 @@ public sealed class SemiFinishedMaterialService
             .ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         if (candidates.Count == 0)
         {
-            return;
+            return false;
         }
 
-        var managedMaterial = _materials.GetAll(take: 5000)
+        var managedMaterial = readMaterials()
             .FirstOrDefault(material =>
                 candidates.Contains(material.Name.Trim()) &&
                 string.Equals(material.Kind.Trim(), FabricKind, StringComparison.CurrentCultureIgnoreCase) &&
@@ -146,23 +161,23 @@ public sealed class SemiFinishedMaterialService
                 material.Price == material.RialPrice);
         if (managedMaterial is null)
         {
-            return;
+            return false;
         }
 
         var isUsedByAnotherProduct = _analysis.GetMaterialUsages(managedMaterial.Id)
             .Any(usage => usage.ProductRecipeId != product.Id);
         if (isUsedByAnotherProduct)
         {
-            return;
+            return false;
         }
 
         _materials.Delete(managedMaterial.Id);
+        return true;
     }
 
-    private decimal CalculateCashFactoryPrice(ProductRecipe product)
+    private decimal CalculateCashFactoryPrice(ProductRecipe product, IReadOnlyDictionary<string, decimal> storedPrices,
+        PricingSettings settings)
     {
-        var storedPrices = _factoryPrices.GetAll();
-        var settings = _settings.Get();
         var factoryPrice = storedPrices.TryGetValue(product.Code, out var storedFactoryPrice)
             ? storedFactoryPrice
             : CalculateSystemFactoryPrice(product, settings.GlobalProfitPercent);

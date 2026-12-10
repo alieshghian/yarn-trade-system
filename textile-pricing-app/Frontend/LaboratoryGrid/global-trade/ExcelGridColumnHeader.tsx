@@ -1,3 +1,4 @@
+import { TypingInput } from '../exora/TypingField'
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type ThHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { functionKeyFromEvent } from './functionKeys'
@@ -95,6 +96,7 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<string[]>([])
   const [selectionMode, setSelectionMode] = useState<'include' | 'exclude'>('exclude')
+  const [loadedSearch, setLoadedSearch] = useState<string>()
   const [remoteValues, setRemoteValues] = useState<GridValue[]>()
   const [remoteColors, setRemoteColors] = useState<(string | null)[]>()
   const [custom, setCustom] = useState<GridCustomFilter | undefined>()
@@ -108,7 +110,8 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
   const [topTenCount, setTopTenCount] = useState(10)
   const values = loadFilterValues ? remoteValues ?? [] : gridDistinctValues(rows, column)
   const colorValues = loadFilterValues ? remoteColors ?? [] : gridAvailableColors(rows, column)
-  const filteredValues = loadFilterValues ? values : values.filter(value => gridValueLabel(value).toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale)))
+  const searchReady = !loadFilterValues || loadedSearch === search
+  const filteredValues = loadFilterValues ? (searchReady ? values : []) : values.filter(value => gridValueLabel(value).toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale)))
   const isSelected = (key: string) => selectionMode === 'exclude' ? !selected.includes(key) : selected.includes(key)
   const selectedAll = filteredValues.length > 0 && filteredValues.every(value => isSelected(gridValueKey(value)))
   const active = Boolean(filter && (filter.selectedValues || filter.custom || filter.colors !== undefined || filter.valueRule))
@@ -122,7 +125,7 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
     const controller = new AbortController()
     let current = true
     const timer = window.setTimeout(() => {
-      void loadFilterValues(search, controller.signal).then(result => { if (current) { setRemoteValues(result.values); if (result.colors) setRemoteColors(result.colors) } }).catch(() => { if (current) { setRemoteValues([]); setRemoteColors([]) } })
+      void loadFilterValues(search, controller.signal).then(result => { if (current) { setRemoteValues(result.values); setLoadedSearch(search); if (result.colors) setRemoteColors(result.colors) } }).catch(() => { if (current) { setRemoteValues([]); setRemoteColors([]) } })
     }, 140)
     return () => { current = false; controller.abort(); window.clearTimeout(timer) }
   }, [open, search, loadFilterValues])
@@ -152,7 +155,9 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
   }, [open, setActiveId])
 
   useLayoutEffect(() => {
-    if (open) layerRef.current?.showPopover()
+    if (!open) return
+    layerRef.current?.showPopover()
+    menuRef.current?.querySelector<HTMLInputElement>('.filter-value-search')?.focus({ preventScroll: true })
   }, [open])
 
   function openMenu(anchor: HTMLButtonElement) {
@@ -161,6 +166,7 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
     setPosition(fitMenu({ top: rect.bottom + 2, left: rtl ? rect.left : rect.right - width, width, height: window.innerHeight - menuMargin * 2 }))
     setSelected(filter?.selectedValues ? [...filter.selectedValues] : [])
     setSelectionMode(filter?.selectionMode ?? (filter?.selectedValues ? 'include' : 'exclude'))
+    setLoadedSearch(undefined)
     setRemoteValues(undefined)
     setRemoteColors(undefined)
     setCustom(filter?.custom ? structuredClone(filter.custom) : undefined)
@@ -212,12 +218,19 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
     />
   }
 
-  function apply() {
+  function apply(condition = custom, rule = valueRule) {
+    if (search.trim() && !searchReady) return
     const next: GridColumnFilter = {}
-    if (selectionMode === 'include' || selected.length) { next.selectedValues = [...selected]; next.selectionMode = selectionMode }
-    if (custom?.first.value.trim()) next.custom = custom
+    if (search.trim()) {
+      next.selectedValues = filteredValues.map(gridValueKey).filter(isSelected)
+      next.selectionMode = 'include'
+    } else if (selectionMode === 'include' || selected.length) {
+      next.selectedValues = [...selected]
+      next.selectionMode = selectionMode
+    }
+    if (condition?.first.value.trim()) next.custom = condition
     if (colors !== undefined && colors.length < colorValues.length) next.colors = [...colors]
-    if (valueRule) next.valueRule = valueRule
+    if (rule) next.valueRule = rule
     onApplyFilter(Object.keys(next).length ? next : undefined)
     setActiveId(null)
   }
@@ -283,7 +296,7 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
       <button ref={triggerRef} type="button" className={`excel-filter-trigger${active ? ' active' : ''}`} aria-label={active ? tr(`Filtered column ${column.label}`, `ستون ${column.label} فیلتر شده`, `已筛选列 ${column.label}`) : tr(`Filter column ${column.label}`, `فیلتر ستون ${column.label}`, `筛选列 ${column.label}`)} aria-pressed={active} aria-expanded={open} onClick={event => open ? setActiveId(null) : openMenu(event.currentTarget)}>{columnSort && <span className={`column-sort-indicator ${columnSort.byColor ? 'by-color' : columnSort.direction}`} aria-label={columnSort.byColor ? tr('Sorted by color', 'مرتب‌شده بر اساس رنگ', '按颜色排序') : columnSort.direction === 'asc' ? tr('Sorted ascending', 'مرتب‌شده صعودی', '升序') : tr('Sorted descending', 'مرتب‌شده نزولی', '降序')} title={`${sortIndex + 1}. ${columnSort.byColor ? tr('Sorted by color', 'مرتب‌شده بر اساس رنگ', '按颜色排序') : columnSort.direction === 'asc' ? tr('Sorted ascending', 'مرتب‌شده صعودی', '升序') : tr('Sorted descending', 'مرتب‌شده نزولی', '降序')}`}><svg viewBox="0 0 16 10" aria-hidden="true"><path d={columnSort.byColor ? 'M3 5h10' : columnSort.direction === 'asc' ? 'M3 7 8 2l5 5M8 2v7' : 'M3 3l5 5 5-5M8 8V1'} /></svg>{(sort?.length ?? 0) > 1 && <small>{sortIndex + 1}</small>}</span>}{active ? <svg className="excel-filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 3.5h15L11.5 9v6l-3 2V9L2.5 3.5z" /></svg> : <svg className="excel-filter-triangle" viewBox="0 0 14 10" aria-hidden="true"><path d="M1.5 1.5h11L7 8.5z" /></svg>}</button>
     </div>
     {resizer}
-    {open && createPortal(<div ref={layerRef} popover="manual" className="excel-filter-layer">
+    {open && createPortal(<div ref={layerRef} popover="manual" className="excel-filter-layer pricing-laboratory-grid">
       <div data-grid-filter-owner={filterContext.scopeId} ref={menuRef} className={`excel-filter-menu shared-excel-filter-menu ${submenuOpensLeft ? 'submenu-opens-left' : 'submenu-opens-right'}`} dir={direction} style={{ ...position, fontSize: filterPopupFontSize } as CSSProperties} role="dialog" aria-label={`${column.label} filter`}>
         <button type="button" className="filter-command" onClick={() => { requestSort({ id: column.id, direction: 'asc' }); setActiveId(null) }}><b>A→Z</b><span>{tr('Sort Ascending', 'مرتب‌سازی صعودی', '升序排序')}</span></button>
         <button type="button" className="filter-command" onClick={() => { requestSort({ id: column.id, direction: 'desc' }); setActiveId(null) }}><b>Z→A</b><span>{tr('Sort Descending', 'مرتب‌سازی نزولی', '降序排序')}</span></button>
@@ -292,24 +305,24 @@ export function ExcelGridColumnHeader<Row>({ column, rows, locale, language = 'e
         {column.effectiveCellColor && <details className="excel-submenu"><summary>{tr('Filter by Color', 'فیلتر بر اساس رنگ', '按颜色筛选')}</summary><div className="excel-submenu-flyout">{colorValues.map(value => { const key = value ?? NO_FILL, checked = colors?.includes(key) ?? false; return <button key={key} type="button" aria-pressed={checked} onClick={() => setColors(current => { const next = current ? [...current] : []; return next.includes(key) ? next.filter(colorKey => colorKey !== key) : [...next, key] })}><span className="excel-color-check" aria-hidden="true">{checked ? '✓' : ''}</span><i style={value ? { backgroundColor: value } : undefined} />{value ?? tr('No Fill', 'بدون رنگ', '无填充')}</button> })}</div></details>}
         <details className="excel-submenu"><summary>{column.type === 'text' ? tr('Text Filters', 'فیلترهای متنی', '文本筛选') : column.type === 'number' ? tr('Number Filters', 'فیلترهای عددی', '数字筛选') : column.type === 'date' ? tr('Date Filters', 'فیلترهای تاریخی', '日期筛选') : tr('Value Filters', 'فیلترهای مقداری', '值筛选')}</summary>
           <div className="excel-submenu-flyout excel-operator-flyout">{operators(column.type).map(operator => <button type="button" key={operator} onClick={() => beginCondition(operator)}>{language === 'fa' ? persianLabels[operator] : labels[operator]}…</button>)}
-            {column.type === 'number' && <><hr /><button type="button" onClick={() => { setTopTenKind('top'); setTopTenCount(valueRule?.count ?? 10); placeEditor(); setTopTenDialog(true) }}>{tr('Top 10…', '۱۰ مقدار برتر…', '前 10 项…')}</button><button type="button" onClick={() => setValueRule({ kind: 'aboveAverage' })}>{tr('Above Average', 'بالاتر از میانگین', '高于平均值')}</button><button type="button" onClick={() => setValueRule({ kind: 'belowAverage' })}>{tr('Below Average', 'پایین‌تر از میانگین', '低于平均值')}</button></>}
+            {column.type === 'number' && <><hr /><button type="button" onClick={() => { setTopTenKind('top'); setTopTenCount(valueRule?.count ?? 10); placeEditor(); setTopTenDialog(true) }}>{tr('Top 10…', '۱۰ مقدار برتر…', '前 10 项…')}</button><button type="button" onClick={() => apply(custom, { kind: 'aboveAverage' })}>{tr('Above Average', 'بالاتر از میانگین', '高于平均值')}</button><button type="button" onClick={() => apply(custom, { kind: 'belowAverage' })}>{tr('Below Average', 'پایین‌تر از میانگین', '低于平均值')}</button></>}
             <hr /><button type="button" onClick={() => beginCondition()}>{tr('Custom Filter…', 'فیلتر سفارشی…', '自定义筛选…')}</button>
           </div>
         </details>
-        <input className="filter-value-search" value={search} onChange={event => setSearch(event.target.value)} placeholder={tr('Search…', 'جستجو…', '搜索…')} />
+        <TypingInput type="search" className="filter-value-search" value={search} onChange={event => setSearch(event.target.value)} aria-label={tr('Search filter values', 'جست‌وجوی مقادیر فیلتر', '搜索筛选值')} placeholder={tr('Search…', 'جستجو…', '搜索…')} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); apply() } }} />
         <div className="filter-values"><div className="filter-values-select-all"><label><input type="checkbox" checked={selectedAll} onChange={event => toggleAllVisible(event.target.checked)} />{tr('Select All', '(انتخاب همه)', '全选')}</label><button type="button" className="filter-invert-selection" aria-label={tr('Invert selection', 'معکوس کردن انتخاب', '反向选择')} title={tr('Invert selection', 'معکوس کردن انتخاب', '反向选择')} aria-pressed={selectionMode === 'include'} onClick={() => setSelectionMode(current => current === 'exclude' ? 'include' : 'exclude')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h14m0 0-3-3m3 3-3 3M20 17H6m0 0 3 3m-3-3 3-3" /></svg></button></div>{filteredValues.map(value => <label key={gridValueKey(value)}><input type="checkbox" checked={isSelected(gridValueKey(value))} onChange={event => toggleValue(gridValueKey(value), event.target.checked)} />{gridValueLabel(value) === '(Blanks)' ? tr('(Blanks)', '(خالی)', '(空白)') : gridValueLabel(value)}</label>)}</div>
-        <div className="filter-actions"><button type="button" className="primary" onClick={apply}>{tr('OK', 'تأیید', '确定')}</button><button type="button" onClick={() => setActiveId(null)}>{tr('Cancel', 'انصراف', '取消')}</button></div>
+        <div className="filter-actions"><button type="button" className="primary" disabled={!!search.trim() && !searchReady} onClick={() => apply()}>{tr('OK', 'تأیید', '确定')}</button><button type="button" onClick={() => setActiveId(null)}>{tr('Cancel', 'انصراف', '取消')}</button></div>
         {resizeGrip('left')}{resizeGrip('right')}
       </div>
       {conditionDialog && <div data-grid-filter-owner={filterContext.scopeId} ref={conditionRef} className="excel-condition-editor" dir={direction} style={{ top: editorPosition.top, left: editorPosition.left, fontSize: filterPopupFontSize }} role="dialog" aria-label={tr('Custom Filter', 'فیلتر سفارشی', '自定义筛选')}>
         <strong>{tr('Custom Filter', 'فیلتر سفارشی', '自定义筛选')}</strong>{renderCondition('first', editingCustom?.first ?? emptyCondition(column.type))}
         <label className="excel-second-condition"><input type="checkbox" checked={Boolean(editingCustom?.second)} onChange={event => setEditingCustom(current => event.target.checked ? { logic: current?.logic ?? 'and', first: current?.first ?? emptyCondition(column.type), second: current?.second ?? emptyCondition(column.type) } : current ? { logic: current.logic, first: current.first } : undefined)} />{tr('Use second condition', 'شرط دوم', '使用第二个条件')}</label>
         {editingCustom?.second && <><select aria-label={tr('Combine conditions', 'ترکیب شرط‌ها', '组合条件')} value={editingCustom.logic} onChange={event => setEditingCustom(current => current && ({ ...current, logic: event.target.value as 'and' | 'or' }))}><option value="and">{tr('And', 'و', '并且')}</option><option value="or">{tr('Or', 'یا', '或者')}</option></select>{renderCondition('second', editingCustom.second)}</>}
-        <div className="filter-actions"><button type="button" className="primary" onClick={() => { setCustom(editingCustom); setConditionDialog(false) }}>{tr('OK', 'تأیید', '确定')}</button><button type="button" onClick={() => setConditionDialog(false)}>{tr('Cancel', 'انصراف', '取消')}</button></div>
+        <div className="filter-actions"><button type="button" className="primary" disabled={!editingCustom?.first.value.trim() || (!!search.trim() && !searchReady)} onClick={() => apply(editingCustom)}>{tr('OK', 'تأیید', '确定')}</button><button type="button" onClick={() => setConditionDialog(false)}>{tr('Cancel', 'انصراف', '取消')}</button></div>
       </div>}
       {topTenDialog && <div data-grid-filter-owner={filterContext.scopeId} ref={topTenRef} className="excel-condition-editor" dir={direction} style={{ top: editorPosition.top, left: editorPosition.left, fontSize: filterPopupFontSize }} role="dialog" aria-label={tr('Top 10 Filter', 'فیلتر ۱۰ مقدار برتر', '前 10 项筛选')}>
         <strong>{tr('Top 10 AutoFilter', 'فیلتر خودکار ۱۰ مقدار برتر', '前 10 项自动筛选')}</strong><div className="excel-top-ten-controls"><select value={topTenKind} onChange={event => setTopTenKind(event.target.value as 'top' | 'bottom')}><option value="top">{tr('Top', 'بالاترین', '前')}</option><option value="bottom">{tr('Bottom', 'پایین‌ترین', '后')}</option></select><input type="number" min={1} max={500} value={topTenCount} onChange={event => setTopTenCount(Math.max(1, Math.min(500, Number(event.target.value) || 1)))} /><span>{tr('Items', 'مقدار', '项')}</span></div>
-        <div className="filter-actions"><button type="button" className="primary" onClick={() => { setValueRule({ kind: topTenKind, count: topTenCount }); setTopTenDialog(false) }}>{tr('OK', 'تأیید', '确定')}</button><button type="button" onClick={() => setTopTenDialog(false)}>{tr('Cancel', 'انصراف', '取消')}</button></div>
+        <div className="filter-actions"><button type="button" className="primary" disabled={!!search.trim() && !searchReady} onClick={() => apply(custom, { kind: topTenKind, count: topTenCount })}>{tr('OK', 'تأیید', '确定')}</button><button type="button" onClick={() => setTopTenDialog(false)}>{tr('Cancel', 'انصراف', '取消')}</button></div>
       </div>}
     </div>, triggerRef.current?.closest('dialog,.fabric-catalog-page,.form-document-dialog-backdrop') ?? document.body)}
   </th>

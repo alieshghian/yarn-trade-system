@@ -5,7 +5,7 @@ using TextilePricingApp.Models;
 namespace TextilePricingApp.Services;
 
 public sealed record OrganizationLayoutField(string Id, string Group, int Row, int Start, int Width, int Order,
-    int? Enter = null, bool Skip = false, int? InlineGap = null, int? RowGap = null, bool Hidden = false);
+    int? Enter = null, bool Skip = false, int? InlineGap = null, int? RowGap = null, bool Hidden = false, bool EqualizeInline = false);
 public sealed record OrganizationLayout(int Version, OrganizationLayoutField[] Fields);
 
 public sealed class FormLayoutStore(IWebHostEnvironment environment)
@@ -39,7 +39,8 @@ public sealed class FormLayoutStore(IWebHostEnvironment environment)
             var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllText(temp, JsonSerializer.Serialize(layout, Json));
+                var published = layout with { Fields = layout.Fields.Select(field => field with { EqualizeInline = true }).ToArray() };
+                File.WriteAllText(temp, JsonSerializer.Serialize(published, Json));
                 File.Move(temp, file, overwrite: true);
             }
             finally

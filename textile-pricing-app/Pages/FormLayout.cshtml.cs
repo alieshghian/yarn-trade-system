@@ -9,7 +9,7 @@ public sealed class FormLayoutModel(FormLayoutStore layouts, PageAccessService a
     public IActionResult OnGet(string form)
     {
         if (!Available(form)) return NotFound();
-        if (!access.CanView(form == "yarn-catalog" ? "Materials" : "ProductionAnalysis")) return Forbid();
+        if (!access.CanView(form switch { "yarn-catalog" or "service-catalog" => "Materials", "product-pricing" or "temporary-pricing" or "legacy-pricing" => "Analyses", _ => "ProductionAnalysis" })) return Forbid();
         Response.Headers.CacheControl = "no-store";
         return new JsonResult(new { Organization = layouts.Read(form), CanPublish = access.IsAdmin });
     }
@@ -34,6 +34,6 @@ public sealed class FormLayoutModel(FormLayoutStore layouts, PageAccessService a
         return new NoContentResult();
     }
 
-    private bool Available(string form) => form == "yarn-catalog" || config.GetValue<bool>("Features:ProductionAnalysis") &&
+    private bool Available(string form) => form is "yarn-catalog" or "service-catalog" or "product-pricing" or "temporary-pricing" or "legacy-pricing" || config.GetValue<bool>("Features:ProductionAnalysis") &&
         form is "production-analysis" or "fabric-catalog";
 }

@@ -1,9 +1,16 @@
 export function adaptExoraLayout(file, content) {
-  if (!['FormLayout.tsx', 'AutoLayoutControls.tsx', 'layoutGeometry.ts'].includes(file)) return content
+  if (!['FormLayout.tsx', 'FormAppearance.tsx', 'AutoLayoutControls.tsx', 'layoutGeometry.ts', 'layoutFrame.ts'].includes(file)) return content
   let source = content.toString('utf8')
   const replace = (before, after) => {
     if (!source.includes(before)) throw new Error('Review the nested layout adapter for Exora ' + file + ': ' + before)
     source = source.replace(before, after)
+  }
+  if (file === 'FormAppearance.tsx') {
+    source = source.replace(/^[ \t]*<label>نوع قلم <select[\s\S]*?<\/select><\/label>\r?\n/m, '')
+    replace('{appearance,change,reset,layout}:{', '{appearance,change,reset,layout,operational}:{')
+    replace('reset:()=>void;layout?:{open:()=>void;loaded:boolean;error:string}', 'reset:()=>void;layout?:{open:()=>void;loaded:boolean;error:string}; operational?:boolean')
+    replace('      <label>اندازهٔ قلم', '      {operational&&<button type="button" className="quiet" data-cycle-settings-open onClick={()=>popup.current?.hidePopover()}>تنظیمات عملیاتی</button>}\n      <label>اندازهٔ قلم')
+    return Buffer.from(source)
   }
   if (file === 'FormLayout.tsx') {
     replace("import { createContext", "import { createPortal } from 'react-dom'\nimport { createContext")
@@ -39,70 +46,6 @@ export function adaptExoraLayout(file, content) {
     </div>,removalMenu.host)}
     {editing&&!hidden&&!layoutHidden&&<>`)
     replace('مخفی کردن «{definition.title}»', 'حذف «{definition.title}» از چیدمان')
-    replace("  function undo(){", `  useLayoutEffect(()=>{
-    const panel=root.current
-    if(!editing||!panel)return
-    function resizeFrame(event:Event){
-      if(!(event.target instanceof HTMLElement))return
-      const grid=event.target
-      const group=grid.dataset.layoutGroup
-      const {edge,before,after}=(event as CustomEvent<{edge:'left'|'right';before:number;after:number}>).detail
-      if(!group||after===before)return
-      const scale=before/after
-      const rtl=getComputedStyle(grid).direction==='rtl'
-      const spaceAtStart=(edge==='right')===rtl
-      const inset=spaceAtStart?tracks*(1-scale):0
-      commit(fields=>{
-        const groupFields=fields.filter(field=>field.group===group&&!field.hidden).sort(byPosition)
-        const {gutter}=inlineGeometry(groupFields)
-        const rows=new Map<number,PositionedField[]>()
-        for(const field of groupFields){
-          if(!rows.has(field.row))rows.set(field.row,[])
-          rows.get(field.row)!.push(field)
-        }
-        const updated=new Map<string,PositionedField>()
-        for(const row of rows.values()){
-          if(row.some(field=>field.width===tracks))continue
-          const next=row.map(field=>{
-            const start=Math.round(field.start*scale+inset)
-            const end=Math.round((field.start+field.width)*scale+inset)
-            const minimum=minimumTracks(field.id,after,gutter)
-            return {field:{...field,start,width:Math.max(minimum,end-start)},minimum}
-          })
-          const minimumWidth=next.reduce((sum,item)=>sum+item.minimum,0)
-          if(minimumWidth>tracks)continue
-          const preferredWidth=next.reduce((sum,item)=>sum+item.field.width,0)
-          if(preferredWidth>tracks){
-            const ratio=(tracks-minimumWidth)/(preferredWidth-minimumWidth)
-            let spare=0
-            let used=0
-            for(const item of next){
-              spare+=item.field.width-item.minimum
-              const fit=Math.round(spare*ratio)
-              item.field.width=item.minimum+fit-used
-              used=fit
-            }
-          }
-          const positions=next.map(item=>item.field)
-          let end=0
-          for(const field of positions){
-            field.start=Math.max(end,field.start)
-            end=field.start+field.width
-          }
-          end=tracks
-          for(const field of positions.reverse()){
-            field.start=Math.min(field.start,end-field.width)
-            end=field.start
-            updated.set(field.id,field)
-          }
-        }
-        return fields.map(field=>field.group===group?updated.get(field.id)??field:field)
-      })
-    }
-    panel.addEventListener('pricing-frame-width-changed',resizeFrame)
-    return ()=>panel.removeEventListener('pricing-frame-width-changed',resizeFrame)
-  },[editing,root])
-  function undo(){`)
     replace("if(event.key==='Escape'){block(event);", "if(event.target instanceof Element&&event.target.closest('.layout-field-removal-menu'))return\n      if(event.target instanceof Element&&event.target.closest('.pricing-frame-edge')&&event.key.startsWith('Arrow'))return\n      if(event.key==='Escape'){block(event);")
     replace("import './form-layout.css'", "import { trackLayoutPointer, type LayoutPointer } from '../layout-pointer-drag'\nimport './form-layout.css'")
     replace("select:(id:string,toggle?:boolean)=>void;", "pointerDrag:(id:string,event:PointerEvent<HTMLElement>,offset:number)=>void;select:(id:string,toggle?:boolean)=>void;")
@@ -220,9 +163,28 @@ export function adaptExoraLayout(file, content) {
     replace("{groups,rowsByGroup,busy,apply}", "{groups,groupTitles,rowsByGroup,busy,apply}")
     replace("groups:string[];rowsByGroup", "groups:string[];groupTitles?:Map<string,string>;rowsByGroup")
     replace("item==='main'?'اصلی':'اطلاعات مالک'", "groupTitles?.get(item)||(item==='main'?'اصلی':'اطلاعات مالک')")
-  } else {
+  } else if (file === 'layoutGeometry.ts') {
     replace("export function minimumPixels(id:string){",
-      "export function minimumPixels(id:string){\n  if(/^(warp|weft)-(repeat|extra)$/.test(id))return 60\n  if(/^(warp|weft)-remove$/.test(id))return 72")
+      "export function minimumPixels(id:string){\n  if(id==='weft-repeat')return 48\n  if(id==='weft-yarn')return 220\n  if(id==='beam-ends'||id==='beam-yarn-count')return 124\n  if(/^(warp|weft)-(repeat|extra)(-cm)?$/.test(id))return 60\n  if(id==='production-analysis-date')return 384\n  if(id==='production-analysis-number')return 180\n  if(/^(warp|weft)-remove$/.test(id))return 72")
+  }
+  if (file === 'FormLayout.tsx') {
+    for (const [before, after] of [["import { trackLayoutPointer, type LayoutPointer }","import { keepProductionPairsTogether, isPairedProductionGroup } from '../production-layout-fields'\nimport { trackLayoutPointer, type LayoutPointer }"],["  return assignOrders(result)\n}","  return assignOrders(keepProductionPairsTogether(result))\n}"],["      const next=assignOrders(update(current.fields))","      const next=assignOrders(keepProductionPairsTogether(update(current.fields)))"],["      if(point.clientY<bounds.top||point.clientY>=bounds.bottom){","      if(point.clientY<bounds.top||point.clientY>=bounds.bottom){\n        if(isPairedProductionGroup(field.group))return"],["    if(!selected||busy)return\n    commit(fields=>insertAtRow","    if(!selected||busy||isPairedProductionGroup(selected.group))return\n    commit(fields=>insertAtRow"],["      <label>ردیف <TypingInput type=\"number\" aria-label=\"ردیف فیلد\" min={1} max={maxRows}","      <label>ردیف <TypingInput type=\"number\" aria-label=\"ردیف فیلد\" min={1} max={maxRows} disabled={isPairedProductionGroup(selected.group)}"],["        {grid?.dataset.layoutCompact&&<>","        {grid?.dataset.layoutCompact&&!isPairedProductionGroup(selected.group)&&<>"],["import { keepProductionPairsTogether, isPairedProductionGroup }","import { isIndependentProductionGroup, keepProductionPairsTogether, isPairedProductionGroup }"],["    if(!proposed&&row===field.row){","    if(!proposed&&row===field.row&&!isIndependentProductionGroup(field.group)){"],["      if(proposed&&!proposed.fields&&proposed.row!==field.row){","      if(proposed&&!proposed.fields&&proposed.row!==field.row&&!isPairedProductionGroup(field.group)){"],["    if(!selected||!grid||grid.dataset.layoutAdapted||!Number.isInteger(row)||!Number.isInteger(start))return","    if(!selected||!grid||grid.dataset.layoutAdapted||!Number.isInteger(row)||!Number.isInteger(start))return\n    if(isPairedProductionGroup(selected.group)&&row!==selected.row)return"]]) replace(before, after)
+  }
+  if (file === 'FormLayout.tsx') {
+    for (const [before, after] of [["      if(aligned)return {row,start:boundary,width:field.width,group,fields:aligned}","      const positioned=aligned?.find(item=>item.id===field.id)\n      if(positioned)return {row:positioned.row,start:positioned.start,width:field.width,group,fields:aligned}"],["    return {row,start,width:field.width,group,fields:proposed,swap:swap?.id}","    const positioned=proposed?.find(item=>item.id===field.id)\n    return {row:positioned?.row??row,start:positioned?.start??start,width:field.width,group,fields:proposed,swap:swap?.id}"]]) replace(before, after)
+  }
+  if (file === 'layoutGeometry.ts') {
+    for (const [before, after] of [["export const tracks=120","import { isIndependentProductionGroup, placeProductionField } from '../production-layout-fields'\n\nexport const tracks=120"],["  if(!swap)return place(fields,field,row,start,width)","  if(isIndependentProductionGroup(field.group))return placeProductionField(fields,field,row,start,width,tracks,swap)\n  if(!swap)return place(fields,field,row,start,width)"],["  const preferred=Math.max(min,Math.min(tracks-field.start,width))","  const preferred=isIndependentProductionGroup(field.group)\n    ? Math.min((followingInRow(fields,field)[0]?.start??tracks)-field.start,Math.max(min,width))\n    : Math.max(min,Math.min(tracks-field.start,width))"]]) replace(before, after)
+  }
+  if (file === 'layoutGeometry.ts') {
+    replace("import { isIndependentProductionGroup, placeProductionField }", "import { isIndependentProductionGroup, placeProductionField, placeRecordField }")
+    const start = source.indexOf('function place(fields:')
+    const end = source.indexOf('export function positionField', start)
+    if (start < 0 || end < 0) throw new Error('Review the nested layout adapter for Exora layoutGeometry.ts placement')
+    source = source.slice(0,start) + "const place = (fields: PositionedField[], field: PositionedField, row: number, start: number, width: number) =>\n  placeRecordField(fields, field, row, start, width, tracks, maxRows)\n\n" + source.slice(end)
+    replace("  .filter(peer=>sameRow(peer,field)&&peer.start>=field.start+field.width)", "  .filter(peer=>!peer.hidden&&sameRow(peer,field)&&peer.start>=field.start+field.width)")
+    replace("const marginLimit=Math.min(capacity,maxInlineGap)", "const marginLimit=Math.min(Math.max(defaultInlineGap,capacity),maxInlineGap)")
+    replace("    const result=place(fields,field,field.row,field.start,size)", "    const result=isIndependentProductionGroup(field.group)\n      ? placeProductionField(fields,field,field.row,field.start,size,tracks)\n      : place(fields,field,field.row,field.start,size)")
   }
   return Buffer.from(source)
 }

@@ -3,7 +3,8 @@ import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { adaptExoraLayout } from './adapt-exora-layout.mjs'
 
-const worktree = process.env.EXORA_LAYOUT_WORKTREE ?? (process.platform === 'win32' ? 'C:/project/exora' : '')
+// Use the checked-in adapter for ordinary builds. Import upstream changes explicitly.
+const worktree = process.env.EXORA_LAYOUT_WORKTREE
 const source = worktree && resolve(worktree, 'Client', 'src', 'shared')
 const fallback = fileURLToPath(new URL('./exora/', import.meta.url))
 function layoutSources() {
@@ -23,7 +24,7 @@ function layoutSources() {
       collect(file)
     }
   }
-  for (const file of ['FormLayout.tsx', 'FormAppearance.tsx', 'SystemDateInput.tsx', 'global-trade-controls.css']) collect(resolve(source, file))
+  for (const file of ['FormLayout.tsx', 'FormAppearance.tsx', 'SystemDateInput.tsx', 'NumberControl.tsx', 'global-trade-controls.css']) collect(resolve(source, file))
   return files.values()
 }
 
@@ -36,8 +37,16 @@ if (!source || !existsSync(source)) {
   if (dateStart === -1) throw new Error('Shared Exora document-date styles were not found.')
   const styles = definitions.slice(dateStart)
   const files = [...layoutSources(), ['document-date.css', Buffer.from(styles)]]
-  for (const [file, upstream] of files) {
-    const content = adaptExoraLayout(file, upstream)
+  let adapted
+  try {
+    adapted = files.map(([file, upstream]) => [file, adaptExoraLayout(file, upstream)])
+  } catch (error) {
+    const incompatible = error instanceof Error && error.message.startsWith('Review the nested layout adapter for Exora ')
+    if (!incompatible || process.env.EXORA_LAYOUT_WORKTREE) throw error
+    console.warn(error.message + '. Using the checked-in Exora layout sources.')
+    process.exit(0)
+  }
+  for (const [file, content] of adapted) {
     const destination = resolve(fallback, file)
     const previous = existsSync(destination) ? readFileSync(destination) : null
     if (!previous?.equals(content)) {

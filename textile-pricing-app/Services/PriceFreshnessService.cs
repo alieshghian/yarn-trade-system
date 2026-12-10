@@ -35,16 +35,31 @@ public sealed class PriceFreshnessService
             item.Kind == "خدمت" && IsExpired(item.LastEditedAt, settings.ServicesRefreshDays, today));
         var isDollarOutdated = IsExpired(settings.DollarUpdatedAt, settings.DollarRefreshDays, today);
 
-        return new PriceFreshnessStatus(isDollarOutdated, outdatedGoods, outdatedServices);
+        return new PriceFreshnessStatus(isDollarOutdated, outdatedGoods, outdatedServices)
+        {
+            DollarRate = settings.DollarRate,
+            EffectiveDollarRate = settings.EffectiveDollarRate,
+            IsDollarUpdatedToday = IsDollarCurrentToday(settings, today)
+        };
     }
+
+    public static bool IsDollarCurrentToday(PricingSettings settings, DateTime today) =>
+        settings.EffectiveDollarRate > 0 && LocalDate(settings.DollarUpdatedAt) == today.Date;
+
+    public bool IsDollarRateCurrent()
+    {
+        var settings = _settings.Get();
+        return settings.DollarRate > 0 && !IsExpired(settings.DollarUpdatedAt, settings.DollarRefreshDays, DateTime.Today);
+    }
+
+    private static DateTime LocalDate(DateTime timestamp) =>
+        (timestamp.Kind == DateTimeKind.Utc ? timestamp.ToLocalTime() : timestamp).Date;
 
     private static bool IsExpired(DateTime lastEditedAt, int validDays, DateTime today)
     {
         var normalizedValidDays = Math.Max(1, validDays);
         var normalizedLastEditedAt = lastEditedAt == default ? today : lastEditedAt;
-        var lastEditedDate = normalizedLastEditedAt.Kind == DateTimeKind.Utc
-            ? normalizedLastEditedAt.ToLocalTime().Date
-            : normalizedLastEditedAt.Date;
+        var lastEditedDate = LocalDate(normalizedLastEditedAt);
         return lastEditedDate.AddDays(normalizedValidDays) <= today;
     }
 
@@ -57,6 +72,11 @@ public sealed class PriceFreshnessService
 public sealed record PriceFreshnessStatus(bool IsDollarOutdated, int OutdatedGoodsCount, int OutdatedServicesCount)
 {
     public static PriceFreshnessStatus Empty { get; } = new(false, 0, 0);
+
+    public decimal DollarRate { get; init; }
+    public decimal EffectiveDollarRate { get; init; }
+    public bool IsDollarUpdatedToday { get; init; }
+    public bool IsDollarRateCurrent => DollarRate > 0 && !IsDollarOutdated;
 
     public bool HasWarning => IsDollarOutdated || OutdatedGoodsCount > 0 || OutdatedServicesCount > 0;
 

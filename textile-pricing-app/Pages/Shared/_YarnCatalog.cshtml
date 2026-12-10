@@ -2,45 +2,82 @@
 @using TextilePricingApp.Models
 @{
     var yarn = Model.YarnForm;
-    var entryRequested = !ViewData.ModelState.IsValid || Model.EditId is > 0 || string.Equals(Context.Request.Query["NewYarn"], "true", StringComparison.OrdinalIgnoreCase);
+    var micron = yarn.CountSystem == YarnCountSystem.Micron;
+    var suggestedNames = Model.YarnDefinitions.Values.Select(definition => definition.ShortName)
+        .Concat(Model.YarnCountSuggestions.Keys).Where(name => !string.IsNullOrWhiteSpace(name))
+        .Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase);
+    var entryRequested = Model.YarnDuplicateMessage is not null || !ViewData.ModelState.IsValid || Model.EditId is > 0 || string.Equals(Context.Request.Query["NewYarn"], "true", StringComparison.OrdinalIgnoreCase);
     List<RecordAction> actions = [
         new("Space", "نخ جدید", "new"),
-        new("F2", "کپی آخرین", "copy-last", Disabled: true),
-        new("F4", "کپی انتخابی", "copy-selected", Disabled: true),
+        new("F2", "کپی آخرین", "copy-last", Disabled: true, Always: true),
+        new("F4", "کپی انتخابی", "copy-selected", Disabled: true, Always: true),
         new("Insert", "ویرایش", "edit", Disabled: true),
         new("Delete", "حذف", "delete", Disabled: true, Danger: true),
         new("F3", "ثبت نخ", "save", Submit: true, EntryOnly: true),
         new("Esc", "خروج", "cancel", Always: true)
     ];
     if (!Model.CanEdit) actions.RemoveAll(action => action.Command != "cancel");
+    if (Model.PickYarn) actions.Add(new("Enter", "انتخاب", "choose", Disabled: true));
 }
 <section id="yarn-catalog-page" class="pricing-laboratory-grid standard-record-workbench yarn-catalog-page"
          dir="rtl" aria-labelledby="yarn-catalog-title" data-exit-url="@Url.Page("/Home")">
-    <link rel="stylesheet" href="~/laboratory-grid/pricing-grid.css" asp-append-version="true" />
-    <script id="yarn-grid-module" src="~/laboratory-grid/pricing-grid.js" asp-append-version="true" type="module"></script>
+    <partial name="_RecordGridModule" model="@("yarn-grid-module")" />
     <script id="yarn-catalog-module" src="~/js/yarn-catalog.js" asp-append-version="true" type="module"></script>
-    <form method="post" asp-page-handler="Save" id="yarn-catalog-form" class="record-workbench-layout"
+    <form method="post" asp-page-handler="Save" id="yarn-catalog-form" class="record-workbench-layout" data-record-split
+          data-duplicate-url="@Url.Page("/Materials", "YarnDuplicate")" data-code-url="@Url.Page("/Materials", "YarnCode")" data-count-unit-url="@Url.Page("/Materials", "AddYarnCountUnit")"
+          data-default-wire-microns="@CatalogYarnDefinition.DefaultWireMicrons" data-max-wire-microns="@CatalogYarnDefinition.MaxWireMicrons"
+          data-max-nm="@CatalogYarnDefinition.MaxNm" data-max-ne="@CatalogYarnDefinition.MaxNe" data-max-other-count="@CatalogYarnDefinition.MaxOtherCount"
           data-grid-url="@Url.Page("/Materials", "YarnGrid")"
           data-evidence-url="@Url.Page("/Materials", "LameEvidence")"
           data-editable="@(Model.CanEdit ? "true" : "false")" data-entry="@(entryRequested ? "true" : "false")"
-          data-keep-entry="@(!ViewData.ModelState.IsValid ? "true" : "false")"
+          data-keep-entry="@(Model.YarnDuplicateMessage is not null || !ViewData.ModelState.IsValid ? "true" : "false")"
+          data-per-ply="@yarn.SinglePlyCount.ToString().ToLowerInvariant()" data-lame="@((yarn.Kind == ProductionYarnKind.Lame).ToString().ToLowerInvariant())"
+          data-registered-name="@Model.Input.Name" data-generated-name="@yarn.GeneratedName.ToString().ToLowerInvariant()"
           data-focus-id="@(Model.EditId?.ToString() ?? Context.Request.Query["FocusId"].ToString())"
           data-no-ajax-post="true" data-enter-submit data-enter-opens-selects data-preferences-key="pricing.yarn-catalog.@Model.UserId">
+        <script type="application/json" data-yarn-count-suggestions>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.YarnCountSuggestions))</script>
+        <script type="application/json" data-yarn-name-suggestions>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(suggestedNames))</script>
+        <script type="application/json" data-yarn-registered>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.RegisteredYarns.Select(row => new
+        {
+            row.Id, row.Code, row.Name, row.Definition.ShortName, row.Definition.Description,
+            count = row.Definition.CountSystem != YarnCountSystem.Micron && row.Definition.SinglePlyCount && row.Definition.Plies is > 1
+                ? row.Definition.CountSystem is YarnCountSystem.Nm or YarnCountSystem.Ne
+                    ? row.Definition.Count / row.Definition.Plies.Value : row.Definition.Count * row.Definition.Plies.Value
+                : row.Definition.Count,
+            unit = row.Definition.CountUnitName ?? CatalogYarnDefinition.UnitLabel(row.Definition.CountSystem),
+            selection = row.Definition.CountUnitName is { } alias ? "alias:" + alias : row.Definition.CountSystem?.ToString(),
+            row.Definition.Plies, row.Definition.CutsPerInch
+        }), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)))</script>
+        <output class="yarn-unit-warning" data-yarn-unit-warning role="status" hidden></output>
+        <output class="yarn-duplicate-note" data-yarn-duplicate role="status" hidden="@(Model.YarnDuplicateMessage is null)">@Model.YarnDuplicateMessage</output>
         <input type="hidden" asp-for="Input.Id" />
         <input type="hidden" asp-for="Input.Kind" />
         <input type="hidden" name="KindFilter" value="نخ" />
-        @if (Context.Request.Query.ContainsKey("embedded"))
+        @if (Model.PickYarn)
+        {
+            <input type="hidden" name="PickYarn" value="true" />
+        }
+        @if (Model.PickYarn || Context.Request.Query.ContainsKey("embedded"))
         {
             <input type="hidden" name="embedded" value="1" />
         }
         <section class="record-workbench-editor" aria-labelledby="yarn-catalog-title">
+            <partial name="_RecordLayoutSeed" model="@("yarn-catalog")" />
             <h2 id="yarn-catalog-title">تعریف نخ</h2>
-            <p data-record-caption data-yarn-name-caption class="yarn-record-name">@Model.Input.Name</p>
+            <div data-record-caption class="yarn-record-name">
+                <span data-yarn-name-caption>@Model.Input.Name</span>
+                <input asp-for="YarnNameCorrection" type="hidden" />
+                <input id="YarnNameCorrectionDraft" class="form-control" aria-label="اصلاح نام کامل نخ" maxlength="200" hidden disabled />
+                <button type="button" class="btn btn-sm btn-primary" data-yarn-confirm-name hidden>تأیید اصلاح</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-yarn-discard-name hidden>انصراف</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-yarn-correct-name
+                        aria-controls="YarnNameCorrectionDraft" aria-expanded="false" hidden>اصلاح نام کامل</button>
+            </div>
             <div class="record-workbench-fields" data-record-fields>
-                <div data-yarn-name-entry hidden="@(Model.Input.Id > 0)">
-                    <label asp-for="Input.Name">نام نخ</label>
-                    <input asp-for="Input.Name" class="form-control" data-yarn-name maxlength="160"
-                           placeholder="مثلاً اسپان ویسکوز" required />
+                <div data-layout-control="Input_Name">
+                    <label asp-for="Input.Yarn!.ShortName">نام نخ</label>
+                    <input asp-for="Input.Yarn!.ShortName" type="search" class="form-control" maxlength="160"
+                           placeholder="مثلاً اسپان یا شنیل" autocomplete="off" required />
                 </div>
                 <div data-layout-hideable>
                     <label asp-for="Input.Yarn!.Description">شرح نخ</label>
@@ -49,47 +86,44 @@
                 </div>
                 <div>
                     <label asp-for="Input.Yarn!.Code">کد نخ</label>
-                <input asp-for="Input.Yarn!.Code" class="form-control" data-val="false" maxlength="40" placeholder="در صورت خالی بودن، کد سیستمی ساخته می‌شود" />
+                <input asp-for="Input.Yarn!.Code" class="form-control" data-val="false" aria-describedby="yarn-code-message" maxlength="40" placeholder="در صورت خالی بودن، کد سیستمی ساخته می‌شود" />
+                <small id="yarn-code-message" data-field-error role="status" class="text-danger" hidden></small>
                 </div>
                 <div>
-                    <label asp-for="Input.Yarn!.Kind">ساختار نخ</label>
-                <select asp-for="Input.Yarn!.Kind" data-yarn-kind class="form-select">
-                    <option value="Ordinary">نخ</option>
-                    <option value="Metallic">سیم</option>
-                    <option value="Lame">لمه</option>
-                </select>
+                    <label asp-for="Input.Yarn!.Count" data-yarn-count-label>@(micron ? "ضخامت نوار (میکرون)" : "نمره")</label>
+                <input name="Input.Yarn.Count" value="@(ViewData.ModelState.TryGetValue("Input.Yarn.Count", out var countEntry) ? countEntry.AttemptedValue : yarn.Count > 0 ? yarn.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")" id="Input_Yarn_Count" data-yarn-count class="form-control" type="number" min="@(micron ? "1" : "0.000001")" max="@CatalogYarnDefinition.MaximumCount(yarn.CountSystem)" step="any" list="@(micron ? "yarn-wire-thickness" : null)" />
+                    <datalist id="yarn-wire-thickness"><option value="12"></option><option value="15"></option><option value="23"></option><option value="@CatalogYarnDefinition.DefaultWireMicrons"></option></datalist>
                 </div>
                 <div>
-                    <label asp-for="Input.Yarn!.Count">نمره یا دنیر</label>
-                <input name="Input.Yarn.Count" value="@(ViewData.ModelState.TryGetValue("Input.Yarn.Count", out var countEntry) ? countEntry.AttemptedValue : yarn.Count > 0 ? yarn.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")" id="Input_Yarn_Count" data-yarn-count class="form-control" type="number" min="0.000001" max="1000000" step="any" required />
-                </div>
-                <div>
-                    <label asp-for="Input.Yarn!.CountSystem">واحد نمره</label>
-                <select asp-for="Input.Yarn!.CountSystem" data-yarn-unit class="form-select" required>
+                    <label for="Input_Yarn_CountSystem">واحد نمره</label>
+                <select name="YarnCountSelection" id="Input_Yarn_CountSystem" data-yarn-unit class="form-select" required>
                     <option value="">انتخاب واحد</option>
                     @foreach (var unit in Enum.GetValues<YarnCountSystem>())
                     {
-                        <option value="@unit">@CatalogYarnDefinition.UnitLabel(unit)</option>
+                        <option value="@unit" disabled="@(unit == YarnCountSystem.Micron && !micron && !CatalogYarnDefinition.IsWireName(yarn.ShortName))" selected="@(yarn.CountUnitName is null && (yarn.CountSystem == unit || unit == YarnCountSystem.LameUnrated && yarn.UnratedLame))">@CatalogYarnDefinition.UnitLabel(unit)</option>
+                    }
+                    @foreach (var alias in Model.ExtraYarnCountUnits)
+                    {
+                        <option value="alias:@alias.Name" data-count-system="@alias.System" selected="@(yarn.CountUnitName == alias.Name)">@alias.Name</option>
                     }
                 </select>
                 </div>
-                <div>
-                    <label asp-for="Input.Yarn!.Plies">تعداد لا</label>
-                <input asp-for="Input.Yarn!.Plies" data-yarn-plies class="form-control" min="1" max="100" />
+                <div data-layout-control="Input_Yarn_Plies">
+                    <div data-yarn-ply-field hidden="@micron">
+                        <label asp-for="Input.Yarn!.Plies">تعداد لا</label>
+                        <input asp-for="Input.Yarn!.Plies" data-yarn-plies class="form-control" min="1" max="100" />
+                    </div>
+                    <div data-wire-dimensions hidden="@(!micron)">
+                        <label asp-for="Input.Yarn!.CutsPerInch">مخرج عرض برش (اینچ)</label>
+                        <div class="input-group" dir="ltr">
+                            <span class="input-group-text" aria-hidden="true">1/</span>
+                            <input asp-for="Input.Yarn!.CutsPerInch" class="form-control" min="1" max="10000" placeholder="69" />
+                        </div>
+                    </div>
                 </div>
-                <div><label><input asp-for="Input.Yarn!.SinglePlyCount" data-yarn-per-ply /> نمره برای هر لا است</label></div>
-                <div><label><input asp-for="Input.Yarn!.Estimated" /> نمره تخمینی است</label></div>
                 <div data-layout-hideable>
                     <label for="yarn-equivalent-denier">دنیر معادل نخ نهایی</label>
                 <input id="yarn-equivalent-denier" data-yarn-denier class="form-control" value="@yarn.EquivalentDenier?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" readonly />
-                </div>
-                <div data-wire-dimensions data-layout-hideable hidden="@(yarn.Kind != ProductionYarnKind.Metallic)">
-                    <label asp-for="Input.Yarn!.ThicknessMicrons">ضخامت سیم (میکرون)</label>
-                    <input asp-for="Input.Yarn!.ThicknessMicrons" class="form-control" min="1" max="10000" />
-                </div>
-                <div data-wire-dimensions data-layout-hideable hidden="@(yarn.Kind != ProductionYarnKind.Metallic)">
-                    <label asp-for="Input.Yarn!.CutsPerInch">تعداد برش در اینچ</label>
-                    <input asp-for="Input.Yarn!.CutsPerInch" class="form-control" min="1" max="10000" />
                 </div>
                 <div>
                     <label asp-for="Input.MeasurementUnit">واحد مصرف</label>
@@ -101,37 +135,43 @@
             </div>
             <details data-lame-note hidden="@(yarn.Kind != ProductionYarnKind.Lame)">
                 <summary>اندازه‌گیری لمه</summary>
-                <p>پس از اندازه‌گیری وزن و طول مصرف، نمرهٔ نخ را ثبت کنید.</p>
+                <p>نمرهٔ فروشنده را می‌توانید در واحد مربوط ثبت کنید. برای لمهٔ بدون نمره، مصرف در آنالیز ثبت و با نمونه راستی‌آزمایی می‌شود.</p>
                 <ul data-lame-evidence hidden></ul>
             </details>
             <div role="alert" class="text-danger"><div asp-validation-summary="All" data-yarn-validation></div><div data-yarn-error></div></div>
+            @if (!string.IsNullOrWhiteSpace(Model.SuccessMessage))
+            {
+                <p role="status" class="text-success">@Model.SuccessMessage</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+            {
+                <p role="alert" class="text-danger">@Model.ErrorMessage</p>
+            }
         </section>
-        <partial name="_RecordPaneGrip" model='new[] { ".record-workbench-editor", "تغییر ارتفاع پنل فیلدها" }' />
-        <div id="yarn-catalog-grid" data-form-scope data-no-f3></div>
-        <partial name="_RecordPaneGrip" model='new[] { ".base-grid-table-wrap", "تغییر ارتفاع جدول نخ‌ها" }' />
+        <partial name="_RecordSplitGrip" />
+        <div id="yarn-catalog-grid" data-record-split-grid data-form-scope data-no-f3>
+            <template data-grid-output-actions>
+                <partial name="_ReportOutputActions"
+                         model='new ReportOutputActions(PrintUrl: Url.Page("/Materials", "Print", new { KindFilter = "نخ", Model.Query }),
+                                PdfUrl: Url.Page("/Materials", "Print", new { KindFilter = "نخ", Model.Query, download = true }),
+                                PdfFileName: "yarn-catalog.pdf")' />
+            </template>
+        </div>
         <partial name="_RecordActions" model="actions" />
     </form>
     @if (Model.CanEdit)
     {
-        <form method="post" asp-page-handler="Delete" id="yarn-catalog-delete" data-no-ajax-post="true" hidden>
+        <form method="post" asp-page-handler="Delete" id="yarn-catalog-delete" data-no-ajax-post="true" data-allow-native-submit hidden>
             <input type="hidden" name="id" />
             <input type="hidden" name="KindFilter" value="نخ" />
-            @if (Context.Request.Query.ContainsKey("embedded"))
+            @if (Model.PickYarn)
+            {
+                <input type="hidden" name="PickYarn" value="true" />
+            }
+            @if (Model.PickYarn || Context.Request.Query.ContainsKey("embedded"))
             {
                 <input type="hidden" name="embedded" value="1" />
             }
         </form>
-    }
-    <div class="d-flex gap-2 flex-wrap no-print mt-2">
-        <a class="btn btn-sm btn-outline-secondary" asp-page="/Materials" asp-page-handler="Print" asp-route-KindFilter="نخ" target="_blank" rel="noopener">چاپ فهرست نخ‌ها</a>
-        <a class="btn btn-sm btn-outline-secondary" asp-page="/Materials" asp-page-handler="Print" asp-route-KindFilter="نخ" asp-route-download="true" download="yarn-catalog.pdf">PDF فهرست نخ‌ها</a>
-    </div>
-    @if (!string.IsNullOrWhiteSpace(Model.SuccessMessage))
-    {
-        <p role="status" class="text-success">@Model.SuccessMessage</p>
-    }
-    @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
-    {
-        <p role="alert" class="text-danger">@Model.ErrorMessage</p>
     }
 </section>

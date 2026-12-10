@@ -1,0 +1,31 @@
+@model TextilePricingApp.Models.ReportOutputActions
+
+<div class="report-output-actions no-print" role="group" aria-label="چاپ و PDF">
+    @if (Model.PrintUrl is not null)
+    {
+        <a class="report-output-action" href="@Model.PrintUrl" target="_blank" rel="noopener"
+           title="چاپ" aria-label="چاپ">
+            <partial name="_ReportOutputIcon" model='false' />
+        </a>
+    }
+    else if (Model.PrintPage)
+    {
+        <button class="report-output-action" type="button" onclick="window.print()" title="چاپ" aria-label="چاپ">
+            <partial name="_ReportOutputIcon" model='false' />
+        </button>
+    }
+    @if (Model.PdfUrl is not null)
+    {
+        <a class="report-output-action" href="@Model.PdfUrl" download="@Model.PdfFileName" target="_blank" rel="noopener"
+           title="دریافت PDF" aria-label="دریافت PDF">
+            <partial name="_ReportOutputIcon" model='true' />
+        </a>
+    }
+    else if (Model.SnapshotFormId is not null)
+    {
+        <button class="report-output-action" type="submit" form="@Model.SnapshotFormId"
+                title="ثبت اسنپ‌شات PDF" aria-label="ثبت اسنپ‌شات PDF">
+            <partial name="_ReportOutputIcon" model='true' />
+        </button>
+    }
+</div>

@@ -22,20 +22,29 @@ public sealed partial class AnalysisRepository
         _materials = materials;
     }
 
-    public IReadOnlyList<ProductRecipe> GetAll(string? query = null, int? take = null)
+    public IReadOnlyList<ProductRecipe> GetAll(string? query = null, int? take = null,
+        Func<int, string, bool, bool>? matchesPricingStatus = null)
     {
         EnsureInitialized();
 
         var recipes = new List<ProductRecipe>();
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT Id, Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, ProductStatus, BrushingMode, FinishingType, ContainerMeters, MeasurementUnit, LaminationOrigin, ProductPurchasePrice
+        if (matchesPricingStatus is not null)
+            connection.CreateFunction<int, string, bool, bool>("pricing_status_matches", matchesPricingStatus);
+        var statusClause = matchesPricingStatus is null ? "" : """
+                OR pricing_status_matches(Id, ProductType,
+                    EXISTS (SELECT 1 FROM ProductComponents WHERE ProductRecipeId = ProductRecipes.Id)
+                    OR (CircularKnitMetersPerKg IS NULL AND CAST(GramPerMeter AS REAL) > 0))
+            """;
+        command.CommandText = $"""
+            SELECT Id, Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, ProductStatus, BrushingMode, FinishingType, ContainerMeters, MeasurementUnit, LaminationOrigin, ProductPurchasePrice, ProductionWeftDesign, CircularKnitGsm, CircularKnitMetersPerKg, CircularKnitFinishedWidthCm, CatalogDyeType
             FROM ProductRecipes
             WHERE $query IS NULL
                 OR Code LIKE '%' || $query || '%'
                 OR Name LIKE '%' || $query || '%'
                 OR ProductGroupName LIKE '%' || $query || '%'
+                {statusClause}
             ORDER BY Code
             LIMIT $limit
             """;
@@ -63,7 +72,7 @@ public sealed partial class AnalysisRepository
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, ProductStatus, BrushingMode, FinishingType, ContainerMeters, MeasurementUnit, LaminationOrigin, ProductPurchasePrice
+            SELECT Id, Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, ProductStatus, BrushingMode, FinishingType, ContainerMeters, MeasurementUnit, LaminationOrigin, ProductPurchasePrice, ProductionWeftDesign, CircularKnitGsm, CircularKnitMetersPerKg, CircularKnitFinishedWidthCm, CatalogDyeType
             FROM ProductRecipes
             WHERE Id = $id
             """;
@@ -186,7 +195,7 @@ public sealed partial class AnalysisRepository
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, ProductStatus, BrushingMode, FinishingType, ContainerMeters, MeasurementUnit, LaminationOrigin, ProductPurchasePrice
+            SELECT Id, Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, ProductStatus, BrushingMode, FinishingType, ContainerMeters, MeasurementUnit, LaminationOrigin, ProductPurchasePrice, ProductionWeftDesign, CircularKnitGsm, CircularKnitMetersPerKg, CircularKnitFinishedWidthCm, CatalogDyeType
             FROM ProductRecipes
             WHERE Code = $code
             """;
@@ -226,7 +235,7 @@ public sealed partial class AnalysisRepository
         return groups;
     }
 
-    public int Save(ProductRecipeInput input, bool requireUniqueCatalogCode = false)
+    public int Save(ProductRecipeInput input, bool requireUniqueCatalogCode = false, string? bomStem = null, string? catalogDyeType = null)
     {
         EnsureInitialized();
         var old = input.Id > 0 ? GetById(input.Id) : null;
@@ -254,13 +263,14 @@ public sealed partial class AnalysisRepository
                     DyeType = $dyeType,
                     LayerType = $layerType,
                     ChainType = $chainType,
-                    GramPerMeter = $gramPerMeter,
+                    GramPerMeter = CASE WHEN CircularKnitMetersPerKg IS NOT NULL THEN GramPerMeter ELSE $gramPerMeter END,
                     FaceGramPerMeter = $faceGramPerMeter,
                     LiningGramPerMeter = $liningGramPerMeter,
                     BrushingMode = $brushingMode,
                     FinishingType = $finishingType,
                     ContainerMeters = $containerMeters,
-                    ProductPurchasePrice = $productPurchasePrice
+                    ProductPurchasePrice = $productPurchasePrice,
+                    CatalogEditedOn = $catalogDay
                 WHERE Id = $id
                 """;
             command.Parameters.AddWithValue("$id", input.Id);
@@ -270,18 +280,19 @@ public sealed partial class AnalysisRepository
             return input.Id;
         }
 
-        command.CommandText = """
-            INSERT INTO ProductRecipes (Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, ProductStatus, MeasurementUnit, LaminationOrigin, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, BrushingMode, FinishingType, ContainerMeters, ProductPurchasePrice)
-            SELECT $code, $name, $productGroupName, $imagePath, $profitCategoryName, $wasteCategoryName, $productType, $productStatus, $measurementUnit, $laminationOrigin, $warpDensity, $weftDensity, $weftCount, $dyeType, $layerType, $chainType, $gramPerMeter, $faceGramPerMeter, $liningGramPerMeter, $brushingMode, $finishingType, $containerMeters, $productPurchasePrice
+        var bomColumn = bomStem is null ? "" : ", ProductionBomStem";
+        var bomValue = bomStem is null ? "" : ", $bomStem";
+        command.CommandText = $"""
+            INSERT INTO ProductRecipes (Code, Name, ProductGroupName, ImagePath, ProfitCategoryName, WasteCategoryName, ProductType, ProductStatus, MeasurementUnit, LaminationOrigin, WarpDensity, WeftDensity, WeftCount, DyeType, LayerType, ChainType, GramPerMeter, FaceGramPerMeter, LiningGramPerMeter, BrushingMode, FinishingType, ContainerMeters, ProductPurchasePrice, ProductionWeftDesign, CircularKnitGsm, CircularKnitMetersPerKg, CircularKnitFinishedWidthCm, CatalogCreatedOn,CatalogDyeType{bomColumn})
+            SELECT $code, $name, $productGroupName, $imagePath, $profitCategoryName, $wasteCategoryName, $productType, $productStatus, $measurementUnit, $laminationOrigin, $warpDensity, $weftDensity, $weftCount, $dyeType, $layerType, $chainType, $gramPerMeter, $faceGramPerMeter, $liningGramPerMeter, $brushingMode, $finishingType, $containerMeters, $productPurchasePrice, $weftDesign, $knittedGsm, $knitMetersPerKg, $knitFinishedWidthCm, $catalogDay,$catalogDyeType{bomValue}
             """;
         if (requireUniqueCatalogCode)
         {
-            command.CommandText += """
-
-                WHERE NOT EXISTS (SELECT 1 FROM ProductRecipes WHERE Code = $code COLLATE NOCASE)
-                  AND NOT EXISTS (SELECT 1 FROM ProductionProducts WHERE Code = $code)
-                """;
+            var conflicts = CatalogCodeConflicts(command, input.Code, 0, CatalogTables(connection).Contains("ProductionProducts"));
+            command.CommandText += $"\nWHERE NOT EXISTS ({conflicts})";
         }
+        if (bomStem is not null) command.Parameters.AddWithValue("$bomStem", bomStem);
+        command.Parameters.AddWithValue("$catalogDyeType", (object?)catalogDyeType ?? DBNull.Value);
         command.CommandText += "; SELECT CASE WHEN changes() = 1 THEN last_insert_rowid() ELSE 0 END;";
         AddRecipeParameters(command, input);
         var id = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
@@ -290,69 +301,123 @@ public sealed partial class AnalysisRepository
         return id;
     }
 
-    public int ChangeProductionCatalog(int id, ProductRecipeInput? replacement)
+    public int ChangeProductionCatalog(int id, ProductRecipeInput? replacement, bool nameOnly = false, int? fixedPlanPicks = null, string? catalogDyeType = null, string? catalogGroup = null)
     {
         EnsureInitialized();
         _auditLogs.InitializeForTransaction();
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction(deferred: false);
         var old = GetById(id);
-        if (old is null || old.ProductType == ProductType.Commercial || replacement?.ProductType == ProductType.Commercial)
+        if (old is null || old.ProductType == ProductType.Commercial || (!nameOnly && replacement?.ProductType == ProductType.Commercial))
         {
             throw new InvalidOperationException("کالا در فهرست تولید قابل ویرایش یا حذف نیست.");
+        }
+
+        var completingPlan = false;
+        if (nameOnly && replacement is not null)
+        {
+            FabricWeftDesign? completedDesign = null;
+            if (fixedPlanPicks.HasValue)
+            {
+                var oldFixed = old.WeftDesign ?? (FabricWeftDesign.ValidDensity(old.WeftDensity) ? new(old.WeftDensity, null, []) : null);
+                if (old.KnittedGsm.HasValue || oldFixed is not { Variable: false, FixedTotalPicks: null })
+                    throw new InvalidOperationException("تعداد کل پود ثبت‌شدهٔ این پارچه از این مسیر قابل تغییر نیست.");
+                completedDesign = oldFixed with { FixedTotalPicks = fixedPlanPicks };
+                if (completedDesign.ValidationError(requireFixedTotalPicks: true) is { } planError)
+                    throw new InvalidOperationException(planError);
+                completingPlan = true;
+            }
+            var name = FabricCatalogView.FabricFullName(replacement.Name, old.KnittedGsm, old.WeftDesign, old.WeftDensity);
+            if (string.IsNullOrWhiteSpace(FabricCatalogView.FabricShortName(name)) || name.Length > 250)
+                throw new InvalidOperationException("نام کامل پارچه باید بین ۱ تا ۲۵۰ نویسه باشد.");
+            replacement = new ProductRecipeInput
+            {
+                Code = old.Code, Name = name, ProductGroupName = catalogGroup ?? old.ProductGroupName,
+                ProductType = old.ProductType == ProductType.LegacyProduction && catalogDyeType is not null && catalogGroup is not null
+                    ? ProductType.WeavingAndFinishing : old.ProductType,
+                ProductStatus = old.ProductStatus, DyeType = catalogDyeType ?? old.DyeType, LayerType = old.LayerType,
+                MeasurementUnit = old.MeasurementUnit, KnittedGsm = old.KnittedGsm, WeftDesign = completedDesign
+            };
         }
 
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.Parameters.AddWithValue("$id", id);
-        if (replacement is not null && replacement.ProductStatus != old.ProductStatus && replacement.Code == old.Code && replacement.Name == old.Name &&
-            (replacement.ProductGroupName ?? "") == old.ProductGroupName && replacement.ProductType == old.ProductType &&
-            replacement.MeasurementUnit == old.MeasurementUnit)
+        command.Parameters.AddWithValue("$catalogDay", CatalogToday());
+        var tables = CatalogTables(connection, transaction);
+        command.CommandText = $"SELECT {CatalogProtectionSql(tables)} FROM ProductRecipes AS catalog WHERE Id=$id";
+        var isProtected = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+        var sameIdentity = replacement is not null && replacement.Code == old.Code &&
+            ((replacement.ProductGroupName ?? "") == old.ProductGroupName || nameOnly && catalogGroup is not null) &&
+            (replacement.ProductType == old.ProductType || nameOnly && old.ProductType == ProductType.LegacyProduction) &&
+            replacement.MeasurementUnit == old.MeasurementUnit && (replacement.DyeType == old.DyeType || nameOnly && catalogDyeType is not null) &&
+            replacement.LayerType == old.LayerType;
+        if (replacement is not null && replacement.KnittedGsm != old.KnittedGsm)
+            throw new InvalidOperationException("برای تغییر نوع بافت یا وزن اسمی گردباف، پارچه را با کد جدید ثبت کنید.");
+        var oldDesign = old.WeftDesign is null ? null : JsonSerializer.Serialize(old.WeftDesign);
+        var replacementDesign = replacement?.WeftDesign is null ? null : JsonSerializer.Serialize(replacement.WeftDesign);
+        var designChanged = replacementDesign is not null && replacementDesign != oldDesign;
+        var knitMeters = replacement?.KnitMetersPerKg ?? old.KnitMetersPerKg;
+        var knitWidth = replacement?.KnitFinishedWidthCm ?? old.KnitFinishedWidthCm;
+        var knitLengthChanged = replacement?.KnittedGsm is not null &&
+            (knitMeters != old.KnitMetersPerKg || knitWidth != old.KnitFinishedWidthCm);
+        var sameTechnicalDetails = replacement is not null && replacement.ProductStatus == old.ProductStatus &&
+            !designChanged && !knitLengthChanged;
+        if (isProtected && (!sameIdentity || !sameTechnicalDetails) && !completingPlan)
+            throw new InvalidOperationException(CatalogNameOnlyMessage);
+        if (sameIdentity && sameTechnicalDetails && replacement!.Name == old.Name &&
+            replacement.ProductType == old.ProductType && (replacement.ProductGroupName ?? "") == old.ProductGroupName &&
+            (catalogDyeType is null || catalogDyeType == old.CatalogDyeType))
+            return id;
+        if (knitLengthChanged && (FabricCatalogView.KnitActualGsm(knitMeters, knitWidth ?? FabricCatalogView.DefaultKnitFinishedWidthCm) is not decimal actual ||
+            !FabricCatalogView.KnitWeightMatches(actual, replacement!.KnittedGsm!.Value) ||
+            FabricCatalogView.KnitNominalGsm(actual) != replacement.KnittedGsm.Value))
+            throw new InvalidOperationException(FabricCatalogView.KnitWeightError);
+        if (replacement is not null)
+            command.Parameters.AddWithValue("$catalogDyeType", (object?)catalogDyeType ?? DBNull.Value);
+        command.Parameters.AddWithValue("$knitFinishedWidthCm", knitLengthChanged && knitWidth is decimal width ? StoreDecimal(width) : DBNull.Value);
+        command.Parameters.AddWithValue("$knitMetersPerKg", knitLengthChanged ? StoreDecimal(knitMeters!.Value) : DBNull.Value);
+        command.Parameters.AddWithValue("$knitWeight", knitLengthChanged && FabricCatalogView.KnitGramsPerMeter(knitMeters) is decimal weight
+            ? StoreDecimal(weight) : DBNull.Value);
+        if (replacement is not null && sameIdentity)
         {
-            command.CommandText = "UPDATE ProductRecipes SET ProductStatus=$status, LayerType=$layerType WHERE Id=$id";
-            command.Parameters.AddWithValue("$layerType", old.LayerType);
+            command.CommandText = """
+                UPDATE ProductRecipes SET ProductStatus=$status, Name=$name, ProductType=$type, ProductGroupName=$group, DyeType=$color, CatalogDyeType=COALESCE($catalogDyeType,CatalogDyeType), ProductionWeftDesign=COALESCE($weftDesign, ProductionWeftDesign),
+                    CircularKnitMetersPerKg=COALESCE($knitMetersPerKg, CircularKnitMetersPerKg),
+                    CircularKnitFinishedWidthCm=COALESCE($knitFinishedWidthCm, CircularKnitFinishedWidthCm),
+                    GramPerMeter=COALESCE($knitWeight, GramPerMeter), CatalogEditedOn=$catalogDay
+                WHERE Id=$id
+                """;
             command.Parameters.AddWithValue("$status", StoreProductStatus(replacement.ProductStatus));
+            command.Parameters.AddWithValue("$type", replacement.ProductType == ProductType.LegacyProduction
+                ? "تولیدی" : ProductTypeCatalog.ToStorage(replacement.ProductType));
+            command.Parameters.AddWithValue("$group", replacement.ProductGroupName ?? "");
+            command.Parameters.AddWithValue("$name", replacement.Name);
+            command.Parameters.AddWithValue("$color", replacement.DyeType);
+            command.Parameters.AddWithValue("$weftDesign", (object?)replacementDesign ?? DBNull.Value);
             command.ExecuteNonQuery();
             AuditLogRepository.AddInTransaction(connection, transaction,
-                [AuditLogRepository.Create("آنالیز محصولات", "محصول", id.ToString(), old.Code, "وضعیت کالا",
-                    StoreProductStatus(old.ProductStatus), StoreProductStatus(replacement.ProductStatus), "ویرایش", "Text", "Analyses")]);
+            [
+                AuditLogRepository.Create("آنالیز محصولات", "محصول", id.ToString(), old.Code, "وضعیت کالا",
+                    StoreProductStatus(old.ProductStatus), StoreProductStatus(replacement.ProductStatus), "ویرایش", "Text", "Analyses"),
+                AuditLogRepository.Create("آنالیز محصولات", "محصول", id.ToString(), old.Code, "طرح تراکم پود",
+                    oldDesign, replacementDesign ?? oldDesign, "ویرایش", "Text", "Analyses"),
+                AuditLogRepository.CreateDecimal("آنالیز محصولات", "محصول", id.ToString(), old.Code, "متر در هر کیلو",
+                    old.KnitMetersPerKg, knitMeters, "ویرایش", "Number", "Analyses"),
+                AuditLogRepository.CreateDecimal("آنالیز محصولات", "محصول", id.ToString(), old.Code, "عرض تکمیل گردباف",
+                    old.KnitFinishedWidthCm, knitWidth, "ویرایش", "Number", "Analyses"),
+                AuditLogRepository.Create("آنالیز محصولات", "محصول", id.ToString(), old.Code, "نام محصول",
+                    old.Name, replacement.Name, "ویرایش", "Text", "Analyses"),
+                AuditLogRepository.Create("آنالیز محصولات", "محصول", id.ToString(), old.Code, "نوع رنگ",
+                    old.CatalogDyeType ?? old.DyeType, replacement.DyeType, "ویرایش", "Text", "FabricCatalog"),
+                AuditLogRepository.Create("آنالیز محصولات", "محصول", id.ToString(), old.Code, "گروه محصول",
+                    old.ProductGroupName, replacement.ProductGroupName, "ویرایش", "Text", "FabricCatalog")
+            ]);
             transaction.Commit();
             return id;
         }
-        command.Parameters.AddWithValue("$oldCode", old.Code);
-        var references = new (string Table, string Condition)[]
-        {
-            ("ProductComponents", "ProductRecipeId=$id"),
-            ("ProductionProducts", "LegacyRecipeId=$id OR Code=$oldCode COLLATE NOCASE"),
-            ("CustomerProductAssignments", "ProductId=$id"),
-            ("FactorySalePrices", "ProductCode=$oldCode COLLATE NOCASE"),
-            ("CustomerSalePrices", "ProductCode=$oldCode COLLATE NOCASE"),
-            ("CustomerProductDiscounts", "ProductCode=$oldCode COLLATE NOCASE"),
-            ("PriceSnapshotLines", "ProductCode=$oldCode COLLATE NOCASE"),
-            ("RubikaSentPrices", "ProductCode=$oldCode COLLATE NOCASE")
-        };
-        command.CommandText = "SELECT name FROM sqlite_master WHERE type='table'";
-        var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using (var reader = command.ExecuteReader())
-        {
-            while (reader.Read()) tables.Add(reader.GetString(0));
-        }
-        // The optional repository tables may not exist in a new installation.
-        foreach (var (table, condition) in references.Where(item => tables.Contains(item.Table)))
-        {
-            command.CommandText = $"SELECT EXISTS(SELECT 1 FROM {table} WHERE {condition})";
-            if (Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0)
-            {
-                throw new InvalidOperationException("این کالا به آنالیز، قیمت یا سوابق مشتری متصل است. تغییر آن از این پنجره مجاز نیست.");
-            }
-        }
-
-        if ((replacement is null && old.ProductStatus == ProductStatus.SemiFinished) || old.ProductPurchasePrice > 0 ||
-            old.GramPerMeter > 0 || old.FaceGramPerMeter > 0 || old.LiningGramPerMeter > 0 ||
-            old.WarpDensity > 0 || old.WeftDensity > 0 || old.WeftCount > 0 || old.ContainerMeters > 0)
-        {
-            throw new InvalidOperationException("تغییر کالای دارای اطلاعات عملیاتی از این پنجره مجاز نیست.");
-        }
+        if (replacement is null && old.ProductStatus == ProductStatus.SemiFinished)
+            throw new InvalidOperationException("حذف پارچهٔ نیمه‌آماده از این پنجره مجاز نیست.");
 
         if (replacement is null)
         {
@@ -364,17 +429,21 @@ public sealed partial class AnalysisRepository
             command.Parameters.AddWithValue("$name", replacement.Name);
             command.Parameters.AddWithValue("$group", replacement.ProductGroupName ?? "");
             command.Parameters.AddWithValue("$type", ProductTypeCatalog.ToStorage(replacement.ProductType));
+            command.Parameters.AddWithValue("$color", replacement.DyeType);
+            command.Parameters.AddWithValue("$layer", replacement.LayerType);
             command.Parameters.AddWithValue("$status", StoreProductStatus(replacement.ProductStatus));
             command.Parameters.AddWithValue("$unit", replacement.MeasurementUnit);
+            command.Parameters.AddWithValue("$weftDesign", (object?)replacementDesign ?? DBNull.Value);
             command.CommandText = """
-                UPDATE ProductRecipes SET Code=$code, Name=$name, ProductGroupName=$group, ProductType=$type, ProductStatus=$status, MeasurementUnit=$unit
-                WHERE Id=$id AND NOT EXISTS (
-                    SELECT 1 FROM ProductRecipes WHERE Id<>$id AND Code=$code COLLATE NOCASE
-                )
+                UPDATE ProductRecipes SET Code=$code, Name=$name, ProductGroupName=$group, ProductType=$type, DyeType=$color, CatalogDyeType=COALESCE($catalogDyeType,CatalogDyeType), LayerType=$layer, ProductStatus=$status, MeasurementUnit=$unit, ProductionWeftDesign=COALESCE($weftDesign, ProductionWeftDesign),
+                    CircularKnitMetersPerKg=COALESCE($knitMetersPerKg, CircularKnitMetersPerKg),
+                    CircularKnitFinishedWidthCm=COALESCE($knitFinishedWidthCm, CircularKnitFinishedWidthCm), GramPerMeter=COALESCE($knitWeight, GramPerMeter), CatalogEditedOn=$catalogDay
+                WHERE Id=$id
                 """;
-            if (tables.Contains("ProductionProducts"))
+            if (replacement.Code != old.Code)
             {
-                command.CommandText += " AND NOT EXISTS (SELECT 1 FROM ProductionProducts WHERE Code=$code COLLATE NOCASE)";
+                var conflicts = CatalogCodeConflicts(command, replacement.Code, id, tables.Contains("ProductionProducts"));
+                command.CommandText += $" AND NOT EXISTS ({conflicts})";
             }
         }
 
@@ -391,11 +460,18 @@ public sealed partial class AnalysisRepository
                     "گروه محصول" => replacement.ProductGroupName ?? "",
                     "نوع محصول" => ProductTypeCatalog.Label(replacement.ProductType),
                     "واحد محصول" => replacement.MeasurementUnit,
+                    "طرح تراکم پود" => replacementDesign ?? oldDesign ?? "",
                     "وضعیت کالا" => StoreProductStatus(replacement.ProductStatus),
                     _ => item.NewValue
                 }
             });
         AuditLogRepository.AddInTransaction(connection, transaction, changes);
+        if (replacement is not null && old.DyeType != replacement.DyeType)
+            AuditLogRepository.AddInTransaction(connection, transaction,
+            [
+                AuditLogRepository.Create("آنالیز محصولات", "محصول", id.ToString(), replacement.Code, "نوع رنگ",
+                    old.DyeType, replacement.DyeType, "ویرایش", "Text", "Analyses")
+            ]);
         transaction.Commit();
         return id;
     }
@@ -454,7 +530,7 @@ public sealed partial class AnalysisRepository
 
     public int SaveRuleComponents(
         int productRecipeId,
-        IEnumerable<AnalysisRuleComponentSaveItem> items)
+        IEnumerable<AnalysisRuleComponentSaveItem> items, string? dyeType = null)
     {
         EnsureInitialized();
         var recipe = GetById(productRecipeId);
@@ -483,7 +559,7 @@ public sealed partial class AnalysisRepository
             .Cast<AnalysisRuleComponentSaveItem>()
             .ToList();
 
-        if (normalized.Count == 0)
+        if (normalized.Count == 0 && (dyeType is null || dyeType == recipe.DyeType))
         {
             return 0;
         }
@@ -495,6 +571,15 @@ public sealed partial class AnalysisRepository
         var mappingsToAudit = new List<(string RowKey, int ComponentId, string MaterialName)>();
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
+        if (dyeType is not null && dyeType != recipe.DyeType)
+        {
+            using var updateColor = connection.CreateCommand();
+            updateColor.Transaction = transaction;
+            updateColor.CommandText = "UPDATE ProductRecipes SET DyeType=$color WHERE Id=$id";
+            updateColor.Parameters.AddWithValue("$color", dyeType);
+            updateColor.Parameters.AddWithValue("$id", productRecipeId);
+            updateColor.ExecuteNonQuery();
+        }
         foreach (var item in normalized)
         {
             var targetComponentId = item.ExistingComponentId;
@@ -1004,9 +1089,11 @@ public sealed partial class AnalysisRepository
                     Quantity TEXT NOT NULL,
                     FOREIGN KEY(ProductRecipeId) REFERENCES ProductRecipes(Id) ON DELETE CASCADE
                 );
+                CREATE INDEX IF NOT EXISTS IX_ProductComponents_Recipe ON ProductComponents (ProductRecipeId);
                 """;
             command.ExecuteNonQuery();
             EnsureRecipeColumns(connection);
+            RestoreCatalogDates(connection);
             EnsureComponentColumns(connection);
 
             if (IsRecipesTableEmpty(connection))
@@ -1047,6 +1134,13 @@ public sealed partial class AnalysisRepository
 
         AddColumnIfMissing(connection, columns, "ProductType", "TEXT NOT NULL DEFAULT 'تولیدی'");
         AddColumnIfMissing(connection, columns, "ProductStatus", "TEXT NOT NULL DEFAULT 'ReadyForSale'");
+        AddColumnIfMissing(connection, columns, "ProductionWeftDesign", "TEXT NULL");
+        AddColumnIfMissing(connection, columns, "CircularKnitGsm", "TEXT NULL");
+        AddColumnIfMissing(connection, columns, "CircularKnitMetersPerKg", "TEXT NULL");
+        AddColumnIfMissing(connection, columns, "CircularKnitFinishedWidthCm", "TEXT NULL");
+        AddColumnIfMissing(connection, columns, "CatalogCreatedOn", "TEXT NULL");
+        AddColumnIfMissing(connection, columns, "CatalogDyeType", "TEXT NULL");
+        AddColumnIfMissing(connection, columns, "CatalogEditedOn", "TEXT NULL");
         AddColumnIfMissing(connection, columns, "MeasurementUnit", "TEXT NOT NULL DEFAULT 'متر'");
         AddColumnIfMissing(connection, columns, "LaminationOrigin", "TEXT NOT NULL DEFAULT 'داخلی'");
         AddColumnIfMissing(connection, columns, "BrushingMode", "TEXT NOT NULL DEFAULT 'دو مرحله‌ای'");
@@ -1212,6 +1306,7 @@ public sealed partial class AnalysisRepository
             WeftDensity = ReadDecimal(reader, 9),
             WeftCount = ReadDecimal(reader, 10),
             DyeType = reader.GetString(11),
+            CatalogDyeType = reader.IsDBNull(28) ? null : reader.GetString(28),
             LayerType = layerType,
             ChainType = reader.GetString(13),
             GramPerMeter = gramPerMeter,
@@ -1221,6 +1316,10 @@ public sealed partial class AnalysisRepository
             FinishingType = reader.GetString(19),
             ContainerMeters = ReadDecimal(reader, 20),
             MeasurementUnit = MeasurementUnitCatalog.Normalize(reader.GetString(21)),
+            KnittedGsm = reader.IsDBNull(25) ? null : decimal.Parse(reader.GetString(25), CultureInfo.InvariantCulture),
+            KnitMetersPerKg = reader.IsDBNull(26) ? null : ReadDecimal(reader, 26),
+            KnitFinishedWidthCm = reader.IsDBNull(27) ? null : ReadDecimal(reader, 27),
+            WeftDesign = reader.IsDBNull(24) ? null : JsonSerializer.Deserialize<FabricWeftDesign>(reader.GetString(24)),
             LaminationOrigin = LaminationOriginCatalog.Normalize(reader.GetString(22)),
             ProductPurchasePrice = ReadDecimal(reader, 23)
         };
@@ -1228,6 +1327,7 @@ public sealed partial class AnalysisRepository
 
     private static void AddRecipeParameters(SqliteCommand command, ProductRecipeInput input)
     {
+        command.Parameters.AddWithValue("$catalogDay", CatalogToday());
         command.Parameters.AddWithValue("$code", input.Code.Trim());
         command.Parameters.AddWithValue("$name", input.Name.Trim());
         command.Parameters.AddWithValue("$productGroupName", (input.ProductGroupName ?? "").Trim());
@@ -1237,6 +1337,8 @@ public sealed partial class AnalysisRepository
         command.Parameters.AddWithValue("$productType", ProductTypeCatalog.ToStorage(input.ProductType));
         command.Parameters.AddWithValue("$productStatus", StoreProductStatus(input.ProductStatus));
         command.Parameters.AddWithValue("$measurementUnit", MeasurementUnitCatalog.Normalize(input.MeasurementUnit));
+        command.Parameters.AddWithValue("$knittedGsm", (object?)input.KnittedGsm?.ToString(CultureInfo.InvariantCulture) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$weftDesign", input.WeftDesign is null ? DBNull.Value : JsonSerializer.Serialize(input.WeftDesign));
         command.Parameters.AddWithValue("$laminationOrigin", LaminationOriginCatalog.Normalize(input.LaminationOrigin));
         command.Parameters.AddWithValue("$warpDensity", StoreDecimal(input.WarpDensity));
         command.Parameters.AddWithValue("$weftDensity", StoreDecimal(input.WeftDensity));
@@ -1244,7 +1346,11 @@ public sealed partial class AnalysisRepository
         command.Parameters.AddWithValue("$dyeType", input.DyeType.Trim());
         command.Parameters.AddWithValue("$layerType", input.LayerType.Trim());
         command.Parameters.AddWithValue("$chainType", input.ChainType.Trim());
-        command.Parameters.AddWithValue("$gramPerMeter", StoreDecimal(input.GramPerMeter));
+        command.Parameters.AddWithValue("$knitMetersPerKg", input.KnittedGsm.HasValue && input.KnitMetersPerKg.HasValue
+            ? StoreDecimal(input.KnitMetersPerKg.Value) : DBNull.Value);
+        command.Parameters.AddWithValue("$knitFinishedWidthCm", input.KnittedGsm.HasValue && input.KnitFinishedWidthCm is decimal width ? StoreDecimal(width) : DBNull.Value);
+        var knitWeight = input.KnittedGsm.HasValue ? FabricCatalogView.KnitGramsPerMeter(input.KnitMetersPerKg) : null;
+        command.Parameters.AddWithValue("$gramPerMeter", StoreDecimal(knitWeight ?? input.GramPerMeter));
         command.Parameters.AddWithValue("$faceGramPerMeter", StoreDecimal(input.FaceGramPerMeter));
         command.Parameters.AddWithValue("$liningGramPerMeter", StoreDecimal(input.LiningGramPerMeter));
         command.Parameters.AddWithValue("$brushingMode", input.BrushingMode.Trim());
@@ -1307,10 +1413,14 @@ public sealed partial class AnalysisRepository
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "تصویر محصول", oldRecipe?.ImagePath, newRecipe?.ImagePath, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "چله", oldRecipe?.ChainType, newRecipe?.ChainType, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "وضعیت کالا", oldRecipe is null ? null : StoreProductStatus(oldRecipe.ProductStatus), newRecipe is null ? null : StoreProductStatus(newRecipe.ProductStatus), operation, "Text", "Analyses"),
+            AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "طرح تراکم پود",
+                oldRecipe?.WeftDesign is { } oldDesign ? JsonSerializer.Serialize(oldDesign) : null,
+                newRecipe?.WeftDesign is { } newDesign ? JsonSerializer.Serialize(newDesign) : null, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "واحد محصول", oldRecipe?.MeasurementUnit, newRecipe?.MeasurementUnit, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "مبدأ لمینت", oldRecipe?.LaminationOrigin, newRecipe?.LaminationOrigin, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "دسته سود", oldRecipe?.ProfitCategoryName, newRecipe?.ProfitCategoryName, operation, "Text", "Analyses"),
             AuditLogRepository.Create("آنالیز محصولات", "محصول", entityId, entityName, "دسته کسری و ضایعات", oldRecipe?.WasteCategoryName, newRecipe?.WasteCategoryName, operation, "Text", "Analyses"),
+            AuditLogRepository.CreateDecimal("آنالیز محصولات", "محصول", entityId, entityName, "متر در هر کیلو", oldRecipe?.KnitMetersPerKg, newRecipe?.KnitMetersPerKg, operation, "Number", "Analyses"),
             AuditLogRepository.CreateDecimal("آنالیز محصولات", "محصول", entityId, entityName, "متراژ در کانتینر", oldRecipe?.ContainerMeters, newRecipe?.ContainerMeters, operation, "Number", "Analyses")
         ];
     }

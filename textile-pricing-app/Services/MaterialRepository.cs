@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -136,7 +138,9 @@ public sealed partial class MaterialRepository
         EnsureInitialized();
 
         using var connection = OpenConnection();
-        using var transaction = connection.BeginTransaction();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (input.Yarn is { } definition && input.Kind == "نخ")
+            RejectDuplicateYarn(connection, transaction, 0, definition, input.Name);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -187,11 +191,11 @@ public sealed partial class MaterialRepository
         _auditLogs.AddMany(BuildMaterialLogs(old, GetById(input.Id), "ویرایش", "Materials"));
     }
 
-    public bool UpdateYarnDefinition(int id, CatalogYarnDefinition definition)
+    public bool UpdateYarnDefinition(int id, CatalogYarnDefinition definition, string? correctedName = null)
     {
         EnsureInitialized();
         using var connection = OpenConnection();
-        using var transaction = connection.BeginTransaction();
+        using var transaction = connection.BeginTransaction(deferred: false);
         using var select = connection.CreateCommand();
         select.Transaction = transaction;
         select.CommandText = """
@@ -200,12 +204,30 @@ public sealed partial class MaterialRepository
             WHERE m.Id=$id AND m.Kind='نخ'
             """;
         select.Parameters.AddWithValue("$id", id);
+        string previousName;
+        CatalogYarnDefinition? registered;
         using (var reader = select.ExecuteReader())
         {
             if (!reader.Read()) return false;
+            registered = reader.IsDBNull(1) ? null : JsonSerializer.Deserialize<CatalogYarnDefinition>(reader.GetString(1));
+            previousName = reader.GetString(2);
             definition.Code = reader.GetString(0);
-            definition.ShortName = reader.IsDBNull(1) ? reader.GetString(2)
-                : JsonSerializer.Deserialize<CatalogYarnDefinition>(reader.GetString(1))!.ShortName;
+            definition.ShortName = registered?.ShortName ?? previousName;
+            definition.GeneratedName = registered?.GeneratedName == true;
+        }
+        var renameTo = definition.GeneratedName && !string.IsNullOrWhiteSpace(correctedName) && correctedName != previousName
+            ? correctedName : null;
+        if (renameTo is not null || registered is null || !SameYarnIdentity(registered, definition))
+            RejectDuplicateYarn(connection, transaction, id, definition, renameTo);
+        if (renameTo is not null)
+        {
+            using var rename = connection.CreateCommand();
+            rename.Transaction = transaction;
+            rename.CommandText = "UPDATE Materials SET Name=$name WHERE Id=$id";
+            rename.Parameters.AddWithValue("$name", renameTo);
+            rename.Parameters.AddWithValue("$id", id);
+            rename.ExecuteNonQuery();
+            SyncProductComponentMaterialName(connection, id, renameTo, transaction, previousName);
         }
         WriteYarnDefinition(connection, transaction, id, definition);
         transaction.Commit();
@@ -264,20 +286,72 @@ public sealed partial class MaterialRepository
         return changes;
     }
 
+    public string SuggestYarnCode()
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        return NextYarnCode(ReadYarnCodes(connection));
+    }
+
     public bool YarnCodeExists(string code, int id)
     {
         EnsureInitialized();
-        using var db = OpenConnection();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT EXISTS(SELECT 1 FROM CatalogYarnDefinitions WHERE Code=$code AND MaterialId<>$id)";
-        cmd.Parameters.AddWithValue("$code", code);
-        cmd.Parameters.AddWithValue("$id", id);
-        return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) == 1;
+        using var connection = OpenConnection();
+        var normalized = NormalizeYarnCode(code);
+        return ReadYarnCodes(connection).Any(row => row.Id != id && StringComparer.OrdinalIgnoreCase.Equals(row.Code, normalized));
+    }
+
+    internal static string NormalizeYarnCode(string code) => new(code.Trim().Select(character => character switch
+    {
+        >= '۰' and <= '۹' => (char)('0' + character - '۰'),
+        >= '٠' and <= '٩' => (char)('0' + character - '٠'),
+        _ => character
+    }).ToArray());
+
+    private static List<(int Id, string Code)> ReadYarnCodes(SqliteConnection connection, SqliteTransaction? transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT m.Id, COALESCE(d.Code, CAST(m.Id AS TEXT))
+            FROM Materials m LEFT JOIN CatalogYarnDefinitions d ON d.MaterialId=m.Id
+            WHERE m.Kind='نخ'
+            UNION ALL
+            SELECT d.MaterialId, d.Code FROM CatalogYarnDefinitions d
+            WHERE NOT EXISTS (SELECT 1 FROM Materials m WHERE m.Id=d.MaterialId AND m.Kind='نخ')
+            ORDER BY 1 DESC
+            """;
+        using var reader = command.ExecuteReader();
+        var codes = new List<(int Id, string Code)>();
+        while (reader.Read()) codes.Add((reader.GetInt32(0), NormalizeYarnCode(reader.GetString(1))));
+        return codes;
+    }
+
+    private static string NextYarnCode(List<(int Id, string Code)> codes)
+    {
+        var explicitSeries = codes.Where(row => !StringComparer.OrdinalIgnoreCase.Equals(row.Code, $"YRN-{row.Id:000000}"))
+            .Select(row => Regex.Match(row.Code, @"^(.*?)([0-9]+)$")).Where(match => match.Success).ToList();
+        var latest = explicitSeries.FirstOrDefault();
+        var prefix = latest?.Groups[1].Value ?? "";
+        var digits = latest?.Groups[2].Value ?? "";
+        var padding = digits.StartsWith('0') ? digits.Length : 1;
+        var highest = explicitSeries.Where(match => StringComparer.OrdinalIgnoreCase.Equals(match.Groups[1].Value, prefix))
+            .Select(match => BigInteger.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture)).DefaultIfEmpty().Max();
+        var used = codes.Select(row => row.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        while (true)
+        {
+            var candidate = prefix + (++highest).ToString(CultureInfo.InvariantCulture).PadLeft(padding, '0');
+            if (candidate.Length > 40) throw new ArgumentException("برای این سری، کد کوتاه‌تری انتخاب کنید.", "code");
+            if (!used.Contains(candidate)) return candidate;
+        }
     }
 
     private static void WriteYarnDefinition(SqliteConnection connection, SqliteTransaction transaction, int id, CatalogYarnDefinition yarn)
     {
-        if (string.IsNullOrWhiteSpace(yarn.Code)) yarn.Code = $"YRN-{id:000000}";
+        var otherCodes = ReadYarnCodes(connection, transaction).Where(row => row.Id != id).ToList();
+        if (string.IsNullOrWhiteSpace(yarn.Code)) yarn.Code = NextYarnCode(otherCodes);
+        if (otherCodes.Any(row => StringComparer.OrdinalIgnoreCase.Equals(row.Code, NormalizeYarnCode(yarn.Code))))
+            throw new ArgumentException("این کد نخ قبلاً ثبت شده است.", "code");
         using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
         cmd.CommandText = """
@@ -455,45 +529,37 @@ public sealed partial class MaterialRepository
             }
         }
 
-        command.CommandText = "DELETE FROM Materials WHERE Id = $id";
+        command.CommandText = "DELETE FROM CatalogServiceCodes WHERE MaterialId = $id; DELETE FROM CatalogServiceDefinitions WHERE MaterialId = $id; DELETE FROM Materials WHERE Id = $id";
         command.ExecuteNonQuery();
         transaction.Commit();
         _auditLogs.AddMany(BuildMaterialLogs(old, null, "حذف", "Materials"));
         return 0;
     }
 
-    public int RecalculateDollarPrices(decimal dollarRate)
+    internal static List<AuditLogInput> RecalculateDollarPrices(decimal dollarRate, SqliteTransaction transaction)
     {
-        EnsureInitialized();
-
-        using var connection = OpenConnection();
-        using var transaction = connection.BeginTransaction();
+        var connection = transaction.Connection!;
         using var select = connection.CreateCommand();
         select.Transaction = transaction;
         select.CommandText = """
-            SELECT Id, Price
+            SELECT Id, Price, Name, RialPrice
             FROM Materials
             WHERE Unit = $unit
             """;
         select.Parameters.AddWithValue("$unit", "دلار");
 
-        var updates = new List<(int Id, decimal RialPrice)>();
-        var oldItems = new Dictionary<int, MaterialItem>();
+        var updates = new List<(int Id, decimal RialPrice, string Name, decimal OldRialPrice)>();
         using (var reader = select.ExecuteReader())
         {
             while (reader.Read())
             {
                 var price = ReadDecimal(reader, 1);
                 var id = reader.GetInt32(0);
-                var oldItem = GetById(id);
-                if (oldItem is not null)
-                {
-                    oldItems[id] = oldItem;
-                }
-
                 updates.Add((
                     id,
-                    decimal.Round(price * dollarRate, 0, MidpointRounding.AwayFromZero)));
+                    decimal.Round(price * dollarRate, 0, MidpointRounding.AwayFromZero),
+                    reader.GetString(2),
+                    ReadDecimal(reader, 3)));
             }
         }
 
@@ -510,15 +576,13 @@ public sealed partial class MaterialRepository
             command.Parameters.AddWithValue("$id", update.Id);
             command.Parameters.AddWithValue("$rialPrice", StoreDecimal(update.RialPrice));
             var changed = command.ExecuteNonQuery();
-            if (changed > 0 && oldItems.TryGetValue(update.Id, out var oldItem))
+            if (changed > 0)
             {
-                auditItems.Add(AuditLogRepository.CreateDecimal("اطلاعات پایه", "کالا/خدمت", update.Id.ToString(CultureInfo.InvariantCulture), oldItem.Name, "قیمت ریالی", oldItem.RialPrice, update.RialPrice, "محاسبه مجدد", "Price", "Settings", "تغییر نرخ دلار"));
+                auditItems.Add(AuditLogRepository.CreateDecimal("اطلاعات پایه", "کالا/خدمت", update.Id.ToString(CultureInfo.InvariantCulture), update.Name, "قیمت ریالی", update.OldRialPrice, update.RialPrice, "محاسبه مجدد", "Price", "Settings", "تغییر نرخ دلار"));
             }
         }
 
-        transaction.Commit();
-        _auditLogs.AddMany(auditItems);
-        return updates.Count;
+        return auditItems;
     }
 
     internal void EnsureInitialized()
@@ -556,13 +620,36 @@ public sealed partial class MaterialRepository
                     Code TEXT NOT NULL COLLATE NOCASE UNIQUE,
                     DefinitionJson TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS CatalogYarnCountUnits (
+                    NormalizedName TEXT PRIMARY KEY,
+                    Name TEXT NOT NULL,
+                    CountSystem INTEGER NOT NULL
+                );
                 """;
             command.ExecuteNonQuery();
+            using (var resource = typeof(MaterialRepository).Assembly.GetManifestResourceStream("Catalog.008_service_catalog.sql")
+                ?? throw new InvalidOperationException("Service catalog migration is unavailable."))
+            using (var migration = new StreamReader(resource))
+            {
+                command.CommandText = migration.ReadToEnd();
+                command.ExecuteNonQuery();
+            }
             EnsureMaterialColumns(connection);
 
             if (IsMaterialsTableEmpty(connection))
             {
                 SeedMaterials(connection);
+            }
+
+            using (var resource = typeof(MaterialRepository).Assembly.GetManifestResourceStream("Catalog.009_service_codes.sql")
+                ?? throw new InvalidOperationException("Service code migration is unavailable."))
+            using (var migration = new StreamReader(resource))
+            using (var transaction = connection.BeginTransaction(deferred: false))
+            {
+                command.Transaction = transaction;
+                command.CommandText = migration.ReadToEnd();
+                command.ExecuteNonQuery();
+                transaction.Commit();
             }
 
             _initialized = true;
@@ -630,6 +717,7 @@ public sealed partial class MaterialRepository
             return true;
         }
 
+        if (!LookupSearchText.MatchesCompoundNumbers(haystack, query ?? "")) return false;
         var normalizedHaystack = NormalizeSearchText(haystack);
         var compactQuery = normalizedQuery.Replace(" ", "", StringComparison.Ordinal);
         var compactHaystack = normalizedHaystack.Replace(" ", "", StringComparison.Ordinal);
@@ -646,7 +734,7 @@ public sealed partial class MaterialRepository
 
     private static string NormalizeSearchText(string? value)
     {
-        var text = (value ?? "")
+        var text = LookupSearchText.NormalizeNumbers(value ?? "")
             .Trim()
             .ToLower(CultureInfo.CurrentCulture)
             .Replace('ي', 'ی')

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace TextilePricingApp.Models;
 
 public enum ProductStatus
@@ -14,6 +16,81 @@ public enum ProductType
     Laminated,
     LegacyProduction,
     Dyeing
+}
+
+public static class ProductionColor
+{
+    public const string Colored = "رنگی";
+    public const string Dyed = "رنگشو";
+    public const string White = "سفید";
+
+    public static bool Supports(ProductType type) => type is ProductType.WeavingAndFinishing
+        or ProductType.Lining or ProductType.Laminated or ProductType.Dyeing;
+
+    public static bool RequiresDyeing(ProductType type, string? color) =>
+        color?.Trim() == Dyed || color?.Contains("رنگرزی", StringComparison.Ordinal) == true ||
+        (type == ProductType.Dyeing && string.IsNullOrWhiteSpace(color));
+
+    public static string Normalize(ProductType type, string? color) =>
+        type == ProductType.Lining && color?.Trim() == White ? White :
+        Supports(type) && RequiresDyeing(type, color) ? Dyed : Colored;
+
+    public static string? FromProductName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var dyed = Regex.IsMatch(name, @"(?<![\p{L}\p{M}])رنگ[\s\u200c\u200d]*شو(?![\p{L}\p{M}])");
+        var colored = Regex.IsMatch(name, @"(?<![\p{L}\p{M}])رنگ[یيى](?![\p{L}\p{M}])");
+        if (dyed == colored) return null;
+        return dyed ? Dyed : Colored;
+    }
+
+    public static string ForPricing(ProductType type, string? name, string? recordedColor, string? catalogColor = null) =>
+        Normalize(type, catalogColor ?? (type == ProductType.Lining && recordedColor == White
+            ? White : FromProductName(name) ?? recordedColor));
+
+    public static ProductType Family(ProductType type) =>
+        type is ProductType.Lining or ProductType.Laminated ? type : ProductType.WeavingAndFinishing;
+
+    public static string Selection(ProductType type, string? color) =>
+        Normalize(type, color) switch
+        {
+            White => "LiningWhite",
+            Dyed => $"{Family(type)}Dyed",
+            _ => Family(type).ToString()
+        };
+
+    public static string Label(ProductType type, string? color) => Supports(type)
+        ? Options.First(option => option.Value == Selection(type, color)).Label
+        : ProductTypeCatalog.Label(type);
+
+    public static string FabricCatalogLabel(string selection)
+    {
+        if (!TryParseSelection(selection, out var family, out var color))
+            return ProductTypeCatalog.Label(ProductType.LegacyProduction);
+        return family == ProductType.Lining ? Label(family, color) : color == Dyed ? "رنگ‌شو" : Colored;
+    }
+
+    public static bool TryParseSelection(string? value, out ProductType type, out string color)
+    {
+        if (value == "LiningWhite")
+        {
+            type = ProductType.Lining;
+            color = White;
+            return true;
+        }
+
+        var dyed = value?.EndsWith("Dyed", StringComparison.Ordinal) == true;
+        type = ProductType.LegacyProduction;
+        color = dyed ? Dyed : Colored;
+        return value is not null && Options.Any(option => option.Value == value) &&
+            Enum.TryParse(dyed ? value[..^4] : value, out type);
+    }
+
+    public static IReadOnlyList<(string Value, string Label)> Options { get; } =
+        new[] { ProductType.WeavingAndFinishing, ProductType.Lining, ProductType.Laminated }
+            .SelectMany(type => (type == ProductType.Lining ? new[] { Colored, White, Dyed } : [Colored, Dyed])
+                .Select(color => (Selection(type, color), $"{ProductTypeCatalog.Label(type)} {(color == Dyed ? "رنگرزی" : color)}")))
+            .ToArray();
 }
 
 public sealed record ProductTypeOption(ProductType Value, string Label);
@@ -123,7 +200,7 @@ public sealed record AnalysisRuleContext(
     decimal GramPerMeter,
     decimal FaceGramPerMeter,
     decimal LiningGramPerMeter,
-    string BrushingMode);
+    string BrushingMode, int? ProductionBeamCount = null);
 
 public sealed record AnalysisRuleRowDefinition(
     string Key,

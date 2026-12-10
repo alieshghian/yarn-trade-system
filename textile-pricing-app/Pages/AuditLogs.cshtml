@@ -1,5 +1,6 @@
 @page
 @model AuditLogsModel
+@addTagHelper TextilePricingApp.Services.CompactReportMarkupTagHelper, TextilePricingApp
 @{
     ViewData["Title"] = "گزارش تغییرات";
 }
@@ -50,14 +51,20 @@
                 <option value="Text" selected="@(Model.ChangeKind == "Text")">متن</option>
             </select>
 
-            <label for="From">از تاریخ میلادی</label>
-            <input id="From" name="From" value="@Model.From?.ToString("yyyy-MM-dd")" class="form-control" type="date" />
+            <span>از تاریخ</span>
+            <div data-standalone-date data-date-label="از تاریخ">
+                <input name="From" value="@Model.From?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)" type="hidden" />
+                <div data-date-ui></div>
+            </div>
 
-            <label for="To">تا تاریخ میلادی</label>
-            <input id="To" name="To" value="@Model.To?.ToString("yyyy-MM-dd")" class="form-control" type="date" />
+            <span>تا تاریخ</span>
+            <div data-standalone-date data-date-label="تا تاریخ">
+                <input name="To" value="@Model.To?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)" type="hidden" />
+                <div data-date-ui></div>
+            </div>
 
             <label for="Search">جست‌وجو</label>
-            <input id="Search" name="Search" value="@Model.Search" class="form-control" placeholder="جست‌وجوی آزاد در لاگ" />
+            <input type="search" id="Search" name="Search" value="@Model.Search" class="form-control" placeholder="جست‌وجوی آزاد در لاگ" />
 
             <label for="Take">تعداد</label>
             <input id="Take" name="Take" value="@Model.Take" class="form-control" type="number" min="50" max="2000" step="50" />
@@ -88,6 +95,7 @@
                         <th>توضیح</th>
                     </tr>
                 </thead>
+                <compact-report-markup>
                 <tbody>
                     @foreach (var row in Model.Rows)
                     {
@@ -107,6 +115,7 @@
                         </tr>
                     }
                 </tbody>
+                </compact-report-markup>
             </table>
         </div>
     </main>
@@ -142,4 +151,9 @@
 
         return value;
     }
+}
+
+@section Scripts {
+    <link rel="stylesheet" href="~/laboratory-grid/pricing-grid.css" asp-append-version="true" />
+    <script src="~/laboratory-grid/standalone-date.js" asp-append-version="true" type="module"></script>
 }

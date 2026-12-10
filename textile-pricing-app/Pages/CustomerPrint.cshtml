@@ -1,5 +1,7 @@
 @page
 @model CustomerPrintModel
+@inject TextilePricingApp.Services.PriceFreshnessService PriceFreshness
+@using TextilePricingApp.Models
 @{
     ViewData["Title"] = "چاپ قیمت مشتری";
     Layout = null;
@@ -13,8 +15,9 @@
     <title>چاپ قیمت مشتری @Model.ProductCode</title>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.rtl.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <script defer src="~/js/app-interactions.js" asp-append-version="true"></script>
 </head>
-<body class="print-body">
+<body class="print-body" data-pricing-app data-dollar-rate-current="@PriceFreshness.IsDollarRateCurrent().ToString().ToLowerInvariant()">
     <main class="print-sheet">
         <header class="print-header">
             <div>
@@ -26,7 +29,7 @@
             </div>
             <div class="print-actions">
                 <span>تاریخ: @Model.ReportDateText</span>
-                <button class="btn btn-dark no-print" onclick="window.print()">چاپ</button>
+                <partial name="_ReportOutputActions" model='new ReportOutputActions(PrintPage: true)' />
             </div>
         </header>
 
@@ -47,7 +50,7 @@
                     var line = Model.Calculation.Lines[index];
                     <tr>
                         <td>@(index + 1)</td>
-                        <td>@line.MaterialName</td>
+                        <td><partial name="_DollarRateIndicator" model="line.UsesDollarRate" />@line.MaterialName</td>
                         <td>@Quantity(line.Quantity)</td>
                         <td>@Money(line.UnitPrice)</td>
                         <td>@Money(line.CashAmount)</td>

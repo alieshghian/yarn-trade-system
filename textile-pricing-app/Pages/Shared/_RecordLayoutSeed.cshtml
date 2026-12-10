@@ -1,0 +1,9 @@
+@model string
+@using System.Text.Json
+@inject TextilePricingApp.Services.FormLayoutStore Layouts
+@inject TextilePricingApp.Services.PageAccessService Access
+@{
+    var json = JsonSerializer.Serialize(new { organization = Layouts.Read(Model), canPublish = Access.IsAdmin },
+        new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+<template data-record-layout-seed="@Model">@json</template>

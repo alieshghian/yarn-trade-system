@@ -1,9 +1,9 @@
 const frames = new Map();
 const selector = [
-    ".standard-record-workbench",
+    ".standard-record-workbench,[data-resizable-pricing-form]",
     "[data-app-main-panel] > :is(.crud-layout,.workspace,.assignment-workspace,.report-panel)",
-    ".base-grid-boundary[data-record-workbench-grid]",
-    "[data-app-main-panel] :is(.table-responsive,.customer-panel-table-wrap):has(> table)"
+    ".base-grid-boundary[data-record-workbench-grid]:not([data-record-split-grid] *)",
+    "[data-app-main-panel] :is(.table-responsive,.customer-panel-table-wrap):not([data-record-natural-table]):has(> table)"
 ].join(",");
 
 const edges = { left: "چپ", right: "راست", top: "بالا", bottom: "پایین" };
@@ -32,16 +32,30 @@ function register(surface, key) {
     const table = surface.matches(".base-grid-boundary,.table-responsive,.customer-panel-table-wrap");
     const workspace = surface.closest("[data-app-main-panel]");
     const standard = surface.matches(".standard-record-workbench");
+    const splitForm = surface.querySelector(":scope > [data-record-split]");
+    const centered = !table && !surface.closest("dialog") && (standard || surface.parentElement === workspace);
     const prefs = "pricing.frame." + key;
-    let current = {};
-    try { current = JSON.parse(localStorage.getItem(prefs) || "{}") ?? {}; } catch { /* Use defaults. */ }
+    const pricingForm = surface.matches(".analyses-layout:has(> [data-analysis-workbench])");
+    const sidebarHidden = () => pricingForm && surface.matches(".side-panel-collapsed, [data-pricing-expanded]");
+    let wideMode = sidebarHidden();
+    const modeKey = () => prefs + (wideMode ? ".without-sidebar" : "");
+    const layoutUser = surface.dataset.analysisLayoutUser;
+    const settingsKey = () => modeKey() + (layoutUser === undefined ? "" : ".user-" + layoutUser);
+    function readSize() {
+        try { return JSON.parse(localStorage.getItem(settingsKey()) ?? localStorage.getItem(modeKey()) ?? "{}") ?? {}; }
+        catch { return {}; }
+    }
+    let current = readSize();
 
     const chrome = document.createElement("div");
     chrome.className = "pricing-frame-chrome";
+    chrome.toggleAttribute("data-centered-frame", centered);
+    chrome.toggleAttribute("data-pricing-frame-rails", surface.matches(".analyses-layout"));
     (surface.closest("dialog") || document.body).append(chrome);
     surface.dataset.pricingFrame = table ? "table" : "form";
+    surface.toggleAttribute("data-frame-centered", centered);
     const save = () => {
-        try { localStorage.setItem(prefs, JSON.stringify(current)); } catch { /* Keep the session size. */ }
+        try { localStorage.setItem(settingsKey(), JSON.stringify(current)); } catch { /* Keep the session size. */ }
     };
 
     if (["canvas", "inset", "columns"].some(key => Object.hasOwn(current, key))) {
@@ -51,18 +65,9 @@ function register(surface, key) {
         save();
     }
 
-    const layoutGrid = () => surface.querySelector(".record-editor-surface > .layout-grid");
-
-    function finishWidthChange(edge, grid, before) {
-        if (!grid || !before || grid.clientWidth === before) return;
-        grid.dispatchEvent(new CustomEvent("pricing-frame-width-changed", {
-            bubbles: true, detail: { edge, before, after: grid.clientWidth }
-        }));
-    }
-
     function bounds() {
-        const enclosingFrame = table && surface.parentElement?.closest(".standard-record-workbench");
-        const container = enclosingFrame || (!modal && workspace);
+        const enclosingFrame = table ? surface.parentElement?.closest(".standard-record-workbench") : null;
+        const container = enclosingFrame ?? (modal ? null : workspace);
         const area = container?.getBoundingClientRect();
         return {
             left: Math.max(4, area?.left ?? 4),
@@ -72,15 +77,27 @@ function register(surface, key) {
         };
     }
 
+    let appliedBounds;
     function apply() {
-        if (!surface.getClientRects().length) return;
         const area = bounds();
         const maxWidth = area.right - area.left;
         const maxHeight = area.bottom - area.top;
+        if (!surface.getClientRects().length || maxWidth <= 0 || maxHeight <= 0) {
+            appliedBounds = undefined;
+            return;
+        }
+        appliedBounds = [maxWidth, maxHeight];
         const width = current.width && Math.min(current.width, maxWidth);
         const height = current.height && Math.min(current.height, maxHeight);
         surface.toggleAttribute("data-frame-custom-width", Boolean(width));
         surface.toggleAttribute("data-frame-custom-height", Boolean(height));
+        for (const [name, value] of Object.entries({
+            width, "peak-width": width && Math.min(current.peakWidth ?? width, maxWidth),
+            "start-width": width && current.startWidth
+        })) {
+            if (!table && value) surface.style.setProperty("--layout-frame-" + name, px(value));
+            else surface.style.removeProperty("--layout-frame-" + name);
+        }
         surface.style.removeProperty("--frame-shift-x");
         surface.style.removeProperty("--frame-shift-y");
         for (const [name, value] of Object.entries({ width, height })) {
@@ -95,10 +112,13 @@ function register(surface, key) {
             const base = surface.getBoundingClientRect();
             const referenceX = modal ? area.left : base.left;
             const referenceY = modal ? area.top : base.top;
-            const left = limit(referenceX + (current.x ?? 0), area.left, area.right - base.width);
-            const top = limit(referenceY + (current.y ?? 0), area.top, area.bottom - base.height);
-            if (modal || current.x !== undefined) surface.style.setProperty("--frame-shift-x", px(modal ? left : left - base.left));
-            if (modal || current.y !== undefined) surface.style.setProperty("--frame-shift-y", px(modal ? top : top - base.top));
+            const left = centered ? (area.left + area.right - base.width) / 2
+                : limit(referenceX + (current.x ?? 0), area.left, area.right - base.width);
+            const top = centered && height ? (area.top + area.bottom - base.height) / 2
+                : limit(referenceY + (current.y ?? 0), area.top, area.bottom - base.height);
+            if (modal || centered || current.x !== undefined) surface.style.setProperty("--frame-shift-x", px(modal ? left : left - base.left));
+            if (modal || (centered ? height : !splitForm && current.y !== undefined))
+                surface.style.setProperty("--frame-shift-y", px(modal ? top : top - base.top));
         }
         queueRefresh();
     }
@@ -106,11 +126,29 @@ function register(surface, key) {
     function measure(edge, origin, movement) {
         const area = bounds();
         const horizontal = edge === "left" || edge === "right";
-        const min = Math.min(horizontal ? 310 : 180, horizontal ? area.right - area.left : area.bottom - area.top);
+        const layoutMin = !horizontal || table ? 0 : Math.max(0, ...Array.from(
+            surface.querySelectorAll("[data-layout-frame-min]"), grid =>
+                grid.clientWidth > 0 ? surface.getBoundingClientRect().width - grid.clientWidth + Number(grid.dataset.layoutFrameMin) : 0));
+        const min = horizontal ? Math.min(origin.width, Math.max(310, layoutMin), area.right - area.left)
+            : Math.min(180, area.bottom - area.top);
+        if (centered) {
+            const delta = 2 * movement * (edge === "left" || edge === "top" ? -1 : 1);
+            if (horizontal) {
+                current.width = limit(origin.width + delta, min, area.right - area.left);
+                current.startWidth ??= origin.width;
+                current.peakWidth = Math.max(current.peakWidth ?? origin.width, current.width);
+            } else {
+                current.height = limit(origin.height + delta, min, area.bottom - area.top);
+            }
+            apply();
+            return;
+        }
         if (horizontal) {
             const left = edge === "left" ? limit(origin.left + movement, area.left, origin.right - min) : origin.left;
             const right = edge === "right" ? limit(origin.right + movement, origin.left + min, area.right) : origin.right;
             current.width = right - left;
+            current.startWidth ??= origin.width;
+            current.peakWidth = Math.max(current.peakWidth ?? origin.width, current.width);
             surface.style.setProperty("--frame-width", px(current.width));
             surface.setAttribute("data-frame-custom-width", "");
             surface.style.removeProperty("--frame-shift-x");
@@ -129,27 +167,25 @@ function register(surface, key) {
         apply();
     }
 
+    const grips = new Map();
     for (const [edge, label] of Object.entries(edges)) {
+        if (edge === "top" && splitForm && !centered) continue;
         const grip = document.createElement("button");
         grip.type = "button";
         grip.className = "pricing-frame-edge pricing-frame-edge-" + edge;
         grip.setAttribute("aria-label", "تغییر اندازهٔ " + (table ? "جدول" : "فرم") + " از لبهٔ " + label);
-        grip.title = grip.getAttribute("aria-label") + " · دوبار کلیک برای بازنشانی";
+        const horizontal = edge === "left" || edge === "right";
+        grip.title = grip.getAttribute("aria-label") + (horizontal ? " · کشیدن به داخل برای کم کردن عرض" : "") + " · دوبار کلیک برای بازنشانی";
         chrome.append(grip);
+        grips.set(edge, grip);
         grip.addEventListener("pointerdown", event => {
             if (event.button !== 0) return;
             event.preventDefault();
             const origin = surface.getBoundingClientRect();
-            const horizontal = edge === "left" || edge === "right";
-            const grid = horizontal && !table ? layoutGrid() : null;
-            const before = grid?.clientWidth;
             const coordinate = horizontal ? "clientX" : "clientY";
             grip.setPointerCapture(event.pointerId);
             grip.onpointermove = move => measure(edge, origin, move[coordinate] - event[coordinate]);
-            grip.onpointerup = () => {
-                save();
-                finishWidthChange(edge, grid, before);
-            };
+            grip.onpointerup = save;
             grip.onlostpointercapture = () => { grip.onpointermove = null; grip.onpointerup = null; };
         });
         grip.addEventListener("dblclick", () => {
@@ -162,35 +198,45 @@ function register(surface, key) {
             if (!(event.key in offsets)) return;
             event.preventDefault();
             event.stopPropagation();
-            const grid = (edge === "left" || edge === "right") && !table ? layoutGrid() : null;
-            const before = grid?.clientWidth;
             measure(edge, surface.getBoundingClientRect(), offsets[event.key]);
             save();
-            finishWidthChange(edge, grid, before);
         });
     }
 
+    const panelObserver = pricingForm ? new MutationObserver(() => {
+        const hidden = sidebarHidden();
+        if (hidden === wideMode) return;
+        wideMode = hidden;
+        current = readSize();
+        apply();
+    }) : null;
+    panelObserver?.observe(surface, { attributes: true, attributeFilter: ["class", "data-pricing-expanded"] });
     dimensions.observe(surface);
     return {
         apply,
         refresh() {
             const box = surface.getBoundingClientRect();
-            if (!box.width || !box.height) { chrome.hidden = true; return; }
+            if (!box.width || !box.height) {
+                appliedBounds = undefined;
+                chrome.hidden = true;
+                return;
+            }
             const area = bounds();
+            if (!appliedBounds || appliedBounds[0] !== area.right - area.left || appliedBounds[1] !== area.bottom - area.top)
+                apply();
+            const measured = surface.getBoundingClientRect();
             const clipped = {
-                left: Math.max(box.left, area.left), right: Math.min(box.right, area.right),
-                top: Math.max(box.top, area.top), bottom: Math.min(box.bottom, area.bottom)
+                left: Math.max(measured.left, area.left), right: Math.min(measured.right, area.right),
+                top: Math.max(measured.top, area.top), bottom: Math.min(measured.bottom, area.bottom)
             };
             chrome.hidden = clipped.right - clipped.left < 20 || clipped.bottom - clipped.top < 20 || surface.matches(".is-expanded");
             if (chrome.hidden) return;
             Object.assign(chrome.style, { left: px(clipped.left), top: px(clipped.top),
                 width: px(clipped.right - clipped.left), height: px(clipped.bottom - clipped.top) });
-            chrome.children[0].hidden = box.left < area.left - 1;
-            chrome.children[1].hidden = box.right > area.right + 1;
-            chrome.children[2].hidden = box.top < area.top - 1;
-            chrome.children[3].hidden = box.bottom > area.bottom + 1;
+            for (const [edge, grip] of grips)
+            grip.hidden = !centered && Math.abs(measured[edge] - clipped[edge]) > 1;
         },
-        dispose() { dimensions.unobserve(surface); chrome.remove(); }
+        dispose() { panelObserver?.disconnect(); dimensions.unobserve(surface); chrome.remove(); }
     };
 }
 

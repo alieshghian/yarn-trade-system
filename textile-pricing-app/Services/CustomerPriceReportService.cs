@@ -173,7 +173,8 @@ public sealed class CustomerPriceReportService
                     hasDiscount && discount is not null && discount.LastEditedAt != DateTime.MinValue ? discount.LastEditedAt : (DateTime?)null,
                     status.Key,
                     status.Text,
-                    status.CssClass);
+                    status.CssClass,
+                    calculation.UsesDollarRate);
             })
             .ToList();
     }

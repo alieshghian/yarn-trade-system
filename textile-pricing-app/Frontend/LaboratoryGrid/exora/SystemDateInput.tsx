@@ -12,40 +12,24 @@ type Props = {
   value: string
   onChange: (isoDate: string) => void
   onError?: (message: string) => void
-  calendar?: CalendarKind // Retained for existing callers; UI language owns the editable calendar.
+  calendar?: CalendarKind // Retained for callers that still pass a calendar.
   disabled?: boolean
   required?: boolean
   language?: DateLanguage
   ariaLabel?: string
   suggestToday?: boolean
   focusOnEntry?: boolean
-  showEquivalent?: boolean
 }
 
 const emptyParts: DateParts = { year: 0, month: 0, day: 0 }
-
-export function DateEquivalent({value,language='fa'}:{value:string;language?:DateLanguage}){
-  const fa=language==='fa'
-  const equivalent=isoToCalendarParts(value,fa?'gregorian':'persian')
-  if(!equivalent)return null
-  const style=fa?'gregorian':'jalali'
-  return <output className={'system-date-equivalent '+style} dir={fa?'ltr':'rtl'}
-    aria-label={fa?'معادل میلادی':language==='zh'?'波斯历日期':'Jalali equivalent'}>
-    <span className="system-date-equivalent-label">{fa?'میلادی':language==='zh'?'波斯历':'Jalali'}:</span>
-    <span className={'system-date-equivalent-value '+style}>
-      <span className="year">{equivalent.year}</span><span className="year-separator">/</span>
-      <span className="month">{String(equivalent.month).padStart(2,'0')}</span><span className="day-separator">/</span>
-      <span className="day">{String(equivalent.day).padStart(2,'0')}</span>
-    </span>
-  </output>
-}
+const persianDigits = (value: number | string) => String(value).replace(/[0-9]/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])
 
 export default function SystemDateInput({
   value, onChange, onError, disabled, required, language = 'fa',
-  ariaLabel, suggestToday = false, focusOnEntry = false, showEquivalent = true
+  ariaLabel, suggestToday = false, focusOnEntry = false
 }: Props) {
   const fa = language === 'fa'
-  const calendar: CalendarKind = fa ? 'persian' : 'gregorian'
+  const calendar: CalendarKind = 'persian'
   const initial = isoToCalendarParts(value, calendar)
   const [parts, setParts] = useState<DateParts>(initial ?? emptyParts)
   const [rawParts, setRawParts] = useState(() => displayParts(initial ?? emptyParts))
@@ -163,7 +147,7 @@ export default function SystemDateInput({
       'input:not(:disabled),select:not(:disabled),textarea:not(:disabled)'
     )).filter(item => item.getClientRects().length > 0 && !('readOnly' in item && item.readOnly) && item.type !== 'hidden' && !item.closest('.system-calendar,details:not([open])'))
     const lastIndex = Math.max(...controls.map((item, index) => root.contains(item) ? index : -1))
-    controls.slice(lastIndex + 1).find(item => !root.contains(item))?.focus()
+    if (lastIndex >= 0) controls.slice(lastIndex + 1).find(item => !root.contains(item))?.focus()
   }
 
   function validatePart(part: keyof DateParts) {
@@ -361,7 +345,9 @@ export default function SystemDateInput({
 
   const todayParts = isoToCalendarParts(localTodayIso(), calendar)
   const selected = isoToCalendarParts(value, calendar)
-  const title = fullDateLabel(value, calendar, language)
+  const title = fullDateLabel(value, calendar, 'fa')
+  const equivalent = isoToCalendarParts(value, 'gregorian')
+  const equivalentLabel = fa ? 'میلادی' : language === 'zh' ? '公历' : 'Gregorian'
 
   return <div ref={rootRef} dir={calendar === 'persian' ? 'rtl' : 'ltr'} className={`system-date-input calendar-${calendar} ${localError ? 'invalid' : ''} ${open ? 'open' : ''}`}
     aria-label={ariaLabel} title={title} onFocusCapture={enterField}
@@ -385,17 +371,17 @@ export default function SystemDateInput({
     }}>
       <TypingInput ref={dayRef} className="system-date-segment day" disabled={disabled} inputMode="numeric"
         style={{ gridArea: 'day' }}
-        placeholder={fa ? 'روز' : language === 'zh' ? '日' : 'DD'} aria-label={text.dayLabel} value={rawParts.day}
+        placeholder={fa ? 'روز' : language === 'zh' ? '日' : 'DD'} aria-label={text.dayLabel} value={persianDigits(rawParts.day)}
         onFocus={e => e.currentTarget.select()} onBlur={() => normalizePart('day')} onChange={e => update('day', e.target.value)} onKeyDown={e => keyDown(e, 'day')} />
       <span style={{ gridArea: 'daySeparator' }}>/</span>
       <TypingInput ref={monthRef} className="system-date-segment month" disabled={disabled} inputMode="numeric"
         style={{ gridArea: 'month' }}
-        placeholder={fa ? 'ماه' : language === 'zh' ? '月' : 'MM'} aria-label={text.monthLabel} value={rawParts.month}
+        placeholder={fa ? 'ماه' : language === 'zh' ? '月' : 'MM'} aria-label={text.monthLabel} value={persianDigits(rawParts.month)}
         onFocus={e => e.currentTarget.select()} onBlur={() => normalizePart('month')} onChange={e => update('month', e.target.value)} onKeyDown={e => keyDown(e, 'month')} />
       <span style={{ gridArea: 'yearSeparator' }}>/</span>
       <TypingInput ref={yearRef} className="system-date-segment year" disabled={disabled} inputMode="numeric"
         style={{ gridArea: 'year' }}
-        placeholder={fa ? 'سال' : language === 'zh' ? '年' : 'YYYY'} aria-label={text.yearLabel} value={rawParts.year}
+        placeholder={fa ? 'سال' : language === 'zh' ? '年' : 'YYYY'} aria-label={text.yearLabel} value={persianDigits(rawParts.year)}
         onFocus={e => e.currentTarget.select()} onBlur={resolveDisplayYear} onChange={e => update('year', e.target.value)} onKeyDown={e => keyDown(e, 'year')} />
       <button type="button" className="system-date-toggle" data-calendar={calendar} disabled={disabled} aria-label={text.openCalendar}
         style={{ gridArea: 'picker' }}
@@ -403,17 +389,24 @@ export default function SystemDateInput({
         <span className="system-calendar-icon" aria-hidden="true"/>
       </button>
     </div>
-    {showEquivalent&&<DateEquivalent value={value} language={language}/>}
+    {equivalent && <output className="system-date-equivalent gregorian" dir="ltr" aria-label={fa ? 'معادل میلادی' : equivalentLabel}>
+      <span className="system-date-equivalent-label">{equivalentLabel}:</span>
+      <span className="system-date-equivalent-value gregorian">
+        <span className="year">{equivalent.year}</span><span className="year-separator">/</span>
+        <span className="month">{String(equivalent.month).padStart(2, '0')}</span><span className="day-separator">/</span>
+        <span className="day">{String(equivalent.day).padStart(2, '0')}</span>
+      </span>
+    </output>}
     {localError && !onError && <small>{localError}</small>}
     {open && <div className="system-calendar" role="dialog" aria-label={text.openCalendar}>
       <div className="calendar-step">
         <button type="button" aria-label={text.previousYear} onClick={() => shiftYear(-1)}>−</button>
-        <strong>{fa ? 'سال ' : ''}{view.year}{language === 'zh' ? '年' : ''}</strong>
+        <strong>{fa ? 'سال ' : ''}{persianDigits(view.year)}{language === 'zh' ? '年' : ''}</strong>
         <button type="button" aria-label={text.nextYear} onClick={() => shiftYear(1)}>＋</button>
       </div>
       <div className="calendar-step month">
         <button type="button" aria-label={text.previousMonth} onClick={() => shiftMonth(-1)}>−</button>
-        <strong>{monthName(view.month, calendar, language)}</strong>
+        <strong>{monthName(view.month, calendar, 'fa')}</strong>
         <button type="button" aria-label={text.nextMonth} onClick={() => shiftMonth(1)}>＋</button>
       </div>
       <div className="calendar-grid weekdays">{calendarData.weekdays.map(day => <span key={day}>{day}</span>)}</div>
@@ -424,10 +417,10 @@ export default function SystemDateInput({
           const isSelected = selected?.year === view.year && selected.month === view.month && selected.day === day
           const isToday = todayParts?.year === view.year && todayParts.month === view.month && todayParts.day === day
           return <button type="button" key={day} className={`${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''}`}
-            onClick={() => choose(day)}>{day}</button>
+            onClick={() => choose(day)}>{persianDigits(day)}</button>
         })}
       </div>
-      <button type="button" className="calendar-today" onClick={chooseToday}>{text.today}: {todayParts ? `${todayParts.year}/${String(todayParts.month).padStart(2, '0')}/${String(todayParts.day).padStart(2, '0')}` : ''}</button>
+      <button type="button" className="calendar-today" onClick={chooseToday}>{text.today}: {todayParts ? persianDigits(`${todayParts.year}/${String(todayParts.month).padStart(2, '0')}/${String(todayParts.day).padStart(2, '0')}`) : ''}</button>
     </div>}
   </div>
 }

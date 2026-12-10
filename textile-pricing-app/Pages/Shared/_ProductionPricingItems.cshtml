@@ -1,0 +1,162 @@
+@model TextilePricingApp.Pages.AnalysesModel
+@using System.Globalization
+@using TextilePricingApp.Services
+@inject PageAccessService ChoiceAccess
+@inject SettingsRepository PricingSettings
+@{
+    string WholeGrams(decimal grams) => decimal.Round(grams, 0, MidpointRounding.AwayFromZero).ToString("0");
+    var sheet = Model.ProductionSheet!;
+    var temporary = Model.TemporaryVersion is not null;
+    var editable = ChoiceAccess.CanEdit("Analyses") && Model.ShowProductionPricingEditor;
+    var wasteRows = sheet.Rows.Where(row => row.WasteQuantity.HasValue).ToArray();
+    var wasteGrams = wasteRows.Sum(row => row.WasteQuantity.GetValueOrDefault()) * 1000m;
+    var wasteCost = temporary ? wasteRows.Sum(row => row.WasteQuantity.GetValueOrDefault() * row.UnitPrice) : 0m;
+    var missingWasteRate = wasteRows.Any(row => row.WasteQuantity > 0 && row.UnitPrice <= 0);
+    var total = sheet.Rows.Sum(row => (row.Quantity ?? 0) * row.UnitPrice) + wasteCost;
+    var manualRows = sheet.Rows.Where(row => !row.IsProduction).ToArray();
+    var matchedIds = manualRows.Select(row => row.ExistingComponentId).ToHashSet();
+    var historical = Model.SelectedProduct?.Components.Where(component => !matchedIds.Contains(component.Id)).ToArray() ?? [];
+    var dollarUpdatedToday = PriceFreshnessService.IsDollarCurrentToday(PricingSettings.Get(), DateTime.Today);
+}
+<form id="production-pricing-form" method="post" asp-page="/Analyses" asp-page-handler="SaveProductionPricing" asp-route-productId="@Model.SelectedProduct?.Id"
+      asp-route-TemporaryDraftId="@Model.TemporaryVersion?.DraftId">
+    <input type="hidden" name="Query" value="@Model.Query" />
+    <input type="hidden" name="version" value="@sheet.Version.Version" />
+    <div asp-validation-summary="All" class="text-danger"></div>
+    @if (Model.RuleComponentsSaved)
+    {
+        <p class="text-success">اقلام قیمت‌دهی ثبت شد.</p>
+    }
+    <div class="table-responsive" data-record-natural-table>
+        <table class="table analysis-items-table" data-production-pricing-table data-analysis-dollar-status
+               data-dollar-updated-today="@dollarUpdatedToday.ToString().ToLowerInvariant()">
+            <thead>
+                <tr><th>ردیف</th><th>کالا یا خدمت</th><th>مقدار</th><th>واحد</th><th>فی (تومان)</th><th>مبلغ (تومان)</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var row in sheet.Rows.Where(row => row.IsProduction))
+                {
+                    <tr data-production-pricing-row="@row.Key" data-production-locked>
+                        <th scope="row">
+                            @row.Label
+                            @if (row.RepeatCount is > 0)
+                            {
+                                <small class="text-muted d-inline-block text-nowrap">· جمع تکرار @row.RepeatCount</small>
+                            }
+                        </th>
+                        <td class="@(row.DollarUnitPrice.HasValue ? "analysis-dollar-description" : null)">
+                            <partial name="_DollarRateIndicator" model="row.DollarUnitPrice.HasValue" />
+                            @(string.IsNullOrEmpty(row.MaterialName) ? "نخ ثبت نشده" : row.MaterialName)
+                            @if (row.DollarUnitPrice.HasValue)
+                            {
+                                <span class="temporary-price-dollar-label">(<bdi>@ProductionPricing.FormatDollarPrice(row.DollarUnitPrice)</bdi> دلار)</span>
+                            }
+                        </td>
+                        <td>@(row.Quantity.HasValue ? WholeGrams(row.Quantity.Value * 1000) : "—")</td>
+                        <td>گرم</td>
+                        <td>@(row.UnitPrice > 0 ? row.UnitPrice.ToString("N0") : "نرخ ثبت نشده")</td>
+                        <td data-production-amount="@((row.Quantity * row.UnitPrice)?.ToString(CultureInfo.InvariantCulture))">@(row.UnitPrice > 0 ? (row.Quantity * row.UnitPrice)?.ToString("N0") ?? "—" : "—")</td>
+                    </tr>
+                }
+                @for (var index = 0; index < manualRows.Length; index++)
+                {
+                    var row = manualRows[index];
+                    var missing = row.Required && (row.MaterialId is not > 0 || row.Quantity is not > 0 || row.UnitPrice <= 0);
+                    <tr data-production-pricing-row="@row.Key">
+                        <th scope="row">
+                            @row.Label
+                            @if (row.Required) { <small class="text-danger" data-production-missing hidden="@(!missing)">نیازمند تکمیل</small> }
+                        </th>
+                        <td class="@(row.DollarUnitPrice.HasValue ? "analysis-dollar-description" : null)">
+                        <div class="@(editable ? "analysis-material-choice" : null)">
+                            @if (editable)
+                            {
+                                <span data-analysis-dollar-indicator-slot hidden="@(!row.DollarUnitPrice.HasValue)"><partial name="_DollarRateIndicator" model="true" /></span>
+                            }
+                            else
+                            {
+                                <partial name="_DollarRateIndicator" model="row.DollarUnitPrice.HasValue" />
+                            }
+                        @if (editable)
+                        {
+                            <input type="hidden" name="RuleComponents[@index].RowKey" value="@row.Key" />
+                            <div class="product-combobox product-combobox--table" data-material-combobox>
+                                <input type="search" class="form-control form-control-sm js-material-search" value="@row.MaterialName"
+                                       aria-label="@row.Label" placeholder="جست‌وجوی کالا یا خدمت" autocomplete="off" aria-expanded="false" />
+                                <input type="hidden" class="js-material-name" name="RuleComponents[@index].MaterialId" value="@row.MaterialId" />
+                                <button type="button" class="product-combobox__toggle" aria-label="نمایش گزینه‌های @row.Label"></button>
+                                <div class="product-combobox__options">
+                                    @foreach (var choice in row.Choices ?? [])
+                                    {
+                                        <button type="button" class="product-combobox__option" data-material-name="@choice.Id"
+                                                data-material-label="@choice.Name" data-material-unit="@choice.MeasurementUnit"
+                                                data-material-price="@ProductionPricing.Price(choice).ToString(CultureInfo.InvariantCulture)"
+                                                data-material-dollar-price="@ProductionPricing.FormatDollarPrice(ProductionPricing.SourceDollarPrice(choice))"
+                                                data-derived-quantity="@(row.QuantityIsDerived ? ProductionPricing.DerivedQuantity(sheet, row, choice)?.ToString(CultureInfo.InvariantCulture) : null)">@choice.Name</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <span class="production-pricing-value" data-production-pricing-material>@(string.IsNullOrEmpty(row.MaterialName) ? "—" : row.MaterialName)</span>
+                        }
+                        @if (editable || row.DollarUnitPrice.HasValue)
+                        {
+                            <span class="temporary-price-dollar-label" data-analysis-dollar-label hidden="@(!row.DollarUnitPrice.HasValue)">(<bdi>@ProductionPricing.FormatDollarPrice(row.DollarUnitPrice)</bdi> دلار)</span>
+                        }
+                        </div>
+                        </td>
+                        <td>
+                            @if (row.QuantityIsDerived)
+                            {
+                                <span data-production-derived-quantity>@(row.Quantity?.ToString("0.###") ?? "—")</span>
+                            }
+                            else if (editable)
+                            {
+                                <input type="number" class="form-control form-control-sm" name="RuleComponents[@index].Quantity"
+                                       value="@row.Quantity?.ToString("0.######", CultureInfo.InvariantCulture)"
+                                       min="0" step="any" aria-label="مقدار @row.Label" />
+                            }
+                            else
+                            {
+                                @(row.Quantity?.ToString("0.######") ?? "—")
+                            }
+                        </td>
+                        <td data-production-pricing-unit>@(row.Key == "weaving-fee" ? "تراکم" : row.Unit)</td>
+                        <td data-production-price>@(row.UnitPrice > 0 ? row.UnitPrice.ToString("N0") : row.MaterialId.HasValue ? "نرخ ثبت نشده" : "—")</td>
+                        <td data-production-amount="@((row.Quantity * row.UnitPrice)?.ToString(CultureInfo.InvariantCulture))">@(row.UnitPrice > 0 ? (row.Quantity * row.UnitPrice)?.ToString("N0") ?? "—" : "—")</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                @if (temporary && wasteRows.Length > 0)
+                {
+                    <tr>
+                        <th colspan="2" scope="row">ضایعات نخ</th>
+                        <td>@WholeGrams(wasteGrams)</td>
+                        <td>گرم</td>
+                        <td>@(missingWasteRate ? "نرخ ناقص" : "")</td>
+                        <td data-production-waste-cost="@wasteCost.ToString(CultureInfo.InvariantCulture)">@wasteCost.ToString("N0")</td>
+                    </tr>
+                }
+                <tr class="production-pricing-total-row">
+                    <th colspan="@(temporary ? 4 : 5)" scope="row">@(temporary ? "جمع قیمت مواد اولیه و خدمات (با ضایعات نخ)" : "جمع اقلام محاسبه‌شده (تومان)")</th>
+                    <td colspan="@(temporary ? 2 : 1)"><span data-production-pricing-total>@total.ToString("N0")</span>@if (temporary) { <text> تومان</text> }</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</form>
+@if (historical.Length > 0)
+{
+    <details class="mt-3">
+        <summary>اقلام پیشین محصول</summary>
+        <ul class="mb-0">
+            @foreach (var component in historical)
+            {
+                <li>@component.MaterialName · @component.Quantity.ToString("0.###") @component.MeasurementUnit</li>
+            }
+        </ul>
+    </details>
+}

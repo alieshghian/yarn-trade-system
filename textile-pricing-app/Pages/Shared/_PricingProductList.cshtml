@@ -1,0 +1,50 @@
+@model TextilePricingApp.Pages.AnalysesModel
+
+<div class="product-list" data-pricing-search-results>
+            @foreach (var temporary in Model.TemporaryProducts)
+            {
+                <a class="product-list__item @(temporary.DraftId == Model.TemporaryDraftId ? "active" : "")"
+                   data-temporary-pricing-draft="@temporary.DraftId" asp-page="/Analyses" asp-route-Query="@Model.Query" asp-route-TemporaryDraftId="@temporary.DraftId">
+                    <strong><bdi data-search-match>@temporary.Code</bdi> موقت</strong>
+                    @if (DistinctName(temporary.Name, temporary.Code) is { Length: > 0 } temporaryName)
+                    {
+                        <span class="product-list__summary" title="@temporaryName">@temporaryName</span>
+                    }
+                    <small class="@AnalysesModel.ProductionStatusClass(temporary.Status)" data-status="@temporary.Status">@temporary.Status</small>
+                </a>
+            }
+            @foreach (var product in Model.Products)
+            {
+                var summary = string.Join(" · ", new[] { DistinctName(product.Name, product.Code), product.ProductGroupName.Trim() }
+                    .Where(value => value.Length > 0));
+                <a class="product-list__item @(product.Id == Model.EditId ? "active" : "")" asp-page="/Analyses" asp-route-Query="@Model.Query" asp-route-EditId="@product.Id">
+                    <strong><bdi>@product.Code</bdi></strong>
+                    @if (summary.Length > 0)
+                    {
+                        <span class="product-list__summary" title="@summary">@summary</span>
+                    }
+                    @if (Model.ProductionStatusFor(product) is { } productionStatus)
+                    {
+                        <small class="@AnalysesModel.ProductionStatusClass(productionStatus)" data-status="@productionStatus">@productionStatus</small>
+                    }
+                    else
+                    {
+                        <small>@product.Components.Count قلم مصرفی</small>
+                    }
+                </a>
+            }
+        </div>
+
+@functions {
+    private static string DistinctName(string name, string code)
+    {
+        name = name.Trim();
+        code = code.Trim();
+        if (string.Equals(name, code, StringComparison.OrdinalIgnoreCase)) return "";
+        if (code.Length > 0 && name.StartsWith(code, StringComparison.OrdinalIgnoreCase) &&
+            (char.IsWhiteSpace(name[code.Length]) || "·-–—".Contains(name[code.Length])))
+            return name[code.Length..].TrimStart(' ', '·', '-', '–', '—');
+        return name;
+    }
+
+}

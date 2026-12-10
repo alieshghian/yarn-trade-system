@@ -3,15 +3,16 @@
 @{
     var catalogFields = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
     {
-        ["CatalogGroups"] = Model.Groups,
+        ["CatalogGroups"] = Model.Groups.Select(group => group.Name).ToArray(),
+        ["FabricGroupColors"] = Model.Groups.ToDictionary(group => group.Name, group => group.FabricColor.ToString()),
         ["CatalogGroupRequired"] = true,
         ["CatalogWorkbench"] = true
     };
     catalogFields.TemplateInfo.HtmlFieldPrefix = "Catalog";
     List<RecordAction> catalogActions = [
         new("Space", "پارچهٔ جدید", "new"),
-        new("F2", "کپی آخرین", "copy-last", Disabled: true),
-        new("F4", "کپی انتخابی", "copy-selected", Disabled: true),
+        new("F2", "کپی آخرین", "copy-last", Disabled: true, Always: true),
+        new("F4", "کپی انتخابی", "copy-selected", Disabled: true, Always: true),
         new("Insert", "ویرایش", "edit", Disabled: true),
         new("Delete", "حذف", "delete", Disabled: true, Danger: true),
         new("F3", "ثبت پارچه", "save", Submit: true, EntryOnly: true),
@@ -20,22 +21,32 @@
     if (Model.Picker) catalogActions.Add(new("Enter", "انتخاب", "choose", Disabled: true));
     if (!Model.CanEdit) catalogActions.RemoveAll(action => action.Command is not ("cancel" or "choose"));
 }
-<form method="post" asp-page="/ProductionAnalysis" asp-page-handler="CreateProduct" id="production-catalog-form" class="record-workbench-layout"
+<form method="post" asp-page="/ProductionAnalysis" asp-page-handler="CreateProduct" id="production-catalog-form" class="record-workbench-layout" data-record-split
+      data-circular-knit-group="@FabricCatalogView.CircularKnitGroup" data-circular-knit-type="@ProductionColor.Selection(FabricCatalogView.CircularKnitProductType, ProductionColor.Colored)" data-circular-knit-status="@FabricCatalogView.CircularKnitStatus"
+      data-knit-code-pattern="@FabricCatalogView.KnitCodePattern" data-knit-code-error="@FabricCatalogView.KnitCodeError"
+      data-require-fixed-plan-picks="@(Model.RequireFixedPlanPicks ? "true" : "false")"
+      data-woven-code-pattern="@FabricCatalogView.WovenCodePattern" data-woven-code-error="@FabricCatalogView.WovenCodeError"
+      data-knit-default-width="@FabricCatalogView.DefaultKnitFinishedWidthCm" data-knit-tolerance="@FabricCatalogView.KnitWeightTolerance.ToString(System.Globalization.CultureInfo.InvariantCulture)"
       data-fabric-grid-url="@Url.Page("/FabricCatalog", "Grid")" data-catalog-can-edit="@(Model.CanEdit ? "true" : "false")" data-no-ajax-post="true" data-enter-submit data-preferences-key="pricing.catalog.@Model.UserId">
     <input type="hidden" name="Catalog.Id" value="0" />
+    <input type="hidden" name="Catalog.WeftDesign" />
+    <input type="hidden" name="catalogNameOnly" value="false" />
     <section class="record-workbench-editor" aria-labelledby="production-catalog-title">
+        <partial name="_RecordLayoutSeed" model="@("fabric-catalog")" />
         <h2 id="production-catalog-title">تعریف پارچه</h2>
+        <div data-record-caption>
+          <div class="yarn-record-name" data-fabric-name-panel hidden>
+            <span data-fabric-full-name></span>
+            <input id="Catalog_FullNameDraft" class="form-control" aria-label="اصلاح نام کامل پارچه" maxlength="250" hidden disabled />
+            <button type="button" class="btn btn-sm btn-primary" data-fabric-confirm-name hidden>تأیید اصلاح</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-fabric-discard-name hidden>انصراف</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-fabric-correct-name
+                    aria-controls="Catalog_FullNameDraft" aria-expanded="false" hidden>اصلاح نام کامل</button>
+          </div>
+          <p data-catalog-restriction data-default-message="@TextilePricingApp.Services.AnalysisRepository.CatalogNameOnlyMessage" class="small text-muted mb-2" role="status" hidden>@TextilePricingApp.Services.AnalysisRepository.CatalogNameOnlyMessage</p>
+        </div>
         <div class="record-workbench-fields" data-record-fields>
             <partial name="_ProductCatalogIdentity" model="new ProductRecipeInput()" view-data="catalogFields" />
-            <div>
-                <label for="Catalog_ProductType">نوع محصول</label>
-                <select id="Catalog_ProductType" name="Catalog.ProductType" class="form-select">
-                    @foreach (var type in Model.ProductTypes)
-                    {
-                        <option value="@type.Value" selected="@(type.Value == ProductType.WeavingAndFinishing)" disabled="@(type.Value == ProductType.Laminated)">@type.Label</option>
-                    }
-                </select>
-            </div>
             <div>
                 <label for="Catalog_StatusSelection">وضعیت پارچه</label>
                 <select id="Catalog_StatusSelection" name="Catalog.StatusSelection" class="form-select" required>
@@ -47,18 +58,79 @@
             </div>
             <div>
                 <label for="Catalog_MeasurementUnit">واحد محصول</label>
-                <select id="Catalog_MeasurementUnit" name="Catalog.MeasurementUnit" class="form-select">
-                    @foreach (var unit in MeasurementUnitCatalog.Options)
-                    {
-                        <option value="@unit">@unit</option>
-                    }
+                <input id="Catalog_MeasurementUnit" name="Catalog.MeasurementUnit" class="form-control" value="@MeasurementUnitCatalog.Meter" readonly />
+            </div>
+            <div data-fabric-density-field data-layout-control="Catalog_KnittedGsm" data-layout-label="مشخصات وزن گردباف" hidden>
+                <div class="row g-2">
+                    <div class="col-sm-6 col-lg">
+                        <label for="Catalog_KnitMetersPerKg">متر در هر کیلوگرم</label>
+                        <input id="Catalog_KnitMetersPerKg" name="Catalog.KnitMetersPerKg" class="form-control" type="number"
+                               min="0.001" step="any" />
+                    </div>
+                    <div class="col-sm-6 col-lg">
+                        <label for="Catalog_KnitFinishedWidthCm">عرض تکمیل (سانتی‌متر)</label>
+                        <input id="Catalog_KnitFinishedWidthCm" name="Catalog.KnitFinishedWidthCm" class="form-control" type="number"
+                               min="0.001" max="2000" step="any" />
+                    </div>
+                    <div class="col-sm-6 col-lg">
+                        <label for="Catalog_KnitGramsPerMeter">وزن هر متر (گرم)</label>
+                        <input id="Catalog_KnitGramsPerMeter" class="form-control" readonly />
+                    </div>
+                    <div class="col-sm-6 col-lg">
+                        <label for="Catalog_KnitActualGsm">گرم بر متر مربع</label>
+                        <input id="Catalog_KnitActualGsm" class="form-control" readonly />
+                    </div>
+                    <div class="col-sm-6 col-lg">
+                        <label for="Catalog_KnittedGsm">وزن اسمی (گرم بر متر مربع)</label>
+                        <input id="Catalog_KnittedGsm" name="Catalog.KnittedGsm" class="form-control" inputmode="numeric" readonly />
+                    </div>
+                </div>
+            </div>
+            <div data-fabric-density-field>
+                <label for="Catalog_DensityMode">نوع تراکم پود</label>
+                <select id="Catalog_DensityMode" class="form-select" data-design-mode>
+                    <option value="fixed">تراکم ثابت</option>
+                    <option value="variable">تراکم متغیر</option>
                 </select>
             </div>
+            <div data-fabric-density-field data-design-density>
+                <label for="Catalog_Density" data-density-label>تراکم پود</label>
+                <input id="Catalog_Density" class="form-control" type="number" min="0.005" max="2000" step="any" readonly />
+            </div>
+            <div data-fabric-density-field data-design-layer>
+                <label for="Catalog_LayerType">نوع لایه</label>
+                <select id="Catalog_LayerType" name="Catalog.LayerType" class="form-select">
+                    <option value="تک لایه">تک‌لایه</option>
+                    <option value="دولایه">دولایه</option>
+                </select>
+            </div>
+            <div data-fabric-density-field data-design-plan hidden>
+                <label for="Catalog_TotalPicks">تعداد کل پود نقشه</label>
+                <input id="Catalog_TotalPicks" data-design-total class="form-control" type="number" min="1" max="@FabricWeftDesign.MaximumPicks" />
+            </div>
+            <div data-fabric-density-field data-design-variable hidden>
+                <label for="Catalog_ZoneCount">تعداد زون‌ها</label>
+                <input id="Catalog_ZoneCount" data-design-zone-count class="form-control" type="number" placeholder="حداکثر ۵" min="1" max="@FabricWeftDesign.MaximumZones" />
+            </div>
+            @for (var index = 1; index <= FabricWeftDesign.MaximumZones; index++)
+            {
+                var picksId = $"Catalog_Zone{index}Picks";
+                var densityId = $"Catalog_Zone{index}Density";
+                var number = (char)('۰' + index);
+                <div data-fabric-density-field data-design-zone hidden>
+                    <label for="@picksId">تعداد پود زون @number <small data-zone-range></small></label>
+                    <input id="@picksId" data-zone-picks class="form-control" type="number" min="1" max="@FabricWeftDesign.MaximumPicks" />
+                </div>
+                <div data-fabric-density-field data-design-zone hidden>
+                    <label for="@densityId">تراکم زون @number</label>
+                    <input id="@densityId" data-zone-density class="form-control" type="number" min="0.005" max="2000" step="any" />
+                </div>
+            }
         </div>
+        <output class="text-danger" data-design-error aria-live="polite"></output>
         <p class="text-danger mb-0" id="production-catalog-error" role="alert"></p>
     </section>
-    <partial name="_RecordPaneGrip" model='new[] { ".record-workbench-editor", "تغییر ارتفاع پنل فیلدها" }' />
-    <div id="production-catalog-grid" class="production-catalog-grid" data-form-scope data-no-f3></div>
-    <partial name="_RecordPaneGrip" model='new[] { ".base-grid-table-wrap", "تغییر ارتفاع جدول کالاها" }' />
+    <partial name="_RecordSplitGrip" />
+    <div id="production-catalog-grid" class="production-catalog-grid" data-record-split-grid data-form-scope data-no-f3></div>
     <partial name="_RecordActions" model="catalogActions" />
 </form>

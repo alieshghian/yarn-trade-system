@@ -5,11 +5,18 @@ export default defineConfig({
   build: {
     outDir: '../../wwwroot/laboratory-grid',
     emptyOutDir: true,
-    minify: true,
+    manifest: 'module-manifest.json',
+    minify: 'oxc',
+    rolldownOptions: { output: { chunkFileNames: 'chunks/[name]-[hash].js' } },
     lib: {
-      entry: 'pricing-grid.tsx',
+      entry: {
+        'pricing-grid': 'pricing-grid.tsx',
+        'lookup-controls': 'lookup-controls.tsx',
+        'standalone-date': 'standalone-date.tsx',
+        'temporary-price-appearance': 'temporary-price-appearance.tsx'
+      },
       formats: ['es'],
-      fileName: () => 'pricing-grid.js',
+      fileName: (_format, name) => name + '.js',
       cssFileName: 'pricing-grid'
     }
   },

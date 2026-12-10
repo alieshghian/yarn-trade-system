@@ -1,5 +1,7 @@
 @page
 @model FactoryPricesModel
+@addTagHelper TextilePricingApp.Services.CompactReportMarkupTagHelper, TextilePricingApp
+@using TextilePricingApp.Models
 @{
     ViewData["Title"] = "قیمت فروش کارخانه";
 }
@@ -22,7 +24,7 @@
 
         <h2 class="panel-title">فیلتر محصولات</h2>
         <form method="get" asp-page="/FactoryPrices" class="toolbar-form product-search factory-filter-form" data-live-search-form>
-            <input name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد، نام یا گروه محصول..." autocomplete="off" data-live-search-input />
+            <input type="search" name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد، نام یا گروه محصول..." autocomplete="off" data-live-search-input />
             <fieldset class="factory-search-mode" aria-label="نوع تطبیق جست‌وجو">
                 <label><input type="radio" name="SearchMode" value="contains" checked="@(Model.SearchMode != "exact")" data-live-search-submit-on-change /> شامل</label>
                 <label><input type="radio" name="SearchMode" value="exact" checked="@(Model.SearchMode == "exact")" data-live-search-submit-on-change /> دقیقاً</label>
@@ -204,11 +206,24 @@
             <input type="hidden" name="OnlyWithTargetProfit" value="@Model.OnlyWithTargetProfit.ToString().ToLowerInvariant()" />
         </form>
 
+        @if (Model.Rows.Any(row => row.HasBaseProfitDrift))
+        {
+            <form id="factory-base-profit-form" method="post" asp-page-handler="ApplyBaseProfit">
+                <input type="hidden" name="Query" value="@Model.Query" />
+                <input type="hidden" name="SearchMode" value="@Model.SearchMode" />
+                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                <input type="hidden" name="SortDirection" value="@Model.SortDirection" />
+                <input type="hidden" name="OnlyWithTargetProfit" value="@Model.OnlyWithTargetProfit.ToString().ToLowerInvariant()" />
+            </form>
+        }
+
         <div class="factory-edit-toolbar">
-            <button class="btn btn-outline-dark" type="button" onclick="window.print()">چاپ قیمت‌ها</button>
             <button class="btn btn-outline-dark" type="button" data-factory-edit-toggle>ویرایش قیمت‌ها</button>
+            <partial name="_ReportOutputActions" model='new ReportOutputActions(PrintPage: true)' />
         </div>
 
+        <compact-report-markup>
         <div class="factory-price-list">
             @for (var index = 0; index < Model.Rows.Count; index++)
             {
@@ -218,7 +233,7 @@
                         <div class="product-row-media">
                             @if (!string.IsNullOrWhiteSpace(row.ImagePath))
                             {
-                                <img src="@row.ImagePath" alt="@ProductTitle(row)" />
+                                <img src="@row.ImagePath" alt="@ProductTitle(row)" loading="lazy" decoding="async" />
                             }
                             else
                             {
@@ -226,7 +241,7 @@
                             }
                         </div>
                         <div class="product-row-copy">
-                            <strong>@row.ProductCode</strong>
+                            <strong><partial name="_DollarRateIndicator" model="row.UsesDollarRate" />@row.ProductCode</strong>
                             @if (!string.IsNullOrWhiteSpace(row.ProductName))
                             {
                                 <span>@row.ProductName</span>
@@ -292,16 +307,10 @@
                     <div class="factory-price-row__base-action">
                         @if (row.HasBaseProfitDrift)
                         {
-                            <form method="post" asp-page-handler="ApplyBaseProfit" class="factory-base-profit-action">
-                                <input type="hidden" name="Query" value="@Model.Query" />
-                                <input type="hidden" name="SearchMode" value="@Model.SearchMode" />
-                                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
-                                <input type="hidden" name="SortBy" value="@Model.SortBy" />
-                                <input type="hidden" name="SortDirection" value="@Model.SortDirection" />
-                                <input type="hidden" name="OnlyWithTargetProfit" value="@Model.OnlyWithTargetProfit.ToString().ToLowerInvariant()" />
-                                <input type="hidden" name="productCode" value="@row.ProductCode" />
-                                <button class="btn btn-sm btn-outline-primary" type="submit" data-no-f3>اعمال مطلوب</button>
-                            </form>
+                            <div class="factory-base-profit-action">
+                                <button class="btn btn-sm btn-outline-primary" type="submit" form="factory-base-profit-form"
+                                        name="productCode" value="@row.ProductCode" data-no-f3>اعمال مطلوب</button>
+                            </div>
                         }
                     </div>
 
@@ -316,12 +325,14 @@
             }
         </div>
 
+        </compact-report-markup>
         <div class="bulk-grid-actions">
             <button class="btn btn-dark" type="submit" form="factory-price-bulk-form">ثبت همه قیمت‌ها (F3)</button>
         </div>
     </main>
 </section>
 
+<compact-report-markup>
 <section class="factory-prices-print print-only" dir="rtl">
     <table class="print-table factory-prices-print__table">
         <thead>
@@ -368,7 +379,7 @@
                     <tr>
                         <td>@(index + 1)</td>
                         <td>
-                            <strong>@row.ProductCode</strong>
+                            <strong><partial name="_DollarRateIndicator" model="row.UsesDollarRate" />@row.ProductCode</strong>
                             @if (!string.IsNullOrWhiteSpace(row.ProductName))
                             {
                                 <span class="factory-prices-print__detail">@row.ProductName</span>
@@ -423,6 +434,8 @@
         </tbody>
     </table>
 </section>
+
+</compact-report-markup>
 
 @functions {
     private static string Money(decimal value) => string.Format("{0:N0}", value);

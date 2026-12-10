@@ -1,0 +1,12 @@
+@model string
+<link rel="stylesheet" href="~/laboratory-grid/pricing-grid.css" asp-append-version="true" />
+<link rel="modulepreload" href="~/laboratory-grid/pricing-grid.js" asp-append-version="true" />
+<script id="@Model" data-record-grid-module type="module" async src="~/laboratory-grid/pricing-grid.js" asp-append-version="true"></script>
+<script>
+    (() => {
+        // Cached bootstraps from the preload-link release still read href.
+        const gridModule = document.currentScript.previousElementSibling;
+        if (gridModule?.hasAttribute("data-record-grid-module")) gridModule.href = gridModule.src;
+    })();
+</script>
+<partial name="_GridModulePreloads" />

@@ -98,20 +98,31 @@ public sealed class RateTierInput
     public decimal Percent { get; set; }
 }
 
+public enum FabricGroupColor { Colored, Dyed, Both }
+
 public sealed class ProductGroup
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    public FabricGroupColor FabricColor { get; set; }
+
+    public bool AllowsWovenColor(string color) => Name != FabricCatalogView.CircularKnitGroup &&
+        (FabricColor == FabricGroupColor.Both ||
+            FabricColor == (color == ProductionColor.Dyed ? FabricGroupColor.Dyed : FabricGroupColor.Colored));
 }
 
 public sealed class ProductGroupInput
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    public FabricGroupColor? FabricColor { get; set; }
 }
 
 public sealed class ProductRecipe
 {
+    public decimal? KnittedGsm { get; set; }
+    public decimal? KnitMetersPerKg { get; set; }
+    public decimal? KnitFinishedWidthCm { get; set; }
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
@@ -127,8 +138,10 @@ public sealed class ProductRecipe
     public string LaminationOrigin { get; set; } = LaminationOriginCatalog.Domestic;
     public decimal WarpDensity { get; set; }
     public decimal WeftDensity { get; set; }
+    public FabricWeftDesign? WeftDesign { get; set; }
     public decimal WeftCount { get; set; }
     public string DyeType { get; set; } = "رنگی";
+    public string? CatalogDyeType { get; set; }
     public string LayerType { get; set; } = "تک لایه";
     public string ChainType { get; set; } = "تک چله";
     public decimal GramPerMeter { get; set; }
@@ -153,6 +166,13 @@ public sealed class ProductComponent
 
 public sealed class ProductRecipeInput
 {
+    public bool IsCircularKnit { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal? KnittedGsm { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal? KnitMetersPerKg { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(ProductionDecimalBinder))]
+    public decimal? KnitFinishedWidthCm { get; set; }
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
@@ -166,6 +186,7 @@ public sealed class ProductRecipeInput
     public string LaminationOrigin { get; set; } = LaminationOriginCatalog.Domestic;
     public decimal WarpDensity { get; set; }
     public decimal WeftDensity { get; set; }
+    public FabricWeftDesign? WeftDesign { get; set; }
     public decimal WeftCount { get; set; }
     public string DyeType { get; set; } = "رنگی";
     public string? DyeingNotes { get; set; }
@@ -247,7 +268,8 @@ public sealed record ComponentLine(
     decimal Quantity,
     decimal UnitPrice,
     decimal CashAmount,
-    decimal CreditAmount);
+    decimal CreditAmount,
+    bool UsesDollarRate = false);
 
 public sealed record PriceSummary(
     decimal CashTotal,
@@ -269,6 +291,7 @@ public sealed class ProductCalculation
     public decimal AppliedProfitRate { get; init; }
     public decimal AppliedWasteRate { get; init; }
     public IReadOnlyList<ComponentLine> Lines { get; init; } = [];
+    public bool UsesDollarRate { get; init; }
     public PriceSummary Summary { get; init; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     public IReadOnlyList<string> MissingMaterials { get; init; } = [];
 }

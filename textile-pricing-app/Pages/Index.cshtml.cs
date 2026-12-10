@@ -20,6 +20,12 @@ public class IndexModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? Query { get; set; }
 
+    [BindProperty(SupportsGet = true)]
+    public int? AnalysisId { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string? AnalysisQuery { get; set; }
+
     public PricingSettings Settings { get; private set; } = new();
     public IReadOnlyList<ProductRecipe> Products { get; private set; } = [];
     public IReadOnlyList<ProductPriceListRow> ProductRows { get; private set; } = [];
@@ -46,10 +52,14 @@ public class IndexModel : PageModel
 
         ProductCode = Calculation.Recipe.Code;
         ProductRows = visibleProducts
-            .Select(product => new ProductPriceListRow(product.Code, _pricing.Calculate(product.Code).Summary.CashFinal))
+            .Select(product =>
+            {
+                var calculation = _pricing.Calculate(product.Code);
+                return new ProductPriceListRow(product.Code, calculation.Summary.CashFinal, calculation.UsesDollarRate);
+            })
             .ToList();
         return Page();
     }
 
-    public sealed record ProductPriceListRow(string Code, decimal FinalPrice);
+    public sealed record ProductPriceListRow(string Code, decimal FinalPrice, bool UsesDollarRate);
 }

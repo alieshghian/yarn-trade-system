@@ -74,7 +74,8 @@ public class ProductGroupsModel : PageModel
                 Input = new ProductGroupInput
                 {
                     Id = group.Id,
-                    Name = group.Name
+                    Name = group.Name,
+                    FabricColor = group.FabricColor
                 };
                 FormTitle = "ویرایش گروه محصول";
             }
@@ -88,6 +89,10 @@ public class ProductGroupsModel : PageModel
         if (string.IsNullOrWhiteSpace(Input.Name))
         {
             ModelState.AddModelError("Input.Name", "نام گروه محصول الزامی است.");
+        }
+        if (Input.FabricColor is not { } color || !Enum.IsDefined(color))
+        {
+            ModelState.AddModelError("Input.FabricColor", "حالت رنگ گروه را انتخاب کنید.");
         }
     }
 

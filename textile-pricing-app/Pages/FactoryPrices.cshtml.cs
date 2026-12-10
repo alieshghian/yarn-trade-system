@@ -393,8 +393,10 @@ public class FactoryPricesModel : PageModel
     private IReadOnlyList<FactoryPriceRow> BuildRows(IEnumerable<Models.ProductRecipe> products, IReadOnlyList<FactoryPriceInput>? pendingUpdates = null)
     {
         var storedPrices = _factoryPrices.GetAllDetails();
-        var cashPaymentDiscountPercent = _pricing.Settings.CashPaymentDiscountPercent;
-        var vatRate = _pricing.Settings.VatRate;
+        var settings = _pricing.Settings;
+        var cashPaymentDiscountPercent = settings.CashPaymentDiscountPercent;
+        var vatRate = settings.VatRate;
+        var calculate = _pricing.CreateBatchCalculator();
         var pendingByCode = (pendingUpdates ?? [])
             .GroupBy(update => update.ProductCode, StringComparer.CurrentCultureIgnoreCase)
             .ToDictionary(group => group.Key, group => group.Last(), StringComparer.CurrentCultureIgnoreCase);
@@ -402,9 +404,9 @@ public class FactoryPricesModel : PageModel
         return products
             .Select(product =>
             {
-                var calculation = _pricing.Calculate(product.Code);
+                var calculation = calculate(product.Code);
                 var costBase = calculation.Summary.CashCost;
-                var systemFactoryPrice = CalculatePriceFromProfitPercent(costBase, _pricing.Settings.GlobalProfitPercent);
+                var systemFactoryPrice = CalculatePriceFromProfitPercent(costBase, settings.GlobalProfitPercent);
                 var hasFactoryPrice = storedPrices.TryGetValue(product.Code, out var factoryPrice);
                 var hasTargetProfit = hasFactoryPrice && factoryPrice?.BaseProfitPercent is not null;
                 var storedFactoryPrice = factoryPrice?.Price;
@@ -417,7 +419,7 @@ public class FactoryPricesModel : PageModel
                 var currentProfitPercent = CalculateProfitPercent(roundedFactoryPrice, roundedCostBase);
                 var baseProfitPercent = hasFactoryPrice
                     ? factoryPrice?.BaseProfitPercent ?? currentProfitPercent
-                    : _pricing.Settings.GlobalProfitPercent;
+                    : settings.GlobalProfitPercent;
                 var baseProfitPrice = CalculatePriceFromProfitPercent(roundedCostBase, baseProfitPercent);
                 var hasBaseProfitDrift = hasFactoryPrice && Math.Abs(baseProfitPrice - roundedFactoryPrice) > BaseProfitPriceTolerance;
                 var cashBaseProfitPrice = CalculateDiscountedPrice(baseProfitPrice, cashPaymentDiscountPercent);
@@ -488,7 +490,8 @@ public class FactoryPricesModel : PageModel
                     pendingCashProfitCssClass,
                     status.Key,
                     status.Text,
-                    status.CssClass);
+                    status.CssClass,
+                    calculation.UsesDollarRate);
             })
             .ToList();
     }
@@ -697,7 +700,8 @@ public class FactoryPricesModel : PageModel
         string PendingCashProfitCssClass,
         string StatusKey,
         string StatusText,
-        string StatusCssClass);
+        string StatusCssClass,
+        bool UsesDollarRate);
 
     private sealed record FactoryPriceStatus(string Key, string Text, string CssClass);
 }

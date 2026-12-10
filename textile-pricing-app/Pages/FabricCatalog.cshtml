@@ -7,8 +7,9 @@
          dir="rtl" aria-labelledby="production-catalog-title" data-exit-url="@Url.Page("/Home")">
     <partial name="_FabricCatalog" model="Model.Catalog" />
 </section>
+@section Styles {
+    <partial name="_RecordGridModule" model="@("production-grid-module")" />
+}
 @section Scripts {
-    <link rel="stylesheet" href="~/laboratory-grid/pricing-grid.css" asp-append-version="true" />
-    <script id="production-grid-module" src="~/laboratory-grid/pricing-grid.js" asp-append-version="true" type="module"></script>
     <script src="~/js/fabric-catalog.js" asp-append-version="true" type="module"></script>
 }

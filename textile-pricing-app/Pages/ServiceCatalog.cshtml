@@ -1,0 +1,78 @@
+@page
+@model TextilePricingApp.Pages.ServiceCatalogModel
+@using TextilePricingApp.Models
+@{
+    ViewData["Title"] = "تعریف خدمات";
+    List<RecordAction> actions = [new("Esc", "خروج", "cancel", Always: true)];
+    if (Model.CanEdit)
+        actions.InsertRange(0, [
+            new("Space", "خدمت جدید", "new"),
+            new("Insert", "ویرایش", "edit", Disabled: true),
+            new("F3", "ثبت خدمت", "save", Submit: true, EntryOnly: true)
+        ]);
+}
+
+<section class="pricing-laboratory-grid standard-record-workbench" data-service-catalog dir="rtl" aria-labelledby="service-catalog-title">
+    <form method="post" asp-page-handler="Save" id="service-catalog-form" class="record-workbench-layout"
+          data-record-split data-enter-submit data-no-ajax-post="true" data-preferences-key="pricing.services.@Model.UserId"
+          data-focus-id="@Model.EditId" data-grid-url="@Url.Page("/ServiceCatalog", "Grid")" data-exit-url="@Url.Page("/Home")">
+        <input type="hidden" name="Id" value="0" />
+        <section class="record-workbench-editor" aria-labelledby="service-catalog-title">
+            <partial name="_RecordLayoutSeed" model="@("service-catalog")" />
+            <h2 id="service-catalog-title">تعریف خدمات</h2>
+            <div data-record-heading-status>
+                <span class="production-workflow-status" data-service-legacy data-status="آنالیز قدیمی" hidden>خدمت قدیمی</span>
+            </div>
+            <div class="record-workbench-fields" data-record-fields>
+                <div>
+                    <label for="Service_Code">کد خدمت</label>
+                    <input id="Service_Code" class="form-control" readonly tabindex="-1" dir="ltr" placeholder="پس از ثبت" />
+                </div>
+                <div>
+                    <div class="service-name-heading">
+                        <label for="Service_Name">نام خدمت</label>
+                        <span id="service-name-error" data-field-error role="status" hidden></span>
+                    </div>
+                    <input id="Service_Name" name="Name" class="form-control" required maxlength="160" autocomplete="off"
+                           aria-describedby="service-name-error" disabled />
+                </div>
+                <div>
+                    <label for="Service_Type">نوع خدمت</label>
+                    <select id="Service_Type" name="Type" class="form-select" disabled>
+                        <option value="">انتخاب کنید</option>
+                        @foreach (var type in Model.ServiceTypes)
+                        {
+                            <option value="@type.Name" data-units="@string.Join("|", type.Units)">@type.Name</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="Service_Unit">واحد اندازه‌گیری</label>
+                    <select id="Service_Unit" name="Unit" class="form-select" required disabled>
+                        <option value="">انتخاب کنید</option>
+                        @foreach (var unit in MeasurementUnitCatalog.Options)
+                        {
+                            <option value="@unit">@unit</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <p data-service-error role="status" class="text-danger mb-0" hidden></p>
+            <div data-service-similar popover="auto" aria-label="خدمات مشابه">
+                <p>پیش از ثبت، خدمات مشابه را بررسی کنید.</p>
+                <ul></ul>
+                <button type="button" class="btn btn-outline-primary" data-service-confirm data-explicit-save>با وجود شباهت ثبت شود</button>
+                <button type="button" class="btn btn-outline-secondary" data-service-back>بازگشت به ویرایش</button>
+            </div>
+        </section>
+        <div id="service-catalog-grid" data-record-split-grid data-form-scope data-no-f3></div>
+        <partial name="_RecordActions" model="actions" />
+    </form>
+</section>
+
+@section Styles {
+    <partial name="_RecordGridModule" model="@("service-grid-module")" />
+}
+@section Scripts {
+    <script src="~/js/service-catalog.js" asp-append-version="true" type="module"></script>
+}

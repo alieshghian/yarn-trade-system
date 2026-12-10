@@ -1,32 +1,48 @@
+const pricingChoiceSelector = "[data-product-combobox], [data-material-combobox], [data-copy-product-combobox]";
+window.addEventListener("pricing-dollar-rate-changed", event => {
+    if (typeof event.detail.current === "boolean") document.body.dataset.dollarRateCurrent = event.detail.current;
+    for (const table of document.querySelectorAll("[data-analysis-dollar-status]")) {
+        table.dataset.dollarUpdatedToday = event.detail.updatedToday;
+    }
+});
+function bindPricingChoices(root) {
+    if (root.querySelector(".side-panel form[data-live-search-form] ~ .product-list"))
+        void import("./record-search.js?v=keyboard").then(({ mountSidebarSearches }) => mountSidebarSearches(root));
+    if (root.querySelector("[data-analysis-workbench]"))
+        void import("./pricing-workbench.js?v=module-source-1").then(({ mountPricingWorkbench }) => mountPricingWorkbench(root));
+    if (!root.querySelector(pricingChoiceSelector)) return;
+    void import("./pricing-choices.js?v=pricing-popup-size").then(({ mountPricingChoices }) => mountPricingChoices(root));
+}
+
+void import("./entry-focus.js?v=1").then(({ installEntryFocus }) => installEntryFocus());
+
 // Please see documentation at https://learn.microsoft.com/aspnet/core/client-side/bundling-and-minification
 // for details on configuring this project to bundle and minify static web assets.
 
-void import("./frame-resize.js");
-
-const numericInputSelector = 'input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"], input[data-number-format], input[data-select-number]';
-const editableNumberInput = target => target instanceof HTMLInputElement &&
-    target.matches(numericInputSelector) && !target.matches(':disabled, [readonly], [type="hidden"]');
-let pointerNumberEntry;
+const selectOnEntrySelector = 'input[type="search"], input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"], input[data-number-format], input[data-select-number]';
+const selectOnEntry = target => target instanceof HTMLInputElement &&
+    target.matches(selectOnEntrySelector) && !target.matches(':disabled, [readonly], [type="hidden"]');
+let pointerEntry;
 
 document.addEventListener("pointerdown", event => {
     const input = event.target;
-    pointerNumberEntry = event.isPrimary && event.button === 0 && editableNumberInput(input) &&
+    pointerEntry = event.isPrimary && event.button === 0 && selectOnEntry(input) &&
         input !== document.activeElement ? input : undefined;
 }, true);
 
 document.addEventListener("focusin", event => {
-    if (editableNumberInput(event.target) && event.target.value !== "") event.target.select();
+    if (selectOnEntry(event.target) && event.target.value !== "") event.target.select();
 }, true);
 
 document.addEventListener("click", event => {
-    const input = pointerNumberEntry;
-    pointerNumberEntry = undefined;
+    const input = pointerEntry;
+    pointerEntry = undefined;
     // The first mouse click can place a caret after focusin. Later clicks retain normal caret placement.
-    if (input === event.target && input === document.activeElement && editableNumberInput(input) && input.value !== "")
+    if (input === event.target && input === document.activeElement && selectOnEntry(input) && input.value !== "")
         input.select();
 }, true);
 
-document.addEventListener("pointercancel", () => { pointerNumberEntry = undefined; }, true);
+document.addEventListener("pointercancel", () => { pointerEntry = undefined; }, true);
 
 const parseGroupedInteger = (value) => {
     const raw = String(value || "").replace(/,/g, "").replace(/[^\d.-]/g, "");
@@ -61,12 +77,16 @@ const roundToInputStep = (value, input) => {
     return Number.isFinite(step) && step > 1 ? Math.round(parsed / step) * step : parsed;
 };
 
+const moneyFormatters = new Map();
 const formatMoneyValue = (value, input) => {
     const decimals = inputDecimalPlaces(input);
-    return Number(value || 0).toLocaleString("en-US", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals
-    });
+    if (!moneyFormatters.has(decimals)) {
+        moneyFormatters.set(decimals, new Intl.NumberFormat("en-US", {
+            minimumFractionDigits: decimals,
+            maximumFractionDigits: decimals
+        }));
+    }
+    return moneyFormatters.get(decimals).format(Number(value || 0));
 };
 
 const formatMoneyWhileTyping = (value, input) => {
@@ -85,38 +105,7 @@ const formatMoneyWhileTyping = (value, input) => {
     return integerValue;
 };
 
-const normalizeSearchText = (value) => {
-    return String(value || "")
-        .toLowerCase()
-        .replace(/[يى]/g, "ی")
-        .replace(/ك/g, "ک")
-        .replace(/ة/g, "ه")
-        .replace(/[أإآ]/g, "ا")
-        .replace(/[ۀؤ]/g, "و")
-        .replace(/[‌ـ]/g, " ")
-        .replace(/[^\p{L}\p{N}]+/gu, " ")
-        .trim();
-};
-
-const searchMatches = (haystack, term) => {
-    const normalizedTerm = normalizeSearchText(term);
-    if (!normalizedTerm) {
-        return true;
-    }
-
-    const normalizedHaystack = normalizeSearchText(haystack);
-    const compactTerm = normalizedTerm.replace(/\s+/g, "");
-    const compactHaystack = normalizedHaystack.replace(/\s+/g, "");
-    if (compactHaystack.includes(compactTerm)) {
-        return true;
-    }
-
-    return normalizedTerm
-        .split(/\s+/)
-        .filter(Boolean)
-        .every((token) => normalizedHaystack.includes(token) || compactHaystack.includes(token));
-};
-
+const formatFactoryPercent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format;
 function bindFactoryPriceInputs(root = document) {
     root.querySelectorAll("[data-factory-price-input]").forEach((input) => {
         if (input.dataset.factoryProfitBound) return;
@@ -132,10 +121,7 @@ function bindFactoryPriceInputs(root = document) {
         input.dataset.factoryProfitBound = "1";
         const formatPercent = (value) => {
             const absolute = Math.abs(value);
-            const text = absolute.toLocaleString("en-US", {
-                maximumFractionDigits: 1,
-                minimumFractionDigits: 1
-            });
+            const text = formatFactoryPercent(absolute);
             return `\u200E${value < 0 ? "-" : ""}${text}٪\u200E`;
         };
 
@@ -179,6 +165,7 @@ function bindFactoryPriceInputs(root = document) {
 
 (() => {
     const embeddedParam = "embedded";
+    const moduleEditorPages = new Set(["/fabriccatalog", "/productionanalysis", "/servicecatalog", "/temporaryprice"]);
 
     const withEmbeddedParam = (href) => {
         const url = new URL(href, window.location.origin);
@@ -206,82 +193,156 @@ function bindFactoryPriceInputs(root = document) {
             url.pathname.toLowerCase() === path.toLowerCase());
     };
 
-    const bindAutoCollapsibleSidePanels = (root = document) => {
-        const panels = root.querySelectorAll(".crud-layout > .side-panel, .workspace > .side-panel");
-        panels.forEach((panel) => {
-            const container = panel.parentElement;
-            if (!container || panel.dataset.autoCollapseBound) {
+    const bindWorkspaceLinks = open => {
+        document.addEventListener("click", event => {
+            const link = event.target.closest?.("a[data-open-workspace-tab][href]");
+            if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.shiftKey ||
+                event.altKey || event.metaKey || shouldUseNormalNavigation(link.href)) return;
+            event.preventDefault();
+            open(link.href, link.dataset.openWorkspaceTab);
+        });
+    };
+
+    const scrollAreas = ["[data-app-main-panel]", "[data-pricing-frame]", ".record-workbench-editor",
+        ".base-grid-table-wrap", ".table-responsive", ".customer-panel-table-wrap"];
+
+    const captureScroll = (doc) => {
+        const positions = [];
+        const add = (element, selector, index) => {
+            if (element && (element.scrollLeft || element.scrollTop)) {
+                positions.push({ selector, index, x: element.scrollLeft, y: element.scrollTop });
+            }
+        };
+        add(doc.scrollingElement, null, 0);
+        for (const selector of scrollAreas) {
+            doc.querySelectorAll(selector).forEach((element, index) => add(element, selector, index));
+        }
+        return positions;
+    };
+
+    const restoreScroll = (doc, positions, isVisible = () => true) => {
+        if (!positions?.length) return;
+        const pending = [...positions];
+        const view = doc.defaultView;
+        const stop = new AbortController();
+        const deadline = view.performance.now() + 2000;
+        for (const event of ["pointerdown", "wheel", "keydown", "touchstart"]) {
+            doc.addEventListener(event, () => stop.abort(), { signal: stop.signal, passive: true, capture: true });
+        }
+        const apply = () => {
+            if (stop.signal.aborted || !isVisible()) {
+                stop.abort();
                 return;
             }
-
-            panel.dataset.autoCollapseBound = "1";
-            container.classList.add("has-collapsible-side-panel");
-
-            const toggle = document.createElement("button");
-            toggle.type = "button";
-            toggle.className = "side-panel-toggle no-print";
-            toggle.setAttribute("aria-label", "باز و بسته کردن پنل سمت راست");
-            toggle.textContent = "پنل";
-            panel.insertAdjacentElement("afterend", toggle);
-
-            const pinKey = `side-panel-pinned:${window.location.pathname.toLowerCase()}`;
-            const isPinned = () => {
-                try {
-                    return window.sessionStorage.getItem(pinKey) === "true";
-                } catch {
-                    return false;
+            for (let index = pending.length - 1; index >= 0; index--) {
+                const { selector, index: match, x, y } = pending[index];
+                const element = selector ? doc.querySelectorAll(selector)[match] : doc.scrollingElement;
+                if (!element?.getClientRects().length) continue;
+                element.scrollTo({ left: x, top: y, behavior: "instant" });
+                if (Math.abs(element.scrollLeft - x) < 1 && Math.abs(element.scrollTop - y) < 1) {
+                    pending.splice(index, 1);
                 }
-            };
-            const pin = document.createElement("button");
-            pin.type = "button";
-            pin.className = "side-panel-pin no-print";
-            pin.setAttribute("aria-label", "سنجاق کردن پنل سمت راست");
-            pin.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="m16 3 5 5-4 1-3 3 3 3v2h-5v5h-2v-5H5v-2l3-3-3-3-3-1 5-5 2 2v5h5V5l2-2Z"/></svg><span></span>';
-            const syncPin = () => {
-                const pinned = isPinned();
-                pin.setAttribute("aria-pressed", pinned ? "true" : "false");
-                pin.setAttribute("aria-label", pinned ? "برداشتن سنجاق از پنل" : "سنجاق کردن پنل سمت راست");
-                pin.title = pinned ? "برداشتن سنجاق؛ پنل باز می‌ماند" : "سنجاق کردن و باز نگه داشتن پنل";
-                pin.classList.toggle("is-pinned", pinned);
-                pin.querySelector("span").textContent = pinned ? "سنجاق‌شده" : "سنجاق پنل";
-            };
-            panel.insertBefore(pin, panel.firstChild);
-            syncPin();
+            }
+            if (pending.length && view.performance.now() < deadline) view.requestAnimationFrame(apply);
+            else stop.abort();
+        };
+        view.requestAnimationFrame(() => view.requestAnimationFrame(apply));
+    };
 
-            const setCollapsed = (collapsed) => {
+    const refreshKey = `pricing-refresh:${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const readRefreshState = () => {
+        try {
+            if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
+                return JSON.parse(window.sessionStorage.getItem(refreshKey) || "null");
+            }
+        } catch {
+            // Start with the normal page when browser storage is unavailable.
+        }
+        return null;
+    };
+
+    const saveRefreshState = (state) => {
+        try {
+            window.sessionStorage.setItem(refreshKey, JSON.stringify(state));
+        } catch {
+            // Keep the current workspace usable if the browser cannot save it.
+        }
+    };
+
+    let nextSidePanelId = 0;
+    const bindCollapsibleSidePanels = (root = document) => {
+        const panels = root.querySelectorAll(".crud-layout > .side-panel, .workspace > .side-panel");
+        panels.forEach((panel) => {
+            if (panel.dataset.panelControlsBound) return;
+            panel.dataset.panelControlsBound = "1";
+            const container = panel.parentElement;
+            panel.id ||= "right-side-panel-" + ++nextSidePanelId;
+            const toolbar = document.createElement("div");
+            toolbar.className = "side-panel-toolbar no-print";
+            panel.prepend(toolbar);
+            const shortcuts = document.createElement("div");
+            shortcuts.className = "side-panel-shortcuts no-print";
+            shortcuts.setAttribute("role", "group");
+            shortcuts.setAttribute("aria-label", "دسترسی سریع به پنل سمت راست");
+            panel.after(shortcuts);
+
+            const button = (name, path) => {
+                const control = document.createElement("button");
+                control.type = "button";
+                control.className = "side-panel-control";
+                control.title = name;
+                control.setAttribute("aria-label", name);
+                control.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + path + '"/></svg>';
+                return control;
+            };
+            const closeIcon = "M7 6l5 6-5 6m6-12 5 6-5 6";
+            const openIcon = "M17 6l-5 6 5 6m-6-12-5 6 5 6";
+            const toggle = button("جمع کردن پنل سمت راست", closeIcon);
+            toggle.classList.add("side-panel-toggle");
+            toggle.setAttribute("aria-controls", panel.id);
+
+            const layoutUser = container.dataset.analysisLayoutUser;
+            const collapsedKey = layoutUser === undefined ? null : "pricing.analysis.sidebar-collapsed." + layoutUser;
+            function setCollapsed(collapsed, persist = true) {
+                if (persist && collapsedKey) {
+                    try { localStorage.setItem(collapsedKey, String(collapsed)); } catch { /* Keep the session state. */ }
+                }
+                const hadFocus = document.activeElement === toggle;
                 container.classList.toggle("side-panel-collapsed", collapsed);
-                toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-                toggle.title = collapsed ? "نمایش پنل سمت راست" : "جمع کردن پنل سمت راست";
-            };
+                shortcuts.hidden = !collapsed;
+                (collapsed ? shortcuts : toolbar).prepend(toggle);
+                const title = collapsed ? "نمایش پنل سمت راست" : "جمع کردن پنل سمت راست";
+                toggle.title = title;
+                toggle.setAttribute("aria-label", title);
+                toggle.setAttribute("aria-expanded", String(!collapsed));
+                toggle.querySelector("path").setAttribute("d", collapsed ? openIcon : closeIcon);
+                if (hadFocus) toggle.focus({ preventScroll: true });
+            }
 
-            toggle.addEventListener("click", () => {
-                setCollapsed(!container.classList.contains("side-panel-collapsed"));
-            });
+            toggle.addEventListener("click", () => setCollapsed(!container.classList.contains("side-panel-collapsed")));
 
-            pin.addEventListener("click", () => {
-                const pinned = !isPinned();
-                try {
-                    if (pinned) {
-                        window.sessionStorage.setItem(pinKey, "true");
-                    } else {
-                        window.sessionStorage.removeItem(pinKey);
-                    }
-                } catch {
-                    // The panel remains usable when browser storage is unavailable.
-                }
-                syncPin();
-                if (pinned) {
+            if (panel.querySelector('input[type="search"]')) {
+                const search = button("جست‌وجو در پنل", "M21 21l-4.4-4.4M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z");
+                search.addEventListener("click", () => {
                     setCollapsed(false);
-                }
-            });
-
-            window.setTimeout(() => {
-                if (isPinned() || window.innerWidth < 900 || panel.contains(document.activeElement)) {
-                    return;
-                }
-
-                setCollapsed(true);
-            }, 2500);
+                    panel.querySelector('input[type="search"]')?.focus();
+                });
+                shortcuts.append(search);
+            }
+            const create = panel.querySelector('[data-start-new-record="true"]:not(:disabled, [aria-disabled="true"])');
+            if (create) {
+                const add = button(create.textContent.trim(), "M12 4v16m-8-8h16");
+                add.addEventListener("click", () => {
+                    setCollapsed(false);
+                    create.click();
+                });
+                shortcuts.append(add);
+            }
+            let savedCollapsed = false;
+            if (collapsedKey) {
+                try { savedCollapsed = localStorage.getItem(collapsedKey) === "true"; } catch { /* Start open. */ }
+            }
+            setCollapsed(savedCollapsed, false);
         });
     };
 
@@ -305,9 +366,9 @@ function bindFactoryPriceInputs(root = document) {
             postToTabHost({ type: "app-tab-dirty", isDirty });
         };
 
-        const notifyDataChanged = () => {
+        const notifyDataChanged = (committed = true) => {
             setEmbeddedDirty(false);
-            postToTabHost({ type: "app-data-changed" });
+            postToTabHost({ type: "app-data-changed", committed });
         };
 
         const bindEmbeddedDirtyTracking = (root = document) => {
@@ -382,7 +443,7 @@ function bindFactoryPriceInputs(root = document) {
                     }
 
                     if (method === "post" && !isAjaxSafePostForm(form)) {
-                        notifyDataChanged();
+                        notifyDataChanged(false);
                         return;
                     }
 
@@ -454,7 +515,15 @@ function bindFactoryPriceInputs(root = document) {
             const action = form.getAttribute("action") || window.location.href;
             const url = new URL(action, window.location.href);
             url.searchParams.set(embeddedParam, "1");
+            const path = url.pathname.toLowerCase();
+            if (moduleEditorPages.has(path) || path === "/materials" && url.searchParams.get("PriceList") !== "true") {
+                // The document loads versioned CSS and module bootstraps together.
+                // HTML inserted into the current shell cannot execute those modules.
+                window.location.href = url.href;
+                return;
+            }
             const shell = document.querySelector(".app-shell");
+            form.querySelector(":scope > [data-post-feedback]")?.remove();
             setFormBusy(form, true);
             shell?.classList.add("is-pjax-loading");
 
@@ -475,8 +544,13 @@ function bindFactoryPriceInputs(root = document) {
                 replaceEmbeddedContent(await response.text(), response.url || url.href, true);
                 notifyDataChanged();
             } catch {
-                notifyDataChanged();
-                form.submit();
+                notifyDataChanged(false);
+                const feedback = document.createElement("p");
+                feedback.dataset.postFeedback = "";
+                feedback.className = "text-danger";
+                feedback.setAttribute("role", "alert");
+                feedback.textContent = "نتیجهٔ ثبت مشخص نیست. پیش از ثبت دوباره، وضعیت رکورد را بررسی کنید.";
+                form.prepend(feedback);
             } finally {
                 setFormBusy(form, false);
                 shell?.classList.remove("is-pjax-loading");
@@ -562,329 +636,6 @@ function bindFactoryPriceInputs(root = document) {
             });
         };
 
-        const bindProductComboboxes = (root = document) => {
-            root.querySelectorAll("[data-product-combobox]").forEach((combo) => {
-                if (combo.dataset.productComboboxBound) {
-                    return;
-                }
-
-                combo.dataset.productComboboxBound = "1";
-                const form = combo.closest("form");
-                const search = combo.querySelector(".js-product-search");
-                const hidden = combo.querySelector(".js-product-code");
-                const toggle = combo.querySelector(".product-combobox__toggle");
-                const options = [...combo.querySelectorAll(".product-combobox__option")];
-                if (!search || !hidden) {
-                    return;
-                }
-
-                const open = () => {
-                    const rect = combo.getBoundingClientRect();
-                    const spaceBelow = window.innerHeight - rect.bottom;
-                    combo.classList.toggle("product-combobox--drop-up", spaceBelow < 280 && rect.top > spaceBelow);
-                    combo.classList.add("open");
-                    search.setAttribute("aria-expanded", "true");
-                };
-
-                const close = () => {
-                    combo.classList.remove("open");
-                    combo.classList.remove("product-combobox--drop-up");
-                    search.setAttribute("aria-expanded", "false");
-                };
-
-                const filter = () => {
-                    const term = search.value;
-                    options.forEach((option) => {
-                        const haystack = `${option.dataset.productCode || ""} ${option.dataset.productLabel || ""}`;
-                        option.hidden = !searchMatches(haystack, term);
-                    });
-                };
-
-                const choose = (option) => {
-                    hidden.value = option.dataset.productCode || "";
-                    search.value = option.dataset.productLabel || option.dataset.productCode || "";
-                    form?.requestSubmit();
-                };
-
-                search.addEventListener("focus", () => {
-                    filter();
-                    open();
-                });
-                search.addEventListener("input", () => {
-                    hidden.value = "";
-                    filter();
-                    open();
-                });
-                search.addEventListener("keydown", (event) => {
-                    if (event.key === "Enter") {
-                        event.preventDefault();
-                        const firstVisible = options.find((option) => !option.hidden);
-                        if (firstVisible) {
-                            choose(firstVisible);
-                        }
-                    }
-
-                    if (event.key === "Escape") {
-                        close();
-                    }
-                });
-                toggle?.addEventListener("click", () => {
-                    filter();
-                    combo.classList.contains("open") ? close() : open();
-                    search.focus();
-                });
-                options.forEach((option) => option.addEventListener("click", () => choose(option)));
-                document.addEventListener("click", (event) => {
-                    if (!combo.contains(event.target)) {
-                        close();
-                    }
-                });
-            });
-        };
-
-        const bindMaterialComboboxes = (root = document) => {
-            root.querySelectorAll("[data-material-combobox]").forEach((combo) => {
-                if (combo.dataset.materialComboboxBound) {
-                    return;
-                }
-
-                combo.dataset.materialComboboxBound = "1";
-                const search = combo.querySelector(".js-material-search");
-                const hidden = combo.querySelector(".js-material-name");
-                const toggle = combo.querySelector(".product-combobox__toggle");
-                const refresh = combo.querySelector(".product-combobox__refresh");
-                const optionsContainer = combo.querySelector(".product-combobox__options");
-                const getOptions = () => [...combo.querySelectorAll(".product-combobox__option")];
-                let refreshPromise = null;
-                let liveRefreshCompleted = false;
-                if (!search || !hidden) {
-                    return;
-                }
-
-                const open = () => {
-                    const rect = combo.getBoundingClientRect();
-                    const spaceBelow = window.innerHeight - rect.bottom;
-                    combo.classList.toggle("product-combobox--drop-up", spaceBelow < 280 && rect.top > spaceBelow);
-                    combo.classList.add("open");
-                    search.setAttribute("aria-expanded", "true");
-                };
-
-                const close = () => {
-                    combo.classList.remove("open");
-                    combo.classList.remove("product-combobox--drop-up");
-                    search.setAttribute("aria-expanded", "false");
-                };
-
-                const filter = () => {
-                    const term = search.value;
-                    getOptions().forEach((option) => {
-                        const haystack = `${option.dataset.materialName || ""} ${option.dataset.materialLabel || ""}`;
-                        option.hidden = !searchMatches(haystack, term);
-                    });
-                };
-
-                const choose = (option) => {
-                    hidden.value = option.dataset.materialName || "";
-                    search.value = option.dataset.materialLabel || hidden.value;
-                    combo.dispatchEvent(new CustomEvent("material:selected", { detail: { option } }));
-                    close();
-                };
-
-                const refreshOptions = () => {
-                    const refreshUrl = combo.dataset.materialRefreshUrl;
-                    if (!refreshUrl || !optionsContainer) {
-                        return Promise.resolve(false);
-                    }
-                    if (refreshPromise) {
-                        return refreshPromise;
-                    }
-
-                    const selectedValue = hidden.value;
-                    const selectedOption = getOptions().find((option) => option.dataset.materialName === selectedValue);
-                    if (refresh) {
-                        refresh.disabled = true;
-                        refresh.classList.remove("has-error");
-                        refresh.classList.add("is-loading");
-                        refresh.title = "در حال به‌روزرسانی...";
-                    }
-
-                    refreshPromise = fetch(refreshUrl, {
-                        headers: { "Accept": "application/json" },
-                        cache: "no-store"
-                    }).then((response) => {
-                        if (!response.ok) {
-                            throw new Error("refresh failed");
-                        }
-                        return response.json();
-                    }).then((materials) => {
-                        optionsContainer.replaceChildren(...materials.map((material) => {
-                            const option = document.createElement("button");
-                            option.type = "button";
-                            option.className = "product-combobox__option";
-                            option.dataset.materialName = material.value;
-                            option.dataset.materialLabel = material.label;
-                            option.dataset.materialPrice = String(material.price ?? 0);
-                            option.dataset.materialUnit = material.unit || "—";
-                            option.textContent = material.label;
-                            return option;
-                        }));
-
-                        if (selectedValue && !getOptions().some((option) => option.dataset.materialName === selectedValue) && selectedOption) {
-                            optionsContainer.prepend(selectedOption.cloneNode(true));
-                        }
-
-                        filter();
-                        open();
-                        combo.dispatchEvent(new CustomEvent("materials:refreshed"));
-                        if (refresh) {
-                            refresh.title = "فهرست به‌روزرسانی شد";
-                        }
-                        return true;
-                    }).catch(() => {
-                        if (refresh) {
-                            refresh.title = "به‌روزرسانی فهرست انجام نشد";
-                            refresh.classList.add("has-error");
-                        }
-                        return false;
-                    }).finally(() => {
-                        if (refresh) {
-                            refresh.disabled = false;
-                            refresh.classList.remove("is-loading");
-                        }
-                        refreshPromise = null;
-                    });
-
-                    return refreshPromise;
-                };
-
-                search.addEventListener("focus", async () => {
-                    filter();
-                    open();
-                    if (combo.dataset.materialLiveRefresh === "true" && !liveRefreshCompleted) {
-                        liveRefreshCompleted = await refreshOptions();
-                    }
-                });
-                search.addEventListener("input", () => {
-                    hidden.value = "";
-                    filter();
-                    open();
-                });
-                search.addEventListener("keydown", (event) => {
-                    if (event.key === "Enter") {
-                        event.preventDefault();
-                        const firstVisible = getOptions().find((option) => !option.hidden);
-                        if (firstVisible) {
-                            choose(firstVisible);
-                        }
-                    }
-
-                    if (event.key === "Escape") {
-                        close();
-                    }
-                });
-                toggle?.addEventListener("click", () => {
-                    filter();
-                    combo.classList.contains("open") ? close() : open();
-                    search.focus();
-                });
-                optionsContainer?.addEventListener("click", (event) => {
-                    const option = event.target.closest(".product-combobox__option");
-                    if (option && optionsContainer.contains(option)) {
-                        choose(option);
-                    }
-                });
-                refresh?.addEventListener("click", async () => {
-                    await refreshOptions();
-                    search.focus();
-                    search.select();
-                });
-                document.addEventListener("click", (event) => {
-                    if (!combo.contains(event.target)) {
-                        close();
-                    }
-                });
-            });
-        };
-
-        const bindCopyProductComboboxes = (root = document) => {
-            root.querySelectorAll("[data-copy-product-combobox]").forEach((combo) => {
-                if (combo.dataset.copyProductComboboxBound) {
-                    return;
-                }
-
-                combo.dataset.copyProductComboboxBound = "1";
-                const search = combo.querySelector(".js-copy-product-search");
-                const hidden = combo.querySelector(".js-copy-product-id");
-                const toggle = combo.querySelector(".product-combobox__toggle");
-                const options = () => [...combo.querySelectorAll(".product-combobox__option")];
-                if (!search || !hidden || search.readOnly) {
-                    return;
-                }
-
-                const open = () => {
-                    combo.classList.add("open");
-                    search.setAttribute("aria-expanded", "true");
-                };
-
-                const close = () => {
-                    combo.classList.remove("open");
-                    search.setAttribute("aria-expanded", "false");
-                };
-
-                const filter = () => {
-                    const term = search.value;
-                    options().forEach((option) => {
-                        const haystack = `${option.dataset.productCode || ""} ${option.dataset.productLabel || ""} ${option.dataset.productSearch || ""}`;
-                        option.hidden = !searchMatches(haystack, term);
-                    });
-                };
-
-                const choose = (option) => {
-                    hidden.value = option.dataset.productId || "";
-                    search.value = option.dataset.productLabel || option.dataset.productCode || "";
-                    close();
-                    combo.dispatchEvent(new CustomEvent("catalog-product-selected", { detail: option }));
-                };
-
-                search.addEventListener("focus", () => {
-                    filter();
-                    open();
-                });
-                search.addEventListener("input", () => {
-                    hidden.value = "";
-                    filter();
-                    open();
-                });
-                search.addEventListener("keydown", (event) => {
-                    if (event.key === "Enter") {
-                        event.preventDefault();
-                        const firstVisible = options().find((option) => !option.hidden);
-                        if (firstVisible) {
-                            choose(firstVisible);
-                        }
-                    }
-
-                    if (event.key === "Escape") {
-                        close();
-                    }
-                });
-                toggle?.addEventListener("click", () => {
-                    filter();
-                    combo.classList.contains("open") ? close() : open();
-                    search.focus();
-                });
-                combo.querySelector(".product-combobox__options")?.addEventListener("click", event => {
-                    const option = event.target.closest(".product-combobox__option");
-                    if (option) choose(option);
-                });
-                document.addEventListener("click", (event) => {
-                    if (!combo.contains(event.target)) {
-                        close();
-                    }
-                });
-            });
-        };
-
         const initializeEmbeddedContent = (root = document) => {
             bindEmbeddedLinks(root);
             bindEmbeddedForms(root);
@@ -892,10 +643,8 @@ function bindFactoryPriceInputs(root = document) {
             bindLiveSearchForms(root);
             bindMoneyInputs(root);
             bindFactoryPriceInputs(root);
-            bindProductComboboxes(root);
-            bindMaterialComboboxes(root);
-            bindCopyProductComboboxes(root);
-            bindAutoCollapsibleSidePanels(root);
+            bindPricingChoices(root);
+            bindCollapsibleSidePanels(root);
         };
 
         const restoreFocusState = (focusState) => {
@@ -1014,6 +763,7 @@ function bindFactoryPriceInputs(root = document) {
             if (!href || href.startsWith("#") || link.target === "_blank" || link.hasAttribute("download")) {
                 return;
             }
+            if (window.parent !== window && link.hasAttribute("data-open-workspace-tab")) return;
 
             if (shouldUseNormalNavigation(link.href)) {
                 link.addEventListener("click", (event) => {
@@ -1044,11 +794,18 @@ function bindFactoryPriceInputs(root = document) {
             });
         });
 
+        if (window.parent !== window) bindWorkspaceLinks((href, title) =>
+            postToTabHost({ type: "app-tab-open-link", href, title }));
+        document.addEventListener("pricing:search-results", event => bindEmbeddedLinks(event.target));
         bindEmbeddedLinks(document);
         bindEmbeddedForms(document);
         bindEmbeddedDirtyTracking(document);
-        bindAutoCollapsibleSidePanels(document);
+        bindCollapsibleSidePanels(document);
         postToTabHost({ type: "app-tab-content-current" });
+        if (window.parent === window) {
+            restoreScroll(document, readRefreshState()?.scroll);
+            window.addEventListener("pagehide", () => saveRefreshState({ scroll: captureScroll(document) }));
+        }
         window.addEventListener("popstate", () => {
             navigateEmbedded(window.location.href, true);
         });
@@ -1065,6 +822,8 @@ function bindFactoryPriceInputs(root = document) {
 
     const tabs = new Map();
     let activeKey = "";
+    const savedWorkspace = readRefreshState();
+    let restoringWorkspace = true;
 
     const cleanKey = (href) => {
         const url = new URL(href, window.location.origin);
@@ -1078,9 +837,82 @@ function bindFactoryPriceInputs(root = document) {
         frame.loading = "eager";
         frame.src = withEmbeddedParam(href);
         frame.title = title || "صفحه";
+        frame.addEventListener("load", () => {
+            const tab = tabs.get(activeKey);
+            if (tab?.frame === frame) {
+                restoreTabScroll(tab);
+                requestTabEntryFocus(tab);
+            }
+        });
         frameStack.appendChild(frame);
         return frame;
     };
+
+    window.addEventListener("pricing:stage-analysis-navigation", event => {
+        const tab = findTabBySource(event.detail?.source);
+        if (!tab?.frame || tab !== tabs.get(activeKey)) return;
+        const url = new URL(event.detail.url, location.href);
+        if (url.origin !== location.origin || url.pathname !== "/ProductionAnalysis") return;
+        const entering = url.searchParams.get("entry")?.toLowerCase() === "true";
+        event.preventDefault();
+        if (tab.cancelStage) return;
+
+        const previous = tab.frame;
+        const staged = createTabFrame(url.href, tab.title);
+        staged.classList.add("is-staged-analysis");
+        staged.inert = true;
+        previous.inert = true;
+        let timer;
+        const stop = () => {
+            clearInterval(timer);
+            tab.cancelStage = undefined;
+            previous.inert = false;
+        };
+        tab.cancelStage = () => { stop(); staged.remove(); };
+
+        const deadline = performance.now() + 12000;
+        timer = setInterval(() => {
+            const nextDocument = staged.contentDocument;
+            const form = nextDocument?.querySelector(entering
+                ? '#production-estimate[data-production-entry-ready="true"]'
+                : '#production-estimate[data-record-mode="browse"][data-production-ready="true"][data-production-grid-ready="true"]');
+            if (!form) {
+                if (performance.now() < deadline) return;
+                tab.cancelStage();
+                const status = previous.contentDocument?.querySelector("#production-layout-status");
+                if (status) status.textContent = "صفحهٔ آنالیز آماده نشد. دوباره تلاش کنید.";
+                return;
+            }
+
+            stop();
+            const active = tab === tabs.get(activeKey);
+            const animate = active && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+            if (animate) {
+                previous.classList.add("is-previous-analysis");
+                previous.inert = true;
+                staged.classList.add("is-revealing-analysis");
+                const disposePrevious = () => {
+                    previous.remove();
+                    staged.classList.remove("is-revealing-analysis");
+                };
+                staged.addEventListener("animationend", disposePrevious, { once: true });
+                setTimeout(disposePrevious, 400);
+            } else previous.remove();
+
+            previous.classList.remove("is-active");
+            staged.classList.remove("is-staged-analysis");
+            staged.classList.toggle("is-active", active);
+            staged.inert = false;
+            tab.frame = staged;
+            tab.stale = tab.dirty = false;
+            syncTabStatus(tab);
+            if (active) {
+                if (entering) form.dispatchEvent(new Event("pricing:analysis-entry-visible"));
+                else form.focus({ preventScroll: true });
+            }
+            if (!restoringWorkspace) saveWorkspace();
+        }, 30);
+    });
 
     const syncTabStatus = (tabInfo) => {
         tabInfo.button.classList.toggle("is-stale", !!tabInfo.stale);
@@ -1117,16 +949,104 @@ function bindFactoryPriceInputs(root = document) {
         return null;
     };
 
-    const markOtherTabsStale = (sourceTab) => {
+    const markOtherTabsStale = (sourceTab, committed, dollarOnly = false) => {
         tabs.forEach((tabInfo) => {
             if (tabInfo === sourceTab) {
                 return;
             }
+            if (dollarOnly && getTabDocument(tabInfo)?.querySelector("#temporary-price-form")) return;
 
             tabInfo.stale = true;
             syncTabStatus(tabInfo);
+            if (committed && tabInfo.frame && new URL(tabInfo.href, location.origin).pathname.toLowerCase() === "/analyses")
+                refreshTabIfNeeded(tabInfo);
         });
     };
+
+    const dollarBanner = document.querySelector("[data-dollar-banner]");
+    const bannerRate = dollarBanner?.querySelector("[name=DollarRate]");
+    const bannerSave = dollarBanner?.querySelector("[data-f3-save]");
+    const bannerError = dollarBanner?.querySelector("[data-dollar-error]");
+    const numberFormat = new Intl.NumberFormat("en-US");
+    let statusRequest;
+
+    bannerRate?.addEventListener("input", () => {
+        const normalized = bannerRate.value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
+        if (normalized === bannerRate.value) return;
+        const caret = bannerRate.selectionStart;
+        bannerRate.value = normalized;
+        bannerRate.setSelectionRange(caret, caret);
+    });
+
+    function showDollarStatus(status, replaceInput) {
+        const current = status.dollarRate > 0 && !status.isDollarOutdated;
+        dollarBanner.classList.toggle("freshness-alert--current", current);
+        dollarBanner.querySelector("[data-dollar-status]").textContent = current ? "نرخ دلار به‌روز است" :
+            status.dollarRate > 0 ? "نرخ دلار به‌روز نیست" : "نرخ دلار ثبت نشده";
+        dollarBanner.querySelector("[data-dollar-other-status]").textContent = [
+            status.outdatedGoodsCount ? numberFormat.format(status.outdatedGoodsCount) + " کالا به‌روز نیست" : "",
+            status.outdatedServicesCount ? numberFormat.format(status.outdatedServicesCount) + " خدمت به‌روز نیست" : ""
+        ].filter(Boolean).join("، ");
+        if (replaceInput || document.activeElement !== bannerRate) bannerRate.value = numberFormat.format(status.dollarRate);
+
+        const updatedToday = String(status.isDollarUpdatedToday === true);
+        if (Number(dollarBanner.dataset.effectiveDollarRate) === status.effectiveDollarRate &&
+            dollarBanner.dataset.dollarUpdatedToday === updatedToday &&
+            document.body.dataset.dollarRateCurrent === String(current)) return;
+        dollarBanner.dataset.effectiveDollarRate = status.effectiveDollarRate;
+        dollarBanner.dataset.dollarUpdatedToday = updatedToday;
+        for (const target of [window, ...Array.from(frameStack.querySelectorAll("iframe"), frame => frame.contentWindow)]) {
+            target?.dispatchEvent(new CustomEvent("pricing-dollar-rate-changed", {
+                detail: { rate: status.effectiveDollarRate, updatedToday, current }
+            }));
+        }
+    }
+
+    async function refreshDollarStatus() {
+        if (!dollarBanner || bannerSave?.disabled) return;
+        statusRequest?.abort();
+        const request = new AbortController();
+        statusRequest = request;
+        try {
+            const response = await fetch(dollarBanner.dataset.dollarStatusUrl, { signal: request.signal, cache: "no-store" });
+            if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
+                const status = await response.json();
+                if (!request.signal.aborted) showDollarStatus(status, false);
+            }
+        } catch {
+            // The currently displayed rate remains available if a background refresh fails.
+        }
+    }
+
+    dollarBanner?.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!bannerSave || bannerSave.disabled) return;
+        statusRequest?.abort();
+        const data = new FormData(dollarBanner);
+        bannerSave.disabled = true;
+        bannerRate.readOnly = true;
+        bannerError.hidden = true;
+        try {
+            const response = await fetch(dollarBanner.action, { method: "POST", body: data });
+            if (!response.headers.get("content-type")?.includes("application/json")) throw new Error();
+            const result = await response.json();
+            if (!response.ok) {
+                bannerError.textContent = result.message;
+                bannerError.hidden = false;
+                return;
+            }
+            showDollarStatus(result, true);
+            markOtherTabsStale(null, true, true);
+        } catch {
+            bannerError.textContent = "نتیجهٔ ثبت مشخص نیست. وضعیت نرخ دلار را بررسی کنید.";
+            bannerError.hidden = false;
+        } finally {
+            bannerSave.disabled = false;
+            bannerRate.readOnly = false;
+            // The shared money handler normalizes the form value after submit.
+            if (!bannerError.hidden) bannerRate.focus();
+        }
+    });
 
     const makeTabButton = ({ key, title, closeable }) => {
         const tab = document.createElement("button");
@@ -1157,14 +1077,41 @@ function bindFactoryPriceInputs(root = document) {
         return tab;
     };
 
+    const getTabDocument = (tab) => tab.frame ? tab.frame.contentDocument : document;
+
+    const requestTabEntryFocus = (tab) => {
+        const doc = getTabDocument(tab);
+        if (doc?.URL !== "about:blank") doc?.dispatchEvent(new Event("entry-focus:restore"));
+    };
+
+    const captureTabScroll = (tab) => {
+        const doc = getTabDocument(tab);
+        if (doc && !tab.pendingScroll && doc.URL !== "about:blank") tab.scroll = captureScroll(doc);
+    };
+
+    const restoreTabScroll = (tab) => {
+        const doc = getTabDocument(tab);
+        if (!tab.pendingScroll || !doc || doc.readyState !== "complete" || cleanKey(doc.URL) !== tab.restoreHref) return;
+        tab.pendingScroll = false;
+        restoreScroll(doc, tab.scroll, () => tabs.get(activeKey) === tab);
+    };
+
     const activateTab = (key) => {
         if (!tabs.has(key)) {
             return;
         }
 
+        if (activeKey !== key && tabs.has(activeKey)) captureTabScroll(tabs.get(activeKey));
         activeKey = key;
         const activeTab = tabs.get(key);
-        refreshTabIfNeeded(activeTab);
+        if (activeTab.unloaded) {
+            activeTab.frame = createTabFrame(activeTab.href, activeTab.title);
+            activeTab.unloaded = false;
+            activeTab.stale = false;
+            syncTabStatus(activeTab);
+        } else {
+            refreshTabIfNeeded(activeTab);
+        }
         tabs.forEach((tabInfo, tabKey) => {
             const isActive = tabKey === key;
             tabInfo.button.classList.toggle("is-active", isActive);
@@ -1174,6 +1121,9 @@ function bindFactoryPriceInputs(root = document) {
         });
 
         mainPanel.classList.toggle("is-hidden", !!activeTab?.frame);
+        restoreTabScroll(activeTab);
+        requestTabEntryFocus(activeTab);
+        if (!restoringWorkspace) saveWorkspace();
     };
 
     const closeTab = (key) => {
@@ -1184,6 +1134,7 @@ function bindFactoryPriceInputs(root = document) {
 
         const keys = [...tabs.keys()];
         const index = keys.indexOf(key);
+        tabInfo.cancelStage?.();
         tabInfo.button.remove();
         tabInfo.frame?.remove();
         if (key === "__main__") {
@@ -1194,7 +1145,15 @@ function bindFactoryPriceInputs(root = document) {
         if (activeKey === key) {
             const fallback = keys[index - 1] || keys[index + 1] || "__dashboard__";
             activateTab(tabs.has(fallback) ? fallback : "__dashboard__");
+        } else if (!restoringWorkspace) {
+            saveWorkspace();
         }
+    };
+
+    const addFrameTab = (key, href, title) => {
+        const button = makeTabButton({ key, title, closeable: true });
+        tabList.appendChild(button);
+        tabs.set(key, { button, frame: null, unloaded: true, href, title: title || "صفحه", stale: false, dirty: false });
     };
 
     const openTab = (href, title) => {
@@ -1210,10 +1169,7 @@ function bindFactoryPriceInputs(root = document) {
             return;
         }
 
-        const frame = createTabFrame(href, title);
-        const button = makeTabButton({ key, title, closeable: true });
-        tabList.appendChild(button);
-        tabs.set(key, { button, frame, href: key, title: title || "صفحه", stale: false, dirty: false });
+        addFrameTab(key, key, title);
         activateTab(key);
     };
 
@@ -1221,23 +1177,54 @@ function bindFactoryPriceInputs(root = document) {
     const isDashboard = currentUrl.pathname.toLowerCase() === "/home";
     const initialTitle = mainPanel.dataset.appTabTitle || document.title.replace(/\s+-\s+.*$/, "") || "داشبورد";
 
+    const initialKey = isDashboard ? "__dashboard__" : "__main__";
     if (isDashboard) {
         const dashboardButton = makeTabButton({ key: "__dashboard__", title: "داشبورد", closeable: false });
         tabList.appendChild(dashboardButton);
         tabs.set("__dashboard__", { button: dashboardButton, frame: null, href: "/Home", title: "داشبورد", stale: false, dirty: false });
-        activateTab("__dashboard__");
     } else {
-        const dashboardFrame = createTabFrame("/Home", "داشبورد");
-
         const dashboardButton = makeTabButton({ key: "__dashboard__", title: "داشبورد", closeable: false });
         tabList.appendChild(dashboardButton);
-        tabs.set("__dashboard__", { button: dashboardButton, frame: dashboardFrame, href: "/Home", title: "داشبورد", stale: false, dirty: false });
+        tabs.set("__dashboard__", { button: dashboardButton, frame: null, unloaded: true, href: "/Home", title: "داشبورد", stale: false, dirty: false });
 
         const currentButton = makeTabButton({ key: "__main__", title: initialTitle, closeable: true });
         tabList.appendChild(currentButton);
         tabs.set("__main__", { button: currentButton, frame: null, href: cleanKey(currentUrl.href), title: initialTitle, stale: false, dirty: false });
-        activateTab("__main__");
     }
+
+    if (savedWorkspace?.url === cleanKey(currentUrl.href) && Array.isArray(savedWorkspace.tabs)) {
+        if (!savedWorkspace.tabs.some(tab => tab.key === "__main__")) closeTab("__main__");
+        for (const saved of savedWorkspace.tabs) {
+            if (typeof saved.key !== "string" || typeof saved.href !== "string" || shouldUseNormalNavigation(saved.href)) continue;
+            if (!tabs.has(saved.key)) addFrameTab(saved.key, saved.href, saved.title);
+            const tab = tabs.get(saved.key);
+            // Dashboard can also navigate within its iframe.
+            if ((tab.unloaded || tab.frame) && tab.href !== saved.href) {
+                tab.href = saved.href;
+                if (tab.frame) tab.frame.src = withEmbeddedParam(saved.href);
+            }
+            tab.scroll = saved.scroll;
+            tab.pendingScroll = !!saved.scroll?.length;
+            tab.restoreHref = saved.href;
+        }
+    }
+    activateTab(tabs.has(savedWorkspace?.activeKey) ? savedWorkspace.activeKey : tabs.has(initialKey) ? initialKey : "__dashboard__");
+    restoringWorkspace = false;
+    function saveWorkspace() {
+        saveRefreshState({
+            url: cleanKey(currentUrl.href), activeKey,
+            tabs: [...tabs].map(([key, tab]) => {
+                const url = tab.unloaded ? null : getTabDocument(tab)?.URL;
+                return { key, title: tab.title, href: url && !shouldUseNormalNavigation(url) ? cleanKey(url) : tab.href, scroll: tab.scroll };
+            })
+        });
+    }
+    window.addEventListener("load", () => restoreTabScroll(tabs.get(activeKey)), { once: true });
+    window.addEventListener("pagehide", () => {
+        const active = tabs.get(activeKey);
+        if (active) captureTabScroll(active);
+        saveWorkspace();
+    });
 
     window.addEventListener("message", (event) => {
         if (event.origin !== window.location.origin || !event.data?.type) {
@@ -1246,6 +1233,15 @@ function bindFactoryPriceInputs(root = document) {
 
         const sourceTab = findTabBySource(event.source);
         if (!sourceTab) {
+            return;
+        }
+
+        if (event.data.type === "app-tab-open-link") {
+            const { href, title } = event.data;
+            const sourceDocument = getTabDocument(sourceTab);
+            if (typeof href === "string" && !shouldUseNormalNavigation(href) &&
+                [...(sourceDocument?.querySelectorAll("a[data-open-workspace-tab][href]") ?? [])]
+                    .some(link => link.href === href && link.dataset.openWorkspaceTab === title)) openTab(href, title);
             return;
         }
 
@@ -1272,7 +1268,8 @@ function bindFactoryPriceInputs(root = document) {
             sourceTab.dirty = false;
             sourceTab.stale = false;
             syncTabStatus(sourceTab);
-            markOtherTabsStale(sourceTab);
+            markOtherTabsStale(sourceTab, event.data.committed !== false);
+            if (event.data.committed !== false) refreshDollarStatus();
         }
     });
 
@@ -1314,7 +1311,8 @@ function bindFactoryPriceInputs(root = document) {
     };
 
     document.querySelectorAll(".top-bars a[href]").forEach(bindTabLink);
-    bindAutoCollapsibleSidePanels(document);
+    bindWorkspaceLinks(openTab);
+    bindCollapsibleSidePanels(document);
 
 })();
 
@@ -1388,17 +1386,26 @@ document.querySelectorAll("[data-live-search-form]").forEach((form) => {
 });
 
 const focusNextControl = (current, backwards = false) => {
-    const controls = [...document.querySelectorAll("input, select, textarea, button, a[href], [tabindex]")]
-        .filter((control) => {
-            if (control.type === "hidden" || control.disabled) return false;
-            if (control.tabIndex < 0) return false;
-            if (control.closest("[hidden], .d-none")) return false;
-            const style = window.getComputedStyle(control);
-            return style.display !== "none" && style.visibility !== "hidden";
-        });
+    const form = current.form ?? current.closest("form");
+    const popup = current.closest("dialog[open], :popover-open");
+    const entryPanel = popup?.querySelector(explicitSaveButton) ? popup :
+        current.closest("[data-explicit-save-scope] .assignment-list");
+    const entryForm = form?.method === "post";
+    const entryScope = entryPanel || entryForm;
+    const fieldSelector = "input:not([type=button], [type=submit], [type=reset], [type=image]), select, textarea, [data-record-entry-control]";
+    const candidates = entryPanel ? [...entryPanel.querySelectorAll(fieldSelector)] : entryForm ? [...form.elements] :
+        [...document.querySelectorAll("input, select, textarea, button, a[href], [tabindex]")];
+    const controls = candidates.filter(control => {
+        if (entryScope && !control.matches(fieldSelector)) return false;
+        if (control.type === "hidden" || control.matches(':disabled, [aria-disabled="true"]') || control.tabIndex < 0) return false;
+        if (entryScope && control.matches("[readonly]")) return false;
+        if (control.closest('[hidden], [inert], [aria-hidden="true"], .d-none')) return false;
+        return control.getClientRects().length > 0 && getComputedStyle(control).visibility === "visible";
+    });
 
     const index = controls.indexOf(current);
-    const next = controls[index + (backwards ? -1 : 1)] || controls[backwards ? controls.length - 1 : 0];
+    const adjacent = index < 0 ? null : controls[index + (backwards ? -1 : 1)];
+    const next = entryScope ? adjacent : adjacent ?? controls[backwards ? controls.length - 1 : 0];
     if (!next || next === current) return;
 
     next.focus();
@@ -1434,47 +1441,145 @@ const focusAdjacentPriceTarget = (current, backwards = false) => {
     return true;
 };
 
-const submitFormForControl = (control) => {
-    if (control?.closest?.("[data-no-f3]")) {
-        return false;
-    }
+document.addEventListener("keydown", event => {
+    if ((event.code !== "Space" && event.key !== " ") || event.defaultPrevented || event.repeat ||
+        event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 
-    const formId = control?.getAttribute?.("form");
-    const form = formId ? document.getElementById(formId) : control?.closest?.("form");
-    if (!form || form.method?.toLowerCase() !== "post") {
-        return false;
-    }
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="menu"], :popover-open, .dropdown-menu.show, [data-layout-editing]'
+    ) || isExplicitSaveControl(target.closest(nativeSaveButton))) return;
 
-    const action = form.getAttribute("action") || "";
-    const hasDangerSubmit = !!form.querySelector("button[type='submit'].btn-danger, button[type='submit'].btn-outline-danger");
-    if (form.classList.contains("danger-zone") ||
-        form.id?.startsWith("delete-") ||
-        /handler=(delete|deletediscount)/i.test(action) ||
-        hasDangerSubmit) {
-        return false;
-    }
+    const currentDialog = document.querySelector("dialog:modal");
+    const frame = currentDialog ? null : document.querySelector("iframe.app-tab-frame.is-active");
+    const activeDocument = frame ? frame.contentDocument : document;
+    if (!activeDocument || activeDocument.body?.classList.contains("view-only") ||
+        activeDocument.querySelector(":popover-open, [data-layout-editing]")) return;
 
-    const isFocusedSubmit =
-        control?.matches?.("button[type='submit'], input[type='submit']") &&
-        !control.disabled;
-    if (isFocusedSubmit) {
-        control.click();
+    const scope = currentDialog ?? activeDocument.querySelector("dialog:modal") ??
+        activeDocument.querySelector("[data-app-main-panel]") ?? activeDocument;
+    const action = [...scope.querySelectorAll('[data-record-action="new"], [data-start-new-record]:not([data-start-new-record="false"])')].find(item =>
+        !item.closest('[hidden], [inert], [aria-hidden="true"]') &&
+        !item.matches(':disabled, [aria-disabled="true"], [data-record-mode="entry"] *') &&
+        item.getClientRects().length && activeDocument.defaultView.getComputedStyle(item).visibility === "visible"
+    );
+    if (!action) return;
+    event.preventDefault();
+    action.click();
+});
+
+const nativeSaveButton = "button, input[type=submit], input[type=image]";
+const explicitSaveButton = "[data-explicit-save]";
+const approvedSaveClicks = new WeakSet();
+const approvedSubmitters = new WeakSet();
+
+function activateFormSave(button) {
+    approvedSaveClicks.add(button);
+    try {
+        button.click();
+    } finally {
+        approvedSaveClicks.delete(button);
+    }
+}
+
+function requiresExplicitSubmit(form) {
+    return form?.method === "post" && !form.matches("[data-allow-native-submit]");
+}
+
+function isProtectedSubmitter(button) {
+    return button && (button.type === "submit" || button.type === "image") && requiresExplicitSubmit(button.form);
+}
+
+function isExplicitSaveControl(button) {
+    return isProtectedSubmitter(button) || button?.matches(explicitSaveButton);
+}
+
+document.addEventListener("click", event => {
+    const button = event.target.closest?.(nativeSaveButton);
+    if (!isExplicitSaveControl(button)) return;
+
+    if (!approvedSaveClicks.delete(button) && !(event.isTrusted && event.detail > 0)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+    }
+    if (isProtectedSubmitter(button)) {
+        approvedSubmitters.add(button);
+        setTimeout(() => approvedSubmitters.delete(button), 0);
+    }
+}, true);
+
+document.addEventListener("submit", event => {
+    if (!requiresExplicitSubmit(event.target) || approvedSubmitters.delete(event.submitter)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+}, true);
+
+let lastF3Form;
+document.addEventListener("focusin", event => {
+    const form = event.target.form ?? event.target.closest?.("form");
+    if (form?.method.toLowerCase() === "post") lastF3Form = form;
+});
+
+function saveWithF3() {
+    const banner = document.activeElement?.closest("[data-dollar-banner]");
+    const bannerSave = banner?.querySelector("[data-f3-save]:not(:disabled)");
+    if (bannerSave) {
+        activateFormSave(bannerSave);
         return true;
     }
-
-    if (typeof form.requestSubmit === "function") {
-        form.requestSubmit();
-    } else {
-        form.submit();
+    const focusedModal = doc => doc.activeElement?.closest("dialog:modal") ?? [...doc.querySelectorAll("dialog:modal")].at(-1);
+    const hostDialog = focusedModal(document);
+    const frame = hostDialog ? null : document.querySelector("iframe.app-tab-frame.is-active");
+    const activeDocument = frame ? frame.contentDocument : document;
+    if (!activeDocument || activeDocument.body?.classList.contains("view-only")) return false;
+    const modal = hostDialog ?? focusedModal(activeDocument);
+    const scope = modal ?? activeDocument.querySelector("[data-app-main-panel]") ?? activeDocument;
+    const control = activeDocument.activeElement;
+    const visibleSave = button => !button.matches(":disabled, [aria-disabled=true], .btn-danger, .btn-outline-danger") &&
+        !button.closest('[hidden], [inert], [aria-hidden=true], .danger-zone') &&
+        button.getClientRects().length &&
+        activeDocument.defaultView.getComputedStyle(button).visibility === "visible";
+    const popup = control?.closest(":popover-open") ??
+        [...scope.querySelectorAll(":popover-open")].at(-1);
+    const localActions = [...(popup ?? modal ?? scope).querySelectorAll(explicitSaveButton)]
+        .filter(button => visibleSave(button) && (popup || !button.closest("[popover]")) &&
+            (modal || !button.closest("dialog")));
+    const localAction = localActions.includes(control) ? control : localActions.length === 1 ? localActions[0] : null;
+    if (localAction && (popup || modal || control?.closest("[data-explicit-save-scope]")?.contains(localAction))) {
+        activeDocument.defaultView.activateFormSave(localAction);
+        return true;
     }
+    if (scope.matches?.("[data-no-f3]") ||
+        scope.querySelector(":popover-open[data-no-f3], [data-layout-editing]") ||
+        control?.closest(":popover-open [data-no-f3], [data-no-f3]:not(form):not([data-form-scope])")) return false;
 
+    const available = button => visibleSave(button) &&
+        !button.closest("[data-no-f3]") &&
+        button.form?.method.toLowerCase() === "post" &&
+        !button.form.id.startsWith("delete-") &&
+        !/handler=(delete|deletediscount)/i.test(button.getAttribute("formaction") ?? button.form.action) &&
+        !button.form.querySelector("button[type=submit].btn-danger, button[type=submit].btn-outline-danger");
+
+    const buttons = [...scope.querySelectorAll("button[type=submit], input[type=submit]")]
+        .filter(button => (modal || !button.closest("dialog")) && available(button));
+    const focusedForm = control?.form ?? control?.closest?.("form") ?? (activeDocument === document ? lastF3Form : null);
+    const primary = buttons.filter(button => button.matches('[data-record-action="save"], [data-f3-save]'));
+    const action = buttons.includes(control) ? control :
+        primary.find(button => button.form === focusedForm) ??
+        buttons.find(button => button.form === focusedForm) ??
+        (primary.length === 1 ? primary[0] : buttons.length === 1 ? buttons[0] : null);
+    if (!action) return false;
+    activeDocument.defaultView.activateFormSave(action);
     return true;
-};
+}
 
 document.addEventListener("keydown", (event) => {
     if (event.key === "F3") {
-        if (submitFormForControl(document.activeElement)) {
+        if (event.isTrusted && !event.defaultPrevented && !event.repeat && !event.isComposing && !event.altKey &&
+            !event.ctrlKey && !event.metaKey && !event.shiftKey && saveWithF3()) {
             event.preventDefault();
+            event.stopPropagation();
         }
         return;
     }
@@ -1488,12 +1593,12 @@ document.addEventListener("keydown", (event) => {
         return;
     }
 
-    if (target.closest("[data-enter-submit]")) {
+    if (target.closest("[data-enter-submit], [data-local-enter-navigation]")) {
         return;
     }
 
     if (target.matches("textarea, button, [type='submit'], [type='button'], a[href]") ||
-        target.closest(".product-combobox") ||
+        target.closest(".product-combobox, .production-lookup-popup") ||
         target.matches("[data-live-search-input]")) {
         return;
     }
@@ -1660,319 +1765,4 @@ document.querySelectorAll(".table-price-input[data-original-price]").forEach((in
 
 bindFactoryPriceInputs(document);
 
-document.querySelectorAll("[data-product-combobox]").forEach((combo) => {
-    const form = combo.closest("form");
-    const search = combo.querySelector(".js-product-search");
-    const hidden = combo.querySelector(".js-product-code");
-    const toggle = combo.querySelector(".product-combobox__toggle");
-    const options = [...combo.querySelectorAll(".product-combobox__option")];
-
-    const open = () => {
-        const rect = combo.getBoundingClientRect();
-        const spaceBelow = window.innerHeight - rect.bottom;
-        combo.classList.toggle("product-combobox--drop-up", spaceBelow < 280 && rect.top > spaceBelow);
-        combo.classList.add("open");
-        search.setAttribute("aria-expanded", "true");
-    };
-
-    const close = () => {
-        combo.classList.remove("open");
-        combo.classList.remove("product-combobox--drop-up");
-        search.setAttribute("aria-expanded", "false");
-    };
-
-    const filter = () => {
-        const term = search.value;
-        options.forEach((option) => {
-            const haystack = `${option.dataset.productCode || ""} ${option.dataset.productLabel || ""}`;
-            option.hidden = !searchMatches(haystack, term);
-        });
-    };
-
-    const choose = (option) => {
-        hidden.value = option.dataset.productCode || "";
-        search.value = option.dataset.productLabel || option.dataset.productCode || "";
-        if (typeof form?.requestSubmit === "function") {
-            form.requestSubmit();
-        } else {
-            form?.submit();
-        }
-    };
-
-    search.addEventListener("focus", () => {
-        filter();
-        open();
-    });
-
-    search.addEventListener("input", () => {
-        hidden.value = "";
-        filter();
-        open();
-    });
-
-    search.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-            event.preventDefault();
-            const firstVisible = options.find((option) => !option.hidden);
-            if (firstVisible) {
-                choose(firstVisible);
-            }
-        }
-
-        if (event.key === "Escape") {
-            close();
-        }
-    });
-
-    toggle.addEventListener("click", () => {
-        filter();
-        combo.classList.contains("open") ? close() : open();
-        search.focus();
-    });
-
-    options.forEach((option) => {
-        option.addEventListener("click", () => choose(option));
-    });
-
-    document.addEventListener("click", (event) => {
-        if (!combo.contains(event.target)) {
-            close();
-        }
-    });
-});
-
-document.querySelectorAll("[data-material-combobox]").forEach((combo) => {
-    const search = combo.querySelector(".js-material-search");
-    const hidden = combo.querySelector(".js-material-name");
-    const toggle = combo.querySelector(".product-combobox__toggle");
-    const refresh = combo.querySelector(".product-combobox__refresh");
-    const optionsContainer = combo.querySelector(".product-combobox__options");
-    const getOptions = () => [...combo.querySelectorAll(".product-combobox__option")];
-    let refreshPromise = null;
-    let liveRefreshCompleted = false;
-
-    const open = () => {
-        const rect = combo.getBoundingClientRect();
-        const spaceBelow = window.innerHeight - rect.bottom;
-        combo.classList.toggle("product-combobox--drop-up", spaceBelow < 280 && rect.top > spaceBelow);
-        combo.classList.add("open");
-        search.setAttribute("aria-expanded", "true");
-    };
-
-    const close = () => {
-        combo.classList.remove("open");
-        combo.classList.remove("product-combobox--drop-up");
-        search.setAttribute("aria-expanded", "false");
-    };
-
-    const filter = () => {
-        const term = search.value;
-        getOptions().forEach((option) => {
-            const haystack = `${option.dataset.materialName || ""} ${option.dataset.materialLabel || ""}`;
-            option.hidden = !searchMatches(haystack, term);
-        });
-    };
-
-    const choose = (option) => {
-        hidden.value = option.dataset.materialName || "";
-        search.value = option.dataset.materialLabel || hidden.value;
-        combo.dispatchEvent(new CustomEvent("material:selected", { detail: { option } }));
-        close();
-    };
-
-    const refreshOptions = () => {
-        const refreshUrl = combo.dataset.materialRefreshUrl;
-        if (!refreshUrl || !optionsContainer) {
-            return Promise.resolve(false);
-        }
-        if (refreshPromise) {
-            return refreshPromise;
-        }
-
-        const selectedValue = hidden.value;
-        const selectedOption = getOptions().find((option) => option.dataset.materialName === selectedValue);
-        if (refresh) {
-            refresh.disabled = true;
-            refresh.classList.remove("has-error");
-            refresh.classList.add("is-loading");
-            refresh.title = "در حال به‌روزرسانی...";
-        }
-
-        refreshPromise = fetch(refreshUrl, {
-            headers: { "Accept": "application/json" },
-            cache: "no-store"
-        }).then((response) => {
-            if (!response.ok) {
-                throw new Error("refresh failed");
-            }
-            return response.json();
-        }).then((materials) => {
-            optionsContainer.replaceChildren(...materials.map((material) => {
-                const option = document.createElement("button");
-                option.type = "button";
-                option.className = "product-combobox__option";
-                option.dataset.materialName = material.value;
-                option.dataset.materialLabel = material.label;
-                option.dataset.materialPrice = String(material.price ?? 0);
-                option.dataset.materialUnit = material.unit || "—";
-                option.textContent = material.label;
-                return option;
-            }));
-
-            if (selectedValue && !getOptions().some((option) => option.dataset.materialName === selectedValue) && selectedOption) {
-                optionsContainer.prepend(selectedOption.cloneNode(true));
-            }
-
-            filter();
-            open();
-            combo.dispatchEvent(new CustomEvent("materials:refreshed"));
-            if (refresh) {
-                refresh.title = "فهرست به‌روزرسانی شد";
-            }
-            return true;
-        }).catch(() => {
-            if (refresh) {
-                refresh.title = "به‌روزرسانی فهرست انجام نشد";
-                refresh.classList.add("has-error");
-            }
-            return false;
-        }).finally(() => {
-            if (refresh) {
-                refresh.disabled = false;
-                refresh.classList.remove("is-loading");
-            }
-            refreshPromise = null;
-        });
-
-        return refreshPromise;
-    };
-
-    search.addEventListener("focus", async () => {
-        filter();
-        open();
-        if (combo.dataset.materialLiveRefresh === "true" && !liveRefreshCompleted) {
-            liveRefreshCompleted = await refreshOptions();
-        }
-    });
-
-    search.addEventListener("input", () => {
-        hidden.value = "";
-        filter();
-        open();
-    });
-
-    search.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-            event.preventDefault();
-            const firstVisible = getOptions().find((option) => !option.hidden);
-            if (firstVisible) {
-                choose(firstVisible);
-            }
-        }
-
-        if (event.key === "Escape") {
-            close();
-        }
-    });
-
-    toggle.addEventListener("click", () => {
-        filter();
-        combo.classList.contains("open") ? close() : open();
-        search.focus();
-    });
-
-    optionsContainer?.addEventListener("click", (event) => {
-        const option = event.target.closest(".product-combobox__option");
-        if (option && optionsContainer.contains(option)) {
-            choose(option);
-        }
-    });
-
-    refresh?.addEventListener("click", async () => {
-        await refreshOptions();
-        search.focus();
-        search.select();
-    });
-
-    document.addEventListener("click", (event) => {
-        if (!combo.contains(event.target)) {
-            close();
-        }
-    });
-});
-
-document.querySelectorAll("[data-copy-product-combobox]").forEach((combo) => {
-    const search = combo.querySelector(".js-copy-product-search");
-    const hidden = combo.querySelector(".js-copy-product-id");
-    const toggle = combo.querySelector(".product-combobox__toggle");
-    const options = () => [...combo.querySelectorAll(".product-combobox__option")];
-    if (!search || !hidden || search.readOnly || combo.dataset.copyProductComboboxBound) return;
-    combo.dataset.copyProductComboboxBound = "1";
-
-    const open = () => {
-        combo.classList.add("open");
-        search.setAttribute("aria-expanded", "true");
-    };
-
-    const close = () => {
-        combo.classList.remove("open");
-        search.setAttribute("aria-expanded", "false");
-    };
-
-    const filter = () => {
-        const term = search.value;
-        options().forEach((option) => {
-            const haystack = `${option.dataset.productCode || ""} ${option.dataset.productLabel || ""} ${option.dataset.productSearch || ""}`;
-            option.hidden = !searchMatches(haystack, term);
-        });
-    };
-
-    const choose = (option) => {
-        hidden.value = option.dataset.productId || "";
-        search.value = option.dataset.productLabel || option.dataset.productCode || "";
-        close();
-        combo.dispatchEvent(new CustomEvent("catalog-product-selected", { detail: option }));
-    };
-
-    search.addEventListener("focus", () => {
-        filter();
-        open();
-    });
-
-    search.addEventListener("input", () => {
-        hidden.value = "";
-        filter();
-        open();
-    });
-
-    search.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-            event.preventDefault();
-            const firstVisible = options().find((option) => !option.hidden);
-            if (firstVisible) {
-                choose(firstVisible);
-            }
-        }
-
-        if (event.key === "Escape") {
-            close();
-        }
-    });
-
-    toggle.addEventListener("click", () => {
-        filter();
-        combo.classList.contains("open") ? close() : open();
-        search.focus();
-    });
-
-    combo.querySelector(".product-combobox__options")?.addEventListener("click", event => {
-        const option = event.target.closest(".product-combobox__option");
-        if (option) choose(option);
-    });
-
-    document.addEventListener("click", (event) => {
-        if (!combo.contains(event.target)) {
-            close();
-        }
-    });
-});
+bindPricingChoices(document);

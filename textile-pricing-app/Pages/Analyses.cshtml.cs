@@ -35,6 +35,9 @@ public class AnalysesModel : PageModel
     private readonly WasteTierRepository _wasteTiers;
     private readonly ProductAnalysisRuleEngine _ruleEngine;
     private readonly SemiFinishedMaterialService _semiFinishedMaterials;
+    private readonly ProductionAnalysisRepository _production;
+    private readonly bool _productionEnabled;
+    private readonly ProductionPricing _productionPricing;
 
     public AnalysesModel(
         AnalysisRepository analysis,
@@ -43,7 +46,9 @@ public class AnalysesModel : PageModel
         ProductGroupRepository productGroups,
         WasteTierRepository wasteTiers,
         ProductAnalysisRuleEngine ruleEngine,
-        SemiFinishedMaterialService semiFinishedMaterials)
+        SemiFinishedMaterialService semiFinishedMaterials,
+        ProductionAnalysisRepository production,
+        IConfiguration configuration, ProductionPricing productionPricing)
     {
         _analysis = analysis;
         _environment = environment;
@@ -52,6 +57,9 @@ public class AnalysesModel : PageModel
         _wasteTiers = wasteTiers;
         _ruleEngine = ruleEngine;
         _semiFinishedMaterials = semiFinishedMaterials;
+        _production = production;
+        _productionPricing = productionPricing;
+        _productionEnabled = configuration.GetValue<bool>("Features:ProductionAnalysis");
     }
 
     [BindProperty(SupportsGet = true)]
@@ -61,10 +69,13 @@ public class AnalysesModel : PageModel
     public int? EditId { get; set; }
 
     [BindProperty(SupportsGet = true)]
-    public bool NewProduct { get; set; }
+    public int? TemporaryDraftId { get; set; }
 
     [BindProperty(SupportsGet = true)]
     public bool EditMode { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public bool EditPricing { get; set; }
 
     [BindProperty]
     public ProductRecipeInput Input { get; set; } = new();
@@ -85,6 +96,8 @@ public class AnalysesModel : PageModel
     public List<AnalysisRuleComponentInput> RuleComponents { get; set; } = [];
 
     public IReadOnlyList<ProductRecipe> Products { get; private set; } = [];
+    public IReadOnlyList<TemporaryPricingProduct> TemporaryProducts { get; private set; } = [];
+    public ProductionPricingVersion? TemporaryVersion { get; private set; }
     public IReadOnlyList<ProductRecipe> CopySourceProducts { get; private set; } = [];
     public IReadOnlyList<string> ProductGroups { get; private set; } = [];
     public IReadOnlyList<MaterialItem> Materials { get; private set; } = [];
@@ -95,6 +108,36 @@ public class AnalysesModel : PageModel
     public IReadOnlyList<string> LaminationOriginOptions => LaminationOriginCatalog.Options;
     public IReadOnlyList<ProductTypeOption> ProductTypeOptions => ProductTypeCatalog.SaveOptions;
     public ProductRecipe? SelectedProduct { get; private set; }
+    public bool ColorFromProduction { get; private set; }
+    public bool IsProductionProduct => SelectedProduct is not null && _productionPricing.Manages(SelectedProduct);
+    public ProductionPricingSheet? ProductionSheet { get; private set; }
+    public bool HasEditableProductionPricing => ProductionSheet?.Rows.Any(row => !row.IsProduction) == true;
+    public bool HasSavedProductionPricing => RuleComponentsSaved ||
+        ProductionSheet?.Rows.Any(row => !row.IsProduction && row.ExistingComponentId is > 0) == true;
+    public bool ShowProductionPricingEditor => HasEditableProductionPricing &&
+        (EditPricing || AnalysisValidationFailed || !HasSavedProductionPricing);
+    public ProductionPricingVersion? ProductionVersion { get; private set; }
+    public bool HasVariableWeftDensity => (ProductionSheet?.Version.Input.WeftDesign ?? SelectedProduct?.WeftDesign)?.Variable == true;
+    public decimal DisplayedWeftDensity => ProductionSheet?.WeftDensity ??
+        (HasVariableWeftDensity && !IsProductFormEditable
+            ? ProductionPricing.BillableWeftDensity(SelectedProduct?.WeftDesign?.VariableAverageDensity() ?? Input.WeftDensity)
+            : Input.WeftDensity);
+    public IReadOnlyDictionary<int, string> ProductionStatuses { get; private set; } = new Dictionary<int, string>();
+    public string? ProductionStatusFor(ProductRecipe product) => _productionPricing.Manages(product)
+        ? ProductionPricing.Status(product, ProductionStatuses) : null;
+    public bool HasLegacyProduction => IsProductionProduct && ProductionSheet is null &&
+        ProductionStatusFor(SelectedProduct!) == "آنالیز قدیمی";
+    public static string ProductionStatusClass(string status) => status switch
+    {
+        "آنالیز قدیمی" => "production-workflow-status",
+        "تخمینی" => "text-danger fw-bold",
+        "قطعی · راستی‌آزمایی‌شده" => "production-workflow-status",
+        _ => "text-muted fw-semibold"
+    };
+    public bool CanViewProductionPrice => !IsProductionProduct || HasLegacyProduction ||
+        ProductionSheet is { } sheet && sheet.Rows.All(row => !row.Required || row.MaterialId > 0 && row.Quantity > 0);
+    public decimal DyeingBaseWeight => DyeingBaseWeightInGrams(Input.MeasurementUnit, Input.LayerType,
+        Input.GramPerMeter, Input.FaceGramPerMeter);
     public AnalysisRuleResult? RulePreview { get; private set; }
     public bool ComponentsCopied { get; private set; }
     public bool ComponentsSaved { get; private set; }
@@ -102,20 +145,29 @@ public class AnalysesModel : PageModel
     public bool AnalysisItemsSaved { get; private set; }
     public bool AnalysisNeedsEntry { get; private set; }
     public bool AnalysisValidationFailed { get; private set; }
-    public bool IsProductFormEditable => NewProduct || SelectedProduct is null || EditMode;
-    public bool ShowAnalysisEditor => SelectedProduct is not null && (EditMode || AnalysisNeedsEntry);
+    public bool IsProductFormEditable => !IsProductionProduct && SelectedProduct is not null && EditMode;
+    public bool ShowAnalysisEditor => !IsProductionProduct && SelectedProduct is not null && (EditMode || AnalysisNeedsEntry);
     [TempData]
     public string? RuleSaveWarning { get; set; }
     public string FormTitle { get; private set; } = "افزودن محصول";
 
-    public void OnGet()
+    public IActionResult OnGet(bool newProduct)
     {
+        if (newProduct) return RedirectToPage("/FabricCatalog", new { Query });
         LoadPage();
+        return Page();
+    }
+
+    public IActionResult OnGetPricingSearch()
+    {
+        Response.Headers.CacheControl = "no-store";
+        LoadProductList();
+        return Partial("_PricingProductList", this);
     }
 
     public IActionResult OnGetRefreshMaterials(int productId, string? rowKey)
     {
-        var product = _analysis.GetById(productId);
+        var product = ProductForPricing(productId);
         if (product is null)
         {
             return NotFound(new { message = "محصول انتخاب‌شده یافت نشد." });
@@ -161,12 +213,15 @@ public class AnalysesModel : PageModel
             value = useMaterialId ? material.Id.ToString() : material.Name,
             label = $"{material.Name} - {material.Kind}",
             price = material.RialPrice > 0 ? material.RialPrice : material.Price,
+            dollarPrice = ProductionPricing.FormatDollarPrice(ProductionPricing.SourceDollarPrice(material)),
             unit = AnalysisDisplayUnit(material)
         }));
     }
 
     public IActionResult OnPostSave()
     {
+        if (Input.Id <= 0 || IsManagedProduct(Input.Id) || _productionEnabled && Input.ProductType != ProductType.Commercial)
+            return Forbid();
         var postedProductTypeIsValid = Enum.TryParse<ProductType>(
             Request.Form["Input.ProductType"].ToString(),
             out var postedProductType) && Enum.IsDefined(postedProductType);
@@ -184,7 +239,6 @@ public class AnalysesModel : PageModel
         {
             EditMode = true;
             EditId = Input.Id > 0 ? Input.Id : null;
-            NewProduct = Input.Id <= 0;
             LoadPage(preserveProductInput: true);
             return Page();
         }
@@ -192,7 +246,7 @@ public class AnalysesModel : PageModel
         var previousProduct = Input.Id > 0 ? _analysis.GetById(Input.Id) : null;
         Input.ImagePath = SaveProductImage(Input.ImagePath);
         var id = _analysis.Save(Input);
-        if (Input.ProductType == ProductType.WeavingAndFinishing && Input.DyeType == DyeableDyeType)
+        if (ProductionColor.Supports(Input.ProductType) && Input.DyeType == DyeableDyeType)
         {
             _analysis.SaveRuleComponentNote(id, "dyeing", Input.DyeingNotes);
         }
@@ -210,12 +264,14 @@ public class AnalysesModel : PageModel
 
     public IActionResult OnPostDeleteProduct(int id)
     {
+        if (IsManagedProduct(id)) return Forbid();
         _analysis.DeleteRecipe(id);
         return RedirectToPage(new { Query });
     }
 
     public IActionResult OnPostAddComponent()
     {
+        if (IsManagedProduct(ComponentInput.ProductRecipeId)) return Forbid();
         var isAjax = string.Equals(Request.Headers.XRequestedWith, "XMLHttpRequest", StringComparison.OrdinalIgnoreCase);
         ValidateComponentInput();
         ValidateDuplicateComponent();
@@ -281,6 +337,8 @@ public class AnalysesModel : PageModel
 
     public IActionResult OnPostDeleteComponent(int id, int productId)
     {
+        if (IsManagedProduct(productId) || _analysis.GetById(productId)?.Components.Any(component => component.Id == id) != true)
+            return Forbid();
         _analysis.DeleteComponent(id);
         _semiFinishedMaterials.Synchronize(productId);
         if (string.Equals(Request.Headers.XRequestedWith, "XMLHttpRequest", StringComparison.OrdinalIgnoreCase))
@@ -297,6 +355,7 @@ public class AnalysesModel : PageModel
 
     public IActionResult OnPostSaveComponentQuantities(int productId)
     {
+        if (IsManagedProduct(productId)) return Forbid();
         ValidateComponentQuantityMaterials(productId);
         if (!ModelState.IsValid)
         {
@@ -315,7 +374,8 @@ public class AnalysesModel : PageModel
 
     public IActionResult OnPostSaveRuleComponents(int productId)
     {
-        var product = _analysis.GetById(productId);
+        if (IsManagedProduct(productId)) return Forbid();
+        var product = ProductForPricing(productId);
         if (product is null)
         {
             ModelState.AddModelError(string.Empty, "محصول انتخاب‌شده معتبر نیست.");
@@ -337,7 +397,7 @@ public class AnalysesModel : PageModel
             return Page();
         }
 
-        _analysis.SaveRuleComponents(productId, saveItems);
+        _analysis.SaveRuleComponents(productId, saveItems, product.DyeType);
         if (saveItems.All(item => item.RowKey != "airo"))
         {
             _analysis.DeleteMappedRuleComponent(productId, "airo");
@@ -353,7 +413,8 @@ public class AnalysesModel : PageModel
 
     public IActionResult OnPostSaveAnalysisItems(int productId)
     {
-        var product = _analysis.GetById(productId);
+        if (IsManagedProduct(productId)) return Forbid();
+        var product = ProductForPricing(productId);
         if (product is null)
         {
             ModelState.AddModelError(string.Empty, "محصول انتخاب‌شده معتبر نیست.");
@@ -377,7 +438,7 @@ public class AnalysesModel : PageModel
         }
 
         ConvertComponentQuantitiesToStoredUnits(productId);
-        _analysis.SaveRuleComponents(productId, saveItems);
+        _analysis.SaveRuleComponents(productId, saveItems, product.DyeType);
         if (saveItems.All(item => item.RowKey != "airo"))
         {
             _analysis.DeleteMappedRuleComponent(productId, "airo");
@@ -394,6 +455,7 @@ public class AnalysesModel : PageModel
 
     public IActionResult OnPostCopyComponents()
     {
+        if (IsManagedProduct(CopyInput.TargetProductId)) return Forbid();
         ValidateCopyInput();
         if (!ModelState.IsValid)
         {
@@ -409,9 +471,64 @@ public class AnalysesModel : PageModel
         return RedirectToPage(new { Query, EditId = CopyInput.TargetProductId, copied = true });
     }
 
+    private bool IsManagedProduct(int id) => _analysis.GetById(id) is { } product && _productionPricing.Manages(product);
+
+    public IActionResult OnPostSaveProductionPricing(int productId, int version)
+    {
+        var product = _analysis.GetById(productId);
+        var pricing = TemporaryDraftId is int draft ? _productionPricing.ReadTemporary(draft)
+            : product is not null ? _productionPricing.Read(product) : null;
+        if (pricing is not { } sheet) return Forbid();
+        if (sheet.Version.Version != version)
+            return StatusCode(StatusCodes.Status409Conflict, "نسخهٔ جدیدی از آنالیز تولید ثبت شده است. صفحه را دوباره باز کنید.");
+        var editable = sheet.Rows.Where(row => !row.IsProduction).ToDictionary(row => row.Key);
+        var saved = new List<AnalysisRuleComponentSaveItem>();
+        foreach (var entry in RuleComponents)
+        {
+            if (!editable.Remove(entry.RowKey, out var row))
+                return BadRequest("ردیف هزینه معتبر نیست.");
+            if (!entry.MaterialId.HasValue) continue;
+            var material = row.Choices?.FirstOrDefault(choice => choice.Id == entry.MaterialId);
+            var quantity = row.QuantityIsDerived ? ProductionPricing.DerivedQuantity(sheet, row, material) : entry.Quantity;
+            if (material is null || quantity is not (> 0 and <= 1000000))
+            {
+                ModelState.AddModelError(string.Empty, $"خدمت، کالا یا مقدار «{row.Label}» معتبر نیست.");
+                continue;
+            }
+            saved.Add(new(row.Key, row.ExistingComponentId, material.Id, material.Name, quantity.Value, ""));
+        }
+        if (!ModelState.IsValid)
+        {
+            EditId = productId;
+            AnalysisValidationFailed = true;
+            LoadPage();
+            return Page();
+        }
+        if (TemporaryDraftId is int temporaryId)
+        {
+            if (!_production.SaveTemporaryPricing(temporaryId, version, saved))
+                return StatusCode(StatusCodes.Status409Conflict, "نسخهٔ جدیدی از آنالیز تولید ثبت شده است. صفحه را دوباره باز کنید.");
+            return RedirectToPage(new { Query, TemporaryDraftId, saved = "rules" });
+        }
+        _analysis.SaveRuleComponents(productId, saved);
+        return RedirectToPage(new { Query, EditId = productId, saved = "rules" });
+    }
+
+    private void LoadProductList()
+    {
+        ProductionStatuses = _productionPricing.Statuses();
+        var term = CatalogGrid.NormalizeFabricText(Query ?? "");
+        Products = _analysis.GetAll(Query, 300, _productionEnabled && term.Length > 0
+            ? (id, type, historical) => ProductTypeCatalog.FromStorage(type) != ProductType.Commercial &&
+                CatalogGrid.NormalizeFabricText(ProductionPricing.Status(id, historical, ProductionStatuses))
+                    .Contains(term, StringComparison.Ordinal)
+            : null);
+        TemporaryProducts = _productionEnabled ? _production.TemporaryPricingProducts(Query) : [];
+    }
+
     private void LoadPage(bool preserveProductInput = false)
     {
-        Products = _analysis.GetAll(Query, 300);
+        LoadProductList();
         ProductGroups = _productGroups.GetAll().Select(group => group.Name).ToList();
         ComponentsCopied = string.Equals(Request.Query["copied"], "true", StringComparison.OrdinalIgnoreCase);
         ComponentsSaved = string.Equals(Request.Query["saved"], "components", StringComparison.OrdinalIgnoreCase);
@@ -419,19 +536,44 @@ public class AnalysesModel : PageModel
         AnalysisItemsSaved = string.Equals(Request.Query["saved"], "all", StringComparison.OrdinalIgnoreCase);
         WasteTiers = _wasteTiers.GetAll();
 
-        SelectedProduct = NewProduct
-            ? null
-            : EditId is > 0
+        if (_productionEnabled)
+        {
+            if (TemporaryDraftId is null && EditId is null)
+            {
+                var term = CatalogGrid.NormalizeFabricText(Query ?? "");
+                TemporaryDraftId = (TemporaryProducts.FirstOrDefault(item => CatalogGrid.NormalizeFabricText(item.Code) == term) ??
+                    (Products.Count == 0 ? TemporaryProducts.FirstOrDefault() : null))?.DraftId;
+            }
+            if (TemporaryDraftId is int draftId && _production.TemporaryPricingVersion(draftId) is { } temporary)
+            {
+                TemporaryVersion = temporary;
+                ProductionSheet = _productionPricing.ReadTemporary(draftId);
+                return;
+            }
+        }
+
+        SelectedProduct = EditId is > 0
             ? _analysis.GetById(EditId.Value)
             : Products.FirstOrDefault();
 
-        if (SelectedProduct is not null && EditId is null && !NewProduct)
+        if (SelectedProduct is not null && EditId is null)
         {
             EditId = SelectedProduct.Id;
         }
 
+        if (IsProductionProduct)
+        {
+            ProductionSheet = _productionPricing.Read(SelectedProduct!);
+            ProductionVersion = ProductionSheet?.Version;
+            if (ProductionVersion is null && ProductionStatuses.ContainsKey(SelectedProduct!.Id))
+                ProductionVersion = _production.LatestPricingVersion(SelectedProduct.Id);
+            EditMode = false;
+        }
+
         if (SelectedProduct is not null)
         {
+            var productionColor = ProductionDyeType(SelectedProduct.Id, SelectedProduct.ProductType);
+            ColorFromProduction = SelectedProduct.CatalogDyeType is not null || productionColor is not null || ProductionColor.FromProductName(SelectedProduct.Name) is not null;
             if (!preserveProductInput)
             {
                 var ruleNotes = _analysis.GetRuleComponentNotes(SelectedProduct.Id);
@@ -451,7 +593,7 @@ public class AnalysesModel : PageModel
                     WarpDensity = SelectedProduct.WarpDensity,
                     WeftDensity = SelectedProduct.WeftDensity,
                     WeftCount = SelectedProduct.WeftCount,
-                    DyeType = NormalizeDyeType(SelectedProduct.DyeType),
+                    DyeType = ProductionColor.ForPricing(SelectedProduct.ProductType, SelectedProduct.Name, productionColor ?? SelectedProduct.DyeType, SelectedProduct.CatalogDyeType),
                     DyeingNotes = ruleNotes.GetValueOrDefault("dyeing", ""),
                     FinishingNotes = ruleNotes.GetValueOrDefault("finishing", ""),
                     LayerType = NormalizeLayerType(SelectedProduct.LayerType),
@@ -491,7 +633,20 @@ public class AnalysesModel : PageModel
             FormTitle = "افزودن محصول";
         }
 
-        AnalysisNeedsEntry = SelectedProduct is not null && SelectedProduct.Components.Count == 0;
+        if (ProductionSheet is { } sheet)
+        {
+            Input.WeftDensity = sheet.WeftDensity;
+            Input.WarpDensity = sheet.WarpDensity;
+            Input.WeftCount = sheet.Context.WeftCount;
+            Input.ChainType = sheet.Context.ChainType;
+            Input.LayerType = sheet.Context.LayerType;
+            Input.GramPerMeter = sheet.Context.GramPerMeter;
+            Input.FaceGramPerMeter = sheet.Context.FaceGramPerMeter;
+            Input.LiningGramPerMeter = sheet.Context.LiningGramPerMeter;
+            Input.DyeType = sheet.Context.DyeType;
+            Input.ProductType = sheet.Context.ProductType;
+        }
+        AnalysisNeedsEntry = !IsProductionProduct && SelectedProduct is not null && SelectedProduct.Components.Count == 0;
         if (SelectedProduct is not null)
         {
             Materials = _materials.GetAll(take: 5000);
@@ -549,7 +704,7 @@ public class AnalysesModel : PageModel
                     Quantity = row.Definition.Key == "weaving-fee"
                         ? Input.WeftDensity
                         : row.Definition.Key == "dyeing"
-                            ? DyeingBaseWeightInGrams(Input.LayerType, Input.GramPerMeter, Input.FaceGramPerMeter)
+                            ? DyeingBaseWeight
                         : row.MatchedComponent is null
                         ? 0
                         : IsKilogramMaterial(material?.MeasurementUnit ?? row.MatchedComponent.MeasurementUnit)
@@ -619,7 +774,7 @@ public class AnalysesModel : PageModel
             }
             else if (row.Definition.Key == "dyeing")
             {
-                input.Quantity = DyeingBaseWeightInGrams(product.LayerType, product.GramPerMeter, product.FaceGramPerMeter);
+                input.Quantity = DyeingBaseWeightInGrams(product.MeasurementUnit, product.LayerType, product.GramPerMeter, product.FaceGramPerMeter);
             }
             else if (WarpingSourceRowKey(row.Definition.Key) is { } warpingSourceKey)
             {
@@ -680,7 +835,7 @@ public class AnalysesModel : PageModel
                 : WarpingSourceRowKey(row.Definition.Key) is not null
                     ? decimal.Round(input.Quantity, 3, MidpointRounding.AwayFromZero)
                 : row.Definition.Key == "dyeing"
-                    ? decimal.Round(DyeingBaseWeightInGrams(product.LayerType, product.GramPerMeter, product.FaceGramPerMeter) / 1000m, 6, MidpointRounding.AwayFromZero)
+                    ? decimal.Round(DyeingBaseWeightInGrams(product.MeasurementUnit, product.LayerType, product.GramPerMeter, product.FaceGramPerMeter) / 1000m, 6, MidpointRounding.AwayFromZero)
                 : IsKilogramMaterial(material.MeasurementUnit)
                 ? decimal.Round(input.Quantity / 1000m, 6, MidpointRounding.AwayFromZero)
                 : decimal.Round(input.Quantity, 3, MidpointRounding.AwayFromZero);
@@ -728,12 +883,17 @@ public class AnalysesModel : PageModel
         ProductRecipe product,
         IReadOnlyList<AnalysisRuleComponentSaveItem> saveItems)
     {
+        if (product.ProductType is not (ProductType.WeavingAndFinishing or ProductType.Dyeing)) return;
         var replacedIds = saveItems
             .Where(item => item.ExistingComponentId is > 0)
             .Select(item => item.ExistingComponentId!.Value)
             .ToHashSet();
         var effectiveNames = product.Components
-            .Where(component => !replacedIds.Contains(component.Id))
+            .Where(component => !replacedIds.Contains(component.Id) &&
+                !(ProductionColor.Supports(product.ProductType) &&
+                    (ProductionColor.RequiresDyeing(product.ProductType, product.DyeType)
+                        ? component.MaterialName.Contains("تکمیل", StringComparison.Ordinal) && !component.MaterialName.Contains("رنگرزی", StringComparison.Ordinal)
+                        : component.MaterialName.Contains("رنگرزی", StringComparison.Ordinal))))
             .Select(component => component.MaterialName)
             .Concat(saveItems.Select(item => item.MaterialName))
             .ToList();
@@ -818,6 +978,18 @@ public class AnalysesModel : PageModel
         {
             warnings.Add($"اختلاف {label} با مقدار تعریف‌شده {differencePercent:0.##}٪ است.");
         }
+    }
+
+    private string? ProductionDyeType(int id, ProductType type) =>
+        _productionEnabled && id > 0 && ProductionColor.Supports(type) ? _production.LatestColorForPricing(id) : null;
+
+    private ProductRecipe? ProductForPricing(int id)
+    {
+        var product = _analysis.GetById(id);
+        if (product is not null)
+            product.DyeType = ProductionColor.ForPricing(product.ProductType, product.Name,
+                ProductionDyeType(id, product.ProductType) ?? product.DyeType, product.CatalogDyeType);
+        return product;
     }
 
     private static AnalysisRuleContext BuildRuleContext(ProductRecipe product) => new(
@@ -1005,9 +1177,11 @@ public class AnalysesModel : PageModel
             return;
         }
 
+        Input.DyeType = ProductionColor.ForPricing(Input.ProductType, Input.Name,
+            ProductionDyeType(Input.Id, Input.ProductType) ?? Input.DyeType);
+
         if (Input.ProductType == ProductType.WeavingAndFinishing)
         {
-            Input.DyeType = NormalizeDyeType(Input.DyeType);
             Input.LayerType = NormalizeLayerType(Input.LayerType);
             Input.ChainType = NormalizeChainType(Input.ChainType);
             if (Input.ChainType != SingleChain)
@@ -1030,7 +1204,6 @@ public class AnalysesModel : PageModel
             Input.WarpDensity = 0;
             Input.WeftDensity = 0;
             Input.WeftCount = 0;
-            Input.DyeType = ColoredDyeType;
             Input.LayerType = DoubleLayer;
             Input.ChainType = SingleChain;
             Input.GramPerMeter = 0;
@@ -1040,7 +1213,6 @@ public class AnalysesModel : PageModel
             Input.WarpDensity = 0;
             Input.WeftDensity = 0;
             Input.WeftCount = 0;
-            Input.DyeType = ColoredDyeType;
             Input.LayerType = SingleLayer;
             Input.ChainType = SingleChain;
             Input.FaceGramPerMeter = 0;
@@ -1079,17 +1251,12 @@ public class AnalysesModel : PageModel
         }
     }
 
-    private static string NormalizeDyeType(string? value)
-    {
-        return string.Equals(value?.Trim(), DyeableDyeType, StringComparison.CurrentCultureIgnoreCase)
-            ? DyeableDyeType
-            : ColoredDyeType;
-    }
-
     private static decimal DyeingBaseWeightInGrams(
+        string measurementUnit,
         string? layerType,
         decimal gramPerMeter,
         decimal faceGramPerMeter) =>
+        measurementUnit == MeasurementUnitCatalog.Kilogram ? 1000m :
         string.Equals(layerType?.Trim(), DoubleLayer, StringComparison.CurrentCultureIgnoreCase)
             ? Math.Max(0, faceGramPerMeter)
             : Math.Max(0, gramPerMeter);
@@ -1263,7 +1430,7 @@ public class AnalysesModel : PageModel
 
     private void ValidateComponentQuantityMaterials(int productId)
     {
-        var product = _analysis.GetById(productId);
+        var product = ProductForPricing(productId);
         if (product is null)
         {
             ModelState.AddModelError(string.Empty, "محصول انتخاب‌شده معتبر نیست.");
@@ -1317,7 +1484,7 @@ public class AnalysesModel : PageModel
             return false;
         }
 
-        var product = _analysis.GetById(productId);
+        var product = ProductForPricing(productId);
         return product is not null &&
             (string.Equals(product.Name.Trim(), materialName.Trim(), StringComparison.CurrentCultureIgnoreCase) ||
              string.Equals(product.Code.Trim(), materialName.Trim(), StringComparison.CurrentCultureIgnoreCase));
@@ -1337,7 +1504,7 @@ public class AnalysesModel : PageModel
 
     private void ConvertComponentQuantitiesToStoredUnits(int productId)
     {
-        var product = _analysis.GetById(productId);
+        var product = ProductForPricing(productId);
         if (product is null)
         {
             return;

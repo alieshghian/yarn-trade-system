@@ -53,6 +53,19 @@
             <input name="productionMaxYarnTypes" type="number" class="form-control" min="1" max="@TextilePricingApp.Services.SettingsRepository.MaximumSupportedYarnTypes" step="1" required value="@Model.ProductionMaxYarnTypes" />
             @Html.ValidationMessage("ProductionMaxYarnTypes", null, new { @class = "text-danger" })
         </label>
+        <label>حداقل مصرف نخ تراکم ثابت (گرم در متر)
+            <input name="productionFixedYarnMinimumGrams" type="number" class="form-control" min="1"
+                   max="@TextilePricingApp.Services.SettingsRepository.MaximumLowWeftWarningGrams" step="1" required
+                   value="@Model.ProductionFixedYarnMinimumGrams" />
+            @Html.ValidationMessage("ProductionFixedYarnMinimumGrams", null, new { @class = "text-danger" })
+        </label>
+        <label>حد مصرف پود تراکم متغیر برای هشدار (گرم در متر)
+            <input name="productionLowWeftWarningGrams" type="number" class="form-control" min="0"
+                   max="@TextilePricingApp.Services.SettingsRepository.MaximumLowWeftWarningGrams" step="1" required
+                   value="@Model.ProductionLowWeftWarningGrams" />
+            <small>صفر یعنی خاموش‌کردن این هشدار.</small>
+            @Html.ValidationMessage("ProductionLowWeftWarningGrams", null, new { @class = "text-danger" })
+        </label>
         <button type="submit" class="btn btn-dark">ذخیره تنظیمات آنالیز</button>
     </form>
 </section>

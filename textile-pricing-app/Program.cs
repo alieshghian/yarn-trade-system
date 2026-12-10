@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.AspNetCore.ResponseCompression;
 using System.Security.Claims;
 using TextilePricingApp.Services;
 
@@ -23,6 +24,9 @@ Directory.CreateDirectory(dataProtectionKeysPath);
 builder.Services.AddDataProtection()
     .SetApplicationName("TextilePricingApp")
     .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
+if (builder.Environment.IsDevelopment() && builder.Configuration["urls"] == "http://127.0.0.1:5299" &&
+    builder.Configuration.GetValue<bool>("LocalPricing:EnableMaintenance"))
+    builder.Services.AddHostedService<LocalPricingMaintenance>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSession(options =>
 {
@@ -31,6 +35,11 @@ builder.Services.AddSession(options =>
     options.Cookie.IsEssential = true;
 });
 builder.Services.AddMemoryCache();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.MimeTypes = ["application/javascript", "text/javascript", "text/css", "image/svg+xml", "application/json"];
+});
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -62,7 +71,9 @@ builder.Services.AddSingleton<TextilePricingApp.Services.SettingsRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.AnalysisRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.ProductAnalysisRuleEngine>();
 builder.Services.AddSingleton<ProductionAnalysisRepository>();
+builder.Services.AddSingleton<ProductionPricing>();
 builder.Services.AddSingleton<FormLayoutStore>();
+builder.Services.AddSingleton<GridAssetManifest>();
 builder.Services.AddSingleton<TextilePricingApp.Services.MaterialSuggestionService>();
 builder.Services.AddSingleton<TextilePricingApp.Services.FactoryPriceRepository>();
 builder.Services.AddSingleton<TextilePricingApp.Services.CustomerRepository>();
@@ -97,7 +108,25 @@ var bypassAuthInDevelopment = app.Environment.IsDevelopment() &&
 // Configure the HTTP request pipeline.
 app.UseExceptionHandler("/Error");
 app.UseStatusCodePagesWithReExecute("/Error", "?statusCode={0}");
-app.UseStaticFiles();
+// These read-only JSON POSTs require antiforgery and never return a token or echo the search text.
+// Keep authenticated HTML and mutation endpoints outside the compression branch.
+app.UseWhen(context => Path.GetExtension(context.Request.Path.Value) is ".js" or ".mjs" or ".css" or ".svg" ||
+    HttpMethods.IsPost(context.Request.Method) && (context.Request.Path.Value?.ToLowerInvariant(),
+        context.Request.Query["handler"].ToString().ToLowerInvariant()) is
+        ("/fabriccatalog", "grid") or ("/productionanalysis", "workbenchgrid") or
+        ("/materials", "yarngrid") or ("/servicecatalog", "grid"),
+    assets => assets.UseResponseCompression());
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = file =>
+    {
+        // The asset build gives these files a content hash in their filename.
+        if (file.Context.Request.Path.StartsWithSegments("/laboratory-grid/chunks"))
+            file.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable";
+        else if (Path.GetExtension(file.File.Name) is ".js" or ".mjs")
+            file.Context.Response.Headers.CacheControl = "no-cache";
+    }
+});
 
 app.UseRouting();
 

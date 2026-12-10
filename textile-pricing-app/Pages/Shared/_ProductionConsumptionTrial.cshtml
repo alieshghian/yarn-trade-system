@@ -1,0 +1,127 @@
+@using System.Globalization
+@using TextilePricingApp.Models
+@model (ProductionTrialContext Context, bool Open)
+@{
+    var trial = Model.Context;
+    string Gram(decimal value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    string Date(string iso) => DateTimeOffset.TryParse(iso, out var value)
+        ? TextilePricingApp.Pages.AuditLogsModel.PersianDateTime(value.UtcDateTime) : iso;
+}
+<dialog id="production-trial-dialog" class="production-trial-dialog" dir="rtl" aria-labelledby="production-trial-title" data-open="@Model.Open.ToString().ToLowerInvariant()">
+    <header class="d-flex justify-content-between gap-3 align-items-center">
+        <div>
+            <h2 id="production-trial-title" class="h5">@(trial.Status == "قطعی" ? "آزمون مجدد مصرف" : "ثبت مصرف واقعی")</h2>
+            <p class="mb-0">پارچهٔ @trial.Code · آنالیز @trial.DraftId · نسخهٔ @trial.Version · @trial.Status</p>
+        </div>
+        <button type="button" class="btn btn-outline-secondary" data-close-trial>بستن</button>
+    </header>
+    @if (trial.History.Count > 0)
+    {
+        <details class="my-3">
+            <summary>آزمون‌های ثبت‌شده (@trial.History.Count)</summary>
+            @foreach (var previous in trial.History)
+            {
+                <details class="border rounded p-2 mt-2">
+                    <summary>آزمون @previous.Id · نسخهٔ @previous.Version · @previous.RecordedBy · @Date(previous.RecordedAt) · وزن پارچه @previous.Result.FabricGramsPerMeter.ToString("0.###") گرم در متر</summary>
+                    <p>هدف @previous.Input.TargetMeters متر · بافته‌شده @previous.Input.ActualMeters متر · مصرف پود @previous.Result.ConsumedGramsPerMeter گرم در متر · ضایعات @previous.Result.WasteGramsPerMeter گرم در متر (@previous.Result.WastePercent٪)</p>
+                    @if (previous.Result.ZoneDensityChecks.Count > 0)
+                    {
+                        <p>تراکم مؤثر اندازه‌گیری‌شده: @previous.Result.ActualEffectiveDensity پود در سانتی‌متر</p>
+                        <ul>
+                            @foreach (var zone in previous.Result.ZoneDensityChecks)
+                            {
+                                <li>زون @zone.Zone · نقشه @Gram(zone.Planned) · واقعی @Gram(zone.Actual) · اختلاف @zone.Difference.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture)</li>
+                            }
+                        </ul>
+                    }
+                    <ul>
+                        @foreach (var feed in previous.Result.Allotments)
+                        {
+                            var recorded = previous.Input.Feeds.Single(item => item.Stage == feed.Feed);
+                            <li>تغذیهٔ @feed.Feed، @feed.Yarn · @feed.Bobbins بوبین · هر بوبین @recorded.NetPerBobbin گرم خالص · نیاز @feed.RequiredGrams گرم · تحویل @feed.SuppliedGrams گرم</li>
+                        }
+                        @foreach (var pack in previous.Result.Packs)
+                        {
+                            var recorded = previous.Input.Feeds.Single(item => item.Stage == pack.Pack);
+                            <li>بستهٔ @pack.Pack، @recorded.PackDescription · خروج @recorded.GrossOut گرم · برگشت @recorded.GrossBack گرم با @recorded.ReturnedBobbins بوبین · وزن گونی و بوبین خالی @recorded.Tare گرم · مصرف @pack.ConsumedGrams گرم · ضایعات @pack.WasteGrams گرم</li>
+                        }
+                    </ul>
+                </details>
+            }
+        </details>
+    }
+    @if (trial.Stages.Count == 0)
+    {
+        <p class="alert alert-warning mb-0">برای ثبت مصرف، اطلاعات پود و مشخصات نخ این آنالیز را تکمیل و نسخهٔ قابل برآورد را ذخیره کنید.</p>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Trial" asp-route-draft="@trial.DraftId" asp-route-version="@trial.Version" id="production-trial-form" data-no-ajax-post>
+            <input type="hidden" name="TrialInput.VersionId" value="@trial.VersionId" />
+            <input type="hidden" name="TrialInput.RequestKey" value="@Guid.NewGuid().ToString("N")" />
+            <div class="production-trial-fields my-3">
+                <label>متراژ هدف<input name="TrialInput.TargetMeters" data-trial-target required type="number" min="0.01" max="100000" step="any" value="60" class="form-control" /></label>
+                <label>متراژ بافته‌شده<input name="TrialInput.ActualMeters" data-trial-actual required type="number" min="0.01" max="100000" step="any" class="form-control" /></label>
+                <label>طول نمونهٔ پارچه (متر)<input name="TrialInput.SampleMeters" required type="number" min="0.01" step="any" class="form-control" /></label>
+                <label>وزن نمونهٔ پارچه (گرم)<input name="TrialInput.SampleGrams" required type="number" min="1" step="1" class="form-control" /></label>
+            </div>
+            @if (trial.PlannedZones.Count > 0)
+            {
+                <fieldset class="border rounded p-3 mb-2">
+                    <legend class="h6">تراکم واقعی زون‌ها (پود در سانتی‌متر)</legend>
+                    <p class="small">در صورت اندازه‌گیری، تراکم واقعی همهٔ زون‌ها را وارد کنید. مقدار نقشه کنار هر زون درج شده است.</p>
+                    <div class="production-trial-fields">
+                        @for (var index = 0; index < trial.PlannedZones.Count; index++)
+                        {
+                            <label>زون @(index + 1) · نقشه @Gram(trial.PlannedZones[index].Density)
+                                <input name="TrialInput.ZoneDensities[@index].Actual" aria-label="تراکم واقعی زون @(index + 1)"
+                                       type="number" min="0.005" max="2000" step="any" class="form-control" />
+                            </label>
+                        }
+                    </div>
+                </fieldset>
+            }
+            @for (var i = 0; i < trial.Stages.Count; i++)
+            {
+                var stage = trial.Stages[i];
+                var prefix = $"TrialInput.Feeds[{i}]";
+                var previous = trial.Stages.Take(i).Where(item => item.MaterialId == stage.MaterialId).ToArray();
+                <fieldset class="border rounded p-3 mb-2" data-trial-stage="@stage.Index" data-material="@stage.MaterialId" data-planned="@Gram(stage.PlannedGramsPerMeter)">
+                    <legend class="h6">مرحلهٔ @stage.Index · @stage.Yarn · تکرار @stage.Repeat</legend>
+                    <input type="hidden" name="@(prefix + ".Stage")" value="@stage.Index" />
+                    <div class="production-trial-fields">
+                        <label>تغذیهٔ پود
+                            <select class="form-select" name="@(prefix + ".Feed")" data-trial-feed>
+                                <option value="@stage.Index">مستقل، تغذیهٔ @stage.Index</option>
+                                @foreach (var prior in previous) { <option value="@prior.Index">مشترک با تغذیهٔ @prior.Index</option> }
+                            </select>
+                        </label>
+                        <label data-feed-only>تعداد بوبین خروجی<input class="form-control" name="@(prefix + ".Bobbins")" data-trial-bobbins required type="number" min="1" max="500" step="1" /></label>
+                        <label data-feed-only>وزن خالص هر بوبین (گرم)<input class="form-control" name="@(prefix + ".NetPerBobbin")" data-trial-net required type="number" min="1" step="1" /></label>
+                        <label data-feed-only>بستهٔ توزین
+                            <select class="form-select" name="@(prefix + ".Pack")" data-trial-pack>
+                                <option value="@stage.Index">توزین جداگانهٔ بستهٔ @stage.Index</option>
+                                @foreach (var prior in previous) { <option value="@prior.Index">داخل همان بستهٔ @prior.Index</option> }
+                            </select>
+                        </label>
+                    </div>
+                    <output data-trial-required class="d-block my-2"></output>
+                    <div class="production-trial-fields" data-pack-fields>
+                        <label>نوع یا شرح بسته<input class="form-control" name="@(prefix + ".PackDescription")" required maxlength="200" placeholder="مثلاً گونی ۱، همراه بوبین‌ها" /></label>
+                        <label>تعداد بوبین برگشتی<input class="form-control" name="@(prefix + ".ReturnedBobbins")" required type="number" min="1" step="1" /></label>
+                        <label>وزن گونی و بوبین‌های خالی (گرم)<input class="form-control" name="@(prefix + ".Tare")" data-trial-tare required type="number" min="1" step="1" /></label>
+                        <label>وزن همهٔ بسته در خروج (گرم)<input class="form-control" name="@(prefix + ".GrossOut")" data-trial-out required type="number" min="1" step="1" /></label>
+                        <label>وزن همان بسته و همهٔ بوبین‌ها در برگشت (گرم)<input class="form-control" name="@(prefix + ".GrossBack")" data-trial-back required type="number" min="1" step="1" /></label>
+                        <label>ضایعات وزن‌شدهٔ بسته (گرم)<input class="form-control" name="@(prefix + ".Waste")" required type="number" min="0" step="1" /></label>
+                    </div>
+                    <output data-trial-pack-summary class="d-block mt-2" aria-live="polite"></output>
+                </fieldset>
+            }
+            <p class="small">وزن برگشت شامل همان گونی و همهٔ بوبین‌ها، حتی بوبین خالی، است.</p>
+            <div class="production-trial-footer">
+                <p class="text-danger mb-1" data-trial-error role="alert"></p>
+                <button type="submit" class="btn btn-primary">ثبت و تأیید آزمون</button>
+            </div>
+        </form>
+    }
+</dialog>

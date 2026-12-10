@@ -1,5 +1,6 @@
 @page
 @model MaterialsModel
+@addTagHelper TextilePricingApp.Services.CompactReportMarkupTagHelper, TextilePricingApp
 @using TextilePricingApp.Models
 @{
     ViewData["Title"] = Model.IsYarnCatalog ? "تعریف نخ" : "کالاها و خدمات";
@@ -12,8 +13,8 @@
 }
 else
 {
-<section class="crud-layout materials-layout @(Model.ActiveKind == "نخ" ? "materials-price-list" : "")">
-    @if (Model.ActiveKind != "نخ")
+<section class="crud-layout materials-layout @(Model.ActiveKind != "پارچه" ? "materials-price-list" : "")">
+    @if (Model.ActiveKind == "پارچه")
     {
     <aside class="side-panel base-info-side-panel no-print">
         <h2 class="panel-title">@Model.FormTitle</h2>
@@ -101,11 +102,17 @@ else
             </details>
         }
 
-        <form method="get" class="toolbar-form no-print" data-live-search-form>
+        <div class="report-table-toolbar no-print">
+        <form method="get" class="toolbar-form" data-live-search-form>
             <input type="hidden" name="KindFilter" value="@Model.ActiveKind" />
             <input type="hidden" name="PriceList" value="true" />
-            <input name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجو در نام، نوع، واحد پولی یا واحد..." autocomplete="off" data-live-search-input />
+            <input type="search" name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجو در نام، نوع، واحد پولی یا واحد..." autocomplete="off" data-live-search-input />
         </form>
+        <partial name="_ReportOutputActions"
+                 model='new ReportOutputActions(PrintUrl: Url.Page("/Materials", "Print", new { PriceList = true, KindFilter = Model.ActiveKind, Model.Query }),
+                        PdfUrl: Url.Page("/Materials", "Print", new { PriceList = true, KindFilter = Model.ActiveKind, Model.Query, download = true }),
+                        PdfFileName: "materials.pdf")' />
+        </div>
         <nav class="material-tabs no-print" aria-label="نوع کالا و خدمت">
             <a class="material-tab @(Model.ActiveKind == "نخ" ? "active" : "")" asp-page="/Materials" asp-route-Query="@Model.Query" asp-route-KindFilter="نخ" asp-route-PriceList="true">
                 <span>نخ</span>
@@ -148,6 +155,7 @@ else
                         <th class="no-print"></th>
                     </tr>
                 </thead>
+                <compact-report-markup>
                 <tbody>
                     @for (var index = 0; index < Model.Items.Count; index++)
                     {
@@ -157,6 +165,7 @@ else
                         var systemProductId = Model.GetSystemProductId(item.Id);
                         <tr class="@(isPriceOutdated ? "material-row--outdated" : "") @(isSystemProductMaterial ? "material-row--system" : "")">
                             <td>
+                                <partial name="_DollarRateIndicator" model="MaterialsModel.IsDollarUnit(item.Unit)" />
                                 @if (Model.ActiveKind == "نخ")
                                 {
                                     var yarn = Model.YarnDefinitions.GetValueOrDefault(item.Id);
@@ -210,7 +219,7 @@ else
                                 }
                                 @if (!isSystemProductMaterial)
                                 {
-                                    <a class="btn btn-sm btn-outline-dark icon-btn" asp-page="/Materials" asp-route-Query="@Model.Query" asp-route-KindFilter="@Model.ActiveKind" asp-route-EditId="@item.Id" title="ویرایش" aria-label="ویرایش @item.Name">
+                                    <a class="btn btn-sm btn-outline-dark icon-btn" asp-page="@(Model.ActiveKind == "خدمت" ? "/ServiceCatalog" : "/Materials")" asp-route-Query="@Model.Query" asp-route-KindFilter="@Model.ActiveKind" asp-route-EditId="@item.Id" title="ویرایش" aria-label="ویرایش @item.Name">
                                         <span aria-hidden="true">✎</span>
                                     </a>
                                     <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id" asp-route-Query="@Model.Query" asp-route-KindFilter="@Model.ActiveKind" asp-route-PriceList="true" onsubmit="return confirm('این مورد حذف شود؟')">
@@ -223,6 +232,7 @@ else
                         </tr>
                     }
                 </tbody>
+                </compact-report-markup>
             </table>
         </div>
 
@@ -237,13 +247,14 @@ else
                     <th>آخرین ویرایش</th>
                 </tr>
             </thead>
+            <compact-report-markup>
             <tbody>
                 @for (var index = 0; index < Model.Items.Count; index++)
                 {
                     var item = Model.Items[index];
                     <tr>
                         <td>@(index + 1)</td>
-                        <td>@item.Name</td>
+                        <td><partial name="_DollarRateIndicator" model="MaterialsModel.IsDollarUnit(item.Unit)" />@item.Name</td>
                         <td>@item.MeasurementUnit</td>
                         <td>@PriceMoney(item.Price, item.Unit) @item.Unit</td>
                         <td>@Money(item.RialPrice)</td>
@@ -251,10 +262,10 @@ else
                     </tr>
                 }
             </tbody>
+            </compact-report-markup>
         </table>
         <div class="bulk-grid-actions no-print">
             <button class="btn btn-dark" type="submit" form="bulk-price-form">ثبت همه قیمت‌ها (F3)</button>
-            <a class="btn btn-outline-dark" asp-page="/Materials" asp-page-handler="Print" asp-route-PriceList="true" asp-route-KindFilter="@Model.ActiveKind" asp-route-Query="@Model.Query" target="_blank" rel="noopener">چاپ لیست</a>
         </div>
     </main>
 </section>

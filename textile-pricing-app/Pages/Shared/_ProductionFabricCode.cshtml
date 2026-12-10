@@ -1,0 +1,14 @@
+@model (string Code, int? DigitIndex)
+@if (Model.DigitIndex is int index && index >= 0 && index < Model.Code.Length)
+{
+    var standard = TextilePricingApp.Services.ProductionAnalysisRepository.IsStandardBomCode(Model.Code, index);
+    <bdi dir="ltr" class="production-fabric-code" data-standard-bom-code="@(standard ? "true" : null)"><strong>@(Model.Code[..index])</strong><span class="production-bom-digit">@(Model.Code[index])</span>@if (index + 1 < Model.Code.Length)
+        {
+            if (standard) { <span class="production-code-suffix">@(Model.Code[(index + 1)..])</span> }
+            else { <strong>@(Model.Code[(index + 1)..])</strong> }
+        }</bdi>
+}
+else
+{
+    <bdi dir="ltr" class="production-fabric-code"><strong>@Model.Code</strong></bdi>
+}

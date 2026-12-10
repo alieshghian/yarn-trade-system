@@ -50,6 +50,9 @@ public class MaterialsModel : PageModel
     [BindProperty(SupportsGet = true)]
     public bool PriceList { get; set; }
 
+    [BindProperty(SupportsGet = true)]
+    public bool PickYarn { get; set; }
+
     public bool IsYarnCatalog => ActiveKind == YarnKind && !PriceList;
     public bool CanEdit => _access.CanEdit("Materials");
     public int UserId => _access.UserId;
@@ -59,6 +62,9 @@ public class MaterialsModel : PageModel
 
     [BindProperty]
     public MaterialInput Input { get; set; } = new();
+
+    [BindProperty]
+    public string? YarnNameCorrection { get; set; }
 
     [BindProperty]
     public List<MaterialPriceInput> PriceInputs { get; set; } = [];
@@ -72,7 +78,83 @@ public class MaterialsModel : PageModel
     public string ActiveKind { get; private set; } = YarnKind;
     public IReadOnlyDictionary<int, CatalogYarnDefinition> YarnDefinitions { get; private set; } = new Dictionary<int, CatalogYarnDefinition>();
     public CatalogYarnDefinition YarnForm => Input.Yarn ??= new();
+    public string? YarnDuplicateMessage { get; private set; }
+    public IReadOnlyList<RegisteredYarn> RegisteredYarns { get; private set; } = [];
+
+    public IActionResult OnPostYarnDuplicate(int id, string? shortName, string? description, string? fullName,
+        string? countSelection, [ModelBinder(typeof(ProductionDecimalBinder))] decimal count, int? plies, int? cuts)
+    {
+        if (!CanEdit) return Forbid();
+        if (!ModelState.IsValid || string.IsNullOrWhiteSpace(shortName) || count is <= 0 or > 1_000_000 ||
+            plies is < 1 or > 100 || cuts is < 1 or > 10_000 ||
+            shortName.Length > 160 || description?.Length > 250 || fullName?.Length > 200)
+            return new JsonResult(new { duplicate = (object?)null });
+        var definition = new CatalogYarnDefinition
+        {
+            ShortName = shortName, Description = description, Count = count, Plies = plies, CutsPerInch = cuts
+        };
+        ResolveYarnCountSelection(definition, countSelection);
+        if (definition.CountSystem is null) return new JsonResult(new { duplicate = (object?)null });
+        var rows = _materials.RegisteredYarns();
+        if (rows.FirstOrDefault(row => row.Id == id) is { Definition: var saved, Name: var savedName } &&
+            saved.Count == definition.Count && saved.CountSystem == definition.CountSystem)
+        {
+            definition.SinglePlyCount = saved.SinglePlyCount;
+            if ((string.IsNullOrWhiteSpace(fullName) || fullName == savedName) &&
+                MaterialRepository.SameYarnIdentity(saved, definition))
+                return new JsonResult(new { duplicate = (object?)null });
+        }
+        var match = MaterialRepository.FindYarnDuplicate(rows, id, definition, fullName);
+        return new JsonResult(new { duplicate = match is null ? null : new { match.Code, match.Name } });
+    }
+
+    private void ResolveYarnCountSelection(CatalogYarnDefinition yarn, string? value)
+    {
+        yarn.CountUnitName = null;
+        if (value?.StartsWith("alias:", StringComparison.Ordinal) == true)
+        {
+            var alias = _materials.YarnCountUnits().FirstOrDefault(unit => unit.Name == value[6..]);
+            yarn.CountSystem = alias?.System;
+            yarn.CountUnitName = alias?.Name;
+        }
+        else
+        {
+            yarn.CountSystem = Enum.TryParse<YarnCountSystem>(value, out var system) && Enum.IsDefined(system)
+                ? system : null;
+        }
+    }
+    public IReadOnlyList<YarnCountUnit> ExtraYarnCountUnits { get; private set; } = [];
+    public IReadOnlyDictionary<string, string> YarnCountSuggestions { get; private set; } = new Dictionary<string, string>();
+
+    public IActionResult OnPostAddYarnCountUnit(string? name, YarnCountSystem? system)
+    {
+        if (!CanEdit) return Forbid();
+        name = name?.Trim();
+        if (name is null || name.Length is 0 or > 40 || name.Any(char.IsControl) ||
+            system is not (>= YarnCountSystem.Denier and <= YarnCountSystem.Ne))
+            return BadRequest(new { error = "نام واحد و واحد معادل را وارد کنید." });
+
+        var key = MaterialRepository.NormalizeYarnCountUnit(name);
+        if (key.Length == 0 || Enum.GetValues<YarnCountSystem>().Any(value =>
+            MaterialRepository.NormalizeYarnCountUnit(CatalogYarnDefinition.UnitLabel(value)) == key ||
+            MaterialRepository.NormalizeYarnCountUnit(value.ToString()) == key) ||
+            !_materials.TryAddYarnCountUnit(new(name, system.Value)))
+            return new ConflictObjectResult(new { error = "این واحد قبلاً در فهرست ثبت شده است." });
+
+        return new JsonResult(new { name, system = system.ToString() });
+    }
     public string DisplayName(MaterialItem item) => item.Name;
+    public IActionResult OnGetYarnCode(string? code)
+    {
+        if (!CanEdit) return Forbid();
+        if (code is not null) return new JsonResult(new { available = !_materials.YarnCodeExists(code, 0) });
+        try { return new JsonResult(new { suggestion = _materials.SuggestYarnCode() }); }
+        catch (ArgumentException error) when (error.ParamName == "code")
+        {
+            return BadRequest(new { error = error.Message });
+        }
+    }
+
     public IActionResult OnGetLameEvidence(int id)
     {
         if (id <= 0 || _materials.GetById(id) is not { Kind: YarnKind }) return NotFound();
@@ -147,7 +229,8 @@ public class MaterialsModel : PageModel
                 rows = yarns.Select(yarn => new
                 {
                     code = yarn.Code, name = yarn.Name,
-                    count = yarn.Count, countUnit = yarn.CountUnit, plies = yarn.Plies, denier = yarn.Denier, unit = yarn.Unit
+                    count = yarn.Count, countUnit = yarn.CountUnit, plies = yarn.Plies, denier = yarn.Denier, unit = yarn.Unit,
+                    status = yarn.Status
                 })
             }, cancellationToken);
             return download ? File(technical, "application/pdf", "yarn-catalog.pdf") : File(technical, "application/pdf");
@@ -169,7 +252,7 @@ public class MaterialsModel : PageModel
             })
         };
         var bytes = await _pdf.RenderAsync(document, cancellationToken);
-        return File(bytes, "application/pdf");
+        return download ? File(bytes, "application/pdf", "materials.pdf") : File(bytes, "application/pdf");
     }
 
     private static string PersianDate(DateTime value)
@@ -194,6 +277,8 @@ public class MaterialsModel : PageModel
         var oldMaterial = Input.Id > 0 ? _materials.GetById(Input.Id) : null;
         if (Input.Kind?.Trim() == YarnKind || oldMaterial?.Kind == YarnKind)
             return SaveYarn(oldMaterial);
+        if (Input.Kind?.Trim() == "خدمت" || oldMaterial?.Kind == "خدمت")
+            return RedirectToPage("/ServiceCatalog", new { EditId = oldMaterial?.Id, embedded = Request.Form["embedded"].FirstOrDefault() });
         NormalizeInput();
         if (oldMaterial is not null && PriceChangeConfirmationRequired(oldMaterial.RialPrice, Input.RialPrice) && !PriceChangeConfirmed)
         {
@@ -230,42 +315,100 @@ public class MaterialsModel : PageModel
         ModelState.Remove("Input.Unit");
         ModelState.Remove("Input.Price");
         ModelState.Remove("Input.RialPrice");
+        var registered = existing is null ? null : _materials.YarnDefinitions().GetValueOrDefault(existing.Id);
         if (existing is not null)
         {
             Input.Name = existing.Name;
             Input.MeasurementUnit = existing.MeasurementUnit;
-            ModelState.Remove("Input.Name");
-            YarnForm.Code = _materials.YarnDefinitions().GetValueOrDefault(existing.Id)?.Code ?? existing.Id.ToString();
+            YarnForm.Code = registered?.Code ?? existing.Id.ToString();
+            YarnForm.ShortName = registered?.ShortName ?? existing.Name;
+            YarnForm.GeneratedName = registered?.GeneratedName == true;
             ModelState.Remove("Input.Yarn.Code");
+            ModelState.Remove("Input.Yarn.ShortName");
             ModelState.Remove("Input.MeasurementUnit");
         }
         else
         {
-            Input.Name = (Input.Name ?? "").Trim();
             Input.MeasurementUnit = NormalizeMeasurementUnit(Input.MeasurementUnit);
-            YarnForm.ShortName = Input.Name;
-            if (Input.Name.Length > 160) ModelState.AddModelError("Input.Name", "نام نخ حداکثر ۱۶۰ نویسه است.");
+            YarnForm.ShortName = (YarnForm.ShortName ?? "").Trim();
+            YarnForm.GeneratedName = true;
+            ModelState.Remove("Input.Yarn.ShortName");
+            if (YarnForm.ShortName.Length is 0 or > 160)
+                ModelState.AddModelError("Input.Yarn.ShortName", "نام نخ باید بین ۱ تا ۱۶۰ نویسه باشد.");
         }
-        ModelState.Remove("Input.Yarn.ShortName");
+
+        var yarn = YarnForm;
+        if (Request.Form.TryGetValue("YarnCountSelection", out var selectedUnit))
+        {
+            ResolveYarnCountSelection(yarn, selectedUnit.ToString());
+        }
+        else
+        {
+            yarn.CountUnitName = registered?.CountSystem == yarn.CountSystem ? registered?.CountUnitName : null;
+        }
+        if (yarn.CountSystem == YarnCountSystem.LameUnrated)
+        {
+            yarn.Kind = ProductionYarnKind.Lame;
+            yarn.Count = 0;
+            yarn.CountSystem = null;
+            ModelState.Remove("Input.Yarn.Count");
+        }
+        else
+        {
+            yarn.Kind = yarn.CountSystem == YarnCountSystem.Micron ? ProductionYarnKind.Metallic
+                : registered?.Kind ?? ProductionYarnKind.Ordinary;
+        }
+        var originalCount = registered is not null && registered.Count == yarn.Count && registered.CountSystem == yarn.CountSystem;
+        yarn.SinglePlyCount = originalCount && registered!.SinglePlyCount;
+        yarn.Estimated = originalCount && registered!.Estimated;
+        yarn.ThicknessMicrons = registered?.ThicknessMicrons;
+        if (yarn.CountSystem == YarnCountSystem.Micron)
+        {
+            yarn.Plies = null;
+            yarn.SinglePlyCount = false;
+            ModelState.Remove("Input.Yarn.Plies");
+        }
+        else yarn.CutsPerInch = registered?.CutsPerInch;
+
+        ModelState.Remove("Input.Name");
+        YarnNameCorrection = YarnForm.GeneratedName ? YarnNameCorrection?.Trim() : null;
+        ModelState.Remove(nameof(YarnNameCorrection));
+        if (YarnNameCorrection?.Length > 200)
+            ModelState.AddModelError(nameof(YarnNameCorrection), "نام کامل نخ حداکثر ۲۰۰ نویسه است.");
+        var correctedName = string.IsNullOrEmpty(YarnNameCorrection) ? null : YarnNameCorrection;
+        Input.Name = correctedName ?? existing?.Name ?? YarnForm.FullName;
 
         ValidateYarn();
-        if (existing is null)
-        {
-            ValidateInput();
+        if (existing is null) ValidateInput();
+        if (existing is null || correctedName is not null)
             ValidateDuplicateName();
-        }
 
-        if (!ModelState.IsValid)
+        if (!ModelState.IsValid || YarnDuplicateMessage is not null)
         {
+            Input.Name = existing?.Name ?? "";
             KindFilter = YarnKind;
             PriceList = false;
             LoadPage();
             return Page();
         }
 
-        var id = existing?.Id ?? _materials.Add(Input);
-        if (existing is not null && !_materials.UpdateYarnDefinition(id, YarnForm)) return NotFound();
-        return RedirectToPage(new { KindFilter = YarnKind, saved = existing is null ? "created" : "updated", FocusId = id });
+        int id;
+        try
+        {
+            id = existing?.Id ?? _materials.Add(Input);
+            if (existing is not null && !_materials.UpdateYarnDefinition(id, YarnForm, correctedName)) return NotFound();
+        }
+        catch (ArgumentException error) when (error.ParamName is "code" or "yarn")
+        {
+            if (error.ParamName == "yarn") YarnDuplicateMessage = error.Message;
+            else ModelState.AddModelError("Input.Yarn.Code", error.Message);
+            KindFilter = YarnKind;
+            PriceList = false;
+            LoadPage();
+            return Page();
+        }
+        return RedirectToPage(new { KindFilter = YarnKind, saved = existing is null ? "created" : "updated", FocusId = id,
+            PickYarn = PickYarn ? true : (bool?)null, embedded = PickYarn ? 1 : (int?)null });
     }
 
     public IActionResult OnPostSavePrices()
@@ -303,7 +446,7 @@ public class MaterialsModel : PageModel
             {
                 Query,
                 KindFilter = ActiveKind, PriceList,
-                systemLocked = true
+                systemLocked = true, PickYarn = PickYarn ? true : (bool?)null, embedded = PickYarn ? 1 : (int?)null
             });
         }
 
@@ -317,11 +460,12 @@ public class MaterialsModel : PageModel
                 KindFilter = ActiveKind, PriceList,
                 deleteBlocked = true,
                 blockedName = material?.Name ?? "این کالا/خدمت",
-                usageCount
+                usageCount, PickYarn = PickYarn ? true : (bool?)null, embedded = PickYarn ? 1 : (int?)null
             });
         }
 
-        return RedirectToPage(new { Query, KindFilter = ActiveKind, PriceList, saved = "deleted" });
+        return RedirectToPage(new { Query, KindFilter = ActiveKind, PriceList, saved = "deleted",
+            PickYarn = PickYarn ? true : (bool?)null, embedded = PickYarn ? 1 : (int?)null });
     }
 
     private void LoadPage()
@@ -335,6 +479,12 @@ public class MaterialsModel : PageModel
             : new HashSet<int>();
 
         if (ActiveKind == YarnKind || EditId is > 0) YarnDefinitions = _materials.YarnDefinitions();
+        if (ActiveKind == YarnKind)
+        {
+            RegisteredYarns = _materials.RegisteredYarns();
+            ExtraYarnCountUnits = _materials.YarnCountUnits();
+            YarnCountSuggestions = _materials.YarnCountSuggestions(YarnDefinitions);
+        }
         if (ActiveKind == YarnKind && User.HasClaim("IsAdmin", "true"))
         {
             var review = ReadYarnReview();
@@ -541,16 +691,36 @@ public class MaterialsModel : PageModel
     private void ValidateYarn()
     {
         var yarn = YarnForm;
-        yarn.Code = (yarn.Code ?? "").Trim();
+        yarn.Code = Input.Id == 0 ? MaterialRepository.NormalizeYarnCode(yarn.Code ?? "") : (yarn.Code ?? "").Trim();
         yarn.Description = string.IsNullOrWhiteSpace(yarn.Description) ? null : yarn.Description.Trim();
         if (yarn.Description?.Length > 250)
             ModelState.AddModelError("Input.Yarn.Description", "شرح نخ حداکثر ۲۵۰ نویسه است.");
         if (yarn.Code.Length > 40 || !string.IsNullOrEmpty(yarn.Code) && _materials.YarnCodeExists(yarn.Code, Input.Id))
             ModelState.AddModelError("Input.Yarn.Code", "کد نخ باید یکتا و حداکثر ۴۰ نویسه باشد.");
-        if (!Enum.IsDefined(yarn.Kind) || yarn.Count is < 0.000001m or > 1_000_000)
-            ModelState.AddModelError("Input.Yarn.Count", "نمره یا دنیر معتبر نخ را وارد کنید.");
-        if (yarn.Count > 0 && (yarn.CountSystem is not { } system || !Enum.IsDefined(system)))
-            ModelState.AddModelError("Input.Yarn.CountSystem", "واحد نمره را انتخاب کنید.");
+        var wire = CatalogYarnDefinition.IsWireName(yarn.ShortName);
+        if (wire && yarn.CountSystem != YarnCountSystem.Micron)
+            ModelState.AddModelError("Input.Yarn.CountSystem", "واحد نمرهٔ نخ سیمی باید میکرون باشد.");
+        if (yarn.CountSystem == YarnCountSystem.Micron)
+        {
+            if (!wire)
+                ModelState.AddModelError("Input.Yarn.ShortName", "برای واحد میکرون، واژهٔ «سیم» باید در نام نخ باشد.");
+            if (yarn.Count is < 1 or > CatalogYarnDefinition.MaxWireMicrons)
+                ModelState.AddModelError("Input.Yarn.Count", "ضخامت نوار باید بین ۱ و ۳۰ میکرون باشد.");
+            if (yarn.CutsPerInch is not (>= 1 and <= 10_000))
+                ModelState.AddModelError("Input.Yarn.CutsPerInch", "مخرج عرض برش را وارد کنید. برای ۱/۶۹ اینچ عدد ۶۹ را وارد کنید.");
+        }
+        else if (!yarn.UnratedLame)
+        {
+            if (yarn.Count < 0.000001m || yarn.Count > CatalogYarnDefinition.MaximumCount(yarn.CountSystem))
+                ModelState.AddModelError("Input.Yarn.Count", yarn.CountSystem switch
+                {
+                    YarnCountSystem.Nm when yarn.Count > CatalogYarnDefinition.MaxNm => "نمرهٔ نخ با واحد Nm حداکثر ۲۰ است.",
+                    YarnCountSystem.Ne when yarn.Count > CatalogYarnDefinition.MaxNe => "نمرهٔ نخ با واحد Ne حداکثر ۱۰۰ است.",
+                    _ => "نمرهٔ معتبر نخ را وارد کنید."
+                });
+            if (yarn.CountSystem is not (>= YarnCountSystem.Denier and <= YarnCountSystem.Ne))
+                ModelState.AddModelError("Input.Yarn.CountSystem", "واحد نمره را انتخاب کنید.");
+        }
         if (yarn.Plies is < 1 or > 100 || yarn.Plies is null && yarn.SinglePlyCount)
             ModelState.AddModelError("Input.Yarn.Plies", "برای نمرهٔ هر لا، تعداد لا را وارد کنید.");
         if (yarn.ThicknessMicrons is < 1 or > 10_000 || yarn.CutsPerInch is < 1 or > 10_000)
@@ -593,12 +763,16 @@ public class MaterialsModel : PageModel
             return;
         }
 
-        var duplicateName = _materials.GetAll(take: 5000)
-            .Any(item => item.Id != Input.Id &&
+        var duplicate = _materials.GetAll(take: 5000)
+            .FirstOrDefault(item => item.Id != Input.Id &&
                 string.Equals(item.Name.Trim(), Input.Name.Trim(), StringComparison.CurrentCultureIgnoreCase));
-        if (duplicateName)
+        if (duplicate is null) return;
+        if (Input.Kind == YarnKind && duplicate.Kind == YarnKind)
         {
-            ModelState.AddModelError("Input.Name", "کالا یا خدمت دیگری با این نام قبلا ثبت شده است.");
+            var code = _materials.YarnDefinitions().GetValueOrDefault(duplicate.Id)?.Code ?? duplicate.Id.ToString();
+            YarnDuplicateMessage = $"این نخ قبلاً با کد {code} تعریف شده است.";
+            return;
         }
+        ModelState.AddModelError("Input.Name", "کالا یا خدمت دیگری با این نام قبلا ثبت شده است.");
     }
 }

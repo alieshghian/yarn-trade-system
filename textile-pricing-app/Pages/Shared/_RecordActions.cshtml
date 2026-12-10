@@ -3,10 +3,17 @@
 <div class="record-action-bar" role="group" aria-label="عملیات فرم">
     @foreach (var action in Model)
     {
-        <button type="@(action.Submit ? "submit" : "button")" data-record-action="@action.Command"
+        if (action.Url is not null)
+        {
+            <a href="@action.Url" data-record-action="@action.Command" data-record-action-mode="@(action.Always ? "both" : action.EntryOnly ? "entry" : "browse")" hidden="@action.EntryOnly">
+                <kbd aria-hidden="@(string.IsNullOrEmpty(action.Key))">@action.Key</kbd><span>@action.Label</span>
+            </a>
+            continue;
+        }
+        <button type="@(action.Submit ? "submit" : "button")" data-record-action="@action.Command" form="@action.TargetForm"
                 data-record-action-mode="@(action.Always ? "both" : action.EntryOnly ? "entry" : "browse")" hidden="@action.EntryOnly"
                 class="@(action.Danger ? "record-danger-action" : action.Submit || action.Key == "Space" ? "record-primary-action" : null)" disabled="@action.Disabled">
-            <kbd>@action.Key</kbd><span>@action.Label</span>
+            <kbd aria-hidden="@(string.IsNullOrEmpty(action.Key))">@action.Key</kbd><span>@action.Label</span>
         </button>
     }
 </div>

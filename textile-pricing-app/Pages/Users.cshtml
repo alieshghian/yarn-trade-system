@@ -19,7 +19,7 @@
         }
 
         <h2 class="panel-title">@(Model.Input.Id > 0 ? "ویرایش کاربر" : "کاربر جدید")</h2>
-        <a class="btn btn-outline-dark w-100 mb-3" asp-page="/Users">جدید</a>
+        <a class="btn btn-outline-dark w-100 mb-3" asp-page="/Users" data-start-new-record>جدید</a>
         <form method="post" asp-page-handler="Save" class="stack">
             <input type="hidden" asp-for="Input.Id" />
 

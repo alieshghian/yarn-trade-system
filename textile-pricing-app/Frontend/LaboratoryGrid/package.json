@@ -5,13 +5,16 @@
   "type": "module",
   "scripts": {
     "prebuild": "node sync-exora-layout.mjs",
-    "build": "vite build"
+    "build": "vite build",
+    "test:forms": "playwright test tests/form-regression.spec.mjs --workers=1"
   },
   "dependencies": {
+    "libphonenumber-js": "^1.13.17",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.56.1",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.3",

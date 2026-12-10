@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "order": ["clearFilters", "columns", "expand", "pdf", "print", "excel"],
+  "pdfColor": "#a92727",
+  "clearFilters": { "scope": "columnFiltersOnly", "badge": "filteredColumnCount" },
+  "export": { "scope": "currentResultAndVisibleColumns", "formats": ["pdf", "print", "excel"] }
+}

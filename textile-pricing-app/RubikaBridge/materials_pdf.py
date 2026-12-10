@@ -25,13 +25,20 @@ def render(document):
     query_text = RtlText('جست‌وجو: ' + query, 9) if query else None
     query_height = query_text.wrap(width, page_height)[1] if query_text else 0
     top_margin = 112 + query_height
-    if document.get('technical'):
-        widths = [45, 43, 42, 44, 35, width - 265, 56]
-        labels = ['واحد مصرف', 'دنیر معادل', 'تعداد لا', 'واحد نمره', 'نمره', 'نام نخ', 'کد نخ']
+    if document.get('production'):
+        widths = [54, 54, 56, 75, 40, 68, width - 416, 69]
+        labels = ['اختلاف', 'وزن واقعی', 'وزن تخمینی', 'وضعیت', 'نسخه', 'شمارهٔ آنالیز', 'نام پارچه', 'کد پارچه']
+        fields = ['difference', 'actual', 'estimated', 'status', 'version', 'analysisNumber', 'name', 'code']
         data = [[RtlText(label, 9, 'VazirBold', center=True) for label in labels]]
-        fields = ['unit', 'denier', 'plies', 'countUnit', 'count', 'name', 'code']
         for row in document['rows']:
-            data.append([RtlText(fa(row[field]) or '—', 8, center=field != 'name') for field in fields])
+            data.append([RtlText(fa(row.get(field) or '') or '—', 8, center=field != 'name') for field in fields])
+    elif document.get('technical'):
+        widths = [110, 45, 43, 39, 44, 33, width - 362, 48]
+        labels = ['وضعیت مشخصات', 'واحد مصرف', 'دنیر معادل', 'تعداد لا', 'واحد نمره', 'نمره', 'نام نخ', 'کد نخ']
+        data = [[RtlText(label, 9, 'VazirBold', center=True) for label in labels]]
+        fields = ['status', 'unit', 'denier', 'plies', 'countUnit', 'count', 'name', 'code']
+        for row in document['rows']:
+            data.append([RtlText(fa(row.get(field, '')) or '—', 8, center=field != 'name') for field in fields])
     else:
         widths = [45, 68, 80, 92, 56, width - 373, 32]
         labels = ['', 'آخرین ویرایش', 'قیمت ریالی', 'قیمت', 'واحد', 'نام کالا / خدمت', 'ردیف']

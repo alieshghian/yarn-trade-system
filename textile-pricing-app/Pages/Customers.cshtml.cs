@@ -314,7 +314,8 @@ public class CustomersModel : PageModel
                     ApplyVat(customerCashPrice, vatRate),
                     vatRate,
                     true,
-                    discount.LastEditedAt == DateTime.MinValue ? null : discount.LastEditedAt);
+                    discount.LastEditedAt == DateTime.MinValue ? null : discount.LastEditedAt,
+                    calculation.UsesDollarRate);
             })
             .Where(row => row is not null)
             .Select(row => row!)
@@ -435,5 +436,6 @@ public class CustomersModel : PageModel
         decimal CustomerCashPrice,
         decimal VatRate,
         bool HasDiscount,
-        DateTime? LastEditedAt);
+        DateTime? LastEditedAt,
+        bool UsesDollarRate);
 }

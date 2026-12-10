@@ -6,15 +6,17 @@ import { functionKeyFromEvent } from './functionKeys'
 import { TypingInput } from './TypingField'
 import { AutoLayoutControls } from './AutoLayoutControls'
 import { readDraft, removeDraft, writeDraft } from './entryDraft'
-import { arrangeRows, arrangeSingleRow, assignOrders, byPosition, defaultInlineGap, inlineGeometry, inlineSpacing, maxInlineGap, maxRowGap, maxRows, minimumTracks,
+import { arrangeRows, arrangeSingleRow, assignOrders, byPosition, defaultInlineGap, inlineGeometry, maxInlineGap, maxRowGap, maxRows, minimumTracks,
   positionField, reorderWithinRow, resizedFields, setInlineSpacing, setRowSpacing, tracks,
   type AutoLayoutSettings, type Layout, type PositionedField } from './layoutGeometry'
+import { isIndependentProductionGroup, keepProductionPairsTogether, isPairedProductionGroup } from '../production-layout-fields'
 import { trackLayoutPointer, type LayoutPointer } from '../layout-pointer-drag'
+import { frameGridGeometry, projectedInlineGap, measureAutoRows, readFrameGridSize, type FrameGridSize } from './layoutFrame'
 import './form-layout.css'
 
 type Preferences={organization?:Layout;canPublish:boolean}
 type Definition={id:string;title:string;group:string;enter:boolean;hidden:boolean;hideable:boolean}
-type GridSize={width:number;gap:number}
+type GridSize=FrameGridSize
 type Drop={row:number;start:number;width:number;group:string;edge?:'top'|'bottom';fields?:PositionedField[];swap?:string;slot?:string}
 type History={past:PositionedField[][];fields:PositionedField[];future:PositionedField[][]}
 type LayoutDraft={base:string;fields:PositionedField[]}
@@ -26,23 +28,23 @@ type Design={preview:boolean;busy:boolean;selected:ReadonlySet<string>;hide:(id:
 const LayoutContext=createContext<Layout|undefined>(undefined)
 const DesignContext=createContext<Design|undefined>(undefined)
 const GridContext=createContext({columns:1,adapted:false,group:'main',replica:false,compact:false,newFields:new Map<string,number>(),
-  gutter:defaultInlineGap,offsets:new Map<string,number>()})
+  gutter:defaultInlineGap,offsets:new Map<string,number>(),framePlacements:new Map<string,{start:number;width:number;row:number}>()})
 const FieldWidthContext=createContext(230)
 const fieldSelector=':scope > [data-layout-id], :scope > .layout-entry > [data-layout-id]'
 const newWidth=(id:string)=>id==='attachment'?40:tracks
-export function useFormLayout(form:string|undefined,storage:string) {
-  const [preferences,setPreferences]=useState<Preferences>({canPublish:false})
+export function useFormLayout(form:string|undefined,storage:string,initial?:Preferences) {
+  const [preferences,setPreferences]=useState<Preferences>(initial??{canPublish:false})
   const [error,setError]=useState('')
-  const [loaded,setLoaded]=useState(false)
+  const [loaded,setLoaded]=useState(Boolean(initial))
   const path='/form-layouts/'+form
   useEffect(()=>{
-    if(!form)return
+    if(!form||initial)return
     let live=true
     setPreferences({canPublish:false});setError('');setLoaded(false)
     void request<Preferences>(path).then(value=>{if(live){setPreferences(value);setLoaded(true)}})
       .catch(e=>{if(live)setError(message(e))})
     return ()=>{live=false}
-  },[form,path,storage])
+  },[form,path,storage,initial])
   async function write(layout?:Layout){
     await request(path+'/organization',layout?'PUT':'DELETE',layout)
     setPreferences(value=>({...value,organization:layout}))
@@ -53,9 +55,7 @@ export function useFormLayout(form:string|undefined,storage:string) {
 }
 
 
-function readSize(grid:HTMLElement):GridSize {
-  return {width:grid.clientWidth,gap:Number.parseFloat(getComputedStyle(grid).columnGap)||0}
-}
+const readSize=readFrameGridSize
 
 function missingRows(ids:string[],fields:PositionedField[]){
   const occupied=new Set(fields.map(field=>field.row))
@@ -76,32 +76,44 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
   const design=useContext(DesignContext)
   const min=useContext(FieldWidthContext)
   const grid=useRef<HTMLDivElement>(null)
-  const [size,setSize]=useState<GridSize>({width:0,gap:0})
+  const autoRows=useRef<ReturnType<typeof measureAutoRows>>(undefined)
+  const [size,setSize]=useState<GridSize>({width:0,gap:0,reference:0,scale:1})
   const [ids,setIds]=useState<string[]>([])
+  const [visibleIds,setVisibleIds]=useState<string[]>([])
   useLayoutEffect(()=>{
     const element=grid.current
     if(!element)return
     const measure=()=>setSize(old=>{
       const next=readSize(element)
-      return old.width===next.width&&old.gap===next.gap?old:next
+      if (layout?.version!==2&&(!next.reference || !autoRows.current?.boxes.length)) autoRows.current=measureAutoRows(element,fieldSelector,next.reference/next.scale)
+      return old.width===next.width&&old.gap===next.gap&&old.reference===next.reference&&old.scale===next.scale&&old.balanced===next.balanced?old:next
     })
     measure()
     const observer=new ResizeObserver(measure)
     observer.observe(element)
     return ()=>observer.disconnect()
-  },[])
+  },[children,auxiliary,layout])
   useLayoutEffect(()=>{
     const element=grid.current
     if(!element)return
-    const fields=[...element.querySelectorAll<HTMLElement>(fieldSelector)].map(child=>child.dataset.layoutId!)
-    setIds(previous=>previous.length===fields.length&&previous.every((id,index)=>id===fields[index])?previous:fields)
-  },[children,auxiliary])
+    const fields=[...element.querySelectorAll<HTMLElement>(fieldSelector)]
+    const update=(next:string[])=>(previous:string[])=>previous.length===next.length&&
+      previous.every((id,index)=>id===next[index])?previous:next
+    setIds(update(fields.map(child=>child.dataset.layoutId!)))
+    setVisibleIds(update(fields.filter(child=>!child.hidden).map(child=>child.dataset.layoutId!)))
+  },[children,auxiliary,layout])
   const positioned=layout?.version===2?layout.fields.filter(field=>field.group===group&&ids.includes(field.id)):[]
-  const {gutter,offsets}=inlineGeometry(positioned)
+  const geometryFields=positioned.filter(field=>visibleIds.includes(field.id))
+  const {gutter,offsets}=inlineGeometry(geometryFields,size.width)
+  const needsMinimumWidth=geometryFields.some(field=>!field.hidden&&field.width<minimumTracks(field.id,size.width,gutter))
+  const balanced=Boolean(size.balanced&&layout?.version===2&&size.width>0&&(needsMinimumWidth||(!compact&&size.width<660)))
+  const frame=frameGridGeometry(geometryFields,{...size,balanced},layout?.version===2?undefined:autoRows.current)
+  const fitted=(size.reference>0||balanced||frame.placements.size>0)&&size.width+1>=frame.minimum
   const lastRow=Math.max(0,...positioned.map(field=>field.row))
-  const adapted=layout?.version===2&&size.width>0&&((!compact&&size.width<660)||
+  const adapted=layout?.version===2&&size.width>0&&!fitted&&((!compact&&size.width<660)||
     positioned.some(field=>!field.hidden&&field.width<minimumTracks(field.id,size.width,gutter)))
   const explicit=layout?.version===2&&!adapted
+  const frameAuto=fitted&&layout?.version!==2&&frame.placements.size>0
   const capacity=Math.max(1,Math.floor((size.width+size.gap)/(min+size.gap)))
   const legacy=layout?.version===1?layout.fields:[]
   const columns=Math.min(8,capacity,Math.max(1,ids.reduce((total,id)=>total+(legacy.find(field=>field.id===id)?.span??1),0)))
@@ -110,15 +122,18 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
   const markerFields=marker?.fields?.filter(field=>field.group===group)
   const markerGeometry=markerFields?inlineGeometry(markerFields):{gutter,offsets}
   const markerOffset=markerGeometry.offsets.get(design?.source??'')??0
+  const markerPlacement=fitted&&markerFields
+    ?frameGridGeometry(markerFields,{...size,balanced}).placements.get(design?.source??'')
+    :undefined
   const newRow=explicit&&source&&lastRow<maxRows&&!design?.preview
-  return <GridContext.Provider value={{columns,adapted,group,replica,compact,newFields:missingRows(ids,positioned),gutter,offsets}}>
+  return <GridContext.Provider value={{columns,adapted,group,replica,compact,newFields:missingRows(ids,positioned),gutter,offsets,framePlacements:fitted?frame.placements:new Map()}}>
     {adapted&&<p className="layout-responsive-notice" role="status">عرض پنل برای چیدمان ذخیره‌شده کافی نیست. این نمایش موقت است.</p>}
     <div ref={grid} className={'fields layout-grid '+className} data-layout-group={group} data-layout-replica={replica||undefined} data-layout-group-title={title} data-layout-compact={compact||undefined} data-layout-columns={explicit?tracks:adapted?1:columns}
-      data-custom-layout={Boolean(layout)||undefined} data-layout-positioned={explicit||undefined} data-layout-adapted={adapted||undefined}
-      data-layout-inline-gutter={gutter}
+      data-custom-layout={Boolean(layout)||frameAuto||undefined} data-layout-positioned={explicit||undefined} data-layout-adapted={adapted||undefined}
+      data-layout-inline-gutter={gutter} data-layout-frame-min={frame.minimum||undefined}
       onDragOver={explicit&&source&&design&&!design.preview?event=>design.hover(event):undefined}
       onDrop={explicit&&source&&design&&!design.preview?event=>design.release(event):undefined}
-      style={layout?{gridTemplateColumns:explicit?'repeat(120,minmax(0,1fr))':adapted?'minmax(0,1fr)':'repeat('+columns+',minmax(0,1fr))'}:undefined}>
+      style={frameAuto?{gridTemplateColumns:'minmax(0,1fr)',columnGap:0}:layout?{gridTemplateColumns:explicit?'repeat(120,minmax(0,1fr))':adapted?'minmax(0,1fr)':'repeat('+columns+',minmax(0,1fr))'}:undefined}>
       {entryDisabled===undefined?children:<fieldset className="bare layout-entry" disabled={entryDisabled}>{children}</fieldset>}
       {auxiliary}
       {newRow&&!compact&&<div className="layout-new-row" data-layout-new-row={lastRow+1} style={{gridRow:lastRow+1,gridColumn:'1 / -1'}}
@@ -127,8 +142,9 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
       {compact&&marker?.edge&&<div className={'layout-row-insertion layout-row-insertion-'+marker.edge} aria-hidden="true" />}
       {marker&&!marker.edge&&<div className="layout-drop" data-drop-valid={Boolean(marker.fields)}
         data-drop-label={'ردیف '+marker.row+' · شروع '+marker.start} aria-hidden="true"
-        style={{gridRow:marker.row,gridColumn:(marker.start+1)+' / span '+marker.width,
-          marginInlineStart:markerOffset,marginInlineEnd:marker.width===tracks?0:markerGeometry.gutter-markerOffset}}/>}
+        style={{gridRow:marker.row,gridColumn:markerPlacement?'1 / -1':(marker.start+1)+' / span '+marker.width,
+          inlineSize:markerPlacement?.width,marginInlineStart:markerPlacement?.start??markerOffset,
+          marginInlineEnd:markerPlacement||marker.width===tracks?0:markerGeometry.gutter-markerOffset}}/>}
     </div>
   </GridContext.Provider>
 }
@@ -136,7 +152,7 @@ export function LayoutGrid({children,group='main',className='',entryDisabled,aux
 export function LayoutField({id,title,children,enter=true,hidden=false,hideable=false,section=false}:{id:string;title:string;children:ReactNode;enter?:boolean;hidden?:boolean;hideable?:boolean;section?:boolean}) {
   const layout=useContext(LayoutContext)
   const design=useContext(DesignContext)
-  const {columns,adapted,group,replica,compact,newFields,gutter,offsets}=useContext(GridContext)
+  const {columns,adapted,group,replica,compact,newFields,gutter,offsets,framePlacements}=useContext(GridContext)
   const index=layout?.fields.findIndex(field=>field.id===id)??-1
   const field=layout&&index>=0?layout.fields[index]:undefined
   const position=field&&'row' in field&&field.group===group?field:undefined
@@ -158,10 +174,13 @@ export function LayoutField({id,title,children,enter=true,hidden=false,hideable=
   useEffect(()=>{if(!editing)setRemovalMenu(undefined)},[editing])
   const row=position?.row??newFields.get(id)
   const offset=offsets.get(id)??0
+  const framePlacement=framePlacements.get(id)
   const style=layout?.version===2?adapted?{order:((row??1)-1)*tracks+(position?.start??0)}:
-    {gridRow:row,gridColumn:position?(position.start+1)+' / span '+position.width:'1 / span '+newWidth(id),
-      marginInlineStart:offset,marginInlineEnd:position?.width===tracks?0:gutter-offset,
+    {gridRow:row,gridColumn:framePlacement?'1 / -1':position?(position.start+1)+' / span '+position.width:'1 / span '+newWidth(id),
+      inlineSize:framePlacement?.width,
+      marginInlineStart:framePlacement?.start??offset,marginInlineEnd:framePlacement||position?.width===tracks?0:gutter-offset,
       marginBlockStart:position?.rowGap??((row??1)>1?'var(--layout-default-row-gap)':0)}:
+    framePlacement?{gridRow:framePlacement.row,gridColumn:'1 / -1',inlineSize:framePlacement.width,marginInlineStart:framePlacement.start}:
     layout?{order:index<0?99:index,gridColumn:'span '+Math.min(field&&'span' in field?field.span:1,columns)}:undefined
   return <div className="layout-field" onContextMenu={editing&&!hidden&&!layoutHidden?event=>{
       event.preventDefault()
@@ -248,7 +267,7 @@ function initialFields(definitions:Definition[],sizes:Map<string,number>,fieldWi
     if(ids.includes('attachment')&&!known.some(field=>field.id==='attachment'))
       result.push({id:'attachment',group,row:row+1,start:0,width:newWidth('attachment'),order:1,enter:null,skip:false})
   }
-  return assignOrders(result)
+  return assignOrders(keepProductionPairsTogether(result))
 }
 
 function historyOf(fields:PositionedField[]):History{return {past:[],fields,future:[]}}
@@ -284,74 +303,11 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
   function commit(update:(fields:PositionedField[])=>PositionedField[]) {
     if(pending.current)return
     setHistory(current=>{
-      const next=assignOrders(update(current.fields))
+      const next=assignOrders(keepProductionPairsTogether(update(current.fields)))
       if(sameFields(current.fields,next))return current
       return {past:[...current.past.slice(-49),current.fields],fields:next,future:[]}
     })
   }
-  useLayoutEffect(()=>{
-    const panel=root.current
-    if(!editing||!panel)return
-    function resizeFrame(event:Event){
-      if(!(event.target instanceof HTMLElement))return
-      const grid=event.target
-      const group=grid.dataset.layoutGroup
-      const {edge,before,after}=(event as CustomEvent<{edge:'left'|'right';before:number;after:number}>).detail
-      if(!group||after===before)return
-      const scale=before/after
-      const rtl=getComputedStyle(grid).direction==='rtl'
-      const spaceAtStart=(edge==='right')===rtl
-      const inset=spaceAtStart?tracks*(1-scale):0
-      commit(fields=>{
-        const groupFields=fields.filter(field=>field.group===group&&!field.hidden).sort(byPosition)
-        const {gutter}=inlineGeometry(groupFields)
-        const rows=new Map<number,PositionedField[]>()
-        for(const field of groupFields){
-          if(!rows.has(field.row))rows.set(field.row,[])
-          rows.get(field.row)!.push(field)
-        }
-        const updated=new Map<string,PositionedField>()
-        for(const row of rows.values()){
-          if(row.some(field=>field.width===tracks))continue
-          const next=row.map(field=>{
-            const start=Math.round(field.start*scale+inset)
-            const end=Math.round((field.start+field.width)*scale+inset)
-            const minimum=minimumTracks(field.id,after,gutter)
-            return {field:{...field,start,width:Math.max(minimum,end-start)},minimum}
-          })
-          const minimumWidth=next.reduce((sum,item)=>sum+item.minimum,0)
-          if(minimumWidth>tracks)continue
-          const preferredWidth=next.reduce((sum,item)=>sum+item.field.width,0)
-          if(preferredWidth>tracks){
-            const ratio=(tracks-minimumWidth)/(preferredWidth-minimumWidth)
-            let spare=0
-            let used=0
-            for(const item of next){
-              spare+=item.field.width-item.minimum
-              const fit=Math.round(spare*ratio)
-              item.field.width=item.minimum+fit-used
-              used=fit
-            }
-          }
-          const positions=next.map(item=>item.field)
-          let end=0
-          for(const field of positions){
-            field.start=Math.max(end,field.start)
-            end=field.start+field.width
-          }
-          end=tracks
-          for(const field of positions.reverse()){
-            field.start=Math.min(field.start,end-field.width)
-            end=field.start
-            updated.set(field.id,field)
-          }
-        }
-        return fields.map(field=>field.group===group?updated.get(field.id)??field:field)
-      })
-    }
-    panel.addEventListener('pricing-frame-width-changed',resizeFrame)
-    return ()=>panel.removeEventListener('pricing-frame-width-changed',resizeFrame)
-  },[editing,root])
   function undo(){
     if(pending.current)return
     setHistory(current=>current.past.length?{
@@ -482,6 +438,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       const last=Math.max(...peers.map(peer=>peer.row))
       const section=(grid.closest('[data-beam]')??grid.closest('[data-layout-section]'))?.getBoundingClientRect()
       if(point.clientY<bounds.top||point.clientY>=bounds.bottom){
+        if(isPairedProductionGroup(field.group))return
         const top=point.clientY<bounds.top
         if(point.clientY<Math.min(bounds.top-48,section?.top??bounds.top)||
           point.clientY>Math.max(bounds.bottom+48,section?.bottom??bounds.bottom))return
@@ -494,7 +451,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       const index=tracks.findIndex(height=>(bottom+=height)>point.clientY)
       const row=index>=0&&!peers.some(peer=>peer.row===index+1)?index+1:undefined
       const proposed=targetPosition(grid,point.clientX,point.clientY,row)
-      if(proposed&&!proposed.fields&&proposed.row!==field.row){
+      if(proposed&&!proposed.fields&&proposed.row!==field.row&&!isPairedProductionGroup(field.group)){
         const at=proposed.row+(proposed.row>field.row?1:0)
         return {...proposed,row:at,edge:proposed.row>field.row?'bottom':'top',fields:insertAtRow(draft,field,at)}
       }
@@ -546,23 +503,41 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       Math.abs(edge+fieldWidth-grid.clientWidth)<=1.5*unit?tracks-field.width:undefined
     if(boundary!==undefined){
       const aligned=positionField(draft,field,row,boundary)
-      if(aligned)return {row,start:boundary,width:field.width,group,fields:aligned}
+      const positioned=aligned?.find(item=>item.id===field.id)
+      if(positioned)return {row:positioned.row,start:positioned.start,width:field.width,group,fields:aligned}
     }
     const previousRow=Math.max(0,...[...rows.keys()].filter(key=>key<row))
-    const visualDistance=(peer:PositionedField)=>Math.abs((boxes.get(peer.id)?.start??Infinity)-edge)
-    const align=peers.filter(peer=>peer.id!==field.id&&peer.row===previousRow&&
-      peer.start+field.width<=tracks&&visualDistance(peer)<=1.5*unit)
-      .sort((a,b)=>visualDistance(a)-visualDistance(b))[0]
-    if(align){
-      const aligned=positionField(draft,field,row,Math.max(0,Math.min(tracks-field.width,Math.round(((boxes.get(align.id)?.start??edge)-offset)/unit))))
-      const moved=aligned?.find(peer=>peer.id===field.id)
-      if(moved)return {row,start:moved.start,width:field.width,group,fields:aligned}
+    const nearby=peers.filter(peer=>peer.id!==field.id&&peer.row===previousRow&&boxes.has(peer.id))
+      .map(peer=>({id:peer.id,start:boxes.get(peer.id)!.start}))
+      .sort((a,b)=>Math.abs(a.start-edge)-Math.abs(b.start-edge))[0]
+    const snap=nearby&&Math.abs(nearby.start-edge)<=1.5*unit
+    const size={...readFrameGridSize(grid),balanced:false}
+    const frame=frameGridGeometry(peers,size)
+    const projected=frame.placements.size>0&&size.width+1>=frame.minimum
+    if(snap||(projected&&!occupant)){
+      let best:Drop|undefined
+      let distance=Infinity
+      for(let start=0;start<=tracks-field.width;start++){
+        const moved=positionField(draft,field,row,start)
+        if(!moved)continue
+        const movedPeers=moved.filter(peer=>peer.group===group)
+        const geometry=projected?frameGridGeometry(movedPeers,size):undefined
+        if(geometry&&geometry.minimum>size.width+1)continue
+        const inlinePositions=inlineGeometry(movedPeers)
+        const painted=geometry?.placements.get(field.id)?.start??start*unit+(inlinePositions.offsets.get(field.id)??0)
+        const target=snap?geometry?.placements.get(nearby.id)?.start??nearby.start:edge
+        const error=Math.abs(painted-target)
+        if(error>=distance)continue
+        distance=error
+        best={row,start,width:field.width,group,fields:moved}
+      }
+      if(best)return best
     }
     const swap=ratio>=.25&&ratio<=.75?occupant:undefined
     const start=Math.max(0,Math.min(tracks-field.width,swap?.start??
       (occupant?(ratio<.25?occupant.start-field.width:occupant.start+occupant.width):Math.round((edge-offset)/unit))))
     const proposed=positionField(draft,field,row,start,field.width,swap)
-    if(!proposed&&row===field.row){
+    if(!proposed&&row===field.row&&!isIndependentProductionGroup(field.group)){
       const neighbor=occupant??peers.filter(peer=>peer.id!==field.id&&peer.row===row&&boxes.has(peer.id))
         .sort((a,b)=>Math.abs(boxes.get(a.id)!.start-x)-Math.abs(boxes.get(b.id)!.start-x))[0]
       if(neighbor){
@@ -573,7 +548,8 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
         if(moved)return {row,start:moved.start,width:field.width,group,fields:reordered,slot:neighbor.id+':'+before}
       }
     }
-    return {row,start,width:field.width,group,fields:proposed,swap:swap?.id}
+    const positioned=proposed?.find(item=>item.id===field.id)
+    return {row:positioned?.row??row,start:positioned?.start??start,width:field.width,group,fields:proposed,swap:swap?.id}
   }
   function hover(event:DragEvent<HTMLDivElement>,append=false){
     const candidate=targetDrop(event,append)
@@ -606,7 +582,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     const baseline=history.fields
     const row=axis==='row'&&event.ctrlKey?Math.min(...baseline.filter(item=>item.group===field.group).map(item=>item.row)):field.row
     const rowField=baseline.find(item=>item.group===field.group&&item.row===row)!
-    const initial=axis==='inline'?inlineSpacing(baseline,field,grid.clientWidth):rowField.rowGap??defaultRowSpacing(grid,row)
+    const initial=axis==='inline'?projectedInlineGap(baseline,field,grid.clientWidth):rowField.rowGap??defaultRowSpacing(grid,row)
     if(initial===undefined)return
     event.preventDefault();event.stopPropagation()
     const origin=axis==='inline'?event.clientX:event.clientY
@@ -654,6 +630,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
   function changePosition(row:number,start:number){
     const grid=selectedGrid()
     if(!selected||!grid||grid.dataset.layoutAdapted||!Number.isInteger(row)||!Number.isInteger(start))return
+    if(isPairedProductionGroup(selected.group)&&row!==selected.row)return
     const result=positionField(history.fields,selected,row,start)
     if(result){commit(()=>result);setNotice('')}
     else setNotice('در این موقعیت فضای کافی نیست.')
@@ -667,7 +644,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
     })
   }
   function insertRow(after:boolean){
-    if(!selected||busy)return
+    if(!selected||busy||isPairedProductionGroup(selected.group))return
     commit(fields=>insertAtRow(fields,selected,selected.row+(after?1:0))??fields)
     setNotice('')
   }
@@ -709,15 +686,15 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       catch(e){setDraftError('پاک‌کردن نسخهٔ محلی پیش‌نویس انجام نشد. '+message(e))}
     }
   }
-  function serialized():Layout {
+  function serialized(equalizeInline=false):Layout {
 
     const manual=groups.filter(group=>enterOrder(group).some(field=>field.enter!==null))
     const order=new Map(manual.flatMap(group=>enterOrder(group).map((field,index)=>[field.id,index+1] as const)))
-    return {version:2,fields:assignOrders(draft).map(field=>({...field,enter:order.get(field.id)??null}))}
+    return {version:2,fields:assignOrders(draft).map(field=>({...field,enter:order.get(field.id)??null,equalizeInline}))}
   }
   const design=editing?{preview,busy,selected:selection,hide,ranks,drop,source,pointerDrag,select,drag,hover,release,resize,space:spacing}:undefined
   const grid=editing?selectedGrid():undefined
-  const horizontal=selected&&grid?inlineSpacing(draft,selected,grid.clientWidth):undefined
+  const horizontal=selected&&grid?projectedInlineGap(draft,selected,grid.clientWidth):undefined
   const selectedRows=new Set(selectedFields.map(field=>field.group+':'+field.row))
   const grids=[...(root.current?.querySelectorAll<HTMLElement>('.layout-grid:not([data-layout-replica])')??[])]
   const rowSpacings=new Set(selectedFields.map(field=>{
@@ -743,7 +720,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
   return <>
     <FieldWidthContext.Provider value={fieldWidth}>
       <DesignContext.Provider value={design}>
-        <LayoutContext.Provider value={editing&&draft.length?serialized():effective}>{children}</LayoutContext.Provider>
+        <LayoutContext.Provider value={editing&&draft.length?serialized(preview):effective}>{children}</LayoutContext.Provider>
       </DesignContext.Provider>
     </FieldWidthContext.Provider>
     {editing&&<section ref={toolbar} className="layout-toolbar" tabIndex={-1} aria-label="تنظیم چیدمان فیلدها" data-preview={preview}>
@@ -772,10 +749,10 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
       </div>}
       {selected&&definition&&!preview&&<div className="layout-navigation-controls">
         <b>{definition.title}</b>
-        <label>ردیف <TypingInput type="number" aria-label="ردیف فیلد" min={1} max={maxRows}
+        <label>ردیف <TypingInput type="number" aria-label="ردیف فیلد" min={1} max={maxRows} disabled={isPairedProductionGroup(selected.group)}
           key={selected.id+':row:'+selected.row} defaultValue={selected.row}
           onBlur={event=>applyNumber(event.currentTarget,selected.row,row=>changePosition(row,selected.start))}/></label>
-        {grid?.dataset.layoutCompact&&<>
+        {grid?.dataset.layoutCompact&&!isPairedProductionGroup(selected.group)&&<>
           <button type="button" className="quiet" disabled={busy} onClick={()=>insertRow(false)}>ایجاد ردیف بالا</button>
           <button type="button" className="quiet" disabled={busy||selected.row===maxRows} onClick={()=>insertRow(true)}>ایجاد ردیف پایین</button>
         </>}
@@ -800,7 +777,7 @@ export function LayoutDesigner({root,effective,editing,fieldWidth,storage,close,
         </>}
       </div>}
       <footer>
-        <button type="button" disabled={busy||!draft.length} onClick={()=>void save(()=>write(serialized()))}>انتشار چیدمان سازمانی</button>
+        <button type="button" disabled={busy||!draft.length} onClick={()=>void save(()=>write(serialized(true)))}>انتشار چیدمان سازمانی</button>
         <button type="button" className="quiet" onClick={close} disabled={busy}>ادامه بعداً</button>
         <button type="button" className="quiet" onClick={()=>{clearLayoutDraft();close()}} disabled={busy}>انصراف</button>
         <button type="button" className="quiet" onClick={()=>setPreview(!preview)} disabled={busy}>{preview?'ادامهٔ تنظیم':'پیش‌نمایش'}</button>

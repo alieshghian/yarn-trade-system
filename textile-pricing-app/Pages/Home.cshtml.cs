@@ -19,7 +19,6 @@ public class HomeModel : PageModel
         _access = access;
     }
 
-    [BindProperty]
     public decimal DollarRate { get; set; }
 
     [BindProperty]
@@ -30,6 +29,7 @@ public class HomeModel : PageModel
     public IReadOnlyList<MaterialItem> OutdatedServices { get; private set; } = [];
     public bool IsDollarOutdated { get; private set; }
     public bool CanEditPriceRefresh { get; private set; }
+    public bool CanEditDollarRate => CanEditPriceRefresh || _access.CanEdit("Settings");
     public string? SuccessMessage { get; private set; }
     public string? ErrorMessage { get; private set; }
     public bool HasOutdatedItems => IsDollarOutdated || OutdatedGoods.Count > 0 || OutdatedServices.Count > 0;
@@ -39,32 +39,32 @@ public class HomeModel : PageModel
         LoadPage();
     }
 
-    public IActionResult OnPostSaveDollar()
+    public IActionResult OnGetDollarStatus([FromServices] PriceFreshnessService freshness)
     {
-        LoadPage();
-        if (!CanEditPriceRefresh)
+        Response.Headers.CacheControl = "no-store";
+        return new JsonResult(freshness.GetStatus());
+    }
+
+    public IActionResult OnPostSaveDollar(string? dollarRate, bool fromBanner, [FromServices] PriceFreshnessService freshness,
+        [FromServices] SemiFinishedMaterialService semiFinishedMaterials)
+    {
+        if (!_access.CanEdit("Materials") && !_access.CanEdit("Settings"))
         {
+            if (fromBanner) return new StatusCodeResult(StatusCodes.Status403Forbidden);
             return RedirectToPage(new { saved = "readonly" });
         }
 
-        DollarRate = decimal.Round(Math.Max(0, DollarRate), 0, MidpointRounding.AwayFromZero);
-        var input = new PricingSettingsInput
+        var normalized = LookupSearchText.NormalizeNumbers(dollarRate ?? "").Replace(",", "").Replace("٬", "").Trim();
+        if (!decimal.TryParse(normalized, NumberStyles.None, CultureInfo.InvariantCulture, out var rate) ||
+            rate <= 0 || rate > long.MaxValue)
         {
-            DollarRate = DollarRate,
-            DollarIncreasePercent = Settings.DollarIncreasePercent,
-            VatPercent = Settings.VatRate * 100m,
-            GlobalProfitPercent = Settings.GlobalProfitPercent,
-            CashPaymentDiscountPercent = Settings.CashPaymentDiscountPercent,
-            ForeignTransportPerContainerUsd = Settings.ForeignTransportPerContainerUsd,
-            DomesticTransportPerContainerRial = Settings.DomesticTransportPerContainerRial,
-            DollarRefreshDays = Settings.DollarRefreshDays,
-            GoodsRefreshDays = Settings.GoodsRefreshDays,
-            ServicesRefreshDays = Settings.ServicesRefreshDays,
-            EnforceAnalysisSelectionScope = Settings.EnforceAnalysisSelectionScope
-        };
+            if (fromBanner) return BadRequest(new { message = "نرخ دلار را به‌صورت عدد صحیح و بزرگ‌تر از صفر وارد کنید." });
+            return RedirectToPage(new { saved = "invalidDollar" });
+        }
 
-        _settings.Update(input, refreshDollarTimestamp: true);
-        _materials.RecalculateDollarPrices(input.EffectiveDollarRate);
+        _settings.UpdateDollarRate(rate, _materials);
+        semiFinishedMaterials.SynchronizeAll();
+        if (fromBanner) return new JsonResult(freshness.GetStatus());
         return RedirectToPage(new { saved = "dollar" });
     }
 
@@ -125,7 +125,8 @@ public class HomeModel : PageModel
             "readonly" => "شما دسترسی ویرایش قیمت کالا و خدمات را ندارید.",
             _ => null
         };
-        ErrorMessage = Request.Query.ContainsKey("accessDenied")
+        ErrorMessage = Request.Query["saved"] == "invalidDollar" ? "نرخ دلار را به‌صورت عدد صحیح و بزرگ‌تر از صفر وارد کنید." :
+            Request.Query.ContainsKey("accessDenied")
             ? "شما دسترسی لازم برای مشاهده یا ویرایش این بخش را ندارید."
             : null;
     }

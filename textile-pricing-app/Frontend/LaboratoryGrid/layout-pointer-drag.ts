@@ -30,6 +30,12 @@ export function trackLayoutPointer(handle: HTMLElement, down: PointerEvent, upda
     handle.removeEventListener('lostpointercapture', onStop)
     window.removeEventListener('scroll', onScroll, true)
     if (!last) return
+    const suppressClick = (click: MouseEvent) => {
+      click.preventDefault()
+      click.stopImmediatePropagation()
+    }
+    handle.addEventListener('click', suppressClick, { capture: true, once: true })
+    window.setTimeout(() => handle.removeEventListener('click', suppressClick, true), 0)
     notify('stop', event)
     update.finish(event.type === 'pointerup' ? event : undefined)
   }

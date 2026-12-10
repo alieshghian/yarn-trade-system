@@ -19,9 +19,9 @@ export function foregroundFor(color:string){
   return light>.179?'#000000':'#ffffff'
 }
 
-export function FormAppearance({appearance,change,reset,layout}:{
+export function FormAppearance({appearance,change,reset,layout,operational}:{
   appearance:FormAppearanceValue; change:(value:FormAppearanceValue)=>void
-  reset:()=>void;layout?:{open:()=>void;loaded:boolean;error:string}
+  reset:()=>void;layout?:{open:()=>void;loaded:boolean;error:string}; operational?:boolean
 }) {
   const id=useId()
   const popup=useRef<HTMLDivElement>(null)
@@ -63,11 +63,9 @@ export function FormAppearance({appearance,change,reset,layout}:{
           event.currentTarget.previousElementSibling instanceof HTMLElement && event.currentTarget.previousElementSibling.focus()
         }
       }}>
+      {operational&&<button type="button" className="quiet" data-cycle-settings-open onClick={()=>popup.current?.hidePopover()}>تنظیمات عملیاتی</button>}
       <label>اندازهٔ قلم <input type="range" min="12" max="22" value={appearance.fontSize}
         onChange={e=>change({...appearance,fontSize:+e.target.value})}/></label>
-      <label>نوع قلم <select value={appearance.font??'default'} onChange={e=>change({...appearance,font:e.target.value as FormAppearanceValue['font']})}>
-        <option value="default">پیش‌فرض</option><option value="system">قلم سیستم</option>
-      </select></label>
       {colorControls.map(({key,label})=><div key={key} className="form-color-row">
         <label>{label}<input type="color" aria-label={label} value={appearanceColor(appearance,key)} onChange={event=>applyColor(key,event.currentTarget.value)}/></label>
         {eyeDropper&&<button type="button" className="quiet" aria-label={'قطره‌چکان '+label} disabled={sampling} onClick={()=>void sample(key)}>قطره‌چکان</button>}

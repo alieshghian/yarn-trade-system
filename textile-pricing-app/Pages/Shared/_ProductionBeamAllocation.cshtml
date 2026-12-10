@@ -1,18 +1,24 @@
 @using TextilePricingApp.Models
-@using TextilePricingApp.Services
-@model (ProductionBeamInput Beam, int Index, IReadOnlyDictionary<int, ProductionYarn> Yarns, int MaxYarnTypes)
+@model (ProductionBeamInput Beam, int Index)
 @{
     var prefix = $"Input.Beams[{Model.Index}]";
-    var types = Model.Beam.YarnTypes ?? Math.Max(1, ProductionYarnMass.CountTypes(Model.Beam, Model.Yarns));
+    var exact = Model.Beam.Allocation == WarpAllocation.Exact;
+    var total = !exact && Model.Beam.Steps.Count == 1 ? 1 : Model.Beam.Steps.Sum(step => (long)(step.Repeat ?? 0));
+    var title = Model.Beam.Slot switch
+    {
+        ProductionBeamSlot.Upper => "چلهٔ بالا",
+        ProductionBeamSlot.Lower => "چلهٔ پایین",
+        ProductionBeamSlot.Third => "چلهٔ سوم",
+        _ => "چلهٔ تکی"
+    };
+    var caption = Model.Beam.Slot == ProductionBeamSlot.Single ? "تعداد نخ" : $"تعداد نوع نخ {title}";
 }
-<div class="d-flex flex-wrap gap-3 mb-2">
-    <label>تعداد نوع نخ
-        <input type="number" min="1" max="@Model.MaxYarnTypes" name="@(prefix + ".YarnTypes")" value="@types" data-beam-field="YarnTypes" class="form-control" />
+<div data-warp-stage-count-label>
+    <input type="hidden" name="@(prefix + ".Allocation")" value="@Model.Beam.Allocation" data-beam-field="Allocation" />
+    <label>
+        <span class="production-row-caption" data-warp-stage-caption title="@caption">@caption</span>
+        <input type="number" min="1" max="120" name="@(prefix + ".PatternStageCount")"
+               value="@Math.Max(1, Model.Beam.Steps.Count)" data-beam-field="PatternStageCount" required class="form-control" />
     </label>
-    <label data-beam-allocation>روش تخصیص سرنخ
-        <select name="@(prefix + ".Allocation")" data-beam-field="Allocation" class="form-select">
-            <option value="Pattern" selected="@(Model.Beam.Allocation == WarpAllocation.Pattern)">الگوی تکرار</option>
-            <option value="Exact" selected="@(Model.Beam.Allocation == WarpAllocation.Exact)">تعداد دقیق سرنخ هر نخ</option>
-        </select>
-    </label>
+    <output class="production-field-note" data-warp-pattern-total>@(total > 0 ? (exact ? "جمع سرنخ: " : "جمع تکرار: ") + total : "")</output>
 </div>

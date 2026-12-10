@@ -5,6 +5,7 @@ import { toolbarPartStyle, toolbarPanels, toolbarPartLabel, beginToolbarMove, to
 import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ExcelGridColumnHeader, ExcelGridFilterScope } from './ExcelGridColumnHeader'
+import { ExpandIcon } from './ExpandIcon'
 import { gridDisplayValue, reconcileGridColumns, resizedGridColumnWidth, applyGridFiltersAndSort, gridRowMatchesSearch, gridValueKey, gridValueLabel, type ExcelGridColumn, type GridFilterState, type GridPage, type GridQuery, type GridSearchMode, type GridSortState, type GridValue } from './excelGrid'
 import type { GridSearchPosition } from './designer'
 import { VirtualPageCache, virtualQueryKey, virtualRange, VIRTUAL_PAGE_SIZE } from './virtualGrid'
@@ -12,7 +13,7 @@ import { defaultFormTheme } from './formTheme'
 import { functionKeyFromEvent } from './functionKeys'
 import operationalBehavior from './laboratoryOperationalBehavior.json'
 import { OperationalGridCustomizationContext } from './operationalGridCustomization'
-import { downloadGridWorkbook } from './exportGridWorkbook'
+import { countActiveGridFilters, gridToolbarActions, gridToolbarAvailability } from './gridToolbarActions'
 import { TypingInput } from '../exora/TypingField'
 import { WorkbenchGridCommands } from '../exora/WorkbenchGridCommands'
 import './baseFormGridActions.css'
@@ -20,7 +21,7 @@ import './baseFormGridActions.css'
 export type GridColumn<Row> = ExcelGridColumn<Row>
 type GridNavigationRequest = { sequence: number, command: 'first' | 'last' | 'previous' | 'next' | 'up' | 'down' }
 type GridTypography = { textAlign?:'start'|'center'|'end'|'left'|'right'; verticalTextAlign?:'top'|'center'|'bottom'; bold?: boolean; italic?: boolean; underline?: 'single' | 'double'; strikeThrough?: boolean; script?: 'superscript' | 'subscript'; textColor?: string; backgroundColor?: string; borderColor?: string; fontFamily?: string; fontSize?: number }
-export type BaseFormGridBoundaryProps<Row> = { recordWorkbench?: boolean, entryMode?: boolean, renderCell?: (row: Row, columnId: string, group?: readonly Row[]) => React.ReactNode, consecutiveCellKey?: (row: Row, columnId: string) => string | undefined, fitColumnWidths?: boolean, autoSelectFirstRow?:boolean, fillViewport?: boolean, rows: Row[], columns: GridColumn<Row>[], language: 'fa' | 'en' | 'zh', title?: string, gridId?: string, columnPreferencesStorageKey?: string, headerContent?:Partial<Record<GridToolbarPart,React.ReactNode>>, toolbarSettings?: GridToolbarSettings, designerToolbarSelection?: readonly GridToolbarPart[], onDesignerToolbarSelect?: (part:GridToolbarPart,toggle:boolean)=>void, onDesignerToolbarContextMenu?: (part:GridToolbarPart,x:number,y:number)=>void, onDesignerToolbarChange?: (part: GridToolbarPart, patch: GridToolbarPartStyle, related?:GridToolbarSettings) => void, appearanceStyle?: CSSProperties, filterPopupFontSize?: number, remoteQuery?: (query: GridQuery, signal?: AbortSignal) => Promise<GridPage<Row>>, remoteQueryScope?: number | string, resetRequest?: number, selectedRowId?: string | null, focusSelectedRowRequest?: number, navigationRequest?: GridNavigationRequest, gridSearchPosition?: GridSearchPosition, designerMode?: boolean, readOnly?: boolean, designerHeaderHeight?: number, onDesignerHeaderHeightChange?: (height: number, phase: 'start' | 'change' | 'end') => void, onDesignerColumnWidthChange?: (columnId: string, width: number) => void, onDesignerColumnOrderChange?: (sourceColumnId: string, targetColumnId: string, position: 'before' | 'after') => void, designerColumnStyles?: Record<string, GridTypography>, designerHeaderStyles?: Record<string, GridTypography>, designerSelectedColumnIds?: string[], onDesignerColumnSelect?: (columnId: string, toggle: boolean) => void, onDesignerContextMenu?: (target: 'header' | 'row' | 'search', columnId: string | undefined, left: number, top: number, additive?: boolean) => void, onRowSelectionChange?: (row: Row | null) => void, onRowDoubleClick?: (row: Row) => void, onTotalChange?: (total: number) => void, onBulkDelete?:(rows:Row[])=>Promise<void>, bulkDeleteConfirm?:(count:number)=>string }
+export type BaseFormGridBoundaryProps<Row> = { recordWorkbench?: boolean, entryMode?: boolean, renderCell?: (row: Row, columnId: string, group?: readonly Row[]) => React.ReactNode, consecutiveCellKey?: (row: Row, columnId: string) => string | undefined, fitColumnWidths?: boolean, autoSelectFirstRow?:boolean, fillViewport?: boolean, rows: Row[], columns: GridColumn<Row>[], language: 'fa' | 'en' | 'zh', title?: string, gridId?: string, columnPreferencesStorageKey?: string, headerContent?:Partial<Record<GridToolbarPart,React.ReactNode>>, exportActions?: React.ReactNode, toolbarSettings?: GridToolbarSettings, designerToolbarSelection?: readonly GridToolbarPart[], onDesignerToolbarSelect?: (part:GridToolbarPart,toggle:boolean)=>void, onDesignerToolbarContextMenu?: (part:GridToolbarPart,x:number,y:number)=>void, onDesignerToolbarChange?: (part: GridToolbarPart, patch: GridToolbarPartStyle, related?:GridToolbarSettings) => void, appearanceStyle?: CSSProperties, filterPopupFontSize?: number, remoteQuery?: (query: GridQuery, signal?: AbortSignal) => Promise<GridPage<Row>>, remoteQueryScope?: number | string, remotePageSize?: number, resetRequest?: number, selectedRowId?: string | null, initialQuery?: Partial<GridQuery>, initialScrollTop?: number, focusSelectedRowRequest?: number, navigationRequest?: GridNavigationRequest, gridSearchPosition?: GridSearchPosition, searchTypingDefault?: 'fa' | 'en', designerMode?: boolean, readOnly?: boolean, designerHeaderHeight?: number, onDesignerHeaderHeightChange?: (height: number, phase: 'start' | 'change' | 'end') => void, onDesignerColumnWidthChange?: (columnId: string, width: number) => void, onDesignerColumnOrderChange?: (sourceColumnId: string, targetColumnId: string, position: 'before' | 'after') => void, designerColumnStyles?: Record<string, GridTypography>, designerHeaderStyles?: Record<string, GridTypography>, designerSelectedColumnIds?: string[], onDesignerColumnSelect?: (columnId: string, toggle: boolean) => void, onDesignerContextMenu?: (target: 'header' | 'row' | 'search', columnId: string | undefined, left: number, top: number, additive?: boolean) => void, onRowSelectionChange?: (row: Row | null, interacted?: boolean) => void, onRowDoubleClick?: (row: Row) => void, onTotalChange?: (total: number) => void, onBulkDelete?:(rows:Row[])=>Promise<void>, bulkDeleteConfirm?:(count:number)=>string }
 type SelectedCell = { key: string, rowKey: string, rowIndex: number, columnId: string, columnLabel: string, value: GridValue }
 type CellContextMenu = { activeCell: SelectedCell, selectedCells: SelectedCell[], left: number, top: number }
 
@@ -28,21 +29,25 @@ const cellSelectionKey = (rowKey: string, columnId: string) => JSON.stringify([r
 const gridFontFamily = (font: string) => ({ inherit: 'inherit', vazirmatn: "'Vazirmatn',Tahoma,Arial,sans-serif", tahoma: 'Tahoma,Arial,sans-serif', segoe: "'Segoe UI',Tahoma,sans-serif", arial: 'Arial,sans-serif', naskh: "'Noto Naskh Arabic','B Nazanin',serif", aptos: 'Aptos,Arial,sans-serif', calibri: 'Calibri,Arial,sans-serif', cambria: 'Cambria,serif', consolas: 'Consolas,monospace', courier: "'Courier New',monospace", georgia: 'Georgia,serif', times: "'Times New Roman',serif", verdana: 'Verdana,sans-serif' }[font] ?? 'inherit')
 
 // Adapter boundary: shares the same typed Excel filtering and sorting used by the Persons grid.
-export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=false, renderCell, consecutiveCellKey, fitColumnWidths = false, autoSelectFirstRow=false, fillViewport = false, rows, columns: initialColumns, language, title, gridId, columnPreferencesStorageKey, headerContent, toolbarSettings = {}, onDesignerToolbarChange, designerToolbarSelection=[], onDesignerToolbarSelect, onDesignerToolbarContextMenu, appearanceStyle, filterPopupFontSize = 16, remoteQuery, remoteQueryScope, resetRequest = 0, selectedRowId, focusSelectedRowRequest, navigationRequest, gridSearchPosition = 'right', designerMode = false, readOnly = false, designerHeaderHeight = 42, onDesignerHeaderHeightChange, onDesignerColumnWidthChange, onDesignerColumnOrderChange, designerColumnStyles, designerHeaderStyles, designerSelectedColumnIds = [], onDesignerColumnSelect, onDesignerContextMenu, onRowSelectionChange, onRowDoubleClick, onTotalChange, onBulkDelete, bulkDeleteConfirm }: BaseFormGridBoundaryProps<Row>) {
+export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=false, renderCell, consecutiveCellKey, fitColumnWidths = false, autoSelectFirstRow=false, fillViewport = false, rows, columns: initialColumns, language, title, gridId, columnPreferencesStorageKey, headerContent, exportActions, toolbarSettings = {}, onDesignerToolbarChange, designerToolbarSelection=[], onDesignerToolbarSelect, onDesignerToolbarContextMenu, appearanceStyle, filterPopupFontSize = 16, remoteQuery, remoteQueryScope, remotePageSize = VIRTUAL_PAGE_SIZE, resetRequest = 0, selectedRowId, initialQuery, initialScrollTop = 0, focusSelectedRowRequest, navigationRequest, gridSearchPosition = 'right', searchTypingDefault, designerMode = false, readOnly = false, designerHeaderHeight = 42, onDesignerHeaderHeightChange, onDesignerColumnWidthChange, onDesignerColumnOrderChange, designerColumnStyles, designerHeaderStyles, designerSelectedColumnIds = [], onDesignerColumnSelect, onDesignerContextMenu, onRowSelectionChange, onRowDoubleClick, onTotalChange, onBulkDelete, bulkDeleteConfirm }: BaseFormGridBoundaryProps<Row>) {
   const personalGrid = useContext(OperationalGridCustomizationContext)
   const personalGridId = gridId ?? title ?? 'main'
   const personalLayout = personalGrid?.layouts[personalGridId]
   const personalLayoutKey = JSON.stringify(personalLayout ?? {})
   const operationalResizeAllowed = Boolean(personalGrid?.canResize && (!readOnly || personalGrid.settingsOpen))
   const resizeHeader = designerMode || operationalResizeAllowed
+  const allowColumnOrder = designerMode ? Boolean(onDesignerColumnOrderChange) : recordWorkbench && operationalResizeAllowed && Boolean(columnPreferencesStorageKey)
   const radioGroupId = useId().replaceAll(':', '')
   const [columnState, setColumns] = useState(() => {
     let saved: { id?: string; key?: string; width?: number; visible?: boolean }[] = []
     try { const value = JSON.parse(columnPreferencesStorageKey ? localStorage.getItem(columnPreferencesStorageKey) ?? '[]' : '[]'); if (Array.isArray(value)) saved = value } catch { /* Use the schema's initial grid columns. */ }
-    return initialColumns.map(column => {
+    const configured = initialColumns.map(column => {
       const preference = saved.find(item => (item.id ?? item.key) === column.id)
       return { ...column, width: personalLayout?.columnWidths?.[column.id] ?? preference?.width ?? column.width, visible: preference?.visible ?? true }
     })
+    if (!recordWorkbench || !saved.length) return configured
+    const order = new Map(saved.map((column, index) => [column.id ?? column.key, index]))
+    return configured.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity))
   })
   const initialColumnWidths = useRef(Object.fromEntries(initialColumns.flatMap(column => column.width === undefined ? [] : [[column.id, column.width]])) as Record<string, number>)
   useEffect(() => {
@@ -68,8 +73,8 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
       return width === undefined || width === column.width ? column : { ...column, width }
     }))
   }, [personalLayoutKey, personalGridId])
-  const [sort, setSort] = useState<GridSortState>()
-  const [filters, setFilters] = useState<GridFilterState>({})
+  const [sort, setSort] = useState<GridSortState>(initialQuery?.sort)
+  const [filters, setFilters] = useState<GridFilterState>(initialQuery?.filters ?? {})
   const [selectedRow, setSelectedRow] = useState<string | null>(null)
   useLayoutEffect(() => { if (selectedRowId !== undefined) setSelectedRow(selectedRowId) }, [selectedRowId])
   const selectedIndex = useRef<number | null>(null)
@@ -87,10 +92,12 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
   const [exporting, setExporting] = useState(false)
   const [exportStatus, setExportStatus] = useState('')
   const [selectionAnchor, setSelectionAnchor] = useState<SelectedCell | null>(null)
-  const [searchDraft, setSearchDraft] = useState('')
-  const [searchMode, setSearchMode] = useState<GridSearchMode>('startsWith')
-  const [reverseSearch, setReverseSearch] = useState(false)
-  const [searchQuery, setSearchQuery] = useState<{ text: string, mode: GridSearchMode, reverse: boolean }>({ text: '', mode: 'startsWith', reverse: false })
+  const [searchHasText, setSearchHasText] = useState(Boolean(initialQuery?.search?.trim()))
+  const searchTimer = useRef<number | undefined>(undefined)
+  const [searchMode, setSearchMode] = useState<GridSearchMode>(initialQuery?.searchMode ?? 'startsWith')
+  const [reverseSearch, setReverseSearch] = useState(initialQuery?.reverseSearch ?? false)
+  const [searchQuery, setSearchQuery] = useState<{ text: string, mode: GridSearchMode, reverse: boolean }>({ text: initialQuery?.search ?? '', mode: initialQuery?.searchMode ?? 'startsWith', reverse: initialQuery?.reverseSearch ?? false })
+  const pendingScrollTop = useRef(initialScrollTop)
   const [remoteCache, setRemoteCache] = useState<VirtualPageCache<Row>>()
   const [cacheRevision, setCacheRevision] = useState(0)
   const [viewport, setViewport] = useState({ top: 0, height: 200 })
@@ -148,21 +155,30 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
   const columnsOrder = fa ? 0 : 2
   useEffect(() => {
     if (!resetRequest) return
-    setFilters({}); setSort([]); setSearchDraft(''); setSearchMode('startsWith'); setReverseSearch(false); setSearchQuery({ text: '', mode: 'startsWith', reverse: false })
+    setFilters({}); setSort([]); clearSearchField(); setSearchMode('startsWith'); setReverseSearch(false); setSearchQuery({ text: '', mode: 'startsWith', reverse: false })
   }, [resetRequest])
-  useEffect(() => {
-    const timer = window.setTimeout(() => { setSearchQuery({ text: searchDraft.trim(), mode: searchMode, reverse: reverseSearch }) }, 300)
-    return () => window.clearTimeout(timer)
-  }, [searchDraft, searchMode, reverseSearch])
-  const queryKey = virtualQueryKey({ scope: remoteQueryScope, searchQuery, filters, sort: sort ?? [], language, resetRequest })
+  useEffect(() => () => window.clearTimeout(searchTimer.current), [])
+  function clearSearchField() {
+    window.clearTimeout(searchTimer.current)
+    if (searchInput.current) searchInput.current.value = ''
+    setSearchHasText(false)
+  }
+  function queueSearch(raw: string, mode = searchMode, reverse = reverseSearch, debounce = false) {
+    const text = raw.trim()
+    window.clearTimeout(searchTimer.current)
+    if (text === searchQuery.text && mode === searchQuery.mode && reverse === searchQuery.reverse) return
+    if (debounce && text) {
+      searchTimer.current = window.setTimeout(() => setSearchQuery({ text, mode, reverse }), 175)
+    } else setSearchQuery({ text, mode, reverse })
+  }
+  const queryKey = virtualQueryKey({ scope: remoteQueryScope, pageSize: remotePageSize, searchQuery, filters, sort: sort ?? [], language, resetRequest })
   const lastRemoteReset = useRef<number | undefined>(undefined)
   useLayoutEffect(() => {
     if (!remoteQuery) { setRemoteCache(undefined); return }
-    const cache = new VirtualPageCache<Row>(queryKey, (page, signal) => remoteQuery({ page, pageSize: VIRTUAL_PAGE_SIZE, search: searchQuery.text, searchMode: searchQuery.mode, reverseSearch: searchQuery.reverse, filters, sort: sort ?? [], language }, signal))
+    const cache = new VirtualPageCache<Row>(queryKey, (page, signal) => remoteQuery({ page, pageSize: remotePageSize, search: searchQuery.text, searchMode: searchQuery.mode, reverseSearch: searchQuery.reverse, filters, sort: sort ?? [], language }, signal), remotePageSize)
     const unsubscribe = cache.subscribe(() => setCacheRevision(value => value + 1))
-    const hasQuery = searchQuery.text || Object.keys(filters).length || sort?.length
-    const requestedRow = !hasQuery && lastRemoteReset.current !== resetRequest ? selectedRowId : undefined
-    if (!hasQuery) lastRemoteReset.current = resetRequest
+    const requestedRow = lastRemoteReset.current !== resetRequest ? selectedRowId : undefined
+    lastRemoteReset.current = resetRequest
     setRemoteCache(cache); setSelectedRow(requestedRow ?? null); setSelectedCells([]); setSelectionAnchor(null); setCellMenu(null)
     if (!requestedRow && lastRemoteReset.current === resetRequest) onRowSelectionChange?.(null)
     selectedIndex.current = null; pendingNavigation.current = null
@@ -171,7 +187,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     if (tableWrap.current) tableWrap.current.scrollTop = 0
     setViewport(current => ({ ...current, top: 0 }))
     return () => { unsubscribe(); cache.dispose() }
-  }, [remoteQuery, queryKey, onRowSelectionChange])
+  }, [remoteQuery, remotePageSize, queryKey, onRowSelectionChange])
   const activeCache = remoteCache?.queryKey === queryKey ? remoteCache : undefined
   const searchableRows = useMemo(() => {
     if (!searchQuery.text) return rows
@@ -185,9 +201,9 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
       const result:{id:string;record:Row}[]=[]
       for(let index=start;index<=end;){
         if(signal.aborted)throw Error('انتخاب لغو شد.')
-        const page=Math.floor(index/VIRTUAL_PAGE_SIZE)+1
-        const items=remoteQuery?(await remoteQuery({page,pageSize:VIRTUAL_PAGE_SIZE,search:searchQuery.text,searchMode:searchQuery.mode,reverseSearch:searchQuery.reverse,filters,sort:sort??[],language},signal)).items:filtered
-        const offset=remoteQuery?(page-1)*VIRTUAL_PAGE_SIZE:0,limit=remoteQuery?Math.min(end,page*VIRTUAL_PAGE_SIZE-1):end
+        const page=Math.floor(index/remotePageSize)+1
+        const items=remoteQuery?(await remoteQuery({page,pageSize:remotePageSize,search:searchQuery.text,searchMode:searchQuery.mode,reverseSearch:searchQuery.reverse,filters,sort:sort??[],language},signal)).items:filtered
+        const offset=remoteQuery?(page-1)*remotePageSize:0,limit=remoteQuery?Math.min(end,page*remotePageSize-1):end
         for(;index<=limit;index++){const row=items[index-offset],id=(row as {id?:string}|undefined)?.id;if(!row||!id)throw Error('شناسهٔ ردیف دریافت نشد؛ دوباره انتخاب کنید.');result.push({id,record:row})}
       }
       return result
@@ -205,15 +221,22 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
   }
   const total = remoteQuery ? activeCache?.total ?? 0 : filtered.length
   useEffect(() => { onTotalChange?.(total) }, [onTotalChange, total])
-  const range = virtualRange(remoteQuery ? activeCache?.total ?? VIRTUAL_PAGE_SIZE : total, viewport.top, viewport.height, rowHeight)
+  useLayoutEffect(() => {
+    if (total && pendingScrollTop.current && tableWrap.current) {
+      tableWrap.current.scrollTop = pendingScrollTop.current
+      setViewport(current => ({ ...current, top: tableWrap.current?.scrollTop ?? 0 }))
+      pendingScrollTop.current = 0
+    }
+  }, [total])
+  const range = virtualRange(remoteQuery ? activeCache?.total ?? remotePageSize : total, viewport.top, viewport.height, rowHeight)
   useEffect(()=>{
     if(!autoSelectFirstRow||readOnly||designerMode||selectedRow||selectedRowId||pendingNavigation.current||!onRowSelectionChange)return
     const row=remoteQuery?activeCache?.row(0):filtered[0]
     if(!row)return
     const id=String((row as {id?:unknown}).id??0);setSelectedRow(id);selectedIndex.current=0;onRowSelectionChange(row)
   },[autoSelectFirstRow,readOnly,designerMode,selectedRow,selectedRowId,remoteQuery,activeCache,cacheRevision,filtered,onRowSelectionChange])
-  const page = Math.floor(range.first / VIRTUAL_PAGE_SIZE) + 1
-  const pageCount = remoteQuery ? Math.ceil(total / VIRTUAL_PAGE_SIZE) : Number(total > 0)
+  const page = Math.floor(range.first / remotePageSize) + 1
+  const pageCount = remoteQuery ? Math.ceil(total / remotePageSize) : Number(total > 0)
   const firstVisibleRow = total ? (remoteQuery ? range.first + 1 : 1) : 0
   const lastVisibleRow = remoteQuery
     ? Math.min(total, Math.max(firstVisibleRow, Math.ceil((viewport.top + viewport.height) / rowHeight)))
@@ -253,7 +276,6 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     const frame = requestAnimationFrame(() => {
       const row = tableWrap.current?.querySelector<HTMLElement>(`tbody tr[data-row-index="${index}"][aria-selected="true"]`)
       if (!row) return
-      row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       revealNavigationRow(index)
       row.focus({ preventScroll: true })
       focusedSelection.current = focusSelectedRowRequest
@@ -280,7 +302,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     selectedIndex.current = pending.index
     pendingNavigation.current = null
     setSelectedCells([]); setSelectionAnchor(null); setCellMenu(null)
-    onRowSelectionChange?.(row)
+    onRowSelectionChange?.(row, true)
     revealNavigationRow(pending.index)
   }, [navigationRequest, localNavigation, viewport.top, activeCache, cacheRevision, queryKey, remoteQuery, filtered, onRowSelectionChange, revealNavigationRow])
   useLayoutEffect(() => {
@@ -317,7 +339,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     setSelectedCells(next); setSelectionAnchor(next[0] ?? null)
     if (next[0]) setSelectedRow(next[0].rowKey)
   }
-  const exportGrid = async () => {
+  const exportGrid = async (format: 'excel' | 'pdf' | 'print' = 'excel') => {
     if (exporting) return
     setExporting(true); setExportStatus('')
     try {
@@ -332,10 +354,21 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
           if (!result.items.length || exportRows.length >= expected) break
         }
       }
-      downloadGridWorkbook({ title: title ?? (fa ? 'جدول داده' : 'Table data'), language, columns: visible, rows: exportRows })
-      setExportStatus(fa ? 'فایل اکسل آماده شد.' : language === 'zh' ? 'Excel 文件已生成。' : 'Excel file created.')
+      const outputTitle = title ?? (fa ? 'جدول داده' : 'Table data')
+      if (format === 'excel') (await import('./exportGridWorkbook')).downloadGridWorkbook({ title: outputTitle, language, columns: visible, rows: exportRows })
+      else {
+        const snapshot = {
+          title: outputTitle,
+          headings: visible.map(column => column.label),
+          rows: exportRows.map(row => visible.map(column => gridDisplayValue(column.value(row)))),
+          direction: tableRtl ? 'rtl' as const : 'ltr' as const,
+        }
+        if (format === 'pdf') await (await import('./downloadGridPdf')).downloadGridPdf(snapshot)
+        else (await import('./printTabularDocument')).printTabularDocument({ ...snapshot, language, fields: [], totals: [] })
+      }
+      if (format === 'excel') setExportStatus(fa ? 'فایل اکسل آماده شد.' : language === 'zh' ? 'Excel 文件已生成。' : 'Excel file created.')
     } catch (error) {
-      setExportStatus(error instanceof Error ? error.message : (fa ? 'خروجی اکسل انجام نشد.' : 'Excel export failed.'))
+      setExportStatus(error instanceof Error ? error.message : (fa ? 'خروجی جدول انجام نشد.' : 'Table output failed.'))
     } finally { setExporting(false) }
   }
   const resize = (id: string, event: ReactPointerEvent<HTMLSpanElement>) => {
@@ -359,7 +392,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end)
   }
   const startColumnOrderDrag = useCallback((sourceId: string, event: PointerEvent) => {
-    if (!designerMode || !onDesignerColumnOrderChange || event.button !== 0) return
+    if (!allowColumnOrder || event.button !== 0) return
     const target = event.target instanceof HTMLElement ? event.target : null
     if (target?.closest('.base-grid-resizer,.header-height-handle,.excel-filter-trigger')) return
     const sourceHeader = target?.closest<HTMLTableCellElement>('th[data-column]')
@@ -424,7 +457,17 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
       const result = drag.target
       clear()
       columnOrderDrag.current = null
-      if (drag.active && result) onDesignerColumnOrderChange(sourceId, result.id, result.position)
+      if (!drag.active || !result) return
+      if (designerMode) onDesignerColumnOrderChange?.(sourceId, result.id, result.position)
+      else setColumns(current => {
+        const source = current.find(column => column.id === sourceId)
+        if (!source) return current
+        const next = current.filter(column => column.id !== sourceId)
+        const target = next.findIndex(column => column.id === result.id)
+        if (target < 0) return current
+        next.splice(target + (result.position === 'after' ? 1 : 0), 0, source)
+        return next
+      })
     }
     const cancel = (next: PointerEvent) => {
       if (next.pointerId !== drag.pointerId) return
@@ -435,9 +478,9 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', cancel)
-  }, [designerMode, fa, language, onDesignerColumnOrderChange])
+  }, [allowColumnOrder, designerMode, fa, language, onDesignerColumnOrderChange])
   useEffect(() => {
-    if (!designerMode || !onDesignerColumnOrderChange || !tableHeader.current) return
+    if (!allowColumnOrder || !tableHeader.current) return
     const header = tableHeader.current
     const begin = (event: PointerEvent) => {
       const target = event.target instanceof HTMLElement ? event.target.closest<HTMLTableCellElement>('th[data-column]') : null
@@ -446,7 +489,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     }
     header.addEventListener('pointerdown', begin, true)
     return () => header.removeEventListener('pointerdown', begin, true)
-  }, [designerMode, onDesignerColumnOrderChange, startColumnOrderDrag])
+  }, [allowColumnOrder, startColumnOrderDrag])
   useEffect(() => () => { columnOrderCleanup.current?.() }, [])
   const startHeaderHeightResize = (event: ReactPointerEvent<HTMLElement>) => {
     // Cells are sticky, but their thead scrolls out of view. Measure the
@@ -542,6 +585,10 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
     event.preventDefault(); event.stopPropagation()
     if (designerMode) { setCellMenu(null); onDesignerContextMenu?.('row', cell.columnId, event.clientX, event.clientY); return }
     setSelectedRow(cell.rowKey)
+    if (recordWorkbench) {
+      const row = remoteQuery ? activeCache?.row(cell.rowIndex) : filtered[cell.rowIndex]
+      if (row) onRowSelectionChange?.(row, true)
+    }
     selectedIndex.current = cell.rowIndex; pendingNavigation.current = null
     const selection = event.ctrlKey || event.metaKey || event.shiftKey ? selectCell(cell, event) : selectedCells.some(item => item.key === cell.key) ? selectedCells : [cell]
     if (selection !== selectedCells) { setSelectedCells(selection); setSelectionAnchor(cell) }
@@ -618,20 +665,24 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
       : expanded ? 'Shrink form' : 'Expand form'
   const exportLabel = fa ? 'خروجی اکسل' : language === 'zh' ? '导出 Excel' : 'Excel export'
   const columnsLabel = fa ? 'ستون‌ها' : language === 'zh' ? '列' : 'Columns'
+  const filterCount = countActiveGridFilters(filters)
+  const tools = gridToolbarAvailability({
+    filterCount,
+    rows: total,
+    locked: readOnly,
+    busy: exporting,
+  })
   function clearWorkbenchFilters() {
-    columnDetails.current?.removeAttribute('open')
     setFilters({})
-    setSort([])
-    setSearchDraft('')
-    setReverseSearch(false)
-    setSearchQuery({ text: '', mode: searchMode, reverse: false })
     setCellMenu(null)
   }
-  function resetWorkbenchGrid() {
+  function resetWorkbenchQuery() {
     clearWorkbenchFilters()
-    setSearchMode('startsWith')
-    setSearchQuery({ text: '', mode: 'startsWith', reverse: false })
-    setColumns(initialColumns.map(column => ({ ...column, visible: true })))
+    if (columnDetails.current) columnDetails.current.open = false
+    setSort([])
+    clearSearchField()
+    setReverseSearch(false)
+    setSearchQuery({ text: '', mode: searchMode, reverse: false })
   }
   const toggleExpanded = () => {
     if (expanded) {
@@ -680,18 +731,14 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
   const inPanel=(part:GridToolbarPart,panel:GridToolbarPart)=>(toolbarSettings[part]?.panelId??'header')===panel
   const SearchField = recordWorkbench ? TypingInput : 'input'
   const panels=toolbarPanels(toolbarSettings).filter(panel => designerMode || panel === 'header' || Boolean(headerContent?.[panel]) || ['expand','title','counter','search','columns'].some(part => (toolbarSettings[part as GridToolbarPart]?.panelId ?? 'header') === panel))
-  return <div ref={boundary} data-grid-id={personalGridId} data-toolbar-layout="laboratory" data-record-workbench-grid={recordWorkbench || undefined} onKeyDown={event => { if(recordWorkbench && expanded && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); toggleExpanded() } }} className={`base-grid-boundary${expanded ? ' is-expanded' : ''}${readOnly ? ' is-read-only' : ''}`} style={boundaryStyle} onKeyDownCapture={event=>{if(!(event.ctrlKey||event.metaKey)||event.altKey||(event.code!=='KeyA'&&event.key.toLowerCase()!=='a'))return;const target=event.target instanceof Element?event.target:null;if(target?.closest('input,textarea,select,[contenteditable="true"]'))return;if(target?.closest('.base-grid-table td[data-column]')){event.preventDefault();event.stopPropagation();selectAllVisibleGridCells();return}event.preventDefault()}}>
+  return <div ref={boundary} data-grid-id={personalGridId} data-toolbar-layout="laboratory" data-record-workbench-grid={recordWorkbench || undefined} data-table-tools={recordWorkbench ? gridToolbarActions.version : undefined} onKeyDown={event => { if(recordWorkbench && expanded && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); toggleExpanded() } }} className={`base-grid-boundary${expanded ? ' is-expanded' : ''}${readOnly ? ' is-read-only' : ''}`} style={boundaryStyle} onKeyDownCapture={event=>{if(!(event.ctrlKey||event.metaKey)||event.altKey||(event.code!=='KeyA'&&event.key.toLowerCase()!=='a'))return;const target=event.target instanceof Element?event.target:null;if(target?.closest('input,textarea,select,[contenteditable="true"]'))return;if(target?.closest('.base-grid-table td[data-column]')){event.preventDefault();event.stopPropagation();selectAllVisibleGridCells();return}event.preventDefault()}}>
     <div className="grid-toolbar-panels">{panels.map((panel,index)=><Fragment key={panel}>{toolbarSettings[panel]?.placement==='below'&&<span className="grid-toolbar-row-break" aria-hidden="true"/>}<div className={'grid-toolbar'+(panel==='header'&&showBulkStatus?' has-definition-selection':'')} data-toolbar-part={panel} data-toolbar-direction={fa?'rtl':'ltr'} data-panel-placement={toolbarSettings[panel]?.placement} {...toolProps(panel)} style={{...toolbarPartStyle(toolbarSettings[panel]),...(panel==='header'&&!designerMode?{width:'100%',minWidth:0,maxWidth:'100%',minHeight:personalLayout?.toolbarHeight??toolbarSettings[panel]?.height??120,transform:undefined}:{}),height:panel==='header'?(personalLayout?.toolbarHeight??toolbarSettings[panel]?.height??120):toolbarSettings[panel]?.height??120,direction:'ltr',gridRow:toolbarSettings[panel]?.placement==='below'?index+1:1,flex:panel==='header'&&!designerMode?'1 1 auto':toolbarSettings[panel]?.width?'0 0 auto':'1 1 420px'}}>
       {panel==='header'&&!showBulkStatus&&bulk.error&&<span role="alert">{bulk.error}</span>}
       {panel==='header'&&(showBulkStatus&&<div className="definition-bulk-status" role="status" aria-live="polite">{bulk.selection.size>0&&<span>{bulk.selection.size} {fa?'ردیف انتخاب‌شده':'rows selected'}</span>}{bulk.selection.size>0&&<button type="button" data-definition-bulk-delete disabled={bulk.busy} onClick={()=>void bulk.remove()}>{fa?'حذف انتخاب‌ها':'Delete selected'}</button>}{bulk.busy&&<span>{fa?'در حال بررسی…':'Checking…'}</span>}{bulk.error&&<span role="alert">{bulk.error}</span>}</div>)}
       {toolHandle(panel)}{designerMode&&panel!=='header'&&!['expand','title','counter','search','columns'].some(part=>inPanel(part as GridToolbarPart,panel))&&<span className="grid-toolbar-empty">هدر افزوده — اجزا را از «پنل میزبان» به این هدر منتقل کنید.</span>}
       {headerContent?.[panel]&&<div className="grid-toolbar-field-content" data-toolbar-content-for={panel}>{headerContent[panel]}</div>}
       {inPanel('expand',panel)&&<div className="grid-expand-slot" data-toolbar-part="expand" {...toolProps('expand')} style={{...toolbarPartStyle(toolbarSettings.expand),border:0,padding:0,background:undefined}}><button type="button" className="grid-expand-toggle" style={{...toolbarPartStyle(toolbarSettings.expand),position:undefined,transform:undefined,width:toolbarSettings.expand?.width,height:toolbarSettings.expand?.height,minHeight:toolbarSettings.expand?.height}} aria-label={expandLabel} title={expandLabel} aria-pressed={expanded} onClick={toggleExpanded}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          {expanded
-            ? <path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5" />
-            : <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />}
-        </svg>
+        <ExpandIcon expanded={expanded} />
       </button>{toolHandle('expand')}</div>}
       {(inPanel('title',panel)||inPanel('counter',panel))&&<div className="grid-title-row">
         <div className="grid-title-area">{inPanel('title',panel)&&<h2 data-toolbar-part="title" {...toolProps('title')} style={toolbarPartStyle(toolbarSettings.title)}>{toolHandle('title')}{title ?? (fa ? 'جدول دادهٔ مصنوعی' : 'Synthetic data table')}</h2>}
@@ -703,18 +750,21 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
           {!recordWorkbench&&inPanel('counter',panel)&&<span data-toolbar-part="counter" {...toolProps('counter')} style={toolbarPartStyle(toolbarSettings.counter)}>{toolHandle('counter')}{fa ? `${total ? range.first + 1 : 0} تا ${Math.min(total, remoteQuery ? range.last : total)} از ${total} رکورد` : `${total ? range.first + 1 : 0}–${Math.min(total, remoteQuery ? range.last : total)} of ${total} records`}</span>}</div>
       </div>}
       {!entryMode&&inPanel('search',panel)&&<div className="grid-search-panel" data-toolbar-part="search" {...toolProps('search',false)} style={{ order: searchOrder, ...toolbarPartStyle(toolbarSettings.search), borderWidth:0, borderStyle:'none' }} >
-        {toolHandle('search')}<label className="grid-search-control" data-toolbar-part="searchInput" {...toolProps('searchInput')} style={{...toolbarPartStyle(toolbarSettings.searchInput),border:0,padding:0,background:undefined}}>{toolHandle('searchInput')}<SearchField style={{...toolbarPartStyle({...toolbarSettings.search,...toolbarSettings.searchInput}),position:undefined,transform:undefined,width:'100%',height:toolbarSettings.searchInput?.height,borderRadius:toolbarSettings.searchInput?.borderRadius??toolbarSettings.search?.borderRadius}} ref={searchInput} type="search" aria-label={fa ? 'جست‌وجو در جدول' : 'Search grid'} value={searchDraft} readOnly={readOnly} onChange={event => setSearchDraft(event.target.value)} onKeyDown={event => { if(recordWorkbench && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); tableWrap.current?.focus(); if(total) { pendingNavigation.current = {index:0, queryKey}; revealNavigationRow(0); setLocalNavigation(current => current + 1) } } }} placeholder={fa ? 'جست‌وجو… (F1)' : language === 'zh' ? '搜索… (F1)' : 'Search… (F1)'} /></label>
-        <span className="grid-search-reverse-slot" data-toolbar-part="searchReverse" {...toolProps('searchReverse')} style={{...toolbarPartStyle(toolbarSettings.searchReverse),border:0,padding:0,background:undefined}}>{toolHandle('searchReverse')}<button type="button" style={{...toolbarPartStyle(toolbarSettings.searchReverse),transform:undefined}} className="grid-search-reverse" aria-label={fa ? `وارونه‌سازی نتیجهٔ جست‌وجو: ${reverseSearch ? 'فعال' : 'غیرفعال'}` : `Reverse search results: ${reverseSearch ? 'on' : 'off'}`} title={fa ? `وارونه‌سازی نتیجهٔ جست‌وجو: ${reverseSearch ? 'فعال' : 'غیرفعال'}` : `Reverse search results: ${reverseSearch ? 'on' : 'off'}`} aria-pressed={reverseSearch} disabled={readOnly || !searchDraft.trim()} onClick={() => setReverseSearch(value => !value)}>
+        {toolHandle('search')}<label className="grid-search-control" data-toolbar-part="searchInput" {...toolProps('searchInput')} style={{...toolbarPartStyle(toolbarSettings.searchInput),border:0,padding:0,background:undefined}}>{toolHandle('searchInput')}<SearchField {...(recordWorkbench ? {typingDefault: searchTypingDefault} : {})} style={{...toolbarPartStyle({...toolbarSettings.search,...toolbarSettings.searchInput}),position:undefined,transform:undefined,width:'100%',height:toolbarSettings.searchInput?.height,borderRadius:toolbarSettings.searchInput?.borderRadius??toolbarSettings.search?.borderRadius}} ref={searchInput} type="search" aria-label={fa ? 'جست‌وجو در جدول' : 'Search grid'} defaultValue={initialQuery?.search ?? ''} readOnly={readOnly} onChange={event => { const raw = event.currentTarget.value; const hasText = Boolean(raw.trim()); if (hasText !== searchHasText) setSearchHasText(hasText); if (!(event.nativeEvent as InputEvent).isComposing) queueSearch(raw, searchMode, reverseSearch, true) }} onCompositionEnd={event => queueSearch(event.currentTarget.value, searchMode, reverseSearch, true)} onKeyDown={event => { if(recordWorkbench && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); tableWrap.current?.focus(); if(total) { pendingNavigation.current = {index:0, queryKey}; revealNavigationRow(0); setLocalNavigation(current => current + 1) } } }} placeholder={fa ? 'جست‌وجو… (F1)' : language === 'zh' ? '搜索… (F1)' : 'Search… (F1)'} /></label>
+        <span className="grid-search-reverse-slot" data-toolbar-part="searchReverse" {...toolProps('searchReverse')} style={{...toolbarPartStyle(toolbarSettings.searchReverse),border:0,padding:0,background:undefined}}>{toolHandle('searchReverse')}<button type="button" style={{...toolbarPartStyle(toolbarSettings.searchReverse),transform:undefined}} className="grid-search-reverse" aria-label={fa ? `وارونه‌سازی نتیجهٔ جست‌وجو: ${reverseSearch ? 'فعال' : 'غیرفعال'}` : `Reverse search results: ${reverseSearch ? 'on' : 'off'}`} title={fa ? `وارونه‌سازی نتیجهٔ جست‌وجو: ${reverseSearch ? 'فعال' : 'غیرفعال'}` : `Reverse search results: ${reverseSearch ? 'on' : 'off'}`} aria-pressed={reverseSearch} disabled={readOnly || !searchHasText} onClick={() => { setReverseSearch(!reverseSearch); queueSearch(searchInput.current?.value ?? '', searchMode, !reverseSearch) }}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.5 8.5A8.5 8.5 0 0 0 5 5.1L3 7.2M3 3.5v3.8h3.8M3.5 15.5A8.5 8.5 0 0 0 19 18.9l2-2.1m0 3.7v-3.8h-3.8"/><path d="M8 9.2h8M8 12h8M8 14.8h5"/></svg>
           <span className="grid-search-reverse-state" aria-hidden="true">{reverseSearch ? '✓' : ''}</span>
         </button></span>
         <div className="grid-search-options" data-toolbar-part="searchOptions" {...toolProps('searchOptions',false)} style={toolbarPartStyle(toolbarSettings.searchOptions)} role="group" aria-label={fa ? 'روش جست‌وجو' : 'Search mode'}>
-          {toolHandle('searchOptions')}{(['startsWith', 'contains', 'exact'] as const).map(mode => { const active = searchMode === mode; return <label key={mode} className={active?'is-active-search-mode':undefined} data-search-active={active} data-toolbar-part={'searchOption:'+mode} {...toolProps(('searchOption:'+mode) as GridToolbarPart)} style={{...toolbarPartStyle(toolbarSettings[('searchOption:'+mode) as GridToolbarPart]),fontWeight:active?700:400}}>{toolHandle(('searchOption:'+mode) as GridToolbarPart)}<input type="radio" name={`laboratory-grid-search-mode-${radioGroupId}`} checked={active} aria-checked={active} disabled={readOnly} onChange={event => { if (event.currentTarget.checked) setSearchMode(mode) }} />{fa ? mode === 'startsWith' ? 'از ابتدای واژه یا عدد' : mode === 'contains' ? 'هر جای مقدار' : 'تطبیق کامل' : mode === 'startsWith' ? 'From word start' : mode === 'contains' ? 'Anywhere' : 'Exact match'}</label> })}
+          {toolHandle('searchOptions')}{(['startsWith', 'contains', 'exact'] as const).map(mode => { const active = searchMode === mode; return <label key={mode} className={active?'is-active-search-mode':undefined} data-search-active={active} data-toolbar-part={'searchOption:'+mode} {...toolProps(('searchOption:'+mode) as GridToolbarPart)} style={{...toolbarPartStyle(toolbarSettings[('searchOption:'+mode) as GridToolbarPart]),fontWeight:active?700:400}}>{toolHandle(('searchOption:'+mode) as GridToolbarPart)}<input type="radio" name={`laboratory-grid-search-mode-${radioGroupId}`} checked={active} aria-checked={active} disabled={readOnly} onChange={event => { if (event.currentTarget.checked) { setSearchMode(mode); queueSearch(searchInput.current?.value ?? '', mode) } }} />{fa ? mode === 'startsWith' ? 'از ابتدای واژه یا عدد' : mode === 'contains' ? 'هر جای مقدار' : 'تطبیق کامل' : mode === 'startsWith' ? 'From word start' : mode === 'contains' ? 'Anywhere' : 'Exact match'}</label> })}
         </div>
       </div>}
-      {panel==='header'&&operationalBehavior.gridExport.enabled&&<div className="grid-export-slot grid-toolbar-fixed-control"><button type="button" className="grid-export-toggle" aria-label={exportLabel} title={exportLabel} disabled={exporting} aria-busy={exporting} onClick={()=>void exportGrid()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3.5h9l5 5v12H5z"/><path d="M14 3.5v5h5M8 12l4 6m0-6-4 6m7-6h1m-1 3h1"/></svg></button><span className="grid-export-status" role="status" aria-live="polite">{exportStatus}</span></div>}
+      {panel==='header'&&(operationalBehavior.gridExport.enabled || exportActions)&&<div className="grid-export-slot grid-toolbar-fixed-control">{recordWorkbench && <div className="grid-document-output" data-enabled={tools.output} inert={!tools.output} style={{'--grid-pdf-color':gridToolbarActions.pdfColor} as CSSProperties}>{exportActions ?? <>
+        <button type="button" data-grid-tool="pdf" className="grid-export-toggle grid-pdf-action" title="دریافت PDF" aria-label="دریافت PDF" disabled={!tools.output} onClick={()=>void exportGrid('pdf')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v5h5m-7 3v6m-3-3 3 3 3-3"/></svg></button>
+        <button type="button" data-grid-tool="print" className="grid-export-toggle" title="چاپ" aria-label="چاپ" disabled={!tools.output} onClick={()=>void exportGrid('print')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1"/></svg></button>
+      </>}</div>}{operationalBehavior.gridExport.enabled && <button type="button" className="grid-export-toggle" aria-label={exportLabel} title={exportLabel} data-grid-tool="excel" disabled={recordWorkbench ? !tools.output : exporting} aria-busy={exporting} onClick={()=>void exportGrid()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3.5h9l5 5v12H5z"/><path d="M14 3.5v5h5M8 12l4 6m0-6-4 6m7-6h1m-1 3h1"/></svg></button>}{!recordWorkbench&&exportActions}<span className="grid-export-status" role="status" aria-live="polite">{exportStatus}</span></div>}
       {inPanel('columns',panel)&&<div className="grid-columns-slot" data-toolbar-part="columns" {...toolProps('columns')} style={{...toolbarPartStyle(toolbarSettings.columns),border:0,padding:0,background:undefined}}>{toolHandle('columns')}<details ref={columnDetails} style={expandedColumnsStyle} onToggle={event=>{if(event.currentTarget.open){const r=event.currentTarget.getBoundingClientRect();const desired=Math.min(window.innerHeight*.55,columns.length*34+16),below=window.innerHeight-r.bottom-8,above=r.top-8,useBelow=below>=desired||below>=above,maxHeight=Math.max(40,Math.min(desired,useBelow?below:above));setColumnPopup({left:Math.max(8,Math.min(window.innerWidth-260,r.right-250)),top:useBelow?r.bottom+4:Math.max(8,r.top-maxHeight-4),maxHeight})}else setColumnPopup(null)}}><summary aria-label={columnsLabel} title={columnsLabel} style={{...toolbarPartStyle(toolbarSettings.columns),transform:undefined,width:toolbarSettings.columns?.width?'100%':undefined}}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M9 4v16m6-16v16"/></svg></summary>{columnPopup&&createPortal(<div ref={columnPopupRef} style={{left:columnPopup.left,top:columnPopup.top,maxHeight:columnPopup.maxHeight}} className="grid-column-visibility-list" role="group" aria-label={fa?'نمایش ستون‌ها':'Column visibility'}>{columns.map(column => <label key={column.id}><input type="checkbox" checked={column.visible} disabled={recordWorkbench && column.visible && visible.length === 1} onChange={() => setColumns(current => current.map(item => item.id === column.id ? { ...item, visible: !item.visible } : item))} /><span>{column.label}</span></label>)}</div>,tableWrap.current?.closest('dialog,.fabric-catalog-page') ?? document.body)}</details></div>}
-      {recordWorkbench&&panel==='header'&&<WorkbenchGridCommands onClear={clearWorkbenchFilters} onReset={resetWorkbenchGrid} />}
+      {recordWorkbench&&panel==='header'&&<WorkbenchGridCommands onClear={clearWorkbenchFilters} filterCount={filterCount} canClear={tools.clearFilters} />}
       {designerMode&&designerToolbarSelection.length>1&&<div className="grid-toolbar-multiselection-frame" data-toolbar-selection-parts={JSON.stringify(designerToolbarSelection)} aria-hidden="true" hidden/>}
     </div></Fragment>)}</div>
     {onBulkDelete&&!designerMode&&!readOnly&&!showBulkStatus&&(bulk.selection.size>0||Boolean(selectedRow))&&<button hidden type="button" data-definition-bulk-delete disabled={bulk.busy} onClick={()=>void deleteGridSelection()}/>}
@@ -732,8 +782,8 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
       setLocalNavigation(current => current + 1)
     }} aria-label={fa ? 'ردیف‌های جدول' : 'Table rows'} onScroll={remoteQuery ? event => { const top = event.currentTarget.scrollTop; setViewport(current => current.top === top ? current : { ...current, top }) } : undefined}>
       <ExcelGridFilterScope key={resetRequest} onReset={designerMode || readOnly ? undefined : () => {
-        if (recordWorkbench) { clearWorkbenchFilters(); return }
-        setFilters({}); setSearchDraft(''); setReverseSearch(false)
+        if (recordWorkbench) { resetWorkbenchQuery(); return }
+        setFilters({}); clearSearchField(); setReverseSearch(false)
         setSearchQuery({text:'', mode:searchMode, reverse:false}); setCellMenu(null)
       }}>
         <table className={`person-table excel-grid base-grid-table${designerMode ? ' is-designer-mode' : ''}`} dir={fa ? 'rtl' : 'ltr'} aria-rowcount={remoteQuery ? activeCache?.total === undefined ? -1 : total + 1 : undefined} style={{ width: fillViewport || fitColumnWidths ? '100%' : visible.reduce((sum, column) => sum + column.width, 0), minWidth: fitColumnWidths ? 0 : visible.reduce((sum, column) => sum + column.width, 0), tableLayout: 'fixed', marginLeft: tableRtl?'auto':0, marginRight: tableRtl?0:'auto', ...(remoteQuery ? { '--virtual-row-height': `${rowHeight}px` } as CSSProperties : {}) }}>
@@ -748,11 +798,11 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
           <tbody>
             {remoteQuery && range.start > 0 && <tr className="base-grid-virtual-spacer" aria-hidden="true"><td colSpan={visible.length} style={{ height: range.start * rowHeight }} /></tr>}
             {(remoteQuery ? Array.from({ length: range.end - range.start }, (_, offset) => ({ row: activeCache?.row(range.start + offset), index: range.start + offset })) : filtered.map((row, index) => ({ row, index }))).map(({ row, index }, offset) => {
-              const rowPage = Math.floor(index / VIRTUAL_PAGE_SIZE) + 1
+              const rowPage = Math.floor(index / remotePageSize) + 1
               const error = activeCache?.error(rowPage)
               const key = String((row as { id?: unknown } | undefined)?.id ?? index)
-              return <tr ref={remoteQuery && offset === 0 ? firstRow : undefined} key={remoteQuery ? index : key} tabIndex={recordWorkbench && row && selectedRow === key ? -1 : undefined} data-row-index={index} data-grid-index={remoteQuery ? index : undefined} aria-rowindex={remoteQuery ? index + 2 : undefined} aria-busy={!row || undefined} aria-selected={onBulkDelete&&bulk.selection.size?bulk.selection.has(key):selectedRow===key} className={`${remoteQuery ? 'base-grid-virtual-row ' : ''}${index % 2 ? 'is-alternate' : ''}${(onBulkDelete&&bulk.selection.size?bulk.selection.has(key):selectedRow===key) ? ' is-selected' : ''}${bulk.blocked.has(key)?' bulk-delete-blocked':' '}`} onClick={row && !readOnly ? event => { if(bulk.busy)return; tableWrap.current?.focus({ preventScroll: true }); if(onBulkDelete&&!designerMode){void bulk.select({id:key,record:row},index,event);if(event.ctrlKey||event.metaKey||event.shiftKey){event.preventDefault();return;}} setSelectedCells([]); setSelectionAnchor(null); setCellMenu(null); selectedIndex.current = index; pendingNavigation.current = null; setSelectedRow(key); onRowSelectionChange?.(row) } : undefined} onDoubleClick={row && !readOnly ? () => onRowDoubleClick?.(row) : undefined}>
-                {!row && error ? <td colSpan={visible.length} title={error}>{index === Math.max(range.start, (rowPage - 1) * VIRTUAL_PAGE_SIZE) && <button className="base-grid-page-retry" type="button" onClick={() => activeCache?.retry(rowPage)}>{fa ? 'دریافت نشد؛ تلاش مجدد' : 'Unable to load; retry'}</button>}</td> : visible.map(column => {
+              return <tr ref={remoteQuery && offset === 0 ? firstRow : undefined} key={remoteQuery ? index : key} tabIndex={recordWorkbench && row && selectedRow === key ? -1 : undefined} data-row-index={index} data-grid-index={remoteQuery ? index : undefined} aria-rowindex={remoteQuery ? index + 2 : undefined} aria-busy={!row || undefined} aria-selected={onBulkDelete&&bulk.selection.size?bulk.selection.has(key):selectedRow===key} className={`${remoteQuery ? 'base-grid-virtual-row ' : ''}${index % 2 ? 'is-alternate' : ''}${(onBulkDelete&&bulk.selection.size?bulk.selection.has(key):selectedRow===key) ? ' is-selected' : ''}${bulk.blocked.has(key)?' bulk-delete-blocked':' '}`} onClick={row && !readOnly ? event => { if(bulk.busy)return; tableWrap.current?.focus({ preventScroll: true }); if(onBulkDelete&&!designerMode){void bulk.select({id:key,record:row},index,event);if(event.ctrlKey||event.metaKey||event.shiftKey){event.preventDefault();return;}} setSelectedCells([]); setSelectionAnchor(null); setCellMenu(null); selectedIndex.current = index; pendingNavigation.current = null; setSelectedRow(key); onRowSelectionChange?.(row, true) } : undefined} onDoubleClick={row && !readOnly ? () => onRowDoubleClick?.(row) : undefined}>
+                {!row && error ? <td colSpan={visible.length} title={error}>{index === Math.max(range.start, (rowPage - 1) * remotePageSize) && <button className="base-grid-page-retry" type="button" onClick={() => activeCache?.retry(rowPage)}>{fa ? 'دریافت نشد؛ تلاش مجدد' : 'Unable to load; retry'}</button>}</td> : visible.map(column => {
                   if (!row) return <td key={column.id}><span className="base-grid-row-placeholder" aria-hidden="true">…</span></td>
                   const groupKey = remoteQuery ? undefined : consecutiveCellKey?.(row, column.id)
                   let group: Row[] | undefined
@@ -771,7 +821,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
                 })}
               </tr>
             })}
-            {remoteQuery && range.end < (activeCache?.total ?? VIRTUAL_PAGE_SIZE) && <tr className="base-grid-virtual-spacer" aria-hidden="true"><td colSpan={visible.length} style={{ height: ((activeCache?.total ?? VIRTUAL_PAGE_SIZE) - range.end) * rowHeight }} /></tr>}
+            {remoteQuery && range.end < (activeCache?.total ?? remotePageSize) && <tr className="base-grid-virtual-spacer" aria-hidden="true"><td colSpan={visible.length} style={{ height: ((activeCache?.total ?? remotePageSize) - range.end) * rowHeight }} /></tr>}
             {(remoteQuery ? activeCache?.total === 0 : filtered.length === 0) && <tr><td colSpan={visible.length}>{fa ? 'رکوردی یافت نشد.' : 'No records found.'}</td></tr>}
           </tbody>
         </table>
@@ -782,7 +832,7 @@ export function BaseFormGridBoundary<Row>({ recordWorkbench=false, entryMode=fal
         ? `صفحهٔ ${formatCount(pageCount ? page : 0)} از ${formatCount(pageCount)}`
         : `Page ${formatCount(pageCount ? page : 0)} of ${formatCount(pageCount)}`)}
     </div>}
-    {!readOnly && cellMenu && createPortal(<div ref={cellMenuRef} className="base-grid-cell-context-menu" role="menu" dir={fa ? 'rtl' : 'ltr'} style={{ ...appearanceStyle, left: cellMenu.left, top: cellMenu.top }} onPointerDown={event => event.stopPropagation()} onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}>
+    {!readOnly && cellMenu && createPortal(<div ref={cellMenuRef} className="base-grid-cell-context-menu pricing-grid-cell-menu" role="menu" aria-label={fa ? 'عملیات سلول' : 'Cell actions'} dir={fa ? 'rtl' : 'ltr'} style={{ ...appearanceStyle, left: cellMenu.left, top: cellMenu.top }} onPointerDown={event => event.stopPropagation()} onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}>
       <strong>{cellMenu.selectedCells.length > 1 ? (fa ? `${cellMenu.selectedCells.length} سلول انتخاب‌شده` : `${cellMenu.selectedCells.length} selected cells`) : `${cellMenu.activeCell.columnLabel}: ${gridValueLabel(cellMenu.activeCell.value)}`}</strong>
       <button type="button" role="menuitem" onClick={() => { void copyCellsToClipboard(cellMenu.selectedCells); setCellMenu(null) }}>{cellMenu.selectedCells.length > 1 ? (fa ? 'کپی سلول‌های انتخاب‌شده' : 'Copy selected cells') : (fa ? 'کپی سلول' : 'Copy cell')}</button>
       <button type="button" role="menuitem" onClick={() => filterSelection(cellMenu, 'include')}>{cellMenu.selectedCells.length > 1 ? (fa ? 'فقط مقادیر انتخاب‌شده' : 'Filter to selected values') : (fa ? 'فقط همین مقدار' : 'Filter to this value')}</button>

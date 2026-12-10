@@ -10,15 +10,13 @@ public class CustomerProductAssignmentsModel(CustomerProductAssignmentRepository
     RubikaBotService bot, RubikaBotConnectionRepository connections) : PageModel
 {
     public DateTime? LastSent { get; private set; }
-    public IReadOnlyList<AssignmentChoice> Products { get; private set; } = [];
-    public IReadOnlyList<AssignmentChoice> Customers { get; private set; } = [];
-    public AssignmentCounts Counts { get; private set; } = new(new Dictionary<int, int>(), new Dictionary<int, int>());
+    public AssignmentSearchPage Products { get; private set; } = new([], 0, false);
+    public AssignmentSearchPage Customers { get; private set; } = new([], 0, false);
 
     public void OnGet()
     {
-        Products = assignments.Products();
-        Customers = assignments.Customers();
-        Counts = assignments.Counts();
+        Products = assignments.Search("product", null, 1);
+        Customers = assignments.Search("customer", null, 1);
         LastSent = dispatches.LastSent();
     }
 
@@ -101,8 +99,12 @@ public class CustomerProductAssignmentsModel(CustomerProductAssignmentRepository
     public IActionResult OnGetRelations(string side, int id)
     {
         if (side is not ("product" or "customer") || id <= 0) return BadRequest();
-        return new JsonResult(new { ids = assignments.RelatedIds(side, id) });
+        var related = assignments.RelatedChoices(side, id);
+        return new JsonResult(new { ids = related.Select(item => item.Id), related });
     }
+
+    public IActionResult OnGetChoices(string side, string? query, int page = 1) =>
+        side is "product" or "customer" ? new JsonResult(assignments.Search(side, query, page)) : BadRequest();
 
     public IActionResult OnPostSave(string side, int id, List<int> relatedIds)
     {

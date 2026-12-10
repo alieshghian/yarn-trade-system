@@ -1,18 +1,41 @@
+@inject TextilePricingApp.Services.PageAccessService GroupAccess
 @model TextilePricingApp.Models.ProductRecipeInput
 @{
     var groups = (IReadOnlyList<string>?)ViewData["CatalogGroups"] ?? [];
     var requiresGroup = ViewData["CatalogGroupRequired"] is true;
     var workbench = ViewData["CatalogWorkbench"] is true;
+    var fabricColors = (IReadOnlyDictionary<string, string>?)ViewData["FabricGroupColors"];
+}
+@if (workbench)
+{
+    <div data-fabric-construction>
+        <label for="Catalog_IsCircularKnit">نوع بافت</label>
+        <select id="Catalog_IsCircularKnit" name="Catalog.IsCircularKnit" class="form-select" data-choice-enter-advances>
+            <option value="false">تاری‌پودی</option>
+            <option value="true">گردباف</option>
+        </select>
+    </div>
 }
 <div>
     <label asp-for="Code">کد محصول</label>
-    <input asp-for="Code" class="form-control" maxlength="@(requiresGroup ? "80" : null)" required="@requiresGroup" />
+    @if (workbench)
+    {
+        <div class="production-identity-display production-catalog-code-field">
+            <input asp-for="Code" class="form-control" maxlength="80" autocomplete="off" aria-describedby="catalog-code-error" required />
+            <span class="production-identity-text" data-catalog-code-display aria-hidden="true" hidden></span>
+            <small id="catalog-code-error" class="production-choice-error text-danger" data-field-error aria-live="polite" hidden></small>
+        </div>
+    }
+    else
+    {
+        <input asp-for="Code" class="form-control" maxlength="@(requiresGroup ? "80" : null)" required="@requiresGroup" />
+    }
     <span asp-validation-for="Code" class="analysis-validation-tooltip product-field-validation"></span>
 </div>
 <div>
-    <label asp-for="Name">نام محصول</label>
     @if (workbench)
     {
+        <label asp-for="Name">نام محصول</label>
         <div class="record-typing-field">
             <input asp-for="Name" class="form-control" maxlength="250" required />
             <button type="button" class="record-language" data-record-name-language aria-label="تغییر زبان تایپ به EN" title="تغییر زبان تایپ به EN (Alt)">EN</button>
@@ -20,17 +43,35 @@
     }
     else
     {
+        <label asp-for="Name">نام محصول</label>
         <input asp-for="Name" class="form-control" maxlength="@(requiresGroup ? "250" : null)" required="@requiresGroup" />
     }
     <span asp-validation-for="Name" class="analysis-validation-tooltip product-field-validation"></span>
 </div>
+@if (workbench)
+{
+    <div>
+        <label for="Catalog_ProductType">نوع محصول</label>
+        <select id="Catalog_ProductType" name="catalogProductionKind" class="form-select" required>
+            <option value="" selected disabled>انتخاب نوع محصول</option>
+            @foreach (var type in TextilePricingApp.Models.ProductionColor.Options)
+            {
+                <option value="@type.Value">@TextilePricingApp.Models.ProductionColor.FabricCatalogLabel(type.Value)</option>
+            }
+            <option value="LegacyProduction" disabled>@TextilePricingApp.Models.ProductTypeCatalog.Label(TextilePricingApp.Models.ProductType.LegacyProduction)</option>
+        </select>
+    </div>
+}
 <div>
     <label asp-for="ProductGroupName">@(requiresGroup ? "گروه محصول" : "دسته‌بندی فرعی (اختیاری)")</label>
-    <select asp-for="ProductGroupName" class="form-select" required="@requiresGroup">
+    <select asp-for="ProductGroupName" class="form-select" required="@requiresGroup"
+            data-group-create-url="@(workbench && GroupAccess.CanEdit("ProductionAnalysis") && GroupAccess.CanEdit("ProductGroups") ? Url.Page("/ProductionAnalysis", "CreateGroup") : null)"
+            data-group-options-url="@(workbench ? Url.Page("/ProductionAnalysis", "GroupChoices") : null)"
+            data-group-form-url="@(workbench && GroupAccess.CanView("ProductGroups") ? Url.Page("/ProductGroups") : null)">
         <option value="">انتخاب کنید</option>
         @foreach (var group in groups)
         {
-            <option value="@group">@group</option>
+            <option value="@group" data-fabric-color="@(fabricColors?.GetValueOrDefault(group))">@group</option>
         }
     </select>
     <span asp-validation-for="ProductGroupName" class="analysis-validation-tooltip product-field-validation"></span>

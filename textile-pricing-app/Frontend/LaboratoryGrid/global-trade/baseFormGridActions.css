@@ -51,3 +51,10 @@
 }
 .excel-filter-resize-left { --grip-direction: -1; }
 .excel-filter-resize:is(:hover, :focus-visible) { background: #e3f0ed; }
+
+.excel-filter-layer { font-family: Vazirmatn, Tahoma, Arial, sans-serif; }
+.excel-filter-layer :is(button, input, select) { font-family: inherit; }
+.excel-filter-layer .typing-field { position: relative; display: block; flex: none; }
+.excel-filter-layer .typing-field > input { padding-left: 40px; }
+.excel-filter-layer .filter-value-search { display: block; }
+.excel-filter-layer .filter-command { line-height: 22px; }

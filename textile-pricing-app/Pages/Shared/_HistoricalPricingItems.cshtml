@@ -1,0 +1,61 @@
+@model TextilePricingApp.Pages.AnalysesModel
+@using TextilePricingApp.Services
+@inject SettingsRepository PricingSettings
+@{
+    var product = Model.SelectedProduct!;
+    var total = 0m;
+    var missingRate = false;
+    var dollarUpdatedToday = PriceFreshnessService.IsDollarCurrentToday(PricingSettings.Get(), DateTime.Today);
+}
+@if (product.Components.Count == 0)
+{
+    <p class="mb-0">برای این آنالیز قدیمی ریز اقلام مصرفی ثبت نشده است.</p>
+}
+else
+{
+    <div class="table-responsive" data-record-natural-table>
+        <table class="table analysis-items-table" data-production-pricing-table data-historical-pricing data-analysis-dollar-status
+               data-dollar-updated-today="@dollarUpdatedToday.ToString().ToLowerInvariant()">
+            <thead>
+                <tr><th>ردیف</th><th>کالا یا خدمت</th><th>مقدار</th><th>واحد</th><th>فی (تومان)</th><th>مبلغ (تومان)</th></tr>
+            </thead>
+            <tbody>
+                @for (var index = 0; index < product.Components.Count; index++)
+                {
+                    var component = product.Components[index];
+                    var material = Model.Materials.FirstOrDefault(item => item.Id == component.MaterialId) ??
+                        Model.Materials.FirstOrDefault(item => string.Equals(item.Name, component.MaterialName, StringComparison.OrdinalIgnoreCase));
+                    var unit = material?.MeasurementUnit ?? component.MeasurementUnit;
+                    var grams = AnalysesModel.IsKilogramMaterial(unit);
+                    var quantity = grams ? decimal.Round(component.Quantity * 1000m, 0, MidpointRounding.AwayFromZero) : component.Quantity;
+                    var rate = ProductionPricing.Price(material);
+                    var dollarPrice = ProductionPricing.SourceDollarPrice(material);
+                    var amount = component.Quantity * rate;
+                    total += amount;
+                    missingRate |= rate <= 0;
+                    <tr>
+                        <th scope="row">@(index + 1)</th>
+                        <td class="@(dollarPrice.HasValue ? "analysis-dollar-description" : null)">
+                            <partial name="_DollarRateIndicator" model="dollarPrice.HasValue" />
+                            @component.MaterialName
+                            @if (dollarPrice.HasValue)
+                            {
+                                <span class="temporary-price-dollar-label">(<bdi>@ProductionPricing.FormatDollarPrice(dollarPrice)</bdi> دلار)</span>
+                            }
+                        </td>
+                        <td>@quantity.ToString("0.###")</td>
+                        <td>@(grams ? "گرم" : unit)</td>
+                        <td>@(rate > 0 ? rate.ToString("N0") : "نرخ ثبت نشده")</td>
+                        <td>@(rate > 0 ? amount.ToString("N0") : "—")</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr class="production-pricing-total-row">
+                    <th colspan="4" scope="row">@(missingRate ? "جمع اقلام دارای نرخ" : "جمع قیمت مواد اولیه و خدمات")</th>
+                    <td colspan="2"><span data-production-pricing-total>@total.ToString("N0")</span> تومان</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+}

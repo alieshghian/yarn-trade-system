@@ -31,7 +31,8 @@ export class VirtualPageCache<Row> {
   private maxPages: number
   private concurrency: number
 
-  constructor(queryKey: string, fetchPage: (page: number, signal: AbortSignal) => Promise<GridPage<Row>>, maxPages = 8, concurrency = 2) {
+  constructor(queryKey: string, fetchPage: (page: number, signal: AbortSignal) => Promise<GridPage<Row>>,
+    private readonly pageSize = VIRTUAL_PAGE_SIZE, maxPages = 8, concurrency = 2) {
     this.queryKey = queryKey
     this.fetchPage = fetchPage; this.maxPages = maxPages; this.concurrency = concurrency
   }
@@ -39,27 +40,28 @@ export class VirtualPageCache<Row> {
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   get cacheSize() { return this.pages.size }
   get inFlight() { return this.pending.size }
-  row(index: number): Row | undefined { return this.pages.get(Math.floor(index / VIRTUAL_PAGE_SIZE) + 1)?.items[index % VIRTUAL_PAGE_SIZE] }
+  row(index: number): Row | undefined { return this.pages.get(Math.floor(index / this.pageSize) + 1)?.items[index % this.pageSize] }
   error(page: number) { return this.errors.get(page) }
   loadedRows(): Row[] { return [...this.pages.entries()].sort(([a], [b]) => a - b).flatMap(([, page]) => page.items) }
 
   setViewport(first: number, start: number, end: number) {
     if (this.disposed) return
-    this.anchor = Math.floor(first / VIRTUAL_PAGE_SIZE) + 1
-    const lastPage = this.total === undefined ? 1 : Math.ceil(this.total / VIRTUAL_PAGE_SIZE)
+    this.anchor = Math.floor(first / this.pageSize) + 1
+    const lastPage = this.total === undefined ? 1 : Math.ceil(this.total / this.pageSize)
     const needed = new Set<number>()
-    for (let page = Math.floor(start / VIRTUAL_PAGE_SIZE) + 1; page <= Math.floor(Math.max(start, end - 1) / VIRTUAL_PAGE_SIZE) + 1; page++) {
+    const endPage = Math.floor(Math.max(start, end - 1) / this.pageSize) + 1
+    for (let page = Math.floor(start / this.pageSize) + 1; page <= endPage; page++) {
       if (page <= lastPage) needed.add(page)
     }
     const next = this.anchor + 1
-    // Row 35 of each page leaves 65 rows of lead time; overscan may demand it earlier.
-    if (first % VIRTUAL_PAGE_SIZE >= 34 && next <= lastPage) needed.add(next)
+    // Start the next page after scrolling through a third of this one.
+    if (first % this.pageSize >= Math.ceil(this.pageSize / 3) && next <= lastPage) needed.add(next)
     this.wanted = needed
     for (const page of this.queue.keys()) if (!needed.has(page)) this.queue.delete(page)
     for (const [page, request] of this.pending) if (!needed.has(page) && Math.abs(page - this.anchor) > 1) request.controller.abort()
     for (const page of needed) {
       if (!this.pages.has(page) && !this.pending.has(page) && !this.errors.has(page)) {
-        this.queue.set(page, page === next && page > Math.floor(Math.max(start, end - 1) / VIRTUAL_PAGE_SIZE) + 1)
+        this.queue.set(page, page === next && page > endPage)
       }
     }
     this.evict()

@@ -34,7 +34,8 @@ public sealed record CustomerPriceRow(
     DateTime? LastEditedAt,
     string StatusKey,
     string StatusText,
-    string StatusCssClass);
+    string StatusCssClass,
+    bool UsesDollarRate = false);
 
 public sealed record CustomerPriceStatus(string Key, string Text, string CssClass);
 

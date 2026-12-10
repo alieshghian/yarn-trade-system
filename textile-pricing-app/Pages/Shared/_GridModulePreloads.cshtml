@@ -1,0 +1,5 @@
+@inject TextilePricingApp.Services.GridAssetManifest GridAssets
+@foreach (var path in GridAssets.GridDependencies())
+{
+    <link rel="modulepreload" href="@Url.Content("~/laboratory-grid/" + path)" />
+}

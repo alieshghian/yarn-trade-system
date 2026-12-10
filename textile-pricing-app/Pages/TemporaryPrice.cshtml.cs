@@ -42,8 +42,10 @@ public class TemporaryPriceModel : PageModel
     public IReadOnlyList<ProductRecipe> Products { get; private set; } = [];
     public Customer? Customer { get; private set; }
     public string ProductLabel { get; private set; } = "";
+    public string? ProductName { get; private set; }
     public IReadOnlyList<TemporaryPriceLine> Lines { get; private set; } = [];
     public decimal DollarRate { get; private set; }
+    public bool IsDollarUpdatedToday { get; private set; }
     public decimal WastePercent { get; private set; }
     public decimal ProfitPercent { get; private set; }
     public decimal VatPercent { get; private set; }
@@ -63,6 +65,8 @@ public class TemporaryPriceModel : PageModel
         ProductCode = Calculation.Recipe.Code;
         Products = _pricing.Recipes;
         ProductLabel = FormatProductLabel(Calculation.Recipe);
+        var recipeName = Calculation.Recipe.Name?.Trim();
+        ProductName = string.Equals(recipeName, ProductCode.Trim(), StringComparison.Ordinal) ? null : recipeName;
         Customers = _customers.GetAll();
         Customer = CustomerId is > 0 ? _customers.GetById(CustomerId.Value) : null;
         var discounts = Customer is null
@@ -85,11 +89,14 @@ public class TemporaryPriceModel : PageModel
         }
 
         var settings = _pricing.Settings;
+        var today = DateTime.Today;
         DollarRate = settings.EffectiveDollarRate;
+        IsDollarUpdatedToday = PriceFreshnessService.IsDollarCurrentToday(settings, today);
         WastePercent = Calculation.AppliedWasteRate * 100m;
         VatPercent = Customer?.IsVatExempt == true ? 0 : settings.VatRate * 100m;
 
-        var cashTotal = RoundPrice(Calculation.Summary.CashTotal);
+        Lines = BuildLines();
+        var cashTotal = RoundPrice(Lines.Sum(line => line.Quantity * line.EditableUnitPrice));
         var cashCost = RoundPrice(cashTotal + RoundPrice(cashTotal * Calculation.AppliedWasteRate));
         var systemFactoryPrice = RoundPrice(cashCost * (1 + settings.GlobalProfitPercent / 100m));
         var storedFactoryPrices = _factoryPrices.GetAllDetails();
@@ -108,8 +115,7 @@ public class TemporaryPriceModel : PageModel
             targetCreditPrice,
             roundedFactoryPrice);
 
-        Lines = BuildLines();
-        ReportDateText = ToPersianDate(DateTime.Today);
+        ReportDateText = ToPersianDate(today);
         return Page();
     }
 
@@ -122,17 +128,27 @@ public class TemporaryPriceModel : PageModel
             .Select(line =>
             {
                 materials.TryGetValue(line.MaterialName, out var material);
-                var sourceUnit = material?.Unit ?? "";
-                var editableUnitPrice = string.Equals(sourceUnit, "دلار", StringComparison.CurrentCultureIgnoreCase)
-                    ? DollarRate > 0 ? line.UnitPrice / DollarRate : line.UnitPrice
+                var isByWeight = material?.MeasurementUnit == MeasurementUnitCatalog.Kilogram;
+                var isWeavingDensity = line.Kind == "خدمت" &&
+                    (Calculation.Recipe.ProductType is ProductType.WeavingAndFinishing or ProductType.Dyeing) &&
+                    line.MaterialName.StartsWith("اجرت بافت", StringComparison.Ordinal);
+                var quantityUnit = isWeavingDensity ? "تراکم" : isByWeight ? "گرم" : material?.MeasurementUnit;
+                var displayQuantity = quantityUnit == "گرم"
+                    ? decimal.Round(isByWeight ? line.Quantity * 1000m : line.Quantity, 0, MidpointRounding.AwayFromZero)
+                    : line.Quantity;
+                var sourceDollarPrice = ProductionPricing.SourceDollarPrice(material);
+                var editableUnitPrice = sourceDollarPrice is decimal dollarPrice
+                    ? RoundPrice(dollarPrice * DollarRate)
                     : line.UnitPrice;
 
                 return new TemporaryPriceLine(
                     line.MaterialName,
                     line.Quantity,
-                    sourceUnit,
-                    string.Equals(sourceUnit, "دلار", StringComparison.CurrentCultureIgnoreCase),
-                    editableUnitPrice);
+                    displayQuantity,
+                    quantityUnit ?? "—",
+                    sourceDollarPrice,
+                    editableUnitPrice,
+                    line.UsesDollarRate);
             })
             .ToList();
     }
@@ -230,7 +246,12 @@ public class TemporaryPriceModel : PageModel
     public sealed record TemporaryPriceLine(
         string MaterialName,
         decimal Quantity,
-        string SourceUnit,
-        bool IsDollar,
-        decimal EditableUnitPrice);
+        decimal DisplayQuantity,
+        string QuantityUnit,
+        decimal? SourceDollarPrice,
+        decimal EditableUnitPrice,
+        bool UsesDollarRate)
+    {
+        public bool IsDollar => SourceDollarPrice.HasValue;
+    }
 }

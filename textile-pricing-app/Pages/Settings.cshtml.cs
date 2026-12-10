@@ -34,24 +34,33 @@ public class SettingsModel : PageModel
 
     public int ProductionMaxBeams { get; private set; }
     public int ProductionMaxYarnTypes { get; private set; }
+    public int ProductionLowWeftWarningGrams { get; private set; }
+    public int ProductionFixedYarnMinimumGrams { get; private set; }
     public bool ProductionLimitsSaved => Request.Query.ContainsKey("productionLimitsSaved");
 
-    public IActionResult OnPostSaveProductionLimits(int productionMaxBeams, int productionMaxYarnTypes)
+    public IActionResult OnPostSaveProductionLimits(int productionMaxBeams, int productionMaxYarnTypes, int? productionLowWeftWarningGrams, int? productionFixedYarnMinimumGrams)
     {
         if (productionMaxBeams is < 1 or > SettingsRepository.MaximumSupportedBeams)
             ModelState.AddModelError(nameof(ProductionMaxBeams), "تعداد چله‌ها باید یک، دو یا سه باشد.");
         if (productionMaxYarnTypes is < 1 or > SettingsRepository.MaximumSupportedYarnTypes)
             ModelState.AddModelError(nameof(ProductionMaxYarnTypes), $"تعداد نوع نخ باید بین ۱ و {SettingsRepository.MaximumSupportedYarnTypes} باشد.");
 
+        if (productionFixedYarnMinimumGrams is < 1 or > SettingsRepository.MaximumLowWeftWarningGrams)
+            ModelState.AddModelError(nameof(ProductionFixedYarnMinimumGrams), "حداقل مصرف نخ تراکم ثابت باید بین ۱ و ۱۲۰۰ گرم باشد.");
+        if (productionLowWeftWarningGrams is < 0 or > SettingsRepository.MaximumLowWeftWarningGrams)
+            ModelState.AddModelError(nameof(ProductionLowWeftWarningGrams), "آستانهٔ هشدار مصرف پود باید بین صفر و ۱۲۰۰ گرم باشد.");
+
         if (!ModelState.IsValid)
         {
             LoadPage();
+            ProductionLowWeftWarningGrams = productionLowWeftWarningGrams ?? ProductionLowWeftWarningGrams;
+            ProductionFixedYarnMinimumGrams = productionFixedYarnMinimumGrams ?? ProductionFixedYarnMinimumGrams;
             ProductionMaxBeams = productionMaxBeams;
             ProductionMaxYarnTypes = productionMaxYarnTypes;
             return Page();
         }
 
-        _settings.UpdateProductionLimits(productionMaxBeams, productionMaxYarnTypes);
+        _settings.UpdateProductionLimits(productionMaxBeams, productionMaxYarnTypes, productionLowWeftWarningGrams, productionFixedYarnMinimumGrams);
         return RedirectToPage("/Settings", pageHandler: null, routeValues: new { productionLimitsSaved = true }, fragment: "production-limits");
     }
 
@@ -106,8 +115,7 @@ public class SettingsModel : PageModel
             return Page();
         }
 
-        _settings.Update(Input);
-        _materials.RecalculateDollarPrices(Input.EffectiveDollarRate);
+        _settings.Update(Input, _materials);
         _semiFinishedMaterials.SynchronizeAll();
         return RedirectToPage(new { saved = true });
     }
@@ -117,6 +125,8 @@ public class SettingsModel : PageModel
         RubikaState = _rubika.State();
         var current = _settings.Get();
         (ProductionMaxBeams, ProductionMaxYarnTypes) = _settings.GetProductionLimits();
+        ProductionLowWeftWarningGrams = _settings.GetLowWeftWarningGrams();
+        ProductionFixedYarnMinimumGrams = _settings.GetFixedYarnMinimumGrams();
         Input = new PricingSettingsInput
         {
             CompanyName = current.CompanyName,

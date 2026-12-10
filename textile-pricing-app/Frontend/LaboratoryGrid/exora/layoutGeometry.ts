@@ -1,17 +1,25 @@
+import { isIndependentProductionGroup, placeProductionField, placeRecordField } from '../production-layout-fields'
+
 export const tracks=120
 export const maxRows=64
 export const defaultInlineGap=8
 export const maxInlineGap=96
+export const standardInlineGap=(gap:number)=>Math.min(maxInlineGap,Math.max(defaultInlineGap,Math.round(gap/defaultInlineGap)*defaultInlineGap))
 export const maxRowGap=160
 export type EntrySetting={id:string;enter:number|null;skip:boolean}
 export type LegacyField=EntrySetting&{span:number}
-export type PositionedField=EntrySetting&{group:string;row:number;start:number;width:number;order:number;inlineGap?:number|null;rowGap?:number|null;hidden?:boolean}
+export type PositionedField=EntrySetting&{group:string;row:number;start:number;width:number;order:number;inlineGap?:number|null;rowGap?:number|null;hidden?:boolean;equalizeInline?:boolean}
 export type Layout={version:1;fields:LegacyField[]}|{version:2;fields:PositionedField[]}
 export const byPosition=(a:PositionedField,b:PositionedField)=>a.row-b.row||a.start-b.start
 export type AutoLayoutSettings={count:number;rowCounts:Record<number,number>;inlineGap:number;rowGap:number;onlyRow?:number}
 
 export function minimumPixels(id:string){
-  if(/^(warp|weft)-(repeat|extra)$/.test(id))return 60
+  if(id==='production-analysis-date')return 384
+  if(id==='production-analysis-number')return 180
+  if(id==='weft-repeat')return 48
+  if(id==='weft-yarn')return 220
+  if(id==='beam-ends'||id==='beam-yarn-count')return 124
+  if(/^(warp|weft)-(repeat|extra)(-cm)?$/.test(id))return 60
   if(/^(warp|weft)-remove$/.test(id))return 72
   if(/date$/.test(id))return 168
   if(/exchanger|third-party/.test(id))return 170
@@ -25,7 +33,22 @@ export function minimumTracks(id:string,gridWidth:number,gap=defaultInlineGap){
 
 const trailingSpace=(field:PositionedField)=>field.start+field.width===tracks?0:field.inlineGap??defaultInlineGap
 
-export function inlineGeometry(fields:PositionedField[]){
+// Keep the first and last edges fixed. The free space inside them is the sum
+// of the measured gaps, so dividing it preserves both the widths and the mean.
+export function equalizeRowGaps<T extends {start:number;width:number}>(boxes:T[]):T[]{
+  if(boxes.length<3)return boxes
+  const first=boxes[0],last=boxes[boxes.length-1]
+  const span=last.start+last.width-first.start
+  const gap=(span-boxes.reduce((sum,box)=>sum+box.width,0))/(boxes.length-1)
+  let start=first.start
+  return boxes.map(box=>{
+    const placed={...box,start}
+    start+=box.width+gap
+    return placed
+  })
+}
+
+export function inlineGeometry(fields:PositionedField[],width=0){
   const visible=fields.filter(field=>!field.hidden).sort(byPosition)
   const positions=new Map<string,{index:number;space:number}>()
   let row=0
@@ -44,6 +67,21 @@ export function inlineGeometry(fields:PositionedField[]){
   // A field ending at the form edge must reach it even when its row has fewer gutters.
   for(const field of visible){
     if(field.start>0&&field.start+field.width===tracks)offsets.set(field.id,gutter)
+  }
+  if(width>0){
+    const rows=new Map<number,PositionedField[]>()
+    for(const field of visible){
+      const peers=rows.get(field.row)??[]
+      peers.push(field)
+      rows.set(field.row,peers)
+    }
+    const unit=width/tracks
+    for(const peers of rows.values()){
+      if(peers.length<3||!peers.some(field=>field.equalizeInline))continue
+      const boxes=peers.map(field=>({id:field.id,trackStart:field.start*unit,
+        start:field.start*unit+(offsets.get(field.id)??0),width:field.width*unit-gutter}))
+      for(const box of equalizeRowGaps(boxes))offsets.set(box.id,box.start-box.trackStart)
+    }
   }
   return {gutter,offsets}
 }
@@ -86,7 +124,7 @@ export function arrangeRows(fields:PositionedField[],gridWidth:number,settings:A
     let start=0
     chunk.forEach((field,index)=>{
       const width=widths[index]
-      arranged.push({...field,row,start,width,rowGap:row===1?0:settings.rowGap,inlineGap:index===count-1?0:settings.inlineGap})
+      arranged.push({...field,row,start,width,rowGap:row===1?0:settings.rowGap,inlineGap:index===count-1?0:standardInlineGap(settings.inlineGap)})
       start+=width
     })
     offset+=chunk.length
@@ -109,31 +147,11 @@ export function assignOrders(fields:PositionedField[]){
   })
 }
 
-// Keep the requested rectangle fixed. Only move peers that would collide with it.
-function place(fields:PositionedField[],field:PositionedField,row:number,start:number,width:number){
-  if(row<1||row>maxRows||start<0||start+width>tracks)return undefined
-  const peers=fields.filter(peer=>peer.id!==field.id&&peer.group===field.group&&peer.row===row).sort(byPosition)
-  const before=peers.filter(peer=>peer.start+peer.width/2<start+width/2)
-  const after=peers.slice(before.length)
-  const positions=new Map<string,number>([[field.id,start]])
-  let edge=start
-  for(const peer of before.reverse()){
-    const x=Math.min(peer.start,edge-peer.width)
-    if(x<0)return undefined
-    positions.set(peer.id,x);edge=x
-  }
-  edge=start+width
-  for(const peer of after){
-    const x=Math.max(peer.start,edge)
-    if(x+peer.width>tracks)return undefined
-    positions.set(peer.id,x);edge=x+peer.width
-  }
-  const rowGap=row===field.row?field.rowGap:peers[0]?.rowGap
-  return fields.map(peer=>peer.id===field.id?{...peer,row,start,width,rowGap}:
-    positions.has(peer.id)?{...peer,start:positions.get(peer.id)!}:peer)
-}
+const place = (fields: PositionedField[], field: PositionedField, row: number, start: number, width: number) =>
+  placeRecordField(fields, field, row, start, width, tracks, maxRows)
 
 export function positionField(fields:PositionedField[],field:PositionedField,row:number,start:number,width=field.width,swap?:PositionedField){
+  if(isIndependentProductionGroup(field.group))return placeProductionField(fields,field,row,start,width,tracks,swap)
   if(!swap)return place(fields,field,row,start,width)
   const moved=place(fields.filter(peer=>peer.id!==swap.id),field,row,start,width)
   if(!moved)return undefined
@@ -161,7 +179,7 @@ export function reorderWithinRow(fields:PositionedField[],field:PositionedField,
 
 const sameRow=(a:PositionedField,b:PositionedField)=>a.group===b.group&&a.row===b.row
 const followingInRow=(fields:PositionedField[],field:PositionedField)=>fields
-  .filter(peer=>sameRow(peer,field)&&peer.start>=field.start+field.width).sort(byPosition)
+  .filter(peer=>!peer.hidden&&sameRow(peer,field)&&peer.start>=field.start+field.width).sort(byPosition)
 
 export function inlineSpacing(fields:PositionedField[],field:PositionedField,gridWidth:number) {
   const next=followingInRow(fields,field)[0]
@@ -170,22 +188,10 @@ export function inlineSpacing(fields:PositionedField[],field:PositionedField,gri
 }
 
 export function setInlineSpacing(fields:PositionedField[],field:PositionedField,gridWidth:number,request:number){
-  const following=followingInRow(fields,field)
-  if(!following.length||gridWidth<=0)return fields
-  const unit=gridWidth/tracks
-  const last=following[following.length-1]
-  const natural=following[0].start-field.start-field.width
-  const capacity=Math.max(0,Math.floor(field.width*unit-minimumPixels(field.id)))
-  const wanted=Math.max(0,Math.min(maxInlineGap,Math.round(request)))
-  const marginLimit=Math.min(capacity,maxInlineGap)
-  const smallestTrackGap=Math.max(0,Math.ceil((wanted-marginLimit)/unit))
-  const largestTrackGap=Math.floor(wanted/unit)
-  const nextTrackGap=Math.min(natural+tracks-last.start-last.width,
-    Math.max(smallestTrackGap,Math.min(natural,largestTrackGap)))
-  const shift=nextTrackGap-natural
-  const inlineGap=Math.max(0,Math.min(marginLimit,Math.round(wanted-nextTrackGap*unit)))
-  return fields.map(peer=>peer.id===field.id?{...peer,inlineGap}:
-    sameRow(field,peer)&&peer.start>=following[0].start?{...peer,start:peer.start+shift}:peer)
+  const row=fields.filter(peer=>!peer.hidden&&peer.group===field.group&&peer.row===field.row).sort(byPosition)
+  if(row.length<2||gridWidth<=0)return fields
+  const gap=standardInlineGap(request)
+  return fields.map(peer=>row.includes(peer)?{...peer,inlineGap:peer===row.at(-1)?0:gap}:peer)
 }
 
 export function setRowSpacing(fields:PositionedField[],group:string,row:number,value:number){
@@ -194,9 +200,13 @@ export function setRowSpacing(fields:PositionedField[],group:string,row:number,v
 }
 
 export function resizedFields(fields:PositionedField[],field:PositionedField,width:number,min:number){
-  const preferred=Math.max(min,Math.min(tracks-field.start,width))
+  const preferred=isIndependentProductionGroup(field.group)
+    ? Math.min((followingInRow(fields,field)[0]?.start??tracks)-field.start,Math.max(min,width))
+    : Math.max(min,Math.min(tracks-field.start,width))
   for(let size=preferred;size>=min;size--){
-    const result=place(fields,field,field.row,field.start,size)
+    const result=isIndependentProductionGroup(field.group)
+      ? placeProductionField(fields,field,field.row,field.start,size,tracks)
+      : place(fields,field,field.row,field.start,size)
     if(result)return result
   }
   return fields

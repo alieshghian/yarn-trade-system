@@ -1,0 +1,34 @@
+@model TextilePricingApp.Pages.ProductionAnalysisModel
+@{
+    var bom = Model.Bom!;
+}
+<div class="production-bom-caption">
+    <p class="mb-1">پارچهٔ پایه <bdi>@bom.RootCode</bdi> · کد BOM جدید <strong><bdi>@bom.Code</bdi></strong></p>
+    <p class="mb-2">تراکم مبنا <bdi>@Model.BomBaseDensity.ToString("0.###")</bdi> · دامنهٔ تغییر ±۳۰٪</p>
+    @if (bom.CanUsePublishedZero)
+    {
+        <a class="btn btn-sm btn-outline-secondary" asp-page="/ProductionAnalysis"
+           asp-route-bomDraft="@bom.SourceDraft" asp-route-bomVersion="@bom.SourceVersion" asp-route-bomAlreadyZero="@(!bom.PublishedZero)">
+            @(bom.PublishedZero ? "صفر انتهایی بخشی از کد قدیمی است" : "کد مبنا با صفر شمارهٔ BOM عرضه شده است")
+        </a>
+    }
+    @if (Model.BomSources.Count > 1)
+    {
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <span>آنالیز مبنا</span>
+            @foreach (var source in Model.BomSources)
+            {
+                if (source.Draft == bom.SourceDraft && source.Version == bom.SourceVersion)
+                {
+                    <strong><bdi>@source.Code</bdi></strong>
+                }
+                else
+                {
+                    <a class="btn btn-sm btn-outline-secondary" asp-page="/ProductionAnalysis"
+                       asp-route-bomDraft="@source.Draft" asp-route-bomVersion="@source.Version"
+                       asp-route-bomAlreadyZero="@bom.PublishedZero"><bdi>@source.Code</bdi></a>
+                }
+            }
+        </div>
+    }
+</div>

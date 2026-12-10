@@ -18,8 +18,15 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.4" />
+    <EmbeddedResource Include="Database/008_service_catalog.sql" LogicalName="Catalog.008_service_catalog.sql" />
+    <EmbeddedResource Include="Database/009_service_codes.sql" LogicalName="Catalog.009_service_codes.sql" />
     <EmbeddedResource Include="Database/Production/001_initial.sql" LogicalName="Production.001_initial.sql" />
     <EmbeddedResource Include="Database/Production/002_yarn_specifications.sql" LogicalName="Production.002_yarn_specifications.sql" />
+    <EmbeddedResource Include="Database/Production/003_consumption_trials.sql" LogicalName="Production.003_consumption_trials.sql" />
+    <EmbeddedResource Include="Database/Production/004_analysis_photos.sql" LogicalName="Production.004_analysis_photos.sql" />
+    <EmbeddedResource Include="Database/Production/005_unfinished_analysis.sql" LogicalName="Production.005_unfinished_analysis.sql" />
+    <EmbeddedResource Include="Database/Production/006_bom_families.sql" LogicalName="Production.006_bom_families.sql" />
+    <EmbeddedResource Include="Database/Production/007_temporary_pricing.sql" LogicalName="Production.007_temporary_pricing.sql" />
   </ItemGroup>
 
   <ItemGroup>

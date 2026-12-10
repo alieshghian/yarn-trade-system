@@ -1,20 +1,41 @@
 @page
+@inject TextilePricingApp.Services.PageAccessService ChoiceAccess
 @model TemporaryPriceModel
 @{
     ViewData["Title"] = "قیمت موقت";
 }
 
-<section class="temporary-price-workbench"
+<section id="temporary-price-form" class="temporary-price-workbench print-sheet" data-resizable-pricing-form
          data-credit-multiplier="@Invariant(Model.CreditMultiplier)"
          data-cash-discount="@Invariant(Model.CashDiscountPercent)"
+         data-dollar-updated-today="@Model.IsDollarUpdatedToday.ToString().ToLowerInvariant()"
          data-credit-discount="@Invariant(Model.CreditDiscountPercent)">
-    <aside class="temporary-price-controls no-print">
-        <form method="get" class="temporary-price-picker" data-live-search-form>
-            <label for="ProductCode">محصول</label>
-            <div class="product-combobox" data-product-combobox>
+    <header class="print-header temporary-price-header">
+        <div>
+            <h1 class="temporary-price-title">
+                <span>محصول <bdi>@Model.ProductCode</bdi></span>
+                @if (!string.IsNullOrEmpty(Model.ProductName))
+                {
+                    <bdi class="temporary-price-product-name">@Model.ProductName</bdi>
+                }
+            </h1>
+            @if (Model.Customer is not null)
+            {
+                <span class="print-only">مشتری: @Model.Customer.Name</span>
+            }
+        </div>
+        <div class="temporary-price-header-actions">
+            <span>تاریخ: @Model.ReportDateText</span>
+            <div class="record-editor-heading no-print" id="temporary-price-appearance"></div>
+        </div>
+    </header>
+
+        <form method="get" class="temporary-price-picker no-print" data-live-search-form>
+            <label for="ProductCodeSearch">محصول</label>
+            <div class="product-combobox" data-product-combobox data-app-search-choice data-choice-insert-url="@(ChoiceAccess.CanView("ProductionAnalysis") ? Url.Page("/FabricCatalog") : null)">
                 <input
                     id="ProductCodeSearch"
-                    type="text"
+                    type="search"
                     class="form-control js-product-search"
                     value="@Model.ProductLabel"
                     placeholder="جست‌وجوی کد یا نام محصول..."
@@ -47,207 +68,296 @@
             </select>
         </form>
 
-        @if (Model.Lines.Any(line => line.IsDollar))
-        {
-            <div class="temporary-price-settings temporary-price-settings--top">
-                <label>
-                    <span>قیمت دلار</span>
-                    <input class="form-control js-temp-global" data-temp-field="dollarRate" value="@Money(Model.DollarRate)" inputmode="decimal" />
-                </label>
-            </div>
-        }
-
-        <div class="temporary-material-list">
-            @for (var index = 0; index < Model.Lines.Count; index++)
-            {
-                var line = Model.Lines[index];
-                <label class="temporary-material-control">
-                    <span><b>@(index + 1)</b>@line.MaterialName</span>
-                    <input class="form-control js-temp-material"
-                           data-line-index="@index"
-                           data-quantity="@Invariant(line.Quantity)"
-                           data-is-dollar="@line.IsDollar.ToString().ToLowerInvariant()"
-                           value="@(line.IsDollar ? Number(line.EditableUnitPrice) : Money(line.EditableUnitPrice))"
-                           inputmode="decimal" />
-                    <small>@(line.IsDollar ? "دلار" : "ریال") | مقدار @Quantity(line.Quantity)</small>
-                </label>
-            }
-        </div>
-
-        <div class="temporary-price-settings">
-            <label>
-                <span>درصد کسری</span>
-                <input class="form-control js-temp-global" data-temp-field="wastePercent" value="@Number(Model.WastePercent)" inputmode="decimal" />
-            </label>
-            <label>
-                <span>درصد سود</span>
-                <input class="form-control js-temp-global" data-temp-field="profitPercent" data-temp-precise-value="@Invariant(Model.ProfitPercent)" value="@Number(Model.ProfitPercent)" inputmode="decimal" />
-            </label>
-            <label>
-                <span>درصد مالیات</span>
-                <input class="form-control js-temp-global" data-temp-field="vatPercent" value="@Number(Model.VatPercent)" inputmode="decimal" />
-            </label>
-        </div>
-    </aside>
-
-    <main class="temporary-price-preview">
-        <section class="print-sheet temporary-print-sheet">
-            <header class="print-header">
-                <div>
-                    <h1>محصول @Model.ProductCode</h1>
-                    @if (Model.Customer is not null)
-                    {
-                        <span>مشتری: @Model.Customer.Name</span>
-                    }
-                </div>
-                <div class="print-actions">
-                    <span>تاریخ: @Model.ReportDateText</span>
-                </div>
-            </header>
-
-            <table class="print-table temporary-price-table">
-                <thead>
-                    <tr>
-                        <th>ردیف</th>
-                        <th>شرح</th>
-                        <th>مقدار</th>
-                        <th>فی</th>
-                        <th>نقدی</th>
-                        <th>اعتباری</th>
+    <div class="temporary-price-scroll" data-local-enter-navigation role="region" aria-label="جدول قیمت موقت" tabindex="0">
+        <table class="print-table temporary-price-table">
+            <colgroup>
+                <col class="temp-index" />
+                <col />
+                <col class="temp-quantity" />
+                <col class="temp-unit" />
+                <col class="temp-rate" />
+                <col class="temp-amount" span="2" />
+            </colgroup>
+            <thead>
+                <tr>
+                    <th scope="col">ردیف</th>
+                    <th scope="col">شرح</th>
+                    <th scope="col">مقدار</th>
+                    <th scope="col">واحد</th>
+                    <th scope="col">
+                        @if (Model.Lines.Any(line => line.IsDollar))
+                        {
+                            <span class="print-only">فی (تومان)</span>
+                            <span class="temporary-price-edit no-print temporary-dollar-editor">
+                                <input id="TempDollarRate" class="form-control" data-temp-field="dollarRate"
+                                       value="@Rate(Model.DollarRate)" data-temp-precise-value="@Invariant(Model.DollarRate)" inputmode="decimal" />
+                                <label for="TempDollarRate">نرخ دلار موقت</label><small>تومان</small>
+                                <span class="temporary-price-change" data-temp-change hidden>
+                                    <small data-temp-before></small>
+                                    <button type="button" tabindex="-1" class="temporary-price-reset" data-temp-reset aria-label="بازگردانی نرخ دلار" title="بازگردانی نرخ دلار"></button>
+                                </span>
+                            </span>
+                        }
+                        else
+                        {
+                            <text>فی</text>
+                        }
+                    </th>
+                    <th scope="col">نقدی <small>(تومان)</small></th>
+                    <th scope="col">اعتباری <small>(تومان)</small></th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var index = 0; index < Model.Lines.Count; index++)
+                {
+                    var line = Model.Lines[index];
+                    <tr data-preview-line="@index">
+                        <td>@(index + 1)</td>
+                        <td class="@(line.IsDollar ? "temporary-price-dollar-description" : null)">
+                            <partial name="_DollarRateIndicator" model="line.UsesDollarRate" />
+                            @line.MaterialName
+                            @if (line.SourceDollarPrice is decimal sourcePrice)
+                            {
+                                <span class="temporary-price-dollar-label">(<bdi>@Rate(sourcePrice)</bdi> دلار)</span>
+                            }
+                        </td>
+                        <td data-display-quantity>@Quantity(line.DisplayQuantity)</td>
+                        <td data-quantity-unit>@line.QuantityUnit</td>
+                        <td>
+                            <span class="temporary-price-edit no-print">
+                                <input class="form-control js-temp-material" aria-label="فی @line.MaterialName"
+                                       data-quantity="@Invariant(line.Quantity)"
+                                       data-is-dollar="@line.IsDollar.ToString().ToLowerInvariant()"
+                                       data-source-dollar-price="@(line.SourceDollarPrice?.ToString(System.Globalization.CultureInfo.InvariantCulture))"
+                                       value="@Rate(line.EditableUnitPrice)"
+                                       inputmode="@(line.IsDollar ? "numeric" : "decimal")" />
+                                <small class="temporary-rate-unit" title="@(line.QuantityUnit == "گرم" ? "نرخ هر کیلوگرم" : null)">
+                                    تومان
+                                </small>
+                                <span class="temporary-price-change" data-temp-change hidden>
+                                    <small data-temp-before></small>
+                                    <button type="button" tabindex="-1" class="temporary-price-reset" data-temp-reset
+                                            aria-label="بازگردانی فی @line.MaterialName" title="بازگردانی فی این ردیف"></button>
+                                </span>
+                            </span>
+                            <span class="print-only" data-temp-output="unitPrice">0</span>
+                        </td>
+                        <td data-temp-output="cashAmount">0</td>
+                        <td data-temp-output="creditAmount">0</td>
                     </tr>
-                </thead>
-                <tbody>
-                    @for (var index = 0; index < Model.Lines.Count; index++)
-                    {
-                        var line = Model.Lines[index];
-                        <tr data-preview-line="@index" data-preview-is-dollar="@line.IsDollar.ToString().ToLowerInvariant()">
-                            <td>@(index + 1)</td>
-                            <td>@line.MaterialName</td>
-                            <td>@Quantity(line.Quantity)</td>
-                            <td data-temp-output="unitPrice">0</td>
-                            <td data-temp-output="cashAmount">0</td>
-                            <td data-temp-output="creditAmount">0</td>
-                        </tr>
-                    }
-                </tbody>
-                <tfoot>
-                    <tr>
-                        <th colspan="4">جمع</th>
-                        <th data-temp-output="cashTotal">0</th>
-                        <th data-temp-output="creditTotal">0</th>
-                    </tr>
-                    <tr data-preview-summary="wastePercent">
-                        <th colspan="4">کسری و ضایعات (<span data-temp-output="wasteLabel">0٪</span>)</th>
-                        <th data-temp-output="cashWaste">0</th>
-                        <th data-temp-output="creditWaste">0</th>
-                    </tr>
-                    <tr>
-                        <th colspan="4">قیمت تمام شده</th>
-                        <th data-temp-output="cashCost">0</th>
-                        <th data-temp-output="creditCost">0</th>
-                    </tr>
-                    <tr data-preview-summary="profitPercent">
-                        <th colspan="4">قیمت با احتساب سود (<span data-temp-output="profitLabel">0٪</span>)</th>
-                        <th data-temp-output="cashSale">0</th>
-                        <th data-temp-output="creditSale">0</th>
-                    </tr>
-                    <tr>
-                        <th colspan="4">قیمت با تخفیف (نقدی @Number(Model.CashDiscountPercent)٪ / اعتباری @Number(Model.CreditDiscountPercent)٪)</th>
-                        <th data-temp-output="cashDiscounted">0</th>
-                        <th data-temp-output="creditDiscounted">0</th>
-                    </tr>
-                    <tr class="final-row" data-preview-summary="vatPercent">
-                        <th colspan="4">قیمت با ارزش افزوده (<span data-temp-output="vatLabel">0٪</span>)</th>
-                        <th data-temp-output="cashFinal">0</th>
-                        <th data-temp-output="creditFinal">0</th>
-                    </tr>
-                </tfoot>
-            </table>
-        </section>
-    </main>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th scope="row" colspan="4">جمع</th>
+                    <td>
+                        <button type="button" class="temporary-price-reset no-print" data-temp-reset-all aria-keyshortcuts="Shift+Enter" hidden
+                                aria-label="بازگردانی نرخ‌ها و درصدها به مقادیر اولیه"
+                                title="بازگردانی نرخ‌ها و درصدها به مقادیر اولیه"></button>
+                    </td>
+                    <td data-temp-output="cashTotal">0</td>
+                    <td data-temp-output="creditTotal">0</td>
+                </tr>
+                <tr>
+                    <th scope="row" colspan="4">
+                        <label for="TempWaste">کسری و ضایعات</label>
+                        <span class="print-only" data-temp-output="wasteLabel"></span>
+                    </th>
+                    <td>
+                        <span class="temporary-price-edit no-print">
+                            <span class="temporary-percent-input no-print">
+                                <input id="TempWaste" class="form-control no-print" aria-label="درصد کسری و ضایعات"
+                                   data-temp-field="wastePercent" value="@Number(Model.WastePercent)" inputmode="decimal" />
+                                <span class="temporary-percent-unit no-print">٪</span>
+                            </span>
+                            <span class="temporary-price-change" data-temp-change hidden>
+                                <small data-temp-before></small>
+                                <button type="button" tabindex="-1" class="temporary-price-reset" data-temp-reset
+                                        aria-label="بازگردانی درصد کسری و ضایعات" title="بازگردانی درصد کسری و ضایعات"></button>
+                            </span>
+                        </span>
+                    </td>
+                    <td data-temp-output="cashWaste">0</td>
+                    <td data-temp-output="creditWaste">0</td>
+                </tr>
+                <tr>
+                    <th scope="row" colspan="5">قیمت تمام‌شده</th>
+                    <td data-temp-output="cashCost">0</td>
+                    <td data-temp-output="creditCost">0</td>
+                </tr>
+                <tr>
+                    <th scope="row" colspan="4">
+                        <label for="TempProfit">قیمت با احتساب سود</label>
+                        <span class="print-only" data-temp-output="profitLabel"></span>
+                    </th>
+                    <td>
+                        <span class="temporary-price-edit no-print">
+                            <span class="temporary-percent-input no-print">
+                                <input id="TempProfit" class="form-control no-print" aria-label="درصد سود"
+                                   data-temp-field="profitPercent" data-temp-precise-value="@Invariant(Model.ProfitPercent)"
+                                   value="@Number(Model.ProfitPercent)" inputmode="decimal" />
+                                <span class="temporary-percent-unit no-print">٪</span>
+                            </span>
+                            <span class="temporary-price-change" data-temp-change hidden>
+                                <small data-temp-before></small>
+                                <button type="button" tabindex="-1" class="temporary-price-reset" data-temp-reset
+                                        aria-label="بازگردانی درصد سود" title="بازگردانی درصد سود"></button>
+                            </span>
+                        </span>
+                    </td>
+                    <td data-temp-output="cashSale">0</td>
+                    <td data-temp-output="creditSale">0</td>
+                </tr>
+                <tr>
+                    <th scope="row" colspan="5">
+                        قیمت با تخفیف (نقدی @Number(Model.CashDiscountPercent)٪ / اعتباری @Number(Model.CreditDiscountPercent)٪)
+                    </th>
+                    <td><span data-temp-output="cashDiscounted">0</span> <small class="no-print" data-temp-output="cashSavings"></small></td>
+                    <td><span data-temp-output="creditDiscounted">0</span> <small class="no-print" data-temp-output="creditSavings"></small></td>
+                </tr>
+                <tr class="final-row">
+                    <th scope="row" colspan="4">
+                        <label for="TempVat">قیمت با ارزش افزوده</label>
+                        <span class="print-only" data-temp-output="vatLabel"></span>
+                    </th>
+                    <td>
+                        <span class="temporary-price-edit no-print">
+                            <span class="temporary-percent-input no-print">
+                                <input id="TempVat" class="form-control no-print" aria-label="درصد مالیات ارزش افزوده"
+                                   data-temp-field="vatPercent" value="@Number(Model.VatPercent)" inputmode="decimal" />
+                                <span class="temporary-percent-unit no-print">٪</span>
+                            </span>
+                            <span class="temporary-price-change" data-temp-change hidden>
+                                <small data-temp-before></small>
+                                <button type="button" tabindex="-1" class="temporary-price-reset" data-temp-reset
+                                        aria-label="بازگردانی درصد مالیات ارزش افزوده" title="بازگردانی درصد مالیات ارزش افزوده"></button>
+                            </span>
+                        </span>
+                    </td>
+                    <td><span data-temp-output="cashFinal">0</span> <small class="no-print" data-temp-final-before="cashFinal"></small></td>
+                    <td><span data-temp-output="creditFinal">0</span> <small class="no-print" data-temp-final-before="creditFinal"></small></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
 </section>
 
 @section Scripts {
+    <script type="module" src="~/laboratory-grid/temporary-price-appearance.js" asp-append-version="true"></script>
     <script>
         (() => {
             const root = document.querySelector(".temporary-price-workbench");
-            if (!root) return;
+            if (!root || root.dataset.pricingReady) return;
+            root.dataset.pricingReady = "true";
 
-            const parseNumber = (value) => Number(String(value || "0").replace(/,/g, "").trim()) || 0;
-            const roundPrice = (value) => Math.round(Math.max(0, Number(value) || 0) / 100) * 100;
-            const formatMoney = (value) => roundPrice(value).toLocaleString("en-US");
-            const formatNumber = (value) => {
-                const rounded = Math.round((Number(value) || 0) * 100) / 100;
-                return rounded.toLocaleString("en-US", { maximumFractionDigits: 2 });
+            const normalizeNumber = (value) => value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15))
+                .replace(/[,٬]/g, "").replace(/٫/g, ".");
+            const parseNumber = (value) => {
+                const normalized = normalizeNumber(value).trim();
+                if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return null;
+                const number = Number(normalized);
+                return Number.isFinite(number) ? number : null;
             };
-            const setOutput = (name, value, formatter = formatMoney) => {
-                root.querySelectorAll(`[data-temp-output="${name}"]`).forEach((element) => {
-                    element.textContent = formatter(value);
-                });
-            };
-            const globalInput = (field) => root.querySelector(`[data-temp-field="${field}"]`);
-            const globalValue = (field) => {
-                const input = globalInput(field);
-                if (!input) return 0;
-                return parseNumber(input.dataset.tempUseDisplayValue === "true"
-                    ? input.value
-                    : input.dataset.tempPreciseValue || input.value);
-            };
-            const calculateCustomerPrice = (price, discountPercent) => roundPrice(price * (1 - discountPercent / 100));
-            const applyVat = (price, vatPercent) => roundPrice(price * (1 + vatPercent / 100));
-            const formatInput = (input) => {
-                input.value = parseNumber(input.value).toLocaleString("en-US", { maximumFractionDigits: 2 });
-            };
-            const clearActivePreviewRows = () => {
-                root.querySelectorAll(".temporary-price-row--editing").forEach((row) => {
-                    row.classList.remove("temporary-price-row--editing");
-                });
-            };
-            const highlightEditedRows = (input) => {
-                clearActivePreviewRows();
 
-                if (input.classList.contains("js-temp-material")) {
-                    root.querySelector(`[data-preview-line="${input.dataset.lineIndex}"]`)
-                        ?.classList.add("temporary-price-row--editing");
-                    return;
+            function groupEnteredNumber(input) {
+                const typed = input.value;
+                const normalized = normalizeNumber(typed).trim();
+                const [whole, fraction] = normalized.split(".");
+                const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") +
+                    (fraction === undefined ? "" : "." + fraction);
+                if (grouped === typed) return;
+
+                const caret = normalizeNumber(typed.slice(0, input.selectionStart)).trimStart().length;
+                input.value = grouped;
+                let position = 0;
+                let digits = 0;
+                while (position < grouped.length && digits < caret) {
+                    if (grouped[position++] !== ",") digits++;
                 }
+                input.setSelectionRange(position, position);
+            }
+            const roundPrice = (value) => Math.round(Math.max(0, value) / 100) * 100;
+            const formatNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format;
+            const formatRate = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 }).format;
+            const money = new Intl.NumberFormat("en-US").format;
+            const formatMoney = (value) => money(roundPrice(value));
+            function showText(element, text) {
+                if (element.textContent !== text) element.textContent = text;
+            }
+            const creditMultiplier = Number(root.dataset.creditMultiplier);
+            const scroller = root.querySelector(".temporary-price-scroll");
+            const table = scroller.querySelector("table");
+            const bulkButton = root.querySelector("[data-temp-reset-all]");
+            let batch = null;
+            const holdDuration = 1500;
+            let shiftTap = null;
+            let shiftTimer;
+            function cancelShiftTap() {
+                clearTimeout(shiftTimer);
+                shiftTap = null;
+            }
+            root.addEventListener("pointerdown", cancelShiftTap, true);
+            const states = [...root.querySelectorAll(".temporary-price-edit input")].map(input => {
+                const editor = input.closest(".temporary-price-edit");
+                const change = editor.querySelector("[data-temp-change]");
+                const original = parseNumber(input.value);
+                const button = change.querySelector("[data-temp-reset]");
+                return { input, editor, change, button, label: button.getAttribute("aria-label"),
+                    original, precise: Number(input.dataset.tempPreciseValue ?? original), value: original, edited: null };
+            });
+            const fields = Object.fromEntries(states.filter(state => state.input.dataset.tempField)
+                .map(state => [state.input.dataset.tempField, state]));
+            const materials = states.filter(state => state.input.matches(".js-temp-material")).map(state => {
+                const row = state.input.closest("tr");
+                return {
+                    state,
+                    quantity: Number(state.input.dataset.quantity),
+                    dollarPrice: state.input.dataset.isDollar === "true" ? Number(state.input.dataset.sourceDollarPrice) : null,
+                    unit: row.querySelector('[data-temp-output="unitPrice"]'),
+                    cash: row.querySelector('[data-temp-output="cashAmount"]'),
+                    credit: row.querySelector('[data-temp-output="creditAmount"]')
+                };
+            });
+            const outputs = Object.fromEntries([...root.querySelectorAll("tfoot [data-temp-output]")]
+                .map(element => [element.dataset.tempOutput, element]));
+            const finalBefore = [...root.querySelectorAll("[data-temp-final-before]")];
+            let initialFinal;
 
-                const field = input.dataset.tempField;
-                if (field === "dollarRate") {
-                    root.querySelectorAll('[data-preview-is-dollar="true"]').forEach((row) => {
-                        row.classList.add("temporary-price-row--editing");
-                    });
-                    return;
-                }
-
-                root.querySelector(`[data-preview-summary="${field}"]`)
-                    ?.classList.add("temporary-price-row--editing");
+            const valueOf = (field) => {
+                const state = fields[field];
+                if (!state) return 0;
+                return state.value === state.original ? state.precise : state.value;
             };
 
-            const update = () => {
-                const dollarRate = globalValue("dollarRate");
-                const wastePercent = globalValue("wastePercent");
-                const profitPercent = globalValue("profitPercent");
-                const vatPercent = globalValue("vatPercent");
-                const creditMultiplier = parseNumber(root.dataset.creditMultiplier);
-                const cashDiscount = parseNumber(root.dataset.cashDiscount);
-                const creditDiscount = parseNumber(root.dataset.creditDiscount);
+            function update() {
+                const dollarRate = valueOf("dollarRate");
+                const wastePercent = valueOf("wastePercent");
+                const profitPercent = valueOf("profitPercent");
+                const vatPercent = valueOf("vatPercent");
+                const cashDiscount = Number(root.dataset.cashDiscount);
+                const creditDiscount = Number(root.dataset.creditDiscount);
                 let rawCashTotal = 0;
 
-                root.querySelectorAll(".js-temp-material").forEach((input) => {
-                    const index = input.dataset.lineIndex;
-                    const quantity = parseNumber(input.dataset.quantity);
-                    const sourcePrice = parseNumber(input.value);
-                    const unitPrice = input.dataset.isDollar === "true" ? sourcePrice * dollarRate : sourcePrice;
-                    const cashAmount = quantity * unitPrice;
-                    const creditAmount = cashAmount * creditMultiplier;
-                    const row = root.querySelector(`[data-preview-line="${index}"]`);
-                    rawCashTotal += cashAmount;
-
-                    row.querySelector('[data-temp-output="unitPrice"]').textContent = formatMoney(unitPrice);
-                    row.querySelector('[data-temp-output="cashAmount"]').textContent = formatMoney(cashAmount);
-                    row.querySelector('[data-temp-output="creditAmount"]').textContent = formatMoney(creditAmount);
-                });
+                for (const material of materials) {
+                    const { state, quantity, dollarPrice, unit, cash, credit } = material;
+                    if (dollarPrice !== null) {
+                        const converted = roundPrice(dollarPrice * dollarRate);
+                        if (converted !== state.original) {
+                            const automatic = state.value === state.original;
+                            state.original = converted;
+                            if (automatic) setValue(state, converted);
+                            else markChange(state);
+                        }
+                    }
+                    const unitPrice = state.value;
+                    const amount = quantity * unitPrice;
+                    rawCashTotal += amount;
+                    if (unitPrice === material.lastPrice) continue;
+                    material.lastPrice = unitPrice;
+                    showText(unit, formatMoney(unitPrice));
+                    showText(cash, formatMoney(amount));
+                    showText(credit, formatMoney(amount * creditMultiplier));
+                }
 
                 const cashTotal = roundPrice(rawCashTotal);
                 const creditTotal = roundPrice(cashTotal * creditMultiplier);
@@ -257,47 +367,241 @@
                 const creditCost = roundPrice(creditTotal + creditWaste);
                 const cashSale = roundPrice(cashCost * (1 + profitPercent / 100));
                 const creditSale = roundPrice(creditCost * (1 + profitPercent / 100));
-                const cashDiscounted = calculateCustomerPrice(cashSale, cashDiscount);
-                const creditDiscounted = calculateCustomerPrice(creditSale, creditDiscount);
+                const cashDiscounted = roundPrice(cashSale * (1 - cashDiscount / 100));
+                const creditDiscounted = roundPrice(creditSale * (1 - creditDiscount / 100));
+                const cashFinal = roundPrice(cashDiscounted * (1 + vatPercent / 100));
+                const creditFinal = roundPrice(creditDiscounted * (1 + vatPercent / 100));
+                initialFinal ??= { cashFinal, creditFinal };
 
-                setOutput("cashTotal", cashTotal);
-                setOutput("creditTotal", creditTotal);
-                setOutput("cashWaste", cashWaste);
-                setOutput("creditWaste", creditWaste);
-                setOutput("cashCost", cashCost);
-                setOutput("creditCost", creditCost);
-                setOutput("cashSale", cashSale);
-                setOutput("creditSale", creditSale);
-                setOutput("cashDiscounted", cashDiscounted);
-                setOutput("creditDiscounted", creditDiscounted);
-                setOutput("cashFinal", applyVat(cashDiscounted, vatPercent));
-                setOutput("creditFinal", applyVat(creditDiscounted, vatPercent));
-                setOutput("wasteLabel", wastePercent, (value) => `${formatNumber(value)}٪`);
-                setOutput("profitLabel", profitPercent, (value) => `${formatNumber(value)}٪`);
-                setOutput("vatLabel", vatPercent, (value) => `${formatNumber(value)}٪`);
-            };
+                for (const [name, value] of Object.entries({
+                    cashTotal, creditTotal, cashWaste, creditWaste, cashCost, creditCost, cashSale, creditSale,
+                    cashDiscounted, creditDiscounted, cashFinal, creditFinal
+                })) {
+                    showText(outputs[name], formatMoney(value));
+                }
+                for (const [name, value] of Object.entries({ wasteLabel: wastePercent, profitLabel: profitPercent,
+                    vatLabel: vatPercent })) {
+                    showText(outputs[name], `${formatNumber(value)}٪`);
+                }
+                showText(outputs.cashSavings, cashSale > cashDiscounted ? `تخفیف ${formatMoney(cashSale - cashDiscounted)}` : "");
+                showText(outputs.creditSavings, creditSale > creditDiscounted ? `تخفیف ${formatMoney(creditSale - creditDiscounted)}` : "");
 
-            root.querySelectorAll(".js-temp-global, .js-temp-material").forEach((input) => {
-                input.addEventListener("focus", () => highlightEditedRows(input));
-                input.addEventListener("input", () => {
-                    input.dataset.tempUseDisplayValue = "true";
-                    update();
+                for (const [index, value] of [cashFinal, creditFinal].entries()) {
+                    const element = finalBefore[index];
+                    const original = initialFinal[element.dataset.tempFinalBefore];
+                    showText(element, original === value ? "" : `(قبلی ${formatMoney(original)})`);
+                }
+            }
+
+            function showToggle(button, reapplying, label) {
+                button.toggleAttribute("data-temp-reapply", reapplying);
+                button.setAttribute("aria-label", label);
+                button.title = label + (button === bulkButton ? " (Shift / Shift+Enter)" : " (Shift)");
+            }
+
+            function markChange(state) {
+                const changed = state.value !== state.original;
+                state.editor.classList.toggle("temporary-price-changed", changed);
+                state.change.hidden = state.edited === null;
+                const note = state.change.querySelector("[data-temp-before]");
+                if (state.change.hidden) {
+                    note.textContent = "";
+                    note.removeAttribute("title");
+                    return;
+                }
+                note.textContent = changed ? `(قبلی ${formatRate(state.original)})` : `(جدید ${formatRate(state.edited)})`;
+                note.title = note.textContent;
+                showToggle(state.button, !changed, changed ? state.label : state.label.replace("بازگردانی", "اعمال دوباره"));
+            }
+
+            function showBulkToggle() {
+                bulkButton.hidden = !states.some(state => state.edited !== null);
+                const reapplying = batch !== null || !states.some(state => state.value !== state.original);
+                showToggle(bulkButton, reapplying, reapplying
+                    ? "اعمال دوبارهٔ نرخ‌ها و درصدهای ویرایش‌شده"
+                    : "بازگردانی نرخ‌ها و درصدها به مقادیر اولیه");
+            }
+
+            function finish(state) {
+                state.input.removeAttribute("aria-invalid");
+                state.input.value = formatRate(state.value);
+            }
+
+            function setValue(state, value) {
+                state.value = value;
+                finish(state);
+                markChange(state);
+            }
+
+            function focusEditor(input) {
+                input.focus({ preventScroll: true });
+                const row = input.closest("tbody tr");
+                if (!row || scroller.scrollHeight <= scroller.clientHeight) return;
+                const box = row.getBoundingClientRect();
+                const top = table.tHead.getBoundingClientRect().bottom;
+                const bottom = table.tFoot.getBoundingClientRect().top;
+                if (box.top < top) scroller.scrollTop += box.top - top;
+                else if (box.bottom > bottom) scroller.scrollTop += box.bottom - bottom;
+            }
+
+            function discardEdits(affected) {
+                cancelShiftTap();
+                batch = null;
+                affected.forEach(state => {
+                    state.edited = null;
+                    setValue(state, state.original);
                 });
-                input.addEventListener("blur", () => {
-                    clearActivePreviewRows();
-                    formatInput(input);
-                    update();
+                showBulkToggle();
+                update();
+            }
+
+            function bindRestore(control, button, discard) {
+                control.addEventListener("keydown", event => {
+                    if (event.key !== "Shift") {
+                        cancelShiftTap();
+                    } else if (!event.repeat) {
+                        cancelShiftTap();
+                        const modified = event.altKey || event.ctrlKey || event.metaKey;
+                        if (modified || event.defaultPrevented || event.isComposing || button.closest("[hidden]")) return;
+                        shiftTap = control;
+                        shiftTimer = setTimeout(discard, holdDuration);
+                    }
                 });
+                control.addEventListener("keyup", event => {
+                    if (event.key !== "Shift" || shiftTap !== control) return;
+                    cancelShiftTap();
+                    if (!event.altKey && !event.ctrlKey && !event.metaKey && !button.closest("[hidden]")) button.click();
+                });
+                control.addEventListener("blur", cancelShiftTap);
+
+                let pointerTimer;
+                let held = false;
+                const cancelPointer = () => clearTimeout(pointerTimer);
+                button.addEventListener("pointerdown", event => {
+                    if (event.button !== 0 || !event.isPrimary) return;
+                    if (button !== bulkButton) event.preventDefault();
+                    held = false;
+                    cancelPointer();
+                    pointerTimer = setTimeout(() => {
+                        held = true;
+                        discard();
+                        control.focus({ preventScroll: true });
+                    }, holdDuration);
+                });
+                for (const event of ["pointerup", "pointerleave", "pointercancel"]) {
+                    button.addEventListener(event, cancelPointer);
+                }
+                button.addEventListener("click", event => {
+                    if (!held || event.detail === 0) return;
+                    held = false;
+                    event.stopImmediatePropagation();
+                }, true);
+                button.addEventListener("keydown", event => {
+                    if (event.key === "Enter" || event.key === " ") event.preventDefault();
+                });
+            }
+
+            bindRestore(bulkButton, bulkButton, () => discardEdits(states));
+            bulkButton.addEventListener("click", () => {
+                cancelShiftTap();
+                if (bulkButton.hidden) return;
+                if (batch) {
+                    batch.forEach(({ state, value }) => setValue(state, value));
+                    batch = null;
+                } else {
+                    batch = states.filter(state => state.value !== state.original).map(state => ({ state, value: state.value }));
+                    if (batch.length) states.forEach(state => setValue(state, state.original));
+                    else {
+                        states.filter(state => state.edited !== null).forEach(state => setValue(state, state.edited));
+                        batch = null;
+                    }
+                }
+                showBulkToggle();
+                update();
             });
 
             update();
+            for (const [index, state] of states.entries()) {
+                const { input, button } = state;
+
+                button.addEventListener("click", () => {
+                    batch = null;
+                    setValue(state, state.value === state.original ? state.edited : state.original);
+                    showBulkToggle();
+                    update();
+                    input.focus({ preventScroll: true });
+                });
+
+                input.addEventListener("beforeinput", event => {
+                    if (input.selectionStart !== input.selectionEnd) return;
+                    const position = input.selectionStart;
+                    if (event.inputType === "deleteContentBackward" && input.value[position - 1] === ",") {
+                        input.setSelectionRange(Math.max(0, position - 2), position);
+                    }
+                    if (event.inputType === "deleteContentForward" && input.value[position] === ",") {
+                        input.setSelectionRange(position, position + 2);
+                    }
+                });
+                input.addEventListener("input", event => {
+                    if (event.isComposing) return;
+                    let next = parseNumber(input.value);
+                    const minimum = input.dataset.tempField === "profitPercent" ? -100 : 0;
+                    if (next === null || next < minimum) {
+                        input.setAttribute("aria-invalid", "true");
+                        return;
+                    }
+                    groupEnteredNumber(input);
+                    if (input.dataset.isDollar === "true") next = roundPrice(next);
+                    if (state.value !== next) {
+                        batch = null;
+                        state.value = next;
+                        state.edited = next === state.original ? null : next;
+                    }
+                    input.removeAttribute("aria-invalid");
+                    markChange(state);
+                    showBulkToggle();
+                    update();
+                });
+                bindRestore(input, button, () => discardEdits([state]));
+                input.addEventListener("blur", () => finish(state));
+                input.addEventListener("keydown", event => {
+                    const modified = event.altKey || event.ctrlKey || event.metaKey;
+                    if (event.defaultPrevented || event.isComposing || modified) return;
+                    if (event.key === "Enter" || (event.key === "ArrowUp" && !event.shiftKey)) {
+                        event.preventDefault();
+                        const offset = event.key === "ArrowUp" || event.shiftKey ? -1 : 1;
+                        const target = states[index + offset]?.input;
+                        if (target) focusEditor(target);
+                    }
+                    if (event.key === "Escape") {
+                        event.preventDefault();
+                        discardEdits([state]);
+                        input.select();
+                    }
+                });
+            }
+
+            window.addEventListener("pricing-dollar-rate-changed", event => {
+                if (!root.isConnected) return;
+                const state = fields.dollarRate;
+                if (!state) return;
+                const { rate, updatedToday } = event.detail;
+                root.dataset.dollarUpdatedToday = updatedToday;
+                if (state.precise === rate) return;
+                const automatic = state.value === state.original;
+                state.original = parseNumber(formatRate(rate));
+                state.precise = rate;
+                if (automatic) setValue(state, state.original);
+                else markChange(state);
+                if (!states.some(item => item.edited !== null)) initialFinal = undefined;
+                update();
+            });
         })();
     </script>
 }
-
 @functions {
-    private static string Money(decimal value) => string.Format("{0:N0}", value);
-    private static string Number(decimal value) => string.Format("{0:N2}", value).TrimEnd('0').TrimEnd('.');
+    private static string Rate(decimal value) => value.ToString("#,0.######", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Number(decimal value) => value.ToString("#,0.##", System.Globalization.CultureInfo.InvariantCulture);
     private static string Quantity(decimal value) => value.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
     private static string Invariant(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }

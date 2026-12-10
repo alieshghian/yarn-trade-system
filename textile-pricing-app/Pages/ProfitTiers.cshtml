@@ -14,7 +14,7 @@
 <section class="crud-layout profit-tiers-layout materials-layout">
     <aside class="side-panel base-info-side-panel">
         <h2 class="panel-title">@Model.FormTitle</h2>
-        <a class="btn btn-outline-dark w-100 mb-3" asp-page="/ProfitTiers">جدید</a>
+        <a class="btn btn-outline-dark w-100 mb-3" asp-page="/ProfitTiers" data-start-new-record>جدید</a>
         <form method="post" asp-page-handler="Save" class="stack">
             <input type="hidden" asp-for="Input.Id" />
 

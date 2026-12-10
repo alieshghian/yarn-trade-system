@@ -1,0 +1,19 @@
+@using TextilePricingApp.Models
+@model (string Key, string Label, ProductionWeightAmount? Amount)
+<output class="production-consumption" data-production-consumption="@Model.Key" hidden="@(Model.Amount is null)"
+        title="@(Model.Amount is { } amount ? Model.Key switch
+        {
+            "weft-row" => $"مصرف {amount.Net} گرم",
+            "warp-row" or "beam" => $"{Model.Label} {amount.Net} گرم · ضایعات {amount.Waste} گرم",
+            _ => null
+        } : null)">
+    <span data-consumption-label>@(Model.Key == "weft-row" ? "مصرف" : Model.Label)</span> <strong><bdi data-consumption-net>@Model.Amount?.Net</bdi> گرم</strong>
+    @if (Model.Key != "weft-row")
+    {
+        <span class="text-muted"> · ضایعات <bdi data-consumption-waste>@Model.Amount?.Waste</bdi> گرم</span>
+    }
+    @if (Model.Key == "detail")
+    {
+        <strong> · مجموع مصرف <bdi data-consumption-total>@Model.Amount?.Total</bdi> گرم</strong>
+    }
+</output>

@@ -24,7 +24,7 @@ public sealed class ProductAnalysisRuleEngine
 
     public AnalysisRuleResult Evaluate(
         AnalysisRuleContext context,
-        IReadOnlyList<ProductComponent> existingComponents)
+        IReadOnlyList<ProductComponent> existingComponents, IReadOnlyDictionary<string, int>? storedMappings = null)
     {
         var warnings = new List<string>();
         var group = ResolveGroup(context);
@@ -57,12 +57,13 @@ public sealed class ProductAnalysisRuleEngine
             .Where(material => semiFinishedNames.Contains(material.Name.Trim()))
             .Select(material => material.Id)
             .ToHashSet();
-        var ruleMappings = _analysis.GetRuleComponentMappings(context.ProductId);
+        var ruleMappings = storedMappings ?? _analysis.GetRuleComponentMappings(context.ProductId);
         var materialsById = eligibleMaterials.ToDictionary(material => material.Id);
         var materialsByName = eligibleMaterials.ToDictionary(
             material => material.Name.Trim(),
             StringComparer.CurrentCultureIgnoreCase);
-        var remaining = existingComponents.ToList();
+        var remaining = existingComponents.Where(component => !IsInactiveColorService(context.ProductType,
+            context.DyeType, component, materialsById, materialsByName, ruleMappings)).ToList();
         var rows = new List<AnalysisRuleRowEvaluation>();
 
         foreach (var definition in definitions)
@@ -114,12 +115,28 @@ public sealed class ProductAnalysisRuleEngine
         ProductRuleGroup group,
         List<string> warnings)
     {
+        if (context.ProductionBeamCount is int beams)
+        {
+            if (beams == 0)
+                return BuildLiningRows(context).Where(row => !row.Key.StartsWith("lining-yarn-", StringComparison.Ordinal)).ToArray();
+
+            var rows = BuildWeavingRows(context with { WeftCount = 0, ChainType = "تک چله" }, warnings)
+                .Where(row => row.Key is not ("warp" or "warping-service")).ToList();
+            var fees = Enumerable.Range(1, beams).Select(index => Row(beams == 1 ? "warping-service" : $"warping-service-{index}",
+                beams == 1 ? "اجرت چله‌کشی" : $"اجرت چله‌کشی {index}", true,
+                AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "چله کشی", "چله‌کشی"));
+            rows.InsertRange(0, fees);
+            if (group == ProductRuleGroup.Lining)
+                rows.AddRange(BuildLiningRows(context).Where(row => row.Key == "brushing"));
+            return rows;
+        }
+
         return group switch
         {
             ProductRuleGroup.Commercial => BuildCommercialRows(),
             ProductRuleGroup.WeavingAndFinishing => BuildWeavingRows(context, warnings),
             ProductRuleGroup.Lining => BuildLiningRows(context),
-            ProductRuleGroup.Laminated => BuildLaminatedRows(),
+            ProductRuleGroup.Laminated => BuildLaminatedRows(context),
             _ => []
         };
     }
@@ -173,11 +190,7 @@ public sealed class ProductAnalysisRuleEngine
             rows.Add(Row("lamination-service", "اجرت لمینت", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "اجرت لمینت", "لمینت", "لمینتی"));
         }
 
-        var isDyeing = string.Equals(context.DyeType.Trim(), "رنگشو", StringComparison.CurrentCultureIgnoreCase) ||
-            context.DyeType.Contains("رنگرزی", StringComparison.CurrentCultureIgnoreCase);
-        rows.Add(isDyeing
-            ? Row("dyeing", "اجرت رنگرزی", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "اجرت رنگرزی", "رنگرزی", "رنگ")
-            : Row("finishing", "تکمیل", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "تکمیل", "فینیش"));
+        rows.Add(ColorServiceRow(context));
         rows.Add(Row("airo", "آیرو", false, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "آیرو", "اتو", "پرس"));
         rows.Add(Row("packaging", "بسته‌بندی", false, AnalysisRowType.Packaging, AnalysisSelectionScope.PackagingOnly, "بسته", "کارتن", "لفاف"));
         return rows;
@@ -189,9 +202,11 @@ public sealed class ProductAnalysisRuleEngine
         {
             Row("lining-yarn-1", "نخ آستری 1", true, AnalysisRowType.Material, AnalysisSelectionScope.YarnOrSemiFinished, "نخ آستری", "آستری", "نخ"),
             Row("lining-yarn-2", "نخ آستری 2", true, AnalysisRowType.Material, AnalysisSelectionScope.YarnOrSemiFinished, "نخ آستری", "آستری", "نخ"),
-            Row("lining-weaving-fee", "اجرت بافت", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "اجرت بافت", "بافت"),
+            Row("lining-weaving-fee", "اجرت بافت آستری", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "اجرت بافت", "بافت"),
             Row("finishing", "تکمیل", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "تکمیل", "فینیش")
         };
+        if (ProductionColor.RequiresDyeing(context.ProductType, context.DyeType))
+            rows.Insert(3, ColorServiceRow(context));
 
         if (!string.Equals(context.BrushingMode.Trim(), "بدون خار", StringComparison.CurrentCultureIgnoreCase))
         {
@@ -202,13 +217,42 @@ public sealed class ProductAnalysisRuleEngine
         return rows;
     }
 
-    private static IReadOnlyList<AnalysisRuleRowDefinition> BuildLaminatedRows() =>
-    [
-        Row("face", "رویه", true, AnalysisRowType.Material, AnalysisSelectionScope.SemiFinishedOnly, "رویه", "پارچه"),
-        Row("lining", "آستر", true, AnalysisRowType.Material, AnalysisSelectionScope.SemiFinishedOnly, "آستر", "آستری"),
-        Row("lamination-service", "اجرت لمینت", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "لمینت", "لمینتی"),
-        Row("packaging", "بسته‌بندی", true, AnalysisRowType.Packaging, AnalysisSelectionScope.PackagingOnly, "بسته", "کارتن", "لفاف")
-    ];
+    private static IReadOnlyList<AnalysisRuleRowDefinition> BuildLaminatedRows(AnalysisRuleContext context)
+    {
+        List<AnalysisRuleRowDefinition> rows =
+        [
+            Row("face", "رویه", true, AnalysisRowType.Material, AnalysisSelectionScope.SemiFinishedOnly, "رویه", "پارچه"),
+            Row("lining", "آستر", true, AnalysisRowType.Material, AnalysisSelectionScope.SemiFinishedOnly, "آستر", "آستری"),
+            Row("lamination-service", "اجرت لمینت", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "لمینت", "لمینتی"),
+            Row("packaging", "بسته‌بندی", true, AnalysisRowType.Packaging, AnalysisSelectionScope.PackagingOnly, "بسته", "کارتن", "لفاف")
+        ];
+        if (ProductionColor.RequiresDyeing(context.ProductType, context.DyeType))
+            rows.Insert(1, ColorServiceRow(context));
+        return rows;
+    }
+
+    private static AnalysisRuleRowDefinition ColorServiceRow(AnalysisRuleContext context) =>
+        ProductionColor.RequiresDyeing(context.ProductType, context.DyeType)
+            ? Row("dyeing", "اجرت رنگرزی", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "اجرت رنگرزی", "رنگرزی", "رنگ")
+            : Row("finishing", "تکمیل", true, AnalysisRowType.Service, AnalysisSelectionScope.ServicesOnly, "تکمیل", "فینیش");
+
+    internal static bool IsInactiveColorService(ProductType productType, string dyeType, ProductComponent component,
+        IReadOnlyDictionary<int, MaterialItem> materialsById, IReadOnlyDictionary<string, MaterialItem> materialsByName,
+        IReadOnlyDictionary<string, int> ruleMappings)
+    {
+        if (!ProductionColor.Supports(productType)) return false;
+        var dyed = ProductionColor.RequiresDyeing(productType, dyeType);
+        if (dyed && productType is ProductType.Lining or ProductType.Laminated) return false;
+
+        var inactiveRow = dyed ? "finishing" : "dyeing";
+        if (ruleMappings.GetValueOrDefault(inactiveRow) == component.Id && component.Id > 0) return true;
+        var material = ResolveMaterial(component, materialsById, materialsByName);
+        if (material is not null && material.Kind.Trim() != "خدمت" && material.Kind.Trim() != "خدمات") return false;
+        var name = material?.Name ?? component.MaterialName;
+        return dyed
+            ? !name.Contains("رنگرزی", StringComparison.Ordinal) && name.Contains("تکمیل", StringComparison.Ordinal)
+            : name.Contains("رنگرزی", StringComparison.Ordinal);
+    }
 
     private ProductComponent? FindBestMatch(
         AnalysisRuleRowDefinition definition,

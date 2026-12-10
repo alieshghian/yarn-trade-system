@@ -1,9 +1,12 @@
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 
 namespace TextilePricingApp.Services;
 
 public sealed record AssignmentChoice(int Id, string Name, string Code = "");
 public sealed record AssignmentCounts(IReadOnlyDictionary<int, int> Products, IReadOnlyDictionary<int, int> Customers);
+public sealed record AssignmentSearchRow(int Id, string Name, string Code, int Count);
+public sealed record AssignmentSearchPage(IReadOnlyList<AssignmentSearchRow> Rows, int Total, bool HasMore);
 
 public sealed class CustomerProductAssignmentRepository
 {
@@ -94,6 +97,62 @@ public sealed class CustomerProductAssignmentRepository
         return _customers.GetAll().Select(item => new AssignmentChoice(item.Id, item.Name)).ToList();
     }
 
+    public AssignmentSearchPage Search(string side, string? query, int page)
+    {
+        Initialize();
+        const int size = 40;
+        var (owner, _, table) = Columns(side);
+        var code = side == "product" ? "item.Code" : "''";
+        var order = side == "product" ? "item.Code, item.Name, item.Id" : "item.Name, item.Id";
+        var text = (query ?? "").Trim();
+        text = CatalogGrid.NormalizeFabricText(text[..Math.Min(text.Length, 160)]);
+        var filter = text.Length == 0 ? "" : $"WHERE instr(assignment_text(item.Name || ' ' || {code}), $text) > 0";
+        using var connection = Open();
+        connection.CreateFunction<string, string>("assignment_text", CatalogGrid.NormalizeFabricText, isDeterministic: true);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        if (text.Length > 0) command.Parameters.AddWithValue("$text", text);
+        command.CommandText = $"SELECT count(*) FROM {table} item {filter}";
+        var total = Convert.ToInt32(command.ExecuteScalar());
+        var offset = ((long)Math.Max(1, page) - 1) * size;
+        if (offset >= total) return new([], total, false);
+        command.CommandText = $"""
+            SELECT item.Id, item.Name, {code},
+                (SELECT count(*) FROM CustomerProductAssignments WHERE {owner} = item.Id)
+            FROM {table} item {filter}
+            ORDER BY {order} LIMIT {size} OFFSET $offset
+            """;
+        command.Parameters.AddWithValue("$offset", offset);
+        using var reader = command.ExecuteReader();
+        var rows = new List<AssignmentSearchRow>(size);
+        while (reader.Read())
+            rows.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3)));
+        return new(rows, total, offset + rows.Count < total);
+    }
+
+    public IReadOnlyList<AssignmentChoice> RelatedChoices(string side, int id)
+    {
+        Initialize();
+        var (owner, related, _) = Columns(side);
+        var product = side == "customer";
+        var table = product ? "ProductRecipes" : "Customers";
+        var code = product ? "item.Code" : "''";
+        var order = product ? "item.Code, item.Name, item.Id" : "item.Name, item.Id";
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT item.Id, item.Name, {code}
+            FROM CustomerProductAssignments a JOIN {table} item ON item.Id = a.{related}
+            WHERE a.{owner} = $id ORDER BY {order}
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        using var reader = command.ExecuteReader();
+        var rows = new List<AssignmentChoice>();
+        while (reader.Read()) rows.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2)));
+        return rows;
+    }
+
     public IReadOnlyList<int> RelatedIds(string side, int id)
     {
         Initialize();
@@ -133,34 +192,28 @@ public sealed class CustomerProductAssignmentRepository
         Initialize();
         var (owner, related, ownerTable) = Columns(side);
         var relatedTable = side == "product" ? "Customers" : "ProductRecipes";
-        var ids = relatedIds.Distinct().ToList();
+        var ids = JsonSerializer.Serialize(relatedIds.Distinct());
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        bool Exists(string table, int key)
-        {
-            using var check = connection.CreateCommand();
-            check.Transaction = transaction;
-            check.CommandText = $"SELECT COUNT(*) FROM {table} WHERE Id = $id";
-            check.Parameters.AddWithValue("$id", key);
-            return Convert.ToInt32(check.ExecuteScalar()) == 1;
-        }
-        if (!Exists(ownerTable, id) || ids.Any(key => !Exists(relatedTable, key))) return false;
-        using (var delete = connection.CreateCommand())
-        {
-            delete.Transaction = transaction;
-            delete.CommandText = $"DELETE FROM CustomerProductAssignments WHERE {owner} = $id";
-            delete.Parameters.AddWithValue("$id", id);
-            delete.ExecuteNonQuery();
-        }
-        foreach (var relatedId in ids)
-        {
-            using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
-            insert.CommandText = $"INSERT INTO CustomerProductAssignments ({owner}, {related}) VALUES ($id, $relatedId)";
-            insert.Parameters.AddWithValue("$id", id);
-            insert.Parameters.AddWithValue("$relatedId", relatedId);
-            insert.ExecuteNonQuery();
-        }
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$ids", ids);
+        command.CommandText = $"""
+            SELECT EXISTS(SELECT 1 FROM {ownerTable} WHERE Id = $id)
+                AND NOT EXISTS(SELECT 1 FROM json_each($ids) requested
+                    LEFT JOIN {relatedTable} item ON item.Id = requested.value WHERE item.Id IS NULL)
+            """;
+        if (Convert.ToInt32(command.ExecuteScalar()) != 1) return false;
+        command.CommandText = $"""
+            DELETE FROM CustomerProductAssignments WHERE {owner} = $id
+                AND {related} NOT IN (SELECT value FROM json_each($ids));
+            INSERT INTO CustomerProductAssignments ({owner}, {related})
+                SELECT $id, value FROM json_each($ids) requested
+                WHERE NOT EXISTS(SELECT 1 FROM CustomerProductAssignments
+                    WHERE {owner} = $id AND {related} = requested.value);
+            """;
+        command.ExecuteNonQuery();
         transaction.Commit();
         return true;
     }

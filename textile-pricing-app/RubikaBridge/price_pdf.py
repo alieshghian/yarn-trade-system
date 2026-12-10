@@ -1,5 +1,6 @@
 """Print-friendly Persian price list. Generates bytes only; no network or authentication."""
 from io import BytesIO
+from functools import lru_cache
 from pathlib import Path
 import arabic_reshaper
 from bidi.algorithm import get_display
@@ -14,6 +15,7 @@ def fa(value):
     return str(value).translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹'))
 
 
+@lru_cache(maxsize=4096)
 def rtl(value):
     return get_display(arabic_reshaper.reshape(str(value)), base_dir='R')
 

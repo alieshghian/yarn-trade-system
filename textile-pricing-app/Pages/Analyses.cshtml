@@ -1,5 +1,8 @@
 @page
+@inject TextilePricingApp.Services.PageAccessService ChoiceAccess
 @model AnalysesModel
+@using TextilePricingApp.Models
+@using TextilePricingApp.Services
 @{
     ViewData["Title"] = "آنالیز محصولات";
     var catalogFields = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
@@ -7,86 +10,129 @@
         ["CatalogGroups"] = Model.ProductGroups
     };
     catalogFields.TemplateInfo.HtmlFieldPrefix = "Input";
+    var canEdit = ChoiceAccess.CanEdit("Analyses");
+    var priceUrl = Model.SelectedProduct is { } pricedProduct
+        ? Url.Page("/Index", new { ProductCode = pricedProduct.Code, AnalysisId = pricedProduct.Id, AnalysisQuery = Model.Query })
+        : null;
+    List<RecordAction> pricingActions = [];
 }
 
 <section class="page-heading">
     <div>
         <h1>آنالیز محصولات</h1>
     </div>
-    @if (Model.SelectedProduct is not null)
+    @if (Model.SelectedProduct is not null && Model.CanViewProductionPrice)
     {
-        <a class="btn btn-outline-dark" asp-page="/Index" asp-route-ProductCode="@Model.SelectedProduct.Code">مشاهده قیمت</a>
+        <a class="btn btn-outline-dark" href="@priceUrl">مشاهده قیمت</a>
     }
 </section>
 
-<section class="crud-layout analyses-layout">
+<section class="crud-layout analyses-layout standard-record-workbench" data-analysis-layout-user="@ChoiceAccess.UserId">
     <aside class="side-panel product-list-panel">
-        <form method="get" class="toolbar-form product-search" data-live-search-form>
-            <input name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد، نام یا گروه محصول..." autocomplete="off" data-live-search-input />
+        <form method="get" class="toolbar-form product-search" data-no-ajax-get data-enter-submit
+              data-pricing-search-url="@Url.Page("/Analyses", "PricingSearch", new { Model.EditId, Model.TemporaryDraftId })">
+            <div data-pricing-search-field>
+                <input type="search" name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد، نام، گروه یا وضعیت..."
+                       aria-label="جست‌وجوی کد، نام، گروه یا وضعیت" autocomplete="off" />
+            </div>
+            <span class="pricing-search-status text-danger" role="status"></span>
         </form>
-        <a class="btn btn-outline-dark w-100 mb-3" asp-page="/Analyses" asp-route-Query="@Model.Query" asp-route-NewProduct="true">محصول جدید</a>
-        <div class="product-list">
-            @foreach (var product in Model.Products)
-            {
-                <a class="product-list__item @(product.Id == Model.EditId ? "active" : "")" asp-page="/Analyses" asp-route-Query="@Model.Query" asp-route-EditId="@product.Id">
-                    <strong>@product.Code</strong>
-                    @if (!string.IsNullOrWhiteSpace(product.Name) || !string.IsNullOrWhiteSpace(product.ProductGroupName))
-                    {
-                        <span class="product-list__summary">
-                            @if (!string.IsNullOrWhiteSpace(product.Name))
-                            {
-                                @product.Name
-                            }
-                            @if (!string.IsNullOrWhiteSpace(product.Name) && !string.IsNullOrWhiteSpace(product.ProductGroupName))
-                            {
-                                <text> - </text>
-                            }
-                            @if (!string.IsNullOrWhiteSpace(product.ProductGroupName))
-                            {
-                                @product.ProductGroupName
-                            }
-                        </span>
-                    }
-                    <small>@product.Components.Count قلم مصرفی</small>
-                </a>
-            }
-        </div>
+        <partial name="_PricingProductList" model="Model" />
     </aside>
 
-    <main class="analysis-main">
-        <section class="entity-panel">
-            <div class="panel-heading">
-                <div>
-                    <p class="eyebrow">رکورد اصلی محصول</p>
-                    <h2>@Model.FormTitle</h2>
+    <main class="analysis-main" data-analysis-workbench>
+        <div class="analysis-workbench-body">
+        @if (Model.TemporaryVersion is not null || Model.HasLegacyProduction)
+        {
+            var temporaryVersion = Model.TemporaryVersion;
+            var temporary = temporaryVersion is not null;
+            var code = temporaryVersion?.Input.Code ?? Model.SelectedProduct!.Code;
+            var name = temporaryVersion?.Input.TemporaryDescription ?? Model.SelectedProduct?.Name;
+            var status = temporaryVersion?.Status ?? "آنالیز قدیمی";
+            <section class="entity-panel record-workbench-editor" data-compact-pricing data-temporary-pricing="@(temporary ? "" : null)"
+                     data-pricing-record-editor="@(temporary ? "temporary-pricing" : "legacy-pricing")">
+                <partial name="_RecordLayoutSeed" model="@(temporary ? "temporary-pricing" : "legacy-pricing")" />
+                <h2>@(temporary ? "قیمت‌گذاری پارچهٔ موقت" : "قیمت‌گذاری پارچه")</h2>
+                <div data-record-fields>
+                    <div class="temporary-pricing-code" data-layout-control="temporary-code" data-layout-label="کد پارچه"
+                         data-layout-default-width="24"><bdi>@code</bdi>@if (temporary) { <text> (موقت)</text> }</div>
+                    <div class="temporary-pricing-description" data-layout-control="temporary-description" data-layout-label="نام یا شرح پارچه"
+                         data-layout-default-start="36" data-layout-default-width="48"><span>@name</span></div>
                 </div>
-                @if (Model.SelectedProduct is not null)
+                <span data-record-heading-status class="product-details-status @AnalysesModel.ProductionStatusClass(status)" data-status="@status" data-production-pricing-status>@status</span>
+            </section>
+            if (temporaryVersion is not null)
+                pricingActions.Add(new("", "مشاهده آنالیز تولید", "view-analysis", Always: true,
+                    Url: Url.Page("/ProductionAnalysis", new { draft = temporaryVersion.DraftId, version = temporaryVersion.Version })));
+            else
+            {
+                pricingActions.Add(new("", "مشاهده قیمت", "view-price", Always: true,
+                    Url: priceUrl));
+                if (ChoiceAccess.CanEdit("ProductionAnalysis"))
                 {
-                    <div class="row-actions">
-                        <a class="btn btn-outline-secondary" asp-page="/Index" asp-route-ProductCode="@Model.SelectedProduct.Code">مشاهده قیمت</a>
-                        @if (!Model.EditMode)
-                        {
-                            <a class="btn btn-dark" asp-page="/Analyses" asp-route-Query="@Model.Query" asp-route-EditId="@Model.SelectedProduct.Id" asp-route-EditMode="true">ویرایش محصول</a>
-                        }
-                        else
-                        {
-                            <a class="btn btn-outline-secondary" asp-page="/Analyses" asp-route-Query="@Model.Query" asp-route-EditId="@Model.SelectedProduct.Id">انصراف از ویرایش</a>
-                        }
-                    </div>
+                    var editUrl = Model.ProductionVersion is { } source
+                        ? Url.Page("/ProductionAnalysis", new { draft = source.DraftId, version = source.Version, edit = true })
+                        : Url.Page("/ProductionAnalysis", new { recipe = Model.SelectedProduct!.Id, entry = true });
+                    pricingActions.Add(new("Insert", "ویرایش در ثبت آنالیز تولید", "edit", Always: true, Url: editUrl));
                 }
-            </div>
-
+            }
+            <section id="analysis-items-panel" class="children-panel" data-analysis-validation-failed="@Model.AnalysisValidationFailed.ToString().ToLowerInvariant()">
+                <div class="panel-heading"><h2>اقلام مصرفی و اجرت‌ها</h2></div>
+                @if (Model.ProductionSheet is not null)
+                {
+                    <partial name="_ProductionPricingItems" model="Model" />
+                }
+                else if (temporary)
+                {
+                    <p>برای قیمت‌گذاری، محاسبهٔ مصرف نخ را در آنالیز تولید کامل کنید.</p>
+                }
+                else
+                {
+                    @Html.AntiForgeryToken()
+                    <partial name="_HistoricalPricingItems" model="Model" />
+                }
+            </section>
+        }
+        else
+        {
+        <section class="entity-panel">
+            @if (Model.SelectedProduct is { } selected)
+            {
+                if (Model.CanViewProductionPrice)
+                    pricingActions.Add(new("", "مشاهده قیمت", "view-price", Always: true,
+                        Url: priceUrl));
+                if (Model.IsProductionProduct && Model.ProductionVersion is { } productionVersion)
+                {
+                    pricingActions.Add(new("", "مشاهده آنالیز تولید", "view-analysis", Always: true,
+                        Url: Url.Page("/ProductionAnalysis", new { draft = productionVersion.DraftId, version = productionVersion.Version })));
+                    if (ChoiceAccess.CanEdit("ProductionAnalysis") && selected.KnittedGsm is null && productionVersion.Input.KnittedGsm is null && productionVersion.Input.Weft.Count > 0)
+                        pricingActions.Add(new("", "BOM جدید", "new-bom", Always: true,
+                            Url: Url.Page("/ProductionAnalysis", new { bomDraft = productionVersion.DraftId, bomVersion = productionVersion.Version })));
+                }
+                else if (Model.IsProductionProduct && ChoiceAccess.CanEdit("ProductionAnalysis"))
+                    pricingActions.Add(new("", "ثبت آنالیز تولید", "new-analysis", Always: true,
+                        Url: Url.Page("/ProductionAnalysis", new { recipe = selected.Id, entry = true })));
+                else if (!Model.IsProductionProduct && !Model.EditMode && canEdit)
+                    pricingActions.Add(new("Insert", "ویرایش محصول", "edit", Always: true,
+                        Url: Url.Page("/Analyses", new { Model.Query, EditId = selected.Id, EditMode = true })));
+            }
             <form method="post"
                   id="product-details-form"
                   asp-page-handler="Save"
                   asp-route-EditId="@Model.SelectedProduct?.Id"
-                  class="product-fields"
+                  class="product-fields record-workbench-editor" data-pricing-record-editor="product-pricing"
                   enctype="multipart/form-data">
+                <partial name="_RecordLayoutSeed" model="@("product-pricing")" />
+                <h2>@(Model.IsProductionProduct ? "مشخصات محصول" : Model.FormTitle)</h2>
+                @if (Model.SelectedProduct is { } displayed && Model.ProductionStatusFor(displayed) is { } displayStatus)
+                {
+                    <span data-record-heading-status class="product-details-status @AnalysesModel.ProductionStatusClass(displayStatus)" data-status="@displayStatus" data-production-pricing-status>@displayStatus</span>
+                }
                 <input type="hidden" asp-for="Input.Id" />
                 <input type="hidden" asp-for="Input.ImagePath" />
                 <input type="hidden" asp-for="Input.ProfitCategoryName" />
                 <input type="hidden" name="Query" value="@Model.Query" />
-                <fieldset class="product-fields-fieldset" disabled="@(!Model.IsProductFormEditable)">
+                <fieldset class="product-fields-fieldset" data-record-fields disabled="@(!Model.IsProductFormEditable || !canEdit)">
 
                 <partial name="_ProductCatalogIdentity" model="Model.Input" view-data="catalogFields" />
 
@@ -98,7 +144,7 @@
 
                 @if (!string.IsNullOrWhiteSpace(Model.Input.ImagePath))
                 {
-                    <div class="product-image-preview">
+                    <div class="product-image-preview" data-layout-control="product-image-preview" data-layout-label="پیش‌نمایش تصویر">
                         <img src="@Model.Input.ImagePath" alt="@Model.Input.Name" />
                     </div>
                 }
@@ -188,6 +234,7 @@
                 <div class="js-product-field" data-product-types="@TextilePricingApp.Models.ProductType.WeavingAndFinishing">
                     <label asp-for="Input.ChainType">چله</label>
                     <select asp-for="Input.ChainType" class="form-select js-chain-type">
+                        @if (Model.Input.ChainType == "سه‌چله") { <option value="سه‌چله">سه‌چله</option> }
                         <option value="تک چله">تک چله</option>
                         <option value="دوچله">دوچله</option>
                     </select>
@@ -196,13 +243,27 @@
 
                 <div class="js-product-field js-single-chain-field" data-product-types="@TextilePricingApp.Models.ProductType.WeavingAndFinishing">
                     <label asp-for="Input.WarpDensity">تراکم تار</label>
-                    <input asp-for="Input.WarpDensity" class="form-control" type="number" step="0.001" min="0" />
+                    @if (Model.IsProductFormEditable)
+                    {
+                        <input asp-for="Input.WarpDensity" class="form-control" type="number" step="0.001" min="0" />
+                    }
+                    else
+                    {
+                        <input asp-for="Input.WarpDensity" value="@InputNumber(decimal.Round(Model.Input.WarpDensity, 0, MidpointRounding.AwayFromZero))" class="form-control" type="number" step="0.001" min="0" />
+                    }
                     <span asp-validation-for="Input.WarpDensity" class="analysis-validation-tooltip product-field-validation"></span>
                 </div>
 
                 <div class="js-product-field" data-product-types="@TextilePricingApp.Models.ProductType.WeavingAndFinishing">
-                    <label asp-for="Input.WeftDensity">تراکم پود</label>
-                    <input asp-for="Input.WeftDensity" class="form-control" type="number" step="0.001" min="0" />
+                    <label asp-for="Input.WeftDensity">@(Model.HasVariableWeftDensity ? "تراکم پود متغیر" : "تراکم پود")</label>
+                    @if (Model.IsProductFormEditable)
+                    {
+                        <input asp-for="Input.WeftDensity" class="form-control" type="number" step="0.001" min="0" />
+                    }
+                    else
+                    {
+                        <input asp-for="Input.WeftDensity" value="@InputNumber(Model.DisplayedWeftDensity)" class="form-control" type="number" step="0.001" min="0" />
+                    }
                     <span asp-validation-for="Input.WeftDensity" class="analysis-validation-tooltip product-field-validation"></span>
                 </div>
 
@@ -212,10 +273,14 @@
                     <span asp-validation-for="Input.WeftCount" class="analysis-validation-tooltip product-field-validation"></span>
                 </div>
 
-                <div class="js-product-field" data-product-types="@TextilePricingApp.Models.ProductType.WeavingAndFinishing">
+                <div class="js-product-field" data-product-types="@TextilePricingApp.Models.ProductType.WeavingAndFinishing,@TextilePricingApp.Models.ProductType.Lining,@TextilePricingApp.Models.ProductType.Laminated,@TextilePricingApp.Models.ProductType.Dyeing">
                     <label asp-for="Input.DyeType">رنگ</label>
-                    <select asp-for="Input.DyeType" class="form-select js-dye-type">
+                    <select asp-for="Input.DyeType" class="form-select js-dye-type" data-color-from-production="@Model.ColorFromProduction.ToString().ToLowerInvariant()">
                         <option value="رنگی">رنگی</option>
+                        @if (Model.Input.ProductType == ProductType.Lining)
+                        {
+                            <option value="@ProductionColor.White">سفید</option>
+                        }
                         <option value="رنگشو">رنگرزی</option>
                     </select>
                     <span asp-validation-for="Input.DyeType" class="analysis-validation-tooltip product-field-validation"></span>
@@ -273,31 +338,27 @@
 
                 <div class="js-product-field js-finishing-notes-field" data-product-types="@TextilePricingApp.Models.ProductType.WeavingAndFinishing,@TextilePricingApp.Models.ProductType.Lining">
                     <label asp-for="Input.FinishingNotes">ملاحظات تکمیل</label>
-                    <textarea asp-for="Input.FinishingNotes" class="form-control" rows="3" maxlength="500" placeholder="ملاحظات مربوط به تکمیل محصول"></textarea>
+                    <textarea id="Input_FinishingNotes" asp-for="Input.FinishingNotes" class="form-control" rows="3" maxlength="500" placeholder="ملاحظات مربوط به تکمیل محصول"></textarea>
                     <span asp-validation-for="Input.FinishingNotes" class="analysis-validation-tooltip product-field-validation"></span>
                 </div>
 
-                <div class="js-product-field js-dyeing-notes-field" data-product-types="@TextilePricingApp.Models.ProductType.WeavingAndFinishing">
+                <div class="js-product-field js-dyeing-notes-field" data-product-types="@TextilePricingApp.Models.ProductType.WeavingAndFinishing,@TextilePricingApp.Models.ProductType.Lining,@TextilePricingApp.Models.ProductType.Laminated,@TextilePricingApp.Models.ProductType.Dyeing">
                     <label asp-for="Input.DyeingNotes">ملاحظات رنگرزی</label>
-                    <textarea asp-for="Input.DyeingNotes" class="form-control" rows="3" maxlength="500" placeholder="ملاحظات مربوط به رنگرزی محصول"></textarea>
+                    <textarea id="Input_DyeingNotes" asp-for="Input.DyeingNotes" class="form-control" rows="3" maxlength="500" placeholder="ملاحظات مربوط به رنگرزی محصول"></textarea>
                     <span asp-validation-for="Input.DyeingNotes" class="analysis-validation-tooltip product-field-validation"></span>
                 </div>
                 </fieldset>
 
             </form>
 
-            @if (Model.IsProductFormEditable)
+            @if (Model.IsProductFormEditable && canEdit)
             {
-                var showDeleteProduct = Model.SelectedProduct is not null && Model.EditMode;
-                <div class="product-edit-actions @(showDeleteProduct ? "" : "product-edit-actions--single")">
-                    @if (showDeleteProduct)
-                    {
-                        <form method="post" asp-page-handler="DeleteProduct" asp-route-id="@Model.SelectedProduct!.Id" asp-route-Query="@Model.Query" onsubmit="return confirm('این محصول و همه اقلام مصرفی آن حذف شود؟')">
-                            <button class="btn btn-outline-danger" type="submit">حذف محصول</button>
-                        </form>
-                    }
-                    <button class="btn btn-dark" type="submit" form="product-details-form">ذخیره مشخصات محصول (F3)</button>
-                </div>
+                if (Model.SelectedProduct is not null && Model.EditMode)
+                {
+                    <form id="delete-pricing-product" method="post" asp-page-handler="DeleteProduct" asp-route-id="@Model.SelectedProduct.Id" asp-route-Query="@Model.Query" onsubmit="return confirm('این محصول و همه اقلام مصرفی آن حذف شود؟')"></form>
+                    pricingActions.Add(new("Delete", "حذف محصول", "delete", Submit: true, Danger: true, Always: true, TargetForm: "delete-pricing-product"));
+                }
+                pricingActions.Add(new("F3", "ذخیره مشخصات محصول", "save", Submit: true, Always: true, TargetForm: "product-details-form"));
             }
         </section>
 
@@ -472,10 +533,11 @@
                 @if (Model.SelectedProduct is not null)
                 {
                     <div class="row-actions">
-                        <span class="count-badge" data-component-count>@Model.SelectedProduct.Components.Count قلم</span>
-                        @if (!Model.ShowAnalysisEditor)
+                        <span class="count-badge" data-component-count>@(Model.ProductionSheet?.Rows.Count ?? Model.SelectedProduct.Components.Count) قلم</span>
+                        @if (!Model.IsProductionProduct && !Model.ShowAnalysisEditor)
                         {
-                            <a class="btn btn-sm btn-dark" asp-page="/Analyses" asp-route-Query="@Model.Query" asp-route-EditId="@Model.SelectedProduct.Id" asp-route-EditMode="true" asp-fragment="analysis-items-panel">ویرایش آنالیز محصول</a>
+                                                        if (canEdit) pricingActions.Add(new("", "ویرایش آنالیز محصول", "edit-items", Always: true,
+                                Url: Url.Page("/Analyses", null, new { Model.Query, EditId = Model.SelectedProduct.Id, EditMode = true }, null, null, "analysis-items-panel")));
                         }
                     </div>
                 }
@@ -483,7 +545,15 @@
 
             @if (Model.SelectedProduct is null)
             {
-                <div class="alert alert-info">برای افزودن اقلام مصرفی، ابتدا مشخصات محصول را ذخیره کنید.</div>
+                <p class="mb-0">کالایی برای نمایش انتخاب نشده است.</p>
+            }
+            else if (Model.ProductionSheet is not null)
+            {
+                <partial name="_ProductionPricingItems" model="Model" />
+            }
+            else if (Model.IsProductionProduct && !Model.HasLegacyProduction)
+            {
+                <p class="mb-0">برای این پارچه هنوز آنالیز تولید ثبت نشده است.</p>
             }
             else
             {
@@ -546,9 +616,9 @@
 
                     <div>
                         <label asp-for="CopyInput.SourceProductId">کپی اقلام مصرفی از محصول</label>
-                        <div class="product-combobox" data-copy-product-combobox>
+                        <div class="product-combobox" data-copy-product-combobox data-choice-insert-url="@(ChoiceAccess.CanView("ProductionAnalysis") ? Url.Page("/FabricCatalog") : null)">
                             <input
-                                type="text"
+                                type="search"
                                 class="form-control js-copy-product-search"
                                 placeholder="جست‌وجوی کد محصول مبدا..."
                                 autocomplete="off"
@@ -584,11 +654,11 @@
                     <div>
                         <label asp-for="ComponentInput.MaterialName">کالا/خدمت</label>
                         <div class="product-combobox"
-                             data-material-combobox
+                             data-material-combobox data-choice-insert-url="@(ChoiceAccess.CanView("Materials") ? Url.Page("/Materials", new { PriceList = true }) : null)"
                              data-material-live-refresh="true"
                              data-material-refresh-url="@Url.Page("/Analyses", "RefreshMaterials", new { productId = Model.SelectedProduct!.Id })">
                             <input
-                                type="text"
+                                type="search"
                                 class="form-control js-material-search"
                                 value="@ComponentMaterialLabel(Model.ComponentInput.MaterialName, Model.Materials)"
                                 placeholder="جست‌وجوی کالا یا خدمت..."
@@ -645,8 +715,8 @@
                                 <th>کالا/خدمت</th>
                                 <th>مقدار</th>
                                 <th>واحد</th>
-                                <th>فی (ریال)</th>
-                                <th>مبلغ (ریال)</th>
+                                <th>فی (تومان)</th>
+                                <th>مبلغ (تومان)</th>
                                 <th></th>
                             </tr>
                         </thead>
@@ -675,9 +745,7 @@
                                     var warpingCalculationQuantity = warpingQuantityIsGrams
                                         ? warpingQuantity / 1000m
                                         : warpingQuantity;
-                                    var dyeingBaseWeight = Model.Input.LayerType == "دولایه"
-                                        ? Model.Input.FaceGramPerMeter
-                                        : Model.Input.GramPerMeter;
+                                    var dyeingBaseWeight = Model.DyeingBaseWeight;
                                     if (isWeavingFee && ruleIndex < Model.RuleComponents.Count)
                                     {
                                         Model.RuleComponents[ruleIndex].Quantity = Model.Input.WeftDensity;
@@ -726,7 +794,7 @@
                                             <input type="hidden" asp-for="RuleComponents[ruleIndex].ExistingComponentId" form="analysis-items-form" />
                                             <div class="analysis-control-with-error">
                                                 <div class="product-combobox product-combobox--table js-rule-material-combobox"
-                                                     data-material-combobox
+                                                     data-material-combobox data-choice-insert-url="@(ChoiceAccess.CanView("Materials") ? Url.Page("/Materials", new { PriceList = true }) : null)"
                                                      data-material-refresh-url="@Url.Page("/Analyses", "RefreshMaterials", new { productId = Model.SelectedProduct.Id, rowKey = row.Definition.Key })">
                                                     <input type="text"
                                                            class="form-control form-control-sm js-material-search"
@@ -746,6 +814,7 @@
                                                                 data-material-name="@material.Id"
                                                                 data-material-label="@($"{material.Name} - {material.Kind}")"
                                                                 data-material-price="@InputNumber(material.RialPrice > 0 ? material.RialPrice : material.Price)"
+                                                                data-material-dollar-price="@ProductionPricing.FormatDollarPrice(ProductionPricing.SourceDollarPrice(material))"
                                                                 data-material-unit="@AnalysesModel.AnalysisDisplayUnit(material)">@material.Name - @material.Kind</button>
                                                     }
                                                     </div>
@@ -758,7 +827,7 @@
                                             }
                                             else if (isDyeingFee)
                                             {
-                                                <small class="d-block field-hint" data-dyeing-weight-hint>بر مبنای @InputNumber(dyeingBaseWeight) گرم در هر متر</small>
+                                                <small class="d-block field-hint" data-dyeing-weight-hint>بر مبنای @InputNumber(dyeingBaseWeight) گرم در هر @Model.Input.MeasurementUnit</small>
                                             }
                                             else if (isWarpingFee)
                                             {
@@ -798,7 +867,10 @@
                                             </div>
                                         </td>
                                         <td><span class="component-unit-label js-rule-unit">@(isWeavingFee ? "تراکم" : isDyeingFee ? "گرم" : isWarpingFee ? (warpingQuantityIsGrams ? "گرم" : selectedMaterial is null ? "—" : AnalysesModel.AnalysisDisplayUnit(warpingSourceMaterial)) : selectedMaterial is null ? "—" : AnalysesModel.AnalysisDisplayUnit(selectedMaterial))</span></td>
-                                        <td class="analysis-money-cell"><span class="js-unit-price" data-value="@InputNumber(selectedUnitPrice)">@Money(selectedUnitPrice)</span></td>
+                                        <td class="analysis-money-cell">
+                                            <span data-analysis-dollar-indicator-slot hidden="@(!ProductionPricing.SourceDollarPrice(selectedMaterial).HasValue)"><partial name="_DollarRateIndicator" model="true" /></span>
+                                            <span class="js-unit-price" data-value="@InputNumber(selectedUnitPrice)">@Money(selectedUnitPrice)</span>
+                                        </td>
                                         <td class="analysis-money-cell"><span class="js-line-amount">۰</span></td>
                                         <td></td>
                                     </tr>
@@ -817,20 +889,24 @@
                                 <tr class="analysis-legacy-row">
                                     <td>
                                         <div class="product-combobox product-combobox--table"
-                                             data-material-combobox
+                                             data-material-combobox data-choice-insert-url="@(ChoiceAccess.CanView("Materials") ? Url.Page("/Materials", new { PriceList = true }) : null)"
                                              data-material-refresh-url="@Url.Page("/Analyses", "RefreshMaterials", new { productId = Model.SelectedProduct.Id })">
-                                            <input type="text" class="form-control form-control-sm js-material-search" value="@ComponentMaterialLabel(component.MaterialName, Model.Materials)" placeholder="جست‌وجوی کالا یا خدمت..." autocomplete="off" aria-expanded="false" disabled="@(!Model.ShowAnalysisEditor)" />
+                                            <input type="search" class="form-control form-control-sm js-material-search" value="@ComponentMaterialLabel(component.MaterialName, Model.Materials)" placeholder="جست‌وجوی کالا یا خدمت..." autocomplete="off" aria-expanded="false" disabled="@(!Model.ShowAnalysisEditor)" />
                                             <input type="hidden" name="ComponentQuantities[@index].MaterialName" value="@component.MaterialName" class="js-material-name" form="analysis-items-form" disabled="@(!Model.ShowAnalysisEditor)" />
                                             <button class="product-combobox__toggle" type="button" aria-label="نمایش کالاها و خدمات" disabled="@(!Model.ShowAnalysisEditor)"></button>
                                             <button class="product-combobox__refresh" type="button" aria-label="به‌روزرسانی فهرست کالاها و خدمات" title="به‌روزرسانی فهرست" disabled="@(!Model.ShowAnalysisEditor)"></button>
                                             <div class="product-combobox__options">
                                                 @if (!Model.SelectableMaterials.Any(material => string.Equals(material.Name, component.MaterialName, StringComparison.CurrentCultureIgnoreCase)))
                                                 {
-                                                    <button type="button" class="product-combobox__option" data-material-name="@component.MaterialName" data-material-label="@component.MaterialName" data-material-price="@InputNumber(componentMaterial is null ? 0 : componentMaterial.RialPrice > 0 ? componentMaterial.RialPrice : componentMaterial.Price)" data-material-unit="@(componentMaterial is null ? AnalysesModel.ComponentDisplayUnit(component.MeasurementUnit) : AnalysesModel.AnalysisDisplayUnit(componentMaterial))">@component.MaterialName</button>
+                                                    <button type="button" class="product-combobox__option" data-material-name="@component.MaterialName" data-material-label="@component.MaterialName" data-material-price="@InputNumber(componentMaterial is null ? 0 : componentMaterial.RialPrice > 0 ? componentMaterial.RialPrice : componentMaterial.Price)"
+                                                            data-material-dollar-price="@ProductionPricing.FormatDollarPrice(ProductionPricing.SourceDollarPrice(componentMaterial))"
+                                                            data-material-unit="@(componentMaterial is null ? AnalysesModel.ComponentDisplayUnit(component.MeasurementUnit) : AnalysesModel.AnalysisDisplayUnit(componentMaterial))">@component.MaterialName</button>
                                                 }
                                                 @foreach (var material in Model.SelectableMaterials)
                                                 {
-                                                    <button type="button" class="product-combobox__option" data-material-name="@material.Name" data-material-label="@($"{material.Name} - {material.Kind}")" data-material-price="@InputNumber(material.RialPrice > 0 ? material.RialPrice : material.Price)" data-material-unit="@AnalysesModel.AnalysisDisplayUnit(material)">@material.Name - @material.Kind</button>
+                                                    <button type="button" class="product-combobox__option" data-material-name="@material.Name" data-material-label="@($"{material.Name} - {material.Kind}")" data-material-price="@InputNumber(material.RialPrice > 0 ? material.RialPrice : material.Price)"
+                                                            data-material-dollar-price="@ProductionPricing.FormatDollarPrice(ProductionPricing.SourceDollarPrice(material))"
+                                                            data-material-unit="@AnalysesModel.AnalysisDisplayUnit(material)">@material.Name - @material.Kind</button>
                                                 }
                                             </div>
                                         </div>
@@ -841,7 +917,10 @@
                                         <input name="ComponentQuantities[@index].Quantity" value="@InputNumber(AnalysesModel.AnalysisDisplayQuantity(component, componentMaterial))" class="form-control form-control-sm component-quantity-input" type="number" step="0.001" min="0.001" form="analysis-items-form" data-price-tab-target disabled="@(!Model.ShowAnalysisEditor)" />
                                     </td>
                                     <td><span class="component-unit-label js-row-component-unit">@(componentMaterial is null ? AnalysesModel.ComponentDisplayUnit(component.MeasurementUnit) : AnalysesModel.AnalysisDisplayUnit(componentMaterial))</span></td>
-                                    <td class="analysis-money-cell"><span class="js-unit-price" data-value="@InputNumber(componentMaterial is null ? 0 : componentMaterial.RialPrice > 0 ? componentMaterial.RialPrice : componentMaterial.Price)">@Money(componentMaterial is null ? 0 : componentMaterial.RialPrice > 0 ? componentMaterial.RialPrice : componentMaterial.Price)</span></td>
+                                    <td class="analysis-money-cell">
+                                        <span data-analysis-dollar-indicator-slot hidden="@(!ProductionPricing.SourceDollarPrice(componentMaterial).HasValue)"><partial name="_DollarRateIndicator" model="true" /></span>
+                                        <span class="js-unit-price" data-value="@InputNumber(componentMaterial is null ? 0 : componentMaterial.RialPrice > 0 ? componentMaterial.RialPrice : componentMaterial.Price)">@Money(componentMaterial is null ? 0 : componentMaterial.RialPrice > 0 ? componentMaterial.RialPrice : componentMaterial.Price)</span>
+                                    </td>
                                     <td class="analysis-money-cell"><span class="js-line-amount">۰</span></td>
                                     <td>
                                         @if (Model.ShowAnalysisEditor)
@@ -864,20 +943,30 @@
                                     <td class="analysis-money-cell"><strong class="js-analysis-total">۰</strong></td>
                                     <td></td>
                                 </tr>
-                                @if (Model.ShowAnalysisEditor)
-                                {
-                                <tr class="analysis-items-submit-row">
-                                    <td colspan="6" class="analysis-items-submit-cell">
-                                    <button class="btn btn-dark" type="submit" form="analysis-items-form">اعتبارسنجی و ثبت اقلام مصرفی (F3)</button>
-                                    </td>
-                                </tr>
-                                }
                             </tfoot>
                         }
                     </table>
                 </div>
             }
         </section>
+        }
+        </div>
+        @{
+            if (canEdit && Model.HasEditableProductionPricing)
+            {
+                if (Model.ShowProductionPricingEditor)
+                    pricingActions.Add(new("F3", "ثبت اقلام قیمت‌دهی", "save", Submit: true, Always: true, TargetForm: "production-pricing-form"));
+                else
+                    pricingActions.Add(new("Insert", "ویرایش اقلام قیمت‌دهی", "edit", Always: true,
+                        Url: Url.Page("/Analyses", new { Model.Query, Model.EditId, Model.TemporaryDraftId, EditPricing = true })));
+            }
+            if (canEdit && Model.ShowAnalysisEditor && Model.ProductionSheet is null && Model.TemporaryVersion is null && Model.SelectedProduct is not null)
+                pricingActions.Add(new("F3", "اعتبارسنجی و ثبت اقلام مصرفی", "save-items", Submit: true, Always: true, TargetForm: "analysis-items-form"));
+            pricingActions.Add(new("Esc", pricingActions.Any(action => action.Key == "F3") ? "انصراف" : "خروج", "cancel", Always: true,
+                Url: pricingActions.Any(action => action.Key == "F3")
+                    ? Url.Page("/Analyses", new { Model.Query, Model.EditId, Model.TemporaryDraftId }) : Url.Page("/Home")));
+        }
+        <partial name="_RecordActions" model="pricingActions" />
     </main>
 </section>
 
@@ -1084,7 +1173,7 @@
                     combo?.classList.remove("open");
                     message.className = "ajax-component-message text-success";
                     message.textContent = "قلم اضافه شد.";
-                    search?.focus();
+                    combo?.dispatchEvent(new Event("pricing-choice:clear"));
                 } catch (error) {
                     message.className = "ajax-component-message text-danger";
                     message.textContent = error.message || "ثبت قلم انجام نشد؛ دوباره تلاش کنید.";
@@ -1118,7 +1207,7 @@
                     const layerMatches = !field.dataset.layerTypes || !layerFilterApplies || containsValue(field.dataset.layerTypes, layerType.value);
                     const chainMatches = !field.classList.contains("js-single-chain-field") || chainType.value === "تک چله";
                     const dyeMatches = !field.classList.contains("js-dyeing-notes-field") ||
-                        (productType.value === productType.dataset.weavingValue && dyeType.value === "رنگشو");
+                        dyeType.value === "رنگشو";
                     const finishingMatches = !field.classList.contains("js-finishing-notes-field") ||
                         productType.value === productType.dataset.liningValue ||
                         productType.value === productType.dataset.weavingValue;
@@ -1127,7 +1216,7 @@
                     const visible = productMatches && layerMatches && chainMatches && dyeMatches && finishingMatches && laminationOriginMatches;
                     field.hidden = !visible;
                     field.querySelectorAll("input, select, textarea").forEach((control) => {
-                        control.disabled = !visible;
+                        control.disabled = !visible || (control === dyeType && dyeType.dataset.colorFromProduction === "true");
                     });
                 });
                 const isForeign = laminationOrigin.value === laminationOrigin.dataset.foreignValue;
@@ -1349,6 +1438,7 @@
             const displayQuantity = row?.querySelector("[data-dyeing-display-quantity]");
             const hint = row?.querySelector("[data-dyeing-weight-hint]");
             const layerType = document.querySelector('[name="Input.LayerType"]');
+            const unit = document.querySelector('[name="Input.MeasurementUnit"]');
             const gramPerMeter = document.querySelector('[name="Input.GramPerMeter"]');
             const faceGramPerMeter = document.querySelector('[name="Input.FaceGramPerMeter"]');
             if (!row || !combo || !material || !quantity || !displayQuantity || !hint || !layerType || !gramPerMeter || !faceGramPerMeter) {
@@ -1356,15 +1446,18 @@
             }
 
             const syncDyeingAmount = () => {
-                const baseWeight = Number(layerType.value === "دولایه" ? faceGramPerMeter.value : gramPerMeter.value) || 0;
+                const basis = unit?.value || "متر";
+                const baseWeight = basis === "کیلوگرم" ? 1000 :
+                    Number(layerType.value === "دولایه" ? faceGramPerMeter.value : gramPerMeter.value) || 0;
                 quantity.value = String(baseWeight);
                 displayQuantity.value = String(baseWeight);
                 displayQuantity.dispatchEvent(new Event("input", { bubbles: true }));
-                hint.textContent = `بر مبنای ${baseWeight} گرم در هر متر`;
+                hint.textContent = `بر مبنای ${baseWeight} گرم در هر ${basis}`;
             };
 
             combo.addEventListener("material:selected", syncDyeingAmount);
             layerType.addEventListener("change", syncDyeingAmount);
+            unit?.addEventListener("change", syncDyeingAmount);
             gramPerMeter.addEventListener("input", syncDyeingAmount);
             faceGramPerMeter.addEventListener("input", syncDyeingAmount);
             syncDyeingAmount();

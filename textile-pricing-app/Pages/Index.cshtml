@@ -1,4 +1,5 @@
 @page
+@inject TextilePricingApp.Services.PageAccessService Access
 @model IndexModel
 @{
     ViewData["Title"] = "محاسبه قیمت آنالیز";
@@ -17,13 +18,19 @@
 <section class="workspace quick-price-layout">
     <aside class="side-panel product-list-panel">
         <form method="get" class="toolbar-form product-search" data-live-search-form>
-            <input name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد محصول..." autocomplete="off" data-live-search-input />
+            @if (Model.AnalysisId is > 0)
+            {
+                <input type="hidden" name="AnalysisId" value="@Model.AnalysisId" />
+                <input type="hidden" name="AnalysisQuery" value="@Model.AnalysisQuery" />
+            }
+            <input type="search" name="Query" value="@Model.Query" class="form-control" placeholder="جست‌وجوی کد محصول..." autocomplete="off" data-live-search-input />
         </form>
         <div class="product-list">
             @foreach (var product in Model.ProductRows)
             {
-                <a class="product-list__item @(product.Code == Model.ProductCode ? "active" : "")" asp-page="/Index" asp-route-ProductCode="@product.Code" asp-route-Query="@Model.Query">
-                    <strong>@product.Code</strong>
+                <a class="product-list__item @(product.Code == Model.ProductCode ? "active" : "")" asp-page="/Index" asp-route-ProductCode="@product.Code" asp-route-Query="@Model.Query"
+                   asp-route-AnalysisId="@Model.AnalysisId" asp-route-AnalysisQuery="@Model.AnalysisQuery">
+                    <strong><partial name="_DollarRateIndicator" model="product.UsesDollarRate" />@product.Code</strong>
                     <small>فروش نهایی: @Money(product.FinalPrice)</small>
                 </a>
             }
@@ -37,6 +44,12 @@
                 <h2>@Model.Calculation.Recipe.Code</h2>
             </div>
             <div class="pill-group">
+                @if (Access.CanView("Analyses") && Model.Calculation.Recipe.Id > 0)
+                {
+                    <a class="btn btn-outline-dark" asp-page="/Analyses"
+                       asp-route-EditId="@(Model.AnalysisId is > 0 ? Model.AnalysisId.Value : Model.Calculation.Recipe.Id)"
+                       asp-route-Query="@(Model.AnalysisId is > 0 ? Model.AnalysisQuery : Model.ProductCode)">بازگشت به آنالیز محصول</a>
+                }
                 <span>ضایعات @Percent(Model.Calculation.AppliedWasteRate)</span>
             </div>
         </div>
@@ -63,7 +76,7 @@
                     @foreach (var line in Model.Calculation.Lines)
                     {
                         <tr>
-                            <td>@line.MaterialName</td>
+                            <td><partial name="_DollarRateIndicator" model="line.UsesDollarRate" />@line.MaterialName</td>
                             <td>@line.Kind</td>
                             <td>@Number(line.Quantity)</td>
                             <td>@Money(line.UnitPrice)</td>

@@ -2,11 +2,10 @@
 @inject TextilePricingApp.Services.PageAccessService Access
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
-    var freshnessStatus = PriceFreshness.GetStatus();
     var pagePath = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     var formKey = pagePath switch
     {
-        "/Materials" => "Materials",
+        "/Materials" or "/ServiceCatalog" => "Materials",
         "/MaterialUsage" => "MaterialUsage",
         "/Customers" => "Customers",
         "/CustomerProductAssignments" => "CustomerProductAssignments",
@@ -31,7 +30,7 @@
     };
     var canEditCurrentPage = string.IsNullOrWhiteSpace(formKey) || Access.CanEdit(formKey);
     var bodyClass = Access.IsAuthenticated && !canEditCurrentPage ? "view-only" : "";
-    var baseInfoPages = new[] { "/Materials", "/FabricCatalog", "/ProductGroups", "/Customers", "/CustomerProductAssignments", "/ProfitTiers", "/WasteTiers", "/Settings" };
+    var baseInfoPages = new[] { "/Materials", "/ServiceCatalog", "/FabricCatalog", "/ProductGroups", "/Customers", "/CustomerProductAssignments", "/ProfitTiers", "/WasteTiers", "/Settings" };
     var productAnalysisPages = new[] { "/Analyses", "/ProductionAnalysis", "/ProductionYarns", "/MaterialUsage", "/Index" };
     var productionEnabled = Configuration.GetValue<bool>("Features:ProductionAnalysis");
     var pricingPages = new[] { "/FactoryPrices", "/CustomerPrices", "/CustomerPanel", "/PriceSnapshots", "/TemporaryPrice" };
@@ -44,6 +43,11 @@
         !isEmbedded &&
         !noChromePages.Contains(pagePath) &&
         !noChromePages.Any(path => requestPath.StartsWith(path, StringComparison.OrdinalIgnoreCase));
+    var freshnessStatus = showAppChrome ? PriceFreshness.GetStatus() : null;
+    var hasDollarIndicators = pagePath is "/Home" or "/Index" or "/Analyses" or "/TemporaryPrice" or
+        "/FactoryPrices" or "/CustomerPrices" or "/CustomerPanel" or "/Customers" or "/Materials" or "/Print" or "/CustomerPrint";
+    var dollarRateCurrent = freshnessStatus?.IsDollarRateCurrent ??
+        (hasDollarIndicators && Access.IsAuthenticated && PriceFreshness.IsDollarRateCurrent());
     var pageBodyClass = string.IsNullOrWhiteSpace(pagePath)
         ? ""
         : "page-" + pagePath.Trim('/').Replace("/", "-").ToLowerInvariant();
@@ -59,16 +63,42 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/TextilePricingApp.styles.css" asp-append-version="true" />
     @await RenderSectionAsync("Styles", required: false)
+    <script defer src="~/js/app-interactions.js" asp-append-version="true"></script>
 </head>
-<body class="@bodyClass">
+<body class="@bodyClass" data-pricing-app data-dollar-rate-current="@dollarRateCurrent.ToString().ToLowerInvariant()">
     @if (showAppChrome)
     {
     <div class="top-bars">
-        @if (Access.IsAuthenticated && freshnessStatus.HasWarning)
+        @if (freshnessStatus is not null)
         {
-            <div class="freshness-alert">
-                @freshnessStatus.Message
-            </div>
+            var canSaveDollar = Access.CanEdit("Materials") || Access.CanEdit("Settings");
+            <form method="post" asp-page="/Home" asp-page-handler="SaveDollar" asp-antiforgery="@canSaveDollar"
+                  class="freshness-alert @(dollarRateCurrent ? "freshness-alert--current" : "")"
+                  data-dollar-banner data-dollar-status-url="@Url.Page("/Home", "DollarStatus")"
+                  data-effective-dollar-rate="@freshnessStatus.EffectiveDollarRate.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                  data-dollar-updated-today="@freshnessStatus.IsDollarUpdatedToday.ToString().ToLowerInvariant()"
+                  data-explicit-save-scope>
+                <input type="hidden" name="fromBanner" value="true" />
+                <label for="AppDollarRate">نرخ دلار</label>
+                <input id="AppDollarRate" name="DollarRate" value="@TextilePricingApp.Pages.HomeModel.Money(freshnessStatus.DollarRate)"
+                       class="form-control js-money-input" data-number-format="money" inputmode="numeric" autocomplete="off"
+                       readonly="@(!canSaveDollar)" />
+                <span>تومان</span>
+                @if (canSaveDollar)
+                {
+                    <button class="btn btn-sm" type="submit" data-f3-save>ثبت نرخ دلار (F3)</button>
+                }
+                <span data-dollar-status aria-live="polite">
+                    @(freshnessStatus.DollarRate <= 0 ? "نرخ دلار ثبت نشده" : freshnessStatus.IsDollarOutdated ? "نرخ دلار به‌روز نیست" : "نرخ دلار به‌روز است")
+                </span>
+                <small data-dollar-other-status>
+                    @(string.Join("، ", new[] {
+                        freshnessStatus.OutdatedGoodsCount > 0 ? $"{freshnessStatus.OutdatedGoodsCount:N0} کالا به‌روز نیست" : null,
+                        freshnessStatus.OutdatedServicesCount > 0 ? $"{freshnessStatus.OutdatedServicesCount:N0} خدمت به‌روز نیست" : null
+                    }.OfType<string>()))
+                </small>
+                <span data-dollar-error role="alert" hidden></span>
+            </form>
         }
         <header>
             <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow">
@@ -89,7 +119,7 @@
                                     اطلاعات پایه
                                 </a>
                                 <ul class="dropdown-menu">
-                                    @if (Access.CanView("Materials")) { <li><a class="dropdown-item @(pagePath == "/Materials" ? "active" : "")" asp-area="" asp-page="/Materials" asp-route-PriceList="true">کالاها و خدمات</a></li><li><a class="dropdown-item" asp-page="/Materials" asp-route-KindFilter="نخ">تعریف نخ</a></li> }
+                                    @if (Access.CanView("Materials")) { <li><a class="dropdown-item @(pagePath == "/Materials" ? "active" : "")" asp-area="" asp-page="/Materials" asp-route-PriceList="true">کالاها و خدمات</a></li><li><a class="dropdown-item" asp-page="/Materials" asp-route-KindFilter="نخ">تعریف نخ</a></li><li><a class="dropdown-item" asp-page="/ServiceCatalog">تعریف خدمات</a></li> }
                                     @if (productionEnabled && Access.CanView("ProductionAnalysis")) { <li><a class="dropdown-item @(pagePath == "/FabricCatalog" ? "active" : "")" asp-page="/FabricCatalog">تعریف پارچه</a></li> }
                                     @if (Access.CanView("ProductGroups")) { <li><a class="dropdown-item @(pagePath == "/ProductGroups" ? "active" : "")" asp-area="" asp-page="/ProductGroups">گروه‌های محصول</a></li> }
                                     @if (Access.CanView("Customers")) { <li><a class="dropdown-item @(pagePath == "/Customers" ? "active" : "")" asp-area="" asp-page="/Customers">مشتریان</a></li> }
@@ -124,7 +154,7 @@
                                 </ul>
                             </li>
                             <li class="nav-item dropdown">
-                                <a class="nav-link dropdown-toggle text-dark @(managementPages.Contains(pagePath) ? "active" : "")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                <a class="nav-link dropdown-toggle text-dark @(managementPages.Contains(pagePath) ? "active" : "")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false" data-production-quality-anchor>
                                     مدیریت سیستم
                                 </a>
                                 <ul class="dropdown-menu">
@@ -171,9 +201,13 @@
     </footer>
     }
 
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    @if (showAppChrome)
+    {
+        <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    }
     <script src="~/js/site.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/inline-search-typing.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/frame-resize.js" asp-append-version="true"></script>
 
     @await RenderSectionAsync("Scripts", required: false)
 </body>

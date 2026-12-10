@@ -8,6 +8,7 @@ public sealed class PermissionPageFilter : IAsyncPageFilter
     private static readonly Dictionary<string, string> PageToForm = new(StringComparer.OrdinalIgnoreCase)
     {
         ["/Materials"] = "Materials",
+        ["/ServiceCatalog"] = "Materials",
         ["/MaterialUsage"] = "MaterialUsage",
         ["/Customers"] = "Customers",
         ["/CustomerProductAssignments"] = "CustomerProductAssignments",
@@ -102,7 +103,7 @@ public sealed class PermissionPageFilter : IAsyncPageFilter
         }
 
         var access = _auth.GetAccess(userId, formKey);
-        var isCatalogQuery = page == "/FabricCatalog" && context.HandlerMethod?.MethodInfo.Name == "OnPostGrid";
+        var isCatalogQuery = (page is "/FabricCatalog" or "/ServiceCatalog") && context.HandlerMethod?.MethodInfo.Name == "OnPostGrid";
         var needsEdit = !isCatalogQuery && !HttpMethods.IsGet(context.HttpContext.Request.Method) &&
             !HttpMethods.IsHead(context.HttpContext.Request.Method);
         if ((needsEdit && !access.CanEdit) || (!needsEdit && !access.CanView))

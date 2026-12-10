@@ -122,10 +122,10 @@
 :where(.pricing-laboratory-grid) .base-grid-boundary .grid-search-reverse:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 :where(.pricing-laboratory-grid) .base-grid-boundary .grid-search-reverse:disabled{color:var(--muted);opacity:.38;cursor:default}
 :where(.pricing-laboratory-grid) .base-grid-table td{cursor:context-menu}
-:where(.pricing-laboratory-grid) .base-grid-cell-context-menu{position:fixed;z-index:1200;display:flex;min-width:190px;max-width:min(320px,calc(100vw - 16px));flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:7px;background:var(--cream,#f8faf8);box-shadow:0 8px 24px #10201c35;color:var(--ink)}
-:where(.pricing-laboratory-grid) .base-grid-cell-context-menu strong{padding:6px 8px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;overflow-wrap:anywhere}
-:where(.pricing-laboratory-grid) .base-grid-cell-context-menu button{border:0;border-radius:4px;background:transparent;color:inherit;text-align:start;font:inherit;font-size:13px;padding:7px 8px;cursor:pointer}
-:where(.pricing-laboratory-grid) .base-grid-cell-context-menu button:hover,:where(.pricing-laboratory-grid) .base-grid-cell-context-menu button:focus-visible{background:var(--mint,#e7f1ee);outline:none}
+.pricing-grid-cell-menu{position:fixed;z-index:1200;display:flex;min-width:190px;max-width:min(320px,calc(100vw - 16px));flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:7px;background:var(--cream,#f8faf8);box-shadow:0 8px 24px #10201c35;color:var(--ink)}
+.pricing-grid-cell-menu strong{padding:6px 8px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.pricing-grid-cell-menu button{border:0;border-radius:4px;background:transparent;color:inherit;text-align:start;font:inherit;font-size:13px;padding:7px 8px;cursor:pointer}
+.pricing-grid-cell-menu button:hover,.pricing-grid-cell-menu button:focus-visible{background:var(--mint,#e7f1ee);outline:none}
 :where(.pricing-laboratory-grid) .base-grid-boundary .grid-toolbar>.grid-search-panel{display:grid;flex:0 1 auto;grid-template-columns:minmax(0,max-content) max-content;grid-template-areas:"search reverse" "options options";column-gap:8px;row-gap:4px;width:max-content;max-width:100%;min-width:0;align-items:center}
 :where(.pricing-laboratory-grid) .base-grid-boundary .grid-search-panel>.grid-search-control{grid-area:search;width:100%;max-width:none;min-width:0;flex:none}
 :where(.pricing-laboratory-grid) .base-grid-boundary .grid-search-panel>.grid-search-control input{width:100%;min-width:0}
@@ -133,7 +133,7 @@
 :where(.pricing-laboratory-grid) .base-grid-boundary .grid-search-panel>.grid-search-options{grid-area:options;width:max-content;max-width:100%;flex-wrap:nowrap;justify-content:flex-start;align-self:stretch;overflow-x:auto}
 :where(.pricing-laboratory-grid) .base-grid-boundary .grid-toolbar>.grid-title-row{display:flex;align-items:center;justify-content:center;align-self:flex-start;min-height:32px;flex:1 1 220px;max-width:100%;order:1;min-width:0}
 :where(.pricing-laboratory-grid) .base-grid-boundary .grid-title-row>.grid-title-area{display:flex;align-items:baseline;gap:9px;justify-content:center;text-align:center;width:max-content;max-width:100%;min-width:0;flex:0 0 auto}
-:where(.pricing-laboratory-grid) .base-grid-cell-context-menu{z-index:2147483000;max-height:calc(100vh - 16px);overflow:auto}
+.pricing-grid-cell-menu{z-index:2147483000;max-height:calc(100vh - 16px);overflow:auto}
 :where(.pricing-laboratory-grid) .base-grid-virtual-wrap{direction:ltr;overflow-y:scroll;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:var(--muted) var(--paper);overflow-anchor:none;scroll-behavior:auto}
 :where(.pricing-laboratory-grid) .base-grid-virtual-wrap .base-grid-table th{position:sticky;top:0;z-index:1}
 :where(.pricing-laboratory-grid) .base-grid-virtual-wrap .base-grid-virtual-row td{box-sizing:border-box;height:var(--virtual-row-height);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -221,7 +221,7 @@
 .pricing-laboratory-grid .grid-search-panel>.grid-tool-move-handle{position:absolute;inset-inline-end:0;top:-9px;z-index:6}
 .pricing-laboratory-grid .base-grid-boundary>.grid-toolbar-panels>.grid-toolbar .grid-search-control{width:100%;min-width:0}
 .pricing-laboratory-grid .base-grid-boundary>.grid-toolbar-panels>.grid-toolbar .grid-search-options{width:100%;min-width:0;flex-wrap:wrap;overflow:visible;font-size:var(--grid-tool-font,11px);color:var(--grid-tool-color,var(--muted))}
-.pricing-laboratory-grid .base-grid-boundary>.grid-toolbar-panels>.grid-toolbar .grid-search-control input{font-family:var(--grid-tool-family,inherit);font-size:var(--grid-tool-font,inherit);color:var(--grid-tool-color,var(--ink));border-width:var(--grid-tool-border-width,1px);border-color:var(--grid-tool-border-color,var(--line))}
+.pricing-laboratory-grid .base-grid-boundary>.grid-toolbar-panels>.grid-toolbar .grid-search-control input{font-family:var(--grid-tool-family,inherit);font-size:max(13px,var(--grid-tool-font,13px));color:var(--grid-tool-color,var(--ink));border-width:var(--grid-tool-border-width,1px);border-color:var(--grid-tool-border-color,var(--line))}
 :where(.pricing-laboratory-grid) .grid-toolbar-settings [data-selected=true]{border:2px solid #217c73;background:#f2faf7}
 :where(.pricing-laboratory-grid) .header-height-handle{position:absolute;left:0;right:0;bottom:-3px;height:8px;z-index:8;cursor:row-resize;touch-action:none}
 :where(.pricing-laboratory-grid) .base-grid-boundary thead th.is-designer-column-selected{outline:2px solid #217c73;outline-offset:-2px}
@@ -386,3 +386,18 @@
 :where(.pricing-laboratory-grid) .operational-form-frame .grid-search-options label.is-active-search-mode{font-weight:700}
 :where(.pricing-laboratory-grid) .operational-form-frame .grid-search-options label[data-search-active="true"]{font-weight:700!important}
 :where(.pricing-laboratory-grid) .operational-form-frame .grid-search-options label[data-search-active="false"]{font-weight:400!important}
+
+.pricing-laboratory-grid .base-grid-boundary .grid-search-control input[type="search"] { font-size: max(var(--app-form-search-size, 13px), var(--grid-tool-font, 13px)) !important; }
+
+@media screen {
+  [data-app-main-panel] .pricing-laboratory-grid {
+    --form-table-size: var(--app-form-table-size, 15px);
+    --form-table-header-size: var(--app-form-table-size, 15px);
+  }
+  [data-app-main-panel] .pricing-laboratory-grid .base-grid-table {
+    font-size: max(var(--form-table-size), var(--lab-table-font-size, 0px));
+  }
+  [data-app-main-panel] .pricing-laboratory-grid .base-grid-table .column-title {
+    font-size: max(var(--form-table-header-size), var(--lab-table-font-size, 0px));
+  }
+}

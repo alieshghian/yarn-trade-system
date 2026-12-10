@@ -20,6 +20,80 @@ public sealed class SettingsRepository
         _auditLogs = auditLogs;
     }
 
+    public const int MaximumWeftCycleCapacity = FabricWeftDesign.MaximumYarns;
+
+    public int GetWeftCycleCapacity(int fallback = 8)
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        return Math.Clamp(ReadInt(connection, "ProductionWeftCycleCapacity", fallback), 1, MaximumWeftCycleCapacity);
+    }
+
+    public bool GetRequireEnteredWeftCycle()
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        return ReadInt(connection, "ProductionRequireEnteredWeftCycle", 0) == 1;
+    }
+
+    public bool GetRequireFixedPlanPicks()
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        return ReadInt(connection, "ProductionRequireFixedPlanPicks", 0) == 1;
+    }
+
+    public void SetWeftCycleSettings(int capacity, bool? requireEnteredCycle, bool? requireFixedPlanPicks = null)
+    {
+        if (capacity is < 1 or > MaximumWeftCycleCapacity)
+            throw new ArgumentOutOfRangeException(nameof(capacity));
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        Upsert(connection, transaction, "ProductionWeftCycleCapacity", capacity);
+        if (requireEnteredCycle.HasValue)
+            Upsert(connection, transaction, "ProductionRequireEnteredWeftCycle", requireEnteredCycle.Value);
+        if (requireFixedPlanPicks.HasValue)
+            Upsert(connection, transaction, "ProductionRequireFixedPlanPicks", requireFixedPlanPicks.Value);
+        transaction.Commit();
+    }
+
+    public int GetWeftDensityTolerance()
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        return Math.Clamp(ReadInt(connection, "ProductionWeftDensityTolerance", 10), 0, 100);
+    }
+
+    public void SetWeftDensityTolerance(int tolerance)
+    {
+        if (tolerance is < 0 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(tolerance));
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        Upsert(connection, transaction, "ProductionWeftDensityTolerance", tolerance);
+        transaction.Commit();
+    }
+
+    public const int MaximumLowWeftWarningGrams = (int)ProductionAnalysisQuality.MaximumFabricGrams;
+
+    public int GetLowWeftWarningGrams()
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        return Math.Clamp(ReadInt(connection, "ProductionLowWeftWarningGrams", ProductionAnalysisQuality.MinimumYarnGrams),
+            0, MaximumLowWeftWarningGrams);
+    }
+
+    public int GetFixedYarnMinimumGrams()
+    {
+        EnsureInitialized();
+        using var connection = OpenConnection();
+        return Math.Clamp(ReadInt(connection, "ProductionFixedYarnMinimumGrams", ProductionAnalysisQuality.MinimumYarnGrams),
+            1, MaximumLowWeftWarningGrams);
+    }
+
     public const int MaximumSupportedBeams = 3;
     public const int MaximumSupportedYarnTypes = 120;
 
@@ -31,17 +105,34 @@ public sealed class SettingsRepository
             Math.Min(MaximumSupportedYarnTypes, ReadInt(connection, "ProductionMaxYarnTypes", 3)));
     }
 
-    public void UpdateProductionLimits(int beams, int yarnTypes)
+    public void UpdateProductionLimits(int beams, int yarnTypes, int? lowWeftWarningGrams = null, int? fixedYarnMinimumGrams = null)
     {
         if (beams is < 1 or > MaximumSupportedBeams || yarnTypes is < 1 or > MaximumSupportedYarnTypes)
             throw new ArgumentOutOfRangeException(nameof(beams), "سقف تعداد چله یا نوع نخ معتبر نیست.");
 
+        if (lowWeftWarningGrams is < 0 or > MaximumLowWeftWarningGrams)
+            throw new ArgumentOutOfRangeException(nameof(lowWeftWarningGrams));
+
+        if (fixedYarnMinimumGrams is < 1 or > MaximumLowWeftWarningGrams)
+            throw new ArgumentOutOfRangeException(nameof(fixedYarnMinimumGrams));
         var previous = GetProductionLimits();
+        var previousWarning = lowWeftWarningGrams.HasValue ? GetLowWeftWarningGrams() : (int?)null;
+        var previousFixedMinimum = fixedYarnMinimumGrams.HasValue ? GetFixedYarnMinimumGrams() : (int?)null;
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
         Upsert(connection, transaction, "ProductionMaxBeams", beams);
         Upsert(connection, transaction, "ProductionMaxYarnTypes", yarnTypes);
+        if (lowWeftWarningGrams is int warningGrams)
+            Upsert(connection, transaction, "ProductionLowWeftWarningGrams", warningGrams);
+        if (fixedYarnMinimumGrams is int fixedMinimum)
+            Upsert(connection, transaction, "ProductionFixedYarnMinimumGrams", fixedMinimum);
         transaction.Commit();
+        if (fixedYarnMinimumGrams is int nextMinimum && previousFixedMinimum is int oldMinimum && nextMinimum != oldMinimum)
+            _auditLogs.AddMany([AuditLogRepository.CreateDecimal("تنظیمات", "تنظیمات", "ProductionFixedYarnMinimumGrams",
+                "حداقل مصرف نخ تراکم ثابت", "گرم", oldMinimum, nextMinimum, "ویرایش", "Number", "Settings")]);
+        if (lowWeftWarningGrams is int nextWarning && previousWarning is int oldWarning && nextWarning != oldWarning)
+            _auditLogs.AddMany([AuditLogRepository.CreateDecimal("تنظیمات", "تنظیمات", "ProductionLowWeftWarningGrams",
+                "آستانهٔ هشدار کم‌مصرفی پود تراکم متغیر", "گرم", oldWarning, nextWarning, "ویرایش", "Number", "Settings")]);
         _auditLogs.AddMany([
             AuditLogRepository.CreateDecimal("تنظیمات", "تنظیمات", "ProductionMaxBeams", "حداکثر تعداد چله‌ها",
                 "تعداد", previous.Beams, beams, "ویرایش", "Number", "Settings"),
@@ -75,16 +166,34 @@ public sealed class SettingsRepository
         };
     }
 
-    public void Update(PricingSettingsInput input, bool refreshDollarTimestamp = false)
+    public void UpdateDollarRate(decimal rate, MaterialRepository materials)
     {
         EnsureInitialized();
+        materials.EnsureInitialized();
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        var oldRate = ReadDecimal(connection, "DollarRate", 0m, transaction);
+        var increase = ReadDecimal(connection, "DollarIncreasePercent", 0m, transaction);
+        Upsert(connection, transaction, "DollarRate", rate);
+        Upsert(connection, transaction, "DollarUpdatedAt", DateTime.UtcNow);
+        var auditItems = MaterialRepository.RecalculateDollarPrices(rate * (1 + increase / 100m), transaction);
+        transaction.Commit();
+        auditItems.Add(AuditLogRepository.CreateDecimal("تنظیمات", "تنظیمات", "DollarRate", "نرخ دلار",
+            "نرخ دلار", oldRate, rate, "ویرایش", "Price", "Settings"));
+        _auditLogs.AddMany(auditItems);
+    }
+
+    public void Update(PricingSettingsInput input, MaterialRepository? materials = null)
+    {
+        EnsureInitialized();
+        materials?.EnsureInitialized();
         var oldSettings = Get();
 
         using var connection = OpenConnection();
-        var currentDollarRate = ReadDecimal(connection, "DollarRate");
-        var currentDollarIncreasePercent = ReadDecimal(connection, "DollarIncreasePercent");
-        var currentDollarUpdatedAt = ReadString(connection, "DollarUpdatedAt");
         using var transaction = connection.BeginTransaction();
+        var currentDollarRate = ReadDecimal(connection, "DollarRate", 0m, transaction);
+        var currentDollarIncreasePercent = ReadDecimal(connection, "DollarIncreasePercent", 0m, transaction);
+        var currentDollarUpdatedAt = ReadString(connection, "DollarUpdatedAt", transaction);
         Upsert(connection, transaction, "CompanyName", (input.CompanyName ?? "").Trim());
         Upsert(connection, transaction, "DollarRate", input.DollarRate);
         Upsert(connection, transaction, "DollarIncreasePercent", input.DollarIncreasePercent);
@@ -99,15 +208,16 @@ public sealed class SettingsRepository
         Upsert(connection, transaction, "PriceChangeConfirmationThresholdPercent", Math.Max(0, input.PriceChangeConfirmationThresholdPercent));
         Upsert(connection, transaction, "EnforceAnalysisSelectionScope", input.EnforceAnalysisSelectionScope);
 
-        if (refreshDollarTimestamp ||
-            currentDollarRate != input.DollarRate ||
+        if (currentDollarRate != input.DollarRate ||
             currentDollarIncreasePercent != input.DollarIncreasePercent ||
             string.IsNullOrWhiteSpace(currentDollarUpdatedAt))
         {
             Upsert(connection, transaction, "DollarUpdatedAt", DateTime.UtcNow);
         }
 
+        var materialLogs = materials is null ? [] : MaterialRepository.RecalculateDollarPrices(input.EffectiveDollarRate, transaction);
         transaction.Commit();
+        _auditLogs.AddMany(materialLogs);
         _auditLogs.AddMany(
         [
             AuditLogRepository.Create("تنظیمات", "تنظیمات", "CompanyName", "نام شرکت", "نام شرکت", oldSettings.CompanyName, (input.CompanyName ?? "").Trim(), "ویرایش", "Text", "Settings"),
@@ -204,15 +314,16 @@ public sealed class SettingsRepository
         return ReadDecimal(connection, key, 0);
     }
 
-    private static decimal ReadDecimal(SqliteConnection connection, string key, decimal fallback)
+    private static decimal ReadDecimal(SqliteConnection connection, string key, decimal fallback, SqliteTransaction? transaction = null)
     {
-        var value = ReadString(connection, key);
+        var value = ReadString(connection, key, transaction);
         return decimal.TryParse(value, CultureInfo.InvariantCulture, out var result) ? result : fallback;
     }
 
-    private static string ReadString(SqliteConnection connection, string key)
+    private static string ReadString(SqliteConnection connection, string key, SqliteTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT Value FROM AppSettings WHERE Key = $key";
         command.Parameters.AddWithValue("$key", key);
         return Convert.ToString(command.ExecuteScalar(), CultureInfo.InvariantCulture) ?? "";

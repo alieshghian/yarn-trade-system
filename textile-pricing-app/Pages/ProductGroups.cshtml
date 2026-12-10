@@ -1,5 +1,6 @@
 @page
 @model ProductGroupsModel
+@using TextilePricingApp.Models
 @{
     ViewData["Title"] = "گروه‌های محصول";
 }
@@ -14,13 +15,22 @@
 <section class="crud-layout product-groups-layout materials-layout">
     <aside class="side-panel base-info-side-panel">
         <h2 class="panel-title">@Model.FormTitle</h2>
-        <a class="btn btn-outline-dark w-100 mb-3" asp-page="/ProductGroups">جدید</a>
+        <a class="btn btn-outline-dark w-100 mb-3" asp-page="/ProductGroups" data-start-new-record>جدید</a>
         <form method="post" asp-page-handler="Save" class="stack">
             <input type="hidden" asp-for="Input.Id" />
 
             <label asp-for="Input.Name">نام گروه محصول</label>
             <input asp-for="Input.Name" class="form-control" />
             <span asp-validation-for="Input.Name" class="text-danger"></span>
+
+            <label asp-for="Input.FabricColor">حالت رنگ گروه</label>
+            <select asp-for="Input.FabricColor" class="form-select" required>
+                <option value="">انتخاب کنید</option>
+                <option value="Colored">رنگی</option>
+                <option value="Dyed">رنگ‌شو</option>
+                <option value="Both">هر دو</option>
+            </select>
+            <span asp-validation-for="Input.FabricColor" class="text-danger"></span>
 
             <button type="submit" class="btn btn-dark">ذخیره (F3)</button>
             @if (Model.Input.Id > 0)
@@ -37,6 +47,7 @@
                 <thead>
                     <tr>
                         <th>نام گروه محصول</th>
+                        <th>حالت رنگ گروه</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -45,6 +56,9 @@
                     {
                         <tr>
                             <td>@item.Name</td>
+                            <td>@(item.Name == FabricCatalogView.CircularKnitGroup ? "آستری" :
+                                item.FabricColor == FabricGroupColor.Dyed ? "رنگ‌شو" :
+                                item.FabricColor == FabricGroupColor.Both ? "هر دو" : "رنگی")</td>
                             <td class="row-actions">
                                 <a class="btn btn-sm btn-outline-dark" asp-page="/ProductGroups" asp-route-EditId="@item.Id">ویرایش</a>
                                 <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id" onsubmit="return confirm('این گروه محصول حذف شود؟')">
