@@ -78,3 +78,31 @@ test('a fast jump removes skipped queued pages and aborts distant in-flight work
   pending.get(901)(result(901)); await settle(); assert.equal(cache.row(90010), 90010)
   assert.equal(cache.metrics.peakConcurrent, 2); cache.dispose()
 })
+
+
+test('one-based rows 100 and 101 stay distinct across overlapping pages and query changes', async () => {
+  const cachedQuery = async (filters, sort, total) => {
+    const calls = []
+    const descending = sort[0].direction === 'desc'
+    const cache = new VirtualPageCache(virtualQueryKey({ filters, sort }), async page => {
+      calls.push(page)
+      const { items, ...metadata } = result(page, total)
+      return { ...metadata, items: items.map(index => descending ? total - index : index + 1) }
+    })
+    // The grid first loads page one and recomputes the viewport after learning the total.
+    cache.setViewport(0, 0, 15)
+    await settle()
+    assert.equal(cache.total, total)
+    const range = virtualRange(cache.total, 99 * 43, 300, 43)
+    cache.setViewport(range.first, range.start, range.end)
+    await settle()
+    const acrossBoundary = [cache.row(99), cache.row(100)]
+    cache.dispose()
+    assert.deepEqual(calls, [1, 2])
+    return acrossBoundary
+  }
+
+  assert.deepEqual(await cachedQuery({}, [{ id: 'billNumber', direction: 'asc' }], 10000), [100, 101])
+  const filters = { supplier: { selectedValues: ['fixture'] } }
+  assert.deepEqual(await cachedQuery(filters, [{ id: 'billNumber', direction: 'desc' }], 200), [101, 100])
+})

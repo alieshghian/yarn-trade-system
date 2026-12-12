@@ -1,7 +1,9 @@
 # Global Trade disposable performance laboratory
 
 The runner targets the default local SQL Server instance with Windows authentication.
-Each run creates a database with a fresh `GlobalTradePerfPhase2_<guid>` name and
+General experiments refuse to start unless `PERF_PHASE2_ALLOW_DISPOSABLE_DATABASE`
+is set to `1`. Set it only for an explicitly authorized legacy run. Such a run
+creates a database with a fresh `GlobalTradePerfPhase2_<guid>` name and
 drops that same database after the run. The server login needs permission to
 create a database and run actual execution plans. The application database and
 frontends are outside this runner. The HTTP probes bind to an ephemeral loopback
@@ -11,6 +13,8 @@ port with synthetic data.
 dotnet build scripts/performance-phase2 -c Release
 $runner = 'scripts/performance-phase2/bin/Release/net10.0/PerformancePhase2.dll'
 $output = 'artifacts/performance-phase2'
+# Only for an authorized legacy experiment. Remove this variable after the run.
+$env:PERF_PHASE2_ALLOW_DISPOSABLE_DATABASE = '1'
 $env:PERF_PHASE2_REVISION = git rev-parse HEAD
 $env:PERF_PHASE2_FINGERPRINT = ((Get-ChildItem scripts/performance-phase2 -File | Sort-Object Name | Get-FileHash).Hash -join ',')
 

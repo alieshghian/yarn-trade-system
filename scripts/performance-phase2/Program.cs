@@ -20,6 +20,11 @@ internal static partial class Lab
         if (rows is < 1000 or > 10_000_000 || users is < 1 or > 100 || samples < users || rounds < 1)
             throw new ArgumentOutOfRangeException(nameof(args));
 
+        if (Environment.GetEnvironmentVariable("PERF_PHASE2_ALLOW_DISPOSABLE_DATABASE") != "1")
+            throw new InvalidOperationException(
+                "This experiment creates and drops a disposable database. Use an existing compatible fixture for screening. " +
+                "Set PERF_PHASE2_ALLOW_DISPOSABLE_DATABASE=1 only for an explicitly authorized legacy experiment.");
+
         var directory = Path.GetFullPath(args[5]);
         Directory.CreateDirectory(directory);
         var database = $"GlobalTradePerfPhase2_{Guid.NewGuid():N}";
