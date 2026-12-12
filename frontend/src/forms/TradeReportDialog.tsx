@@ -10,7 +10,7 @@ export const reportAppearance = { colors: true, typography: true, formSize: true
 export function TradeReportDialog({ id, title, language, onClose, children }: {
   id: string; title: string; language: Language; onClose: () => void; children: ReactNode
 }) {
-  return <FormDocumentDialog title={title} language={language} onClose={onClose} panelClassName="trade-report-dialog"
+  return <FormDocumentDialog workspace title={title} language={language} onClose={onClose} panelClassName="trade-report-dialog"
     renderBody={header => <OperationalFormFrame formId={id} title={title} language={language} permissions={reportAppearance} nativeLayout>
       {controls => <div className="stock-movement-frame trade-balance-report" data-layout-editing={controls.editing || undefined}>
         {header(controls.actions, controls.headerStyle)}

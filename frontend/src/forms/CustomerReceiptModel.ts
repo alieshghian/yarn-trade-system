@@ -1,19 +1,36 @@
+import { laboratoryDatabaseName } from '../laboratoryPreview'
 import {calendarPartsToIso, isoToCalendarParts, localTodayIso} from '../dateCalendar'
 import {ungroupNumber} from '../components/base-form/groupedNumber'
 
 export type SaleSource = {id:string; customerId:string; saleDate:string; saleNumber:string}
 export type Method = 'Cash' | 'BankTransfer' | 'ThirdPartyBankTransfer' | 'Check' | 'ThirdPartyCheck'
+export const validReceiptBankName = (value:string) => value.trim().length<=250 && /\p{L}/u.test(value)
 export const isCheck = (method:Method) => method === 'Check' || method === 'ThirdPartyCheck'
 export const isBankTransfer = (method:Method) => method === 'BankTransfer' || method === 'ThirdPartyBankTransfer'
 export type Line = {
   id:string; method:Method; amount:string; cashOrBankAccount:string; checkNumber:string
   sayadNumber:string; ownerName:string; bankName:string; branchName:string; accountNumber:string
-  branchCode?:string; drawerNationalCode?:string; depositRecipientId?:string
+  branchCode?:string; drawerNationalCode?:string; depositRecipientId?:string; treasuryAccountId?:string; externalDepositRecipientName?:string; externalDepositRecipientNationalCode?:string; voucherNumber?:string; trackingNumber?:string
   due:string; description:string; photos:{key:string; file:File}[]; autoAdded?:boolean
 }
+export type ReceiptSection = "bank" | "own" | "third"
+export type ReceiptSectionDraft = { rows: Line[]; target: string }
+export const receiptSection = (method: Method): ReceiptSection | "cash" =>
+  method === "Cash" ? "cash" : method === "Check" ? "own" : method === "ThirdPartyCheck" ? "third" : "bank"
+export function receiptLineStarted(row:Line) {
+  if(row.method==='BankTransfer'&&row.treasuryAccountId)
+    return Boolean(row.amount||row.trackingNumber||row.voucherNumber||row.description||row.photos.length)
+  return Boolean(row.amount||row.description||row.cashOrBankAccount||row.voucherNumber||row.trackingNumber||
+    row.externalDepositRecipientName||row.externalDepositRecipientNationalCode||row.checkNumber||row.sayadNumber||
+    row.bankName||row.due||row.ownerName||row.branchCode||row.branchName||row.accountNumber||
+    row.drawerNationalCode||row.depositRecipientId||row.photos.length)
+}
+
 export type Draft = {
+  treasuryCashboxId?:string
   requestId:string; customerId:string; documentDate:string; description:string; sale?:SaleSource
-  lines:Line[]; submitting?:boolean; postedId?:string
+  lines:Line[]; sections?:Partial<Record<ReceiptSection,ReceiptSectionDraft>>;
+  inputAmounts?:Partial<Record<ReceiptSection,string>>; submitting?:boolean; postedId?:string
 }
 export function newLine(method:Method='Cash'):Line {
   return {id:crypto.randomUUID(), method, amount:'',cashOrBankAccount:'',checkNumber:'',sayadNumber:'',
@@ -73,20 +90,27 @@ export function receiptTotals(draft:Draft) {
 }
 export function lineBody(row:Line) {
   const check = isCheck(row.method)
+  const bank=isBankTransfer(row.method)
   const amount=BigInt(row.amount)
   return {method:row.method, amountIRR:amount>BigInt(Number.MAX_SAFE_INTEGER)?amount.toString():Number(amount), description:row.description.trim() || null,
     cashOrBankAccount:isBankTransfer(row.method) ? row.cashOrBankAccount.trim() : null,
-    depositRecipientId:row.method==='ThirdPartyBankTransfer' ? row.depositRecipientId : undefined,
+    ...(isBankTransfer(row.method) && row.trackingNumber?.trim() ? { trackingNumber: row.trackingNumber.trim() } : {}),
+    depositRecipientId:row.method==='ThirdPartyBankTransfer' ? row.depositRecipientId||undefined : undefined,
+    ...(row.treasuryAccountId ? {treasuryAccountId:row.treasuryAccountId} : {}),
+    ...(row.method==='ThirdPartyBankTransfer'&&row.externalDepositRecipientName?.trim() ? {
+      externalDepositRecipientName:row.externalDepositRecipientName.trim(),
+      externalDepositRecipientNationalCode:ungroupNumber(row.externalDepositRecipientNationalCode??'')||undefined
+    } : {}),
     checkNumber:check ? ungroupNumber(row.checkNumber) : null, sayadNumber:check ? ungroupNumber(row.sayadNumber)||null : null,
-    dueDate:check ? dueIso(row.due) : null, bankName:check ? row.bankName.trim() : null,
-    branchName:check ? row.branchName.trim()||null : null, accountNumber:check ? ungroupNumber(row.accountNumber)||null : null,
+    dueDate:check ? dueIso(row.due) : null, bankName:check||bank ? row.bankName.trim()||null : null,
+    branchName:check||bank ? row.branchName.trim()||null : null, accountNumber:check ? ungroupNumber(row.accountNumber)||null : null,
     ownerName:row.method==='ThirdPartyCheck' ? row.ownerName.trim() : null,
     branchCode:check?ungroupNumber(row.branchCode??'')||null:null,
     drawerNationalCode:row.method==='ThirdPartyCheck'?ungroupNumber(row.drawerNationalCode??'')||null:null}
 }
-export type SavedLine = ReturnType<typeof lineBody> & {id:string; lineNumber:number; checkId:string|null;amountIRRExact?:string;depositRecipientName?:string}
-export type ReceiptSummary = {id:string; documentNumber:string; customerId:string; customerName:string; documentDate:string; saleNumber?:string; totalIRR:number;totalIRRExact?:string}
-export type Receipt = ReceiptSummary & {baseDate:string; description?:string; saleId?:string; lines:SavedLine[];
+export type SavedLine = ReturnType<typeof lineBody> & {id:string; lineNumber:number; checkId:string|null;voucherNumber?:string;amountIRRExact?:string;depositRecipientName?:string}
+export type ReceiptSummary = {id:string; documentNumber:string; customerId:string; customerName:string; documentDate:string; saleNumber?:string; totalIRR:number;totalIRRExact?:string;status?:'Posted'|'Reversed'}
+export type Receipt = ReceiptSummary & {rowVersion?:string;baseDate:string; description?:string; saleId?:string; lines:SavedLine[];
   cashIRR:number; bankIRR:number; checkIRR:number;cashIRRExact?:string;bankIRRExact?:string;checkIRRExact?:string; checkCount:number; checkWeightedDays:number|null;
   thirdPartyBankIRR?:number; thirdPartyBankIRRExact?:string;
   checkWeightedDate:string|null; weightedDays:number|null; weightedDate:string|null}
@@ -95,7 +119,7 @@ export type Receipt = ReceiptSummary & {baseDate:string; description?:string; sa
 type Snapshot = {revision:number; draft:Draft}
 async function database():Promise<IDBDatabase> {
   return new Promise((resolve,reject) => {
-    const open = indexedDB.open('global-trade-customer-receipts',1)
+    const open = indexedDB.open(laboratoryDatabaseName('global-trade-customer-receipts'),1)
     open.onupgradeneeded = () => open.result.createObjectStore('drafts')
     open.onsuccess = () => resolve(open.result)
     open.onerror = () => reject(open.error)

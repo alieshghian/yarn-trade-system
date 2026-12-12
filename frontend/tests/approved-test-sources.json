@@ -412,6 +412,555 @@
       "previousSha256": "4f387028e2be124ee1ff76c67fbd3e2e25775f618e4feff0107722958515400a",
       "sha256": "e718343d0c88798e88edd4f13efb1cacdf386e9f9964500d3c8f52bf8050415f",
       "change": "Require keyboard focus on the expanded inline supplier search and verify actual typing, filtering and selection on the operational route."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 7,
+      "previousSha256": "e718343d0c88798e88edd4f13efb1cacdf386e9f9964500d3c8f52bf8050415f",
+      "sha256": "0fef290a53773f520c0014f1ac51924aaa9db8b99c81666633633bf1fd8dd62d",
+      "change": "Verify lookup dismissal and catalog packaging defaults; test one-step continuation and the immediate grouping of nonadjacent cargo by container and waybill."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 8,
+      "previousSha256": "0fef290a53773f520c0014f1ac51924aaa9db8b99c81666633633bf1fd8dd62d",
+      "sha256": "96e760f710d79091d95cba8235de5a05e46e2112d3a8f2f2d3220c9245524da2",
+      "change": "Verify grouped restoration of scattered invoice lines and immediate group expansion after each successive completion."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 9,
+      "previousSha256": "96e760f710d79091d95cba8235de5a05e46e2112d3a8f2f2d3220c9245524da2",
+      "sha256": "1f22cadfdfa317c6d751f9ea5b50d579cb4e31ad2432336981bfcaef0e8b785e",
+      "change": "Verify full-container fallback exposes number and type in the same dialog, with 40HQ default, keyboard selection and unchanged invoice header coordinates."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 10,
+      "previousSha256": "1f22cadfdfa317c6d751f9ea5b50d579cb4e31ad2432336981bfcaef0e8b785e",
+      "sha256": "7ce21e556165b8d7fc5b8fa1f53012f4644014724f5cc96e070ff14bdd5797fd",
+      "change": "Require equipment confirmation to open the waybill editor immediately, with focus in the editable sea or road field."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 11,
+      "previousSha256": "7ce21e556165b8d7fc5b8fa1f53012f4644014724f5cc96e070ff14bdd5797fd",
+      "sha256": "dc8c4f2ec78b48001cb31875f9ebabffcf7e23fd548649d0ccbefb3a7d6aa5fd",
+      "change": "Verify adding the selected container to the existing bill, saving the expanded roster and locking the invoice transportation mode. Keep the splitter geometry checks and wait for actual pointer movement before release."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 12,
+      "previousSha256": "dc8c4f2ec78b48001cb31875f9ebabffcf7e23fd548649d0ccbefb3a7d6aa5fd",
+      "sha256": "9e0e2775eab5294651f93e0b4f26078f43135ac002cce52e6eec3aa90fda78e9",
+      "change": "Assert real keyboard focus and empty fields in the next line immediately after saving the expanded waybill."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 13,
+      "previousSha256": "9e0e2775eab5294651f93e0b4f26078f43135ac002cce52e6eec3aa90fda78e9",
+      "sha256": "5f4180f2740e64bdb0b071e6e5caac742423c90380eb782e1c92f49a0a5a4aba",
+      "change": "Verify the shared inline system number on invoice and financial forms, and show the reason an invalid purchase cannot save."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 14,
+      "previousSha256": "5f4180f2740e64bdb0b071e6e5caac742423c90380eb782e1c92f49a0a5a4aba",
+      "sha256": "e36fd1e2aa0aa376673627fef8b444f2be93905239fe5c7f5bee87f49ce708af",
+      "change": "Verify deletion, active freight controls, and per-type FOB amounts through the operational invoice and captured final payload."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 15,
+      "previousSha256": "e36fd1e2aa0aa376673627fef8b444f2be93905239fe5c7f5bee87f49ce708af",
+      "sha256": "9617d58acaef8ce7edfd2e8560fbee41a5b3a1a58712cceba163f8c0e21ab3ab",
+      "change": "Assert one FOB editor per equipment type and sole footer Save/F3 with optional freight review after required rates are already set."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 16,
+      "previousSha256": "9617d58acaef8ce7edfd2e8560fbee41a5b3a1a58712cceba163f8c0e21ab3ab",
+      "sha256": "c6634f0e7c1b8c2f8518f289376ce570b92ba255ef74939c1181df2a027ae4a5",
+      "change": "Verify actual equipment captions and codes, freight currency and keyboard flow, exact editable total distribution and the final commit payload."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.fixture.tsx",
+      "revision": 2,
+      "previousSha256": "62d3e174dd1e0cadf7d3ab848882592f8acdcfe35e05274a7ed99a3fdffa2967",
+      "sha256": "9784c197fffc6a726e35e021b1b631dfb665abff42db7003ea85a4ae29d53602",
+      "change": "Verify workspace navigation with an open report and report totals after column resizing."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.browser.mjs",
+      "revision": 1,
+      "sha256": "c836692e91aef61f8da2c86d19baab967def31ca54e22170a2572770066cb26c"
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 17,
+      "previousSha256": "c6634f0e7c1b8c2f8518f289376ce570b92ba255ef74939c1181df2a027ae4a5",
+      "sha256": "98d6ea9ad882270ab2cbe9eae3931652a4854160f2f460c5402f6b76bc0b7917",
+      "change": "Cover the Enter-driven total, uniform and individual amounts for freight and FOB, their sums and the final API payloads."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 18,
+      "previousSha256": "98d6ea9ad882270ab2cbe9eae3931652a4854160f2f460c5402f6b76bc0b7917",
+      "sha256": "ec2a654e3153af39248eb40ecf800fdc16a5dc9556d26b3d372c2b08baa94ec2",
+      "change": "Verify the three purchase menu routes, titles, document series, fixed partner supplier and payer visibility."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 19,
+      "previousSha256": "ec2a654e3153af39248eb40ecf800fdc16a5dc9556d26b3d372c2b08baa94ec2",
+      "sha256": "279aa09d2dd5ef7ce035ff6ea9166d28f271db9dec11a26dd0a1e78028af72d5",
+      "change": "Require the shared two-option settings gear, appearance controls, and independent operational dialog on all three purchase forms."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 20,
+      "sha256": "ec313a6672c408aaf35933dfb274cc53a00deeb75add9c51353b1052d57753b1",
+      "previousSha256": "279aa09d2dd5ef7ce035ff6ea9166d28f271db9dec11a26dd0a1e78028af72d5",
+      "change": "Verify all three mounted purchase tabs, independently typed values, restored focus and background close while preserving the previous form contracts."
+    },
+    {
+      "file": "frontend/tests/form-designer.fixture.tsx",
+      "revision": 2,
+      "sha256": "4d8663686348706c5ae1cc11242585ecfd98e5acb20051405abd51a2caf47802",
+      "previousSha256": "658012208fd16bb2b57de6a05aca740122c578b35aed2e1f78b96693a03bd628",
+      "change": "Keep the oversized Smart Layout textarea and staggered fields, with the seed clear of the active checkbox. Existing rendered alignment checks are unchanged."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 21,
+      "sha256": "dc2a0f4df8fa0aedf2de7a444b3b59b326404167627c2dfb7dd2bb4a19493517",
+      "previousSha256": "ec313a6672c408aaf35933dfb274cc53a00deeb75add9c51353b1052d57753b1",
+      "change": "Check the rendered Gregorian caption against its own left field edge in all three purchase variants."
+    },
+    {
+      "file": "frontend/tests/form-designer.browser.mjs",
+      "revision": 1,
+      "sha256": "00e46e5b8c399c4c83af94a0bfbb4de4f05d04bc45ca51bb877fd6ae635cd7ee",
+      "change": "Check the Gregorian caption geometry before and after switching in the Laboratory."
+    },
+    {
+      "file": "frontend/src/components/base-form/formBehavior.test.mjs",
+      "revision": 1,
+      "sha256": "32d63bf12321584e89d8c6f8bc00f2fda31f74f84dcce02328e985bbd781683c",
+      "change": "Verify the exported Gregorian caption alignment contract."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 22,
+      "sha256": "04220628865dfdc14b7fb252e28cb63cdc03cffec8f5fd38b670c5dce9cfd93e",
+      "previousSha256": "dc2a0f4df8fa0aedf2de7a444b3b59b326404167627c2dfb7dd2bb4a19493517",
+      "change": "Exercise report-menu routes, recovery from an interrupted report module, and physical left alignment of the reverse-results button."
+    },
+    {
+      "file": "frontend/tests/form-designer.browser.mjs",
+      "revision": 2,
+      "sha256": "fc67dfd82544113e50d52360e999f0022b5f6ab8f5b0ca6f03fa1b57af33b11f",
+      "previousSha256": "00e46e5b8c399c4c83af94a0bfbb4de4f05d04bc45ca51bb877fd6ae635cd7ee",
+      "change": "Update the approved reverse-results placement to the physical left without relaxing grid geometry."
+    },
+    {
+      "file": "frontend/tests/toolbar-contract.scenarios.mjs",
+      "revision": 2,
+      "sha256": "2929b0ad55f774f14aa888025ebe4c2fb680a3a752fcc3e850d6cfcbf031012b",
+      "previousSha256": "809386768c4e1a8d796edb41d11eb3e5624704ae03b0a0203cc27869fba195aa",
+      "change": "Check physical left placement of the shared reverse-results button in Laboratory in Persian and English."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 23,
+      "sha256": "c6be3ec3293a57c4939e5e0d4925ea839eb5bfe8d6548264b0c6232fd73e05a6",
+      "previousSha256": "04220628865dfdc14b7fb252e28cb63cdc03cffec8f5fd38b670c5dce9cfd93e",
+      "change": "Run rendered search-placement regression in Persian, English and Chinese as part of the operational browser suite."
+    },
+    {
+      "file": "frontend/tests/form-designer.fixture.tsx",
+      "revision": 3,
+      "sha256": "797ffa153e88021345e3099d0ec985d385d0486a2faf2e9f986707f93977b156",
+      "previousSha256": "4d8663686348706c5ae1cc11242585ecfd98e5acb20051405abd51a2caf47802",
+      "change": "Expose the existing Chinese Laboratory locale to browser tests."
+    },
+    {
+      "file": "frontend/tests/toolbar-contract.scenarios.mjs",
+      "revision": 3,
+      "sha256": "ae4b3e5d5c967b43a848a5bad525a43dd3cdae45f78c9771b83e02340c30cff1",
+      "previousSha256": "2929b0ad55f774f14aa888025ebe4c2fb680a3a752fcc3e850d6cfcbf031012b",
+      "change": "Verify the localized search position alongside the existing toolbar movement and geometry checks."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 24,
+      "sha256": "b416d232fab47d4a6b9025489d76aa8a3bd0625c2c8126d335cc4beffc288601",
+      "previousSha256": "c6be3ec3293a57c4939e5e0d4925ea839eb5bfe8d6548264b0c6232fd73e05a6",
+      "change": "Verify that the stock movement report is confined to the workspace and physical top-tab and sidebar clicks work while it is open and after viewport resizing."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.browser.mjs",
+      "revision": 2,
+      "sha256": "2d7aa53c28446831f05f3396cc2eb2dabcda776d54e8b99c5aba7b7b8b917a4e",
+      "previousSha256": "c836692e91aef61f8da2c86d19baab967def31ca54e22170a2572770066cb26c",
+      "change": "Require the shared report footer to remain visible during column and panel resizing, including saved sizes, while preserving projected date geometry."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 25,
+      "sha256": "3be12b125a5e460743b3dfafe97b4892f83f1743fa20527809c2234de06ee218",
+      "previousSha256": "b416d232fab47d4a6b9025489d76aa8a3bd0625c2c8126d335cc4beffc288601",
+      "change": "Require the running stock report footer to keep both totals and controls fully visible at standard and compact widths."
+    },
+    {
+      "file": "frontend/tests/batch-values.fixture.tsx",
+      "revision": 2,
+      "sha256": "dc401e623f3706270256a4efa05acc96b95bd93a376c3392c08889e942532e6a",
+      "previousSha256": "b1314210a0525b8568253c3cd0ce3b133f10783e71c3b4ee234692e1546ffba9",
+      "change": "Register the existing fixture control required by the protected entry and read-only icon checks."
+    },
+    {
+      "file": "frontend/tests/report-toolbar.scenarios.mjs",
+      "revision": 1,
+      "sha256": "96e254f764b1775056a978afca7f9c1f0a90f065929c9dee123fd83112f5c6ff",
+      "change": "Protect the approved report toolbar geometry and mouse-selection checks shared by both browser routes."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.browser.mjs",
+      "revision": 3,
+      "sha256": "8c5a5b980e7bdc45b52dc6ebba3ddc557d79f90a49722b81a411963d3f2d806c",
+      "previousSha256": "2d7aa53c28446831f05f3396cc2eb2dabcda776d54e8b99c5aba7b7b8b917a4e",
+      "change": "Apply the approved toolbar checks to product and warehouse movements, column resizing and both toolbar handles."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 26,
+      "sha256": "188451226f76d886c50ed3efbc098104bb34b4be73d954a844cd067b87ce93fc",
+      "previousSha256": "3be12b125a5e460743b3dfafe97b4892f83f1743fa20527809c2234de06ee218",
+      "change": "Enforce approved compact and wide toolbar geometry and drag selection on the registered operational route."
+    },
+    {
+      "file": "frontend/tests/report-toolbar.scenarios.mjs",
+      "revision": 2,
+      "sha256": "2d978908f96595aea56073fd111d3c9bc8b1b605a42fc22e09cbdc9038a605ea",
+      "previousSha256": "96e254f764b1775056a978afca7f9c1f0a90f065929c9dee123fd83112f5c6ff",
+      "change": "Require the shared calendar lock to be a compact yellow corner badge, visible only while locked."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.browser.mjs",
+      "revision": 4,
+      "sha256": "5414f2a8f1386d5ebd4778c76371ce34c2020eedeb074bd6f0ff52fb5d1a59c4",
+      "previousSha256": "8c5a5b980e7bdc45b52dc6ebba3ddc557d79f90a49722b81a411963d3f2d806c",
+      "change": "Check lock and unlock on both shared range endpoints without changing switch dimensions."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 27,
+      "sha256": "73c720242cefafefd1f300ef11d658f4e61c095282f28dfde404240ef0dccbd7",
+      "previousSha256": "188451226f76d886c50ed3efbc098104bb34b4be73d954a844cd067b87ce93fc",
+      "change": "Enforce the date lock badge contract in the mandatory operational browser route."
+    },
+    {
+      "file": "frontend/tests/form-designer.browser.mjs",
+      "revision": 3,
+      "sha256": "0cadab8f1ea8aac5a3caf573c2e21abd670e96d14e6eb787937dc53a14cf3834",
+      "previousSha256": "fc67dfd82544113e50d52360e999f0022b5f6ab8f5b0ca6f03fa1b57af33b11f",
+      "change": "Enforce the same calendar lock badge contract on the Laboratory invoice."
+    },
+    {
+      "file": "frontend/tests/report-toolbar.scenarios.mjs",
+      "revision": 3,
+      "sha256": "081931f58b23439725c4a1dcf79c083f136b2a0a1bb9f5328a6fc60968de0111",
+      "previousSha256": "2d978908f96595aea56073fd111d3c9bc8b1b605a42fc22e09cbdc9038a605ea",
+      "change": "Measure the corrected 12-pixel lock badge and verify that the original page remains locked after navigating to a different page."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.browser.mjs",
+      "revision": 5,
+      "sha256": "a2bda3d9c82db02133d77cff601c917385bc6f55ea37070bf81fab22e3400d39",
+      "previousSha256": "5414f2a8f1386d5ebd4778c76371ce34c2020eedeb074bd6f0ff52fb5d1a59c4",
+      "change": "Verify isolated date locks and warehouse-specific rows and columns for single, multiple and all-warehouse activity."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.fixture.tsx",
+      "revision": 3,
+      "sha256": "051095bff5beb349dcec2741b8a270ddfd0f4b0b0d6b70d4821feac00df64b40",
+      "previousSha256": "9784c197fffc6a726e35e021b1b631dfb665abff42db7003ea85a4ae29d53602",
+      "change": "Open the real movement report with a requested set of warehouses."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 28,
+      "sha256": "033ca196d9293a69ef4155780746e967d116ae7cd814bb1cb25426d40c61d8f7",
+      "previousSha256": "73c720242cefafefd1f300ef11d658f4e61c095282f28dfde404240ef0dccbd7",
+      "change": "Check warehouse selection, redundant-column removal and the all-warehouse view in the registered operational route."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.browser.mjs",
+      "revision": 6,
+      "sha256": "c914c7a9516d600c8c4f6aaf557ae14c5bb6ee46e6db0ae2314da213a438746b",
+      "previousSha256": "a2bda3d9c82db02133d77cff601c917385bc6f55ea37070bf81fab22e3400d39",
+      "change": "Check right-side Persian group arrows, open and closed shapes, and larger bold group labels."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.browser.mjs",
+      "revision": 7,
+      "sha256": "f2fe352076b09f3778749e5a2064ab770bcee55570eb8536fb7028dfab9824a2",
+      "previousSha256": "c914c7a9516d600c8c4f6aaf557ae14c5bb6ee46e6db0ae2314da213a438746b",
+      "change": "Verify white group labels, the group icon before the arrow, and right edge alignment of nested labels."
+    },
+    {
+      "file": "frontend/tests/stock-movement-approved.browser.mjs",
+      "revision": 8,
+      "sha256": "ee18d09b4dc53a20d5ff45f5161fb832ef2028f9bbe4cd48cff12d39ed861aad",
+      "previousSha256": "f2fe352076b09f3778749e5a2064ab770bcee55570eb8536fb7028dfab9824a2",
+      "change": "Require the group arrow without a redundant icon and preserve the nested label indent."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 29,
+      "sha256": "dae0624fda0244e89a31ac50bdf821577130829253435e5e4c6c1f936132bf43",
+      "previousSha256": "033ca196d9293a69ef4155780746e967d116ae7cd814bb1cb25426d40c61d8f7",
+      "change": "Require direct purchase menu choices under goods operations and preserve independent purchase tabs and form titles."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 30,
+      "sha256": "31cc86a3c3abb1b47bfe7ea319d75cae95fb4d097df4aaf8ac7017a6ddae7b94",
+      "previousSha256": "dae0624fda0244e89a31ac50bdf821577130829253435e5e4c6c1f936132bf43",
+      "change": "Verify identical purchase names in the sidebar and global navigation settings and bold menu group titles."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 1,
+      "sha256": "dd120d977cb7481f25fbb5d20df05f7c8ff07a4ba0afff3a254078651cc17972"
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 2,
+      "sha256": "8be4f2d03c0713755d8c0c14bb93b96356807769c63479a9faa242146343bbb2",
+      "previousSha256": "dd120d977cb7481f25fbb5d20df05f7c8ff07a4ba0afff3a254078651cc17972",
+      "change": "Report measured geometry on failure and check the promised date column as a DOM boolean."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 3,
+      "previousSha256": "8be4f2d03c0713755d8c0c14bb93b96356807769c63479a9faa242146343bbb2",
+      "sha256": "15c1ff942d0a5cf538a59f61213615e1177df7a1c0f3c259091cfb254174f2ea",
+      "change": "Verify switching the shared date, focus on item quantity, independent draft tabs and shared output controls."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 31,
+      "sha256": "938e06db4ff176c059eb54c1884dea60fe64b2de1fed371265aa0ed0d87ec086",
+      "previousSha256": "31cc86a3c3abb1b47bfe7ea319d75cae95fb4d097df4aaf8ac7017a6ddae7b94",
+      "change": "Expand a collapsed Reports group before exercising the existing report route and failure-recovery assertions."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 32,
+      "sha256": "9490551b8c712a437a891f4042063596cbe0f210c43f8ee2eff17b9abe24edc4",
+      "previousSha256": "938e06db4ff176c059eb54c1884dea60fe64b2de1fed371265aa0ed0d87ec086",
+      "change": "Retry expanding the Reports group while restored navigation loads and preserve all report checks."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 33,
+      "sha256": "b0608abd07da3a5644ae9fe60c7cc2cf62cd0e993339fe01677c89a48576779c",
+      "previousSha256": "9490551b8c712a437a891f4042063596cbe0f210c43f8ee2eff17b9abe24edc4",
+      "change": "Wait for stable physical pointer targets across the sidebar animation while preserving all workspace hit-testing assertions."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 4,
+      "previousSha256": "15c1ff942d0a5cf538a59f61213615e1177df7a1c0f3c259091cfb254174f2ea",
+      "sha256": "4a2ae02aade58d24868a6765898b72c3e925923e762f9df5c1444e45201bacf1",
+      "change": "Exercise shared appearance, per-order kind isolation and the real editable Laboratory layout."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 5,
+      "previousSha256": "4a2ae02aade58d24868a6765898b72c3e925923e762f9df5c1444e45201bacf1",
+      "sha256": "73bcc448790182dac5c021ee258ba83568f7c38b94a92471a1a988b4daa77cd8",
+      "change": "Install the disposable Laboratory backup fixture immediately before opening the design."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 6,
+      "previousSha256": "73bcc448790182dac5c021ee258ba83568f7c38b94a92471a1a988b4daa77cd8",
+      "sha256": "0eca46cef3a86005abd655b1c13c699332b5940a8598c2d6ed67041ba2881561",
+      "change": "Compare real menu and Laboratory forms, preview the three order kinds, verify saved layout isolation and exercise overflowed top tabs."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 7,
+      "previousSha256": "0eca46cef3a86005abd655b1c13c699332b5940a8598c2d6ed67041ba2881561",
+      "sha256": "50855f2eb911ec38c84d65375f952ec0b9f20fe971d376e9f74c196d2ec69e10",
+      "change": "Exercise receipt field order, payer code lookup, Enter skipping, Exora rows, exact bank totals and automatic numbering."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 8,
+      "previousSha256": "50855f2eb911ec38c84d65375f952ec0b9f20fe971d376e9f74c196d2ec69e10",
+      "sha256": "dbd998556c67302d571b3b49ed6171456c153c60b1013b62c5f3ab6c90f1bd40",
+      "change": "Verify the shared receipt amount fields, empty-last-field guard and persistent standard history grid."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 9,
+      "previousSha256": "dbd998556c67302d571b3b49ed6171456c153c60b1013b62c5f3ab6c90f1bd40",
+      "sha256": "a87620747c77f283dcf0145e92961108b13295229a7229081492fabcb2474656",
+      "change": "Verify the purchase-size receipt header, linked code and name searches, QR-based cheque capture and amount-last keyboard entry."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 10,
+      "previousSha256": "a87620747c77f283dcf0145e92961108b13295229a7229081492fabcb2474656",
+      "sha256": "3e550a3ea0697d30e91447b0a0e0ca5230cc34630ff3a8fc2d3bef1639283282",
+      "change": "Exercise active-tab auto scrolling, standardized payer controls, D numbering and cancel vs close on receipt entry."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 11,
+      "sha256": "7ef23cd94e778166bf23e58203a81d71ce20e1e5c4befb241eca81d0e88b35dc",
+      "previousSha256": "3e550a3ea0697d30e91447b0a0e0ca5230cc34630ff3a8fc2d3bef1639283282",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/app-lazy-loading.browser.mjs",
+      "revision": 2,
+      "sha256": "e77d317b7d8c1e527035035c30710ce8802cc319a3153d635ee138f23654d200",
+      "previousSha256": "575d9a5e4e5f31f4a8f8ee2b91218084c315e0d59f1a81b457c15cce244c02c1",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/editor-overflow.browser.mjs",
+      "revision": 1,
+      "sha256": "7a075b50c255cddef57516bcae9992e30d314ab066bb20ec983bf8b2378062d4",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/focus-navigation.browser.mjs",
+      "revision": 3,
+      "sha256": "ab24528115b662173535cdf6a31e9324a21a16d48f1818ff48c805e7963e10bf",
+      "previousSha256": "72df00fe468a2681c219e02d2223f785cf1c7524a3302bb37215ffa98c89d0c1",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/footer-mode.browser.mjs",
+      "revision": 1,
+      "sha256": "3709c02fe5270f5cda97d20920d98cc38727ade4aa2aa5c958c692ba4c6fb2d9",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/person-brand-lookup.browser.mjs",
+      "revision": 3,
+      "sha256": "ca13f9da606c85b447bef9c9209f478047f2cdc5f2fb3821b7a4efe55acc51ef",
+      "previousSha256": "e6cf6888a42915f4e9b2d9ba168b39e20c2bfd94f4fcc34057ad9666737dde97",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/pinned-form-loading.browser.mjs",
+      "revision": 1,
+      "sha256": "806984cdedcaff8caf5a30290a2290040ff58660d4bd7b6bf456d7e793688902",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/workspace-recovery.browser.mjs",
+      "revision": 1,
+      "sha256": "44b9115f7fefaeedd638b6cb54167416c78f0dc3d1e17a6ed252d7b3e5817afd",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/grid-reset-validation.browser.mjs",
+      "revision": 1,
+      "sha256": "0a04451b69c142c0c129ac2a89bc6c44696c2f96e92bd4040381afbabc7da031",
+      "change": "Approved receipt shortcuts, correction and reversal, QR geometry and image decoding; select workspace tabs by their stable title"
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 12,
+      "sha256": "c1b6179219b81a9d7337d3be82a7c2f3c5cba92f1146d88bb723c7f1bf3df7ea",
+      "previousSha256": "7ef23cd94e778166bf23e58203a81d71ce20e1e5c4befb241eca81d0e88b35dc",
+      "change": "Exercise Space from the workspace menu as well as the Laboratory"
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 13,
+      "previousSha256": "c1b6179219b81a9d7337d3be82a7c2f3c5cba92f1146d88bb723c7f1bf3df7ea",
+      "sha256": "80e7314ba64e55e542e07dd620acd51832de19ea1f2d6df73675ea458cb43edd",
+      "change": "Check compact payer label fit and width, adjacency and geometry stability on focus."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 14,
+      "previousSha256": "80e7314ba64e55e542e07dd620acd51832de19ea1f2d6df73675ea458cb43edd",
+      "sha256": "075070ccd792e09d2627685ab2be8ac4d72e0af7156b0cc7a36923ddd664e204",
+      "change": "Check stable receipt detail headers, validation overlays and consecutive rows."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 15,
+      "previousSha256": "075070ccd792e09d2627685ab2be8ac4d72e0af7156b0cc7a36923ddd664e204",
+      "sha256": "aa02d1652ffe7cc58a97669c81f39084b96e1c468a75efc97b414a1d3763893c",
+      "change": "Verify the bank destination library lookup, single header, bank and branch fields and consistent row geometry."
+    },
+    {
+      "file": "frontend/tests/grid-reset-validation.browser.mjs",
+      "revision": 2,
+      "previousSha256": "0a04451b69c142c0c129ac2a89bc6c44696c2f96e92bd4040381afbabc7da031",
+      "sha256": "108446cce484fdf947db9ccddfe83d282e994735ac0e45f5b9117ad545472613",
+      "change": "Verify the standard purchase order grid selection by its accessible selected state."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 16,
+      "previousSha256": "aa02d1652ffe7cc58a97669c81f39084b96e1c468a75efc97b414a1d3763893c",
+      "sha256": "9533fd08bd82acaae193479ea6277aea5f61a1424e046dd62dfa40ee1fbb0060",
+      "change": "Verify cheque column headers, the bank-name catalogue, destination ownership and stable image proof stacks."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 17,
+      "previousSha256": "9533fd08bd82acaae193479ea6277aea5f61a1424e046dd62dfa40ee1fbb0060",
+      "sha256": "e84b25c41528b4f5a7879ac778ffb0689ae6d80c638df32efa82e4f72adca94a",
+      "change": "Verify treasury selection in receipt bank lines and the canonical treasury form in the Laboratory."
+    },
+    {
+      "file": "frontend/src/forms/CustomerReceiptModel.test.mjs",
+      "revision": 1,
+      "sha256": "fe33509467f1a46400d59a87eecb158e3d11430a76d0e4a3c2bfacdc1e6d4cc3"
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 18,
+      "previousSha256": "e84b25c41528b4f5a7879ac778ffb0689ae6d80c638df32efa82e4f72adca94a",
+      "sha256": "adf60a265eea2a0296b4d9fc796a6d8ad09bf9700f99749c34b929656b22a9f6",
+      "change": "Exercise treasury form ordering, bank branch fields and cashboxes with selected or all currencies."
+    },
+    {
+      "file": "frontend/tests/purchase-order-workflow.browser.mjs",
+      "revision": 19,
+      "previousSha256": "adf60a265eea2a0296b4d9fc796a6d8ad09bf9700f99749c34b929656b22a9f6",
+      "sha256": "2348ceffce100f8e86334a9b61cec03d9a1c9a9622f2fc08d6526754ad801f3b",
+      "change": "Verify operational test previews and full editing through a single Laboratory management entry point."
+    },
+    {
+      "file": "frontend/tests/shipment-container-report.browser.mjs",
+      "revision": 1,
+      "sha256": "eb287acf46710b90eb95c3434e451ccc835876c4d28a9219373bdc3c394bd5de"
+    },
+    {
+      "file": "frontend/tests/shipment-real.browser.mjs",
+      "revision": 1,
+      "sha256": "6cf5f522b8aa91956550ae84919eb971acc44eb8d7d668e09a2d5510500283be"
+    },
+    {
+      "file": "frontend/tests/shipment-container-report.browser.mjs",
+      "revision": 2,
+      "previousSha256": "eb287acf46710b90eb95c3434e451ccc835876c4d28a9219373bdc3c394bd5de",
+      "sha256": "0aad47b06dfee49c6b9afab738cd4d7ebed7a7bea44e22e95ecf3697acda26ca",
+      "change": "Compare the menu and Laboratory report columns and toolbar, and confirm the shared clearance date and F3 in the isolated Laboratory."
     }
   ]
 }

@@ -622,6 +622,162 @@
       "required": [
         "purchase, sale and dispatch header geometry, appearance, splitter and invoice browsing"
       ]
+    },
+    {
+      "id": "purchase-order.browser",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Purchase order entry tabs share geometry and lock only the partner supplier",
+        "Purchase order report uses the shared searchable grid and exposes all three kinds"
+      ]
+    },
+    {
+      "id": "purchase-order.api",
+      "lane": "integration",
+      "required": [
+        "TypedOrdersLockPartnerGenerateNumbersAndPreserveIdentityDuringFollowUp",
+        "PurchaseOrderMigrationPreservesLegacyRowsAndStoresFollowUpOnSqlServer"
+      ]
+    },
+    {
+      "id": "purchase-order.appearance-and-design",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Order settings save a real panel color without changing other order kinds",
+        "The order layout opens in the Laboratory with the real field identifiers and a dual date",
+        "Workspace tabs fit above the horizontal scrollbar and are clickable"
+      ]
+    },
+    {
+      "id": "finance.receipt-browser",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Receipt operational preview uses the same controls and exposes no parallel layout editor",
+        "Receipt cash and bank fields skip with Enter, validate multi-slip totals and post the automatic number",
+        "Receipt own and third-party cheques require separate details and update customer position",
+        "Receipt payer creation opens the shared Persons form and stays in Laboratory data"
+      ]
+    },
+    {
+      "id": "finance.receipt-api",
+      "lane": "integration",
+      "required": [
+        "CustomerReceiptWorkflow_third_party_deposit_tracks_destination_without_changing_the_customer",
+        "CustomerReceiptWorkflow_mixed_tenders_roundtrip_and_retry",
+        "CustomerReceiptWorkflow_rejections_preserve_buyer_balance_and_block_reuse_in_legacy_receipts",
+        "CustomerReceiptWorkflow_invalid_mixed_document_is_atomic_and_cash_only_has_no_check_maturity"
+      ]
+    },
+    {
+      "id": "finance.receipt-header-and-history",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Receipt amounts share the header and require one amount before leaving the last field or posting",
+        "The standard receipt history grid stays below the editor and refreshes after posting"
+      ]
+    },
+    {
+      "id": "finance.receipt-cheque-qr-and-payer",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Receipt uses purchase header dimensions and either payer field searches and displays the same person",
+        "Cheque QR fills coded fields, highlights missing entries and starts a new row after the amount",
+        "The cheque image reader populates the third-party row and focuses its amount"
+      ]
+    },
+    {
+      "id": "finance.receipt-navigation-and-number",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Active workspace tabs scroll fully into view on opening, switching, closing and resizing",
+        "Receipt payer fields reuse the brand down arrow and only expose creation inside the dropdown",
+        "Receipt D numbering and Cancel restore the latest receipt with a keep or discard draft choice",
+        "The workspace close button closes the receipt tab instead of canceling entry",
+        "Receipt balance stays centered between the date and document number in small text"
+      ]
+    },
+    {
+      "id": "finance.receipt-entry-operations-browser",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "A real cheque QR attachment populates the third-party row and focuses its amount without BarcodeDetector",
+        "Receipt opens in browse mode and Space starts entry without giving search initial focus",
+        "Receipt supports copying and permission-gated correction and reversal from browse mode"
+      ]
+    },
+    {
+      "id": "finance.receipt-entry-operations-sql",
+      "lane": "integration",
+      "required": [
+        "CustomerReceiptWorkflow_corrects_and_reverses_posted_documents_with_audit_and_check_history"
+      ]
+    },
+    {
+      "id": "finance.receipt-compact-payer",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Receipt payer code fits its caption and the narrower name remains beside it through focus and selection"
+      ]
+    },
+    {
+      "id": "finance.receipt-detail-table",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Receipt detail headings occur once and row geometry survives focus, errors, attachments and adding a row"
+      ]
+    },
+    {
+      "id": "finance.deposit-bank-metadata",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Bank deposits use the library lookup, show bank and branch, and omit voucher and memo inputs"
+      ]
+    },
+    {
+      "id": "finance.receipt-cheque-bank-proof",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Receipt proofs show thumbnails, stack layers and a count without shifting the row",
+        "Cheque entry uses named headers in bank-to-amount order",
+        "The bank catalogue excludes number-only names and permits numeric branch codes"
+      ]
+    },
+    {
+      "id": "finance.treasury-browser",
+      "lane": "approved-yarns",
+      "file": "tests/purchase-order-workflow.browser.mjs",
+      "required": [
+        "Treasury bank selection populates the registered account owner, bank and branch",
+        "The operational treasury form in Laboratory saves a cashbox to its standard directory",
+        "Treasury starts with account type and saves a bank branch, a multi-currency cashbox and an all-currency cashbox",
+        "The management catalogue opens the treasury design in the full Laboratory editor"
+      ]
+    },
+    {
+      "id": "finance.treasury-api",
+      "lane": "integration",
+      "required": [
+        "CustomerReceiptWorkflow_treasury_reuses_company_identity_and_routes_receipts"
+      ]
+    },
+    {
+      "id": "finance.treasury-default-row",
+      "lane": "unit",
+      "file": "src/forms/CustomerReceiptModel.test.mjs",
+      "required": [
+        "default bank metadata does not count as an unfinished receipt row"
+      ]
     }
   ],
   "forms": [
@@ -3505,6 +3661,804 @@
           "checks": [
             "dispatch.prepare-and-post-api",
             "shared.invoice-operational-route"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "purchase-order.entry",
+      "revision": 1,
+      "status": "operational-evidence",
+      "provenance": "Approved purchase order workflow and required regression scenarios",
+      "assets": [],
+      "dependencies": [
+        "src/PurchaseOrdersPage.tsx",
+        "src/NavigationSidebar.tsx",
+        "src/forms/purchaseOrderKind.ts",
+        "src/forms/purchaseOrderWorkspace.css",
+        "src/YarnTrade.Api/Controllers/PurchaseOrdersController.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "shared-entry-and-follow-up",
+          "contract": "All three entries use one shared layout, lock the configured partner where applicable and retain document identity on conversion, with report filtering by kind.",
+          "status": "covered",
+          "checks": [
+            "purchase-order.browser",
+            "purchase-order.api"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "purchase-order.entry",
+      "revision": 2,
+      "status": "operational-evidence",
+      "provenance": "Approved purchase order workflow and required regression scenarios",
+      "assets": [],
+      "dependencies": [
+        "src/PurchaseOrdersPage.tsx",
+        "src/NavigationSidebar.tsx",
+        "src/forms/purchaseOrderKind.ts",
+        "src/forms/purchaseOrderWorkspace.css",
+        "src/YarnTrade.Api/Controllers/PurchaseOrdersController.cs",
+        "src/FormLaboratoryPage.tsx",
+        "src/components/base-form/OperationalFormFrame.tsx",
+        "src/components/base-form/operationalFormCatalog.ts"
+      ],
+      "capabilities": [
+        {
+          "id": "shared-entry-and-follow-up",
+          "contract": "All three entries use one shared layout, lock the configured partner where applicable and retain document identity on conversion, with report filtering by kind.",
+          "status": "covered",
+          "checks": [
+            "purchase-order.browser",
+            "purchase-order.api"
+          ]
+        },
+        {
+          "id": "appearance-and-design",
+          "contract": "Shared appearance settings are isolated by user and order kind. The editable Laboratory design uses the actual order fields without publishing to runtime.",
+          "status": "covered",
+          "checks": [
+            "purchase-order.appearance-and-design"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 1,
+      "status": "operational-evidence",
+      "provenance": "Approved customer receipt workflow with interactive Laboratory and SQL posting evidence",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns the CR sequence, posts each receipt exactly once, records the instrument and bank-slip references, preserves authorized attachments, and calculates the account position from posted documents.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 2,
+      "status": "operational-evidence",
+      "provenance": "Approved receipt contract with the four amounts in the document header and the inline standard history grid",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns the CR sequence, posts each receipt exactly once, records the instrument and bank-slip references, preserves authorized attachments, and calculates the account position from posted documents.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "amount-entry-and-history",
+          "contract": "The four amount controls are inside the document header and have no separate details buttons. Enter skips empty methods, and an empty receipt is blocked at the last field and before posting. The shared receipt history grid stays visible below the editor and refreshes after posting.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-header-and-history"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 3,
+      "status": "operational-evidence",
+      "provenance": "Approved shared purchase-size payer and date layout with cheque QR entry",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs",
+        "src/forms/CustomerChequeScan.ts",
+        "src/forms/CustomerReceiptRows.tsx"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns the CR sequence, posts each receipt exactly once, records the instrument and bank-slip references, preserves authorized attachments, and calculates the account position from posted documents.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "amount-entry-and-history",
+          "contract": "The four amount controls are inside the document header and have no separate details buttons. Enter skips empty methods, and an empty receipt is blocked at the last field and before posting. The shared receipt history grid stays visible below the editor and refreshes after posting.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-header-and-history"
+          ]
+        },
+        {
+          "id": "cheque-qr-and-linked-payer",
+          "contract": "The receipt uses the shared dual calendar, system number and payer lookup components in the purchase header sizes. Code and name select the same payer and both search by either key. Each cheque row starts at QR, skips populated fields, focuses missing information in order and advances to the next row on amount Enter.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-cheque-qr-and-payer"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 4,
+      "status": "operational-evidence",
+      "provenance": "Approved tab accessibility and receipt numbering and cancellation workflow",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs",
+        "src/forms/CustomerChequeScan.ts",
+        "src/forms/CustomerReceiptRows.tsx",
+        "src/App.tsx",
+        "src/components/base-form/componentSettings.css"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns the CR sequence, posts each receipt exactly once, records the instrument and bank-slip references, preserves authorized attachments, and calculates the account position from posted documents.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "amount-entry-and-history",
+          "contract": "The four amount controls are inside the document header and have no separate details buttons. Enter skips empty methods, and an empty receipt is blocked at the last field and before posting. The shared receipt history grid stays visible below the editor and refreshes after posting.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-header-and-history"
+          ]
+        },
+        {
+          "id": "cheque-qr-and-linked-payer",
+          "contract": "The receipt uses the shared dual calendar, system number and payer lookup components in the purchase header sizes. Code and name select the same payer and both search by either key. Each cheque row starts at QR, skips populated fields, focuses missing information in order and advances to the next row on amount Enter.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-cheque-qr-and-payer"
+          ]
+        },
+        {
+          "id": "workspace-navigation-and-cancel",
+          "contract": "The active workspace tab is brought into view on navigation and layout changes. Receipt payer code precedes name and both share the standard arrow. New receipt numbers use D starting at 1001. Cancel offers draft retention and returns to the latest posted receipt. The shared close control closes the workspace tab.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-navigation-and-number",
+            "finance.receipt-api"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 5,
+      "status": "operational-evidence",
+      "provenance": "Approved receipt space-to-create shortcuts, transaction corrections and automatic cheque image scanning",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs",
+        "src/forms/CustomerChequeScan.ts",
+        "src/forms/CustomerReceiptRows.tsx",
+        "src/App.tsx",
+        "src/components/base-form/componentSettings.css",
+        "src/forms/CustomerReceiptDocuments.tsx",
+        "src/components/base-form/RialAmountPreview.tsx",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.Corrections.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns D numbers beginning at D1001, posts each receipt exactly once and maintains authorized payment references, attachments and posted balances.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "amount-entry-and-history",
+          "contract": "The four amount controls are inside the document header and have no separate details buttons. Enter skips empty methods, and an empty receipt is blocked at the last field and before posting. The shared receipt history grid stays visible below the editor and refreshes after posting.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-header-and-history"
+          ]
+        },
+        {
+          "id": "cheque-qr-and-linked-payer",
+          "contract": "The receipt uses the shared dual calendar, system number and payer lookup components in the purchase header sizes. Code and name select the same payer and both search by either key. Each cheque row starts at QR, skips populated fields, focuses missing information in order and advances to the next row on amount Enter.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-cheque-qr-and-payer"
+          ]
+        },
+        {
+          "id": "workspace-navigation-and-cancel",
+          "contract": "The active workspace tab is brought into view on navigation and layout changes. Receipt payer code precedes name and both share the standard arrow. New receipt numbers use D starting at 1001. Cancel offers draft retention and returns to the latest posted receipt. The shared close control closes the workspace tab.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-navigation-and-number",
+            "finance.receipt-api"
+          ]
+        },
+        {
+          "id": "compact-qr-image-and-scanner",
+          "contract": "Cheque controls stay on a single row. The QR input shares their dimensions and shows a non-layout-changing 14px preview above it. An attached cheque image is decoded automatically, including when the native browser decoder is unavailable.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser"
+          ]
+        },
+        {
+          "id": "browse-shortcuts-and-audited-corrections",
+          "contract": "Receipt opens in browse mode with Space available before selecting the form. F3 appears during entry. F2 and F4 copy to a new draft. Correction and reversal are permission-gated, preserve the history and adjust posted balances and cheque operations.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser",
+            "finance.receipt-entry-operations-sql"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 6,
+      "status": "operational-evidence",
+      "provenance": "Approved compact payer code and name arrangement",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs",
+        "src/forms/CustomerChequeScan.ts",
+        "src/forms/CustomerReceiptRows.tsx",
+        "src/App.tsx",
+        "src/components/base-form/componentSettings.css",
+        "src/forms/CustomerReceiptDocuments.tsx",
+        "src/components/base-form/RialAmountPreview.tsx",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.Corrections.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns D numbers beginning at D1001, posts each receipt exactly once and maintains authorized payment references, attachments and posted balances.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "amount-entry-and-history",
+          "contract": "The four amount controls are inside the document header and have no separate details buttons. Enter skips empty methods, and an empty receipt is blocked at the last field and before posting. The shared receipt history grid stays visible below the editor and refreshes after posting.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-header-and-history"
+          ]
+        },
+        {
+          "id": "cheque-qr-and-linked-payer",
+          "contract": "The receipt uses the shared dual calendar, system number and payer lookup components in the purchase header sizes. Code and name select the same payer and both search by either key. Each cheque row starts at QR, skips populated fields, focuses missing information in order and advances to the next row on amount Enter.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-cheque-qr-and-payer"
+          ]
+        },
+        {
+          "id": "workspace-navigation-and-cancel",
+          "contract": "The active workspace tab is brought into view on navigation and layout changes. Receipt payer code precedes name and both share the standard arrow. New receipt numbers use D starting at 1001. Cancel offers draft retention and returns to the latest posted receipt. The shared close control closes the workspace tab.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-navigation-and-number",
+            "finance.receipt-api"
+          ]
+        },
+        {
+          "id": "compact-qr-image-and-scanner",
+          "contract": "Cheque controls stay on a single row. The QR input shares their dimensions and shows a non-layout-changing 14px preview above it. An attached cheque image is decoded automatically, including when the native browser decoder is unavailable.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser"
+          ]
+        },
+        {
+          "id": "browse-shortcuts-and-audited-corrections",
+          "contract": "Receipt opens in browse mode with Space available before selecting the form. F3 appears during entry. F2 and F4 copy to a new draft. Correction and reversal are permission-gated, preserve the history and adjust posted balances and cheque operations.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser",
+            "finance.receipt-entry-operations-sql"
+          ]
+        },
+        {
+          "id": "compact-payer-fields",
+          "contract": "Payer code width follows its label, payer name is 25 percent narrower than the purchase-size reference, and the shared fields stay adjacent below the date without geometry shifts in empty, populated or focused states.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-compact-payer"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 7,
+      "status": "operational-evidence",
+      "provenance": "Approved aligned receipt detail columns and stable row entry",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs",
+        "src/forms/CustomerChequeScan.ts",
+        "src/forms/CustomerReceiptRows.tsx",
+        "src/App.tsx",
+        "src/components/base-form/componentSettings.css",
+        "src/forms/CustomerReceiptDocuments.tsx",
+        "src/components/base-form/RialAmountPreview.tsx",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.Corrections.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns D numbers beginning at D1001, posts each receipt exactly once and maintains authorized payment references, attachments and posted balances.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "amount-entry-and-history",
+          "contract": "The four amount controls are inside the document header and have no separate details buttons. Enter skips empty methods, and an empty receipt is blocked at the last field and before posting. The shared receipt history grid stays visible below the editor and refreshes after posting.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-header-and-history"
+          ]
+        },
+        {
+          "id": "cheque-qr-and-linked-payer",
+          "contract": "The receipt uses the shared dual calendar, system number and payer lookup components in the purchase header sizes. Code and name select the same payer and both search by either key. Each cheque row starts at QR, skips populated fields, focuses missing information in order and advances to the next row on amount Enter.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-cheque-qr-and-payer"
+          ]
+        },
+        {
+          "id": "workspace-navigation-and-cancel",
+          "contract": "The active workspace tab is brought into view on navigation and layout changes. Receipt payer code precedes name and both share the standard arrow. New receipt numbers use D starting at 1001. Cancel offers draft retention and returns to the latest posted receipt. The shared close control closes the workspace tab.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-navigation-and-number",
+            "finance.receipt-api"
+          ]
+        },
+        {
+          "id": "compact-qr-image-and-scanner",
+          "contract": "Cheque controls stay on a single row. The QR input shares their dimensions and shows a non-layout-changing 14px preview above it. An attached cheque image is decoded automatically, including when the native browser decoder is unavailable.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser"
+          ]
+        },
+        {
+          "id": "browse-shortcuts-and-audited-corrections",
+          "contract": "Receipt opens in browse mode with Space available before selecting the form. F3 appears during entry. F2 and F4 copy to a new draft. Correction and reversal are permission-gated, preserve the history and adjust posted balances and cheque operations.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser",
+            "finance.receipt-entry-operations-sql"
+          ]
+        },
+        {
+          "id": "compact-payer-fields",
+          "contract": "Payer code width follows its label, payer name is 25 percent narrower than the purchase-size reference, and the shared fields stay adjacent below the date without geometry shifts in empty, populated or focused states.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-compact-payer"
+          ]
+        },
+        {
+          "id": "detail-table-alignment",
+          "contract": "Cheque and bank entry share aligned table columns with each label displayed once in the header. Error feedback is an overlay. Enter or completing the bank slip opens the next row without shifting previous rows.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-detail-table"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 8,
+      "status": "operational-evidence",
+      "provenance": "Approved bank receipt lookup components and stored bank metadata",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs",
+        "src/forms/CustomerChequeScan.ts",
+        "src/forms/CustomerReceiptRows.tsx",
+        "src/App.tsx",
+        "src/components/base-form/componentSettings.css",
+        "src/forms/CustomerReceiptDocuments.tsx",
+        "src/components/base-form/RialAmountPreview.tsx",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.Corrections.cs",
+        "src/forms/CustomerReceiptModel.ts",
+        "src/YarnTrade.Api/Data/Migrations/20261211014500_ReceiptDepositBankDetails.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns D numbers beginning at D1001, posts each receipt exactly once and maintains authorized payment references, attachments and posted balances.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "amount-entry-and-history",
+          "contract": "The four amount controls are inside the document header and have no separate details buttons. Enter skips empty methods, and an empty receipt is blocked at the last field and before posting. The shared receipt history grid stays visible below the editor and refreshes after posting.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-header-and-history"
+          ]
+        },
+        {
+          "id": "cheque-qr-and-linked-payer",
+          "contract": "The receipt uses the shared dual calendar, system number and payer lookup components in the purchase header sizes. Code and name select the same payer and both search by either key. Each cheque row starts at QR, skips populated fields, focuses missing information in order and advances to the next row on amount Enter.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-cheque-qr-and-payer"
+          ]
+        },
+        {
+          "id": "workspace-navigation-and-cancel",
+          "contract": "The active workspace tab is brought into view on navigation and layout changes. Receipt payer code precedes name and both share the standard arrow. New receipt numbers use D starting at 1001. Cancel offers draft retention and returns to the latest posted receipt. The shared close control closes the workspace tab.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-navigation-and-number",
+            "finance.receipt-api"
+          ]
+        },
+        {
+          "id": "compact-qr-image-and-scanner",
+          "contract": "Cheque controls stay on a single row. The QR input shares their dimensions and shows a non-layout-changing 14px preview above it. An attached cheque image is decoded automatically, including when the native browser decoder is unavailable.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser"
+          ]
+        },
+        {
+          "id": "browse-shortcuts-and-audited-corrections",
+          "contract": "Receipt opens in browse mode with Space available before selecting the form. F3 appears during entry. F2 and F4 copy to a new draft. Correction and reversal are permission-gated, preserve the history and adjust posted balances and cheque operations.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser",
+            "finance.receipt-entry-operations-sql"
+          ]
+        },
+        {
+          "id": "compact-payer-fields",
+          "contract": "Payer code width follows its label, payer name is 25 percent narrower than the purchase-size reference, and the shared fields stay adjacent below the date without geometry shifts in empty, populated or focused states.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-compact-payer"
+          ]
+        },
+        {
+          "id": "detail-table-alignment",
+          "contract": "Cheque and bank entry share aligned table columns with each label displayed once in the header. Error feedback is an overlay. Enter or completing the bank slip opens the next row without shifting previous rows.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-detail-table"
+          ]
+        },
+        {
+          "id": "deposit-lookup-and-bank-metadata",
+          "contract": "Bank destination type uses the library lookup. Bank, branch and tracking number are displayed and saved, without bank voucher and memo controls.",
+          "status": "covered",
+          "checks": [
+            "finance.deposit-bank-metadata",
+            "finance.receipt-api"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.customer-receipt",
+      "revision": 9,
+      "status": "operational-evidence",
+      "provenance": "Approved cheque column sequence, bank directory and stacked receipt attachments",
+      "assets": [],
+      "dependencies": [
+        "src/forms/CustomerReceiptPage.tsx",
+        "src/forms/ReceiptLinesDialog.tsx",
+        "src/forms/ReceiptEnterOrder.tsx",
+        "src/laboratoryPreview.ts",
+        "src/formInteraction.ts",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.cs",
+        "src/YarnTrade.Api/Controllers/AttachmentsController.cs",
+        "src/YarnTrade.Api/Services/PersonAccountService.cs",
+        "src/forms/CustomerChequeScan.ts",
+        "src/forms/CustomerReceiptRows.tsx",
+        "src/App.tsx",
+        "src/components/base-form/componentSettings.css",
+        "src/forms/CustomerReceiptDocuments.tsx",
+        "src/components/base-form/RialAmountPreview.tsx",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.Corrections.cs",
+        "src/forms/CustomerReceiptModel.ts",
+        "src/YarnTrade.Api/Data/Migrations/20261211014500_ReceiptDepositBankDetails.cs",
+        "src/YarnTrade.Api/Controllers/CustomerReceiptsController.Banking.cs"
+      ],
+      "capabilities": [
+        {
+          "id": "canonical-form-and-details",
+          "contract": "The menu and editable Laboratory use the same receipt component. The payer can be looked up by code or name or added using Persons. Keyboard navigation, contextual F3, bank-slip and cheque details, and the live position stay consistent.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "posting-and-proof",
+          "contract": "The server assigns D numbers beginning at D1001, posts each receipt exactly once and maintains authorized payment references, attachments and posted balances.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-api",
+            "finance.receipt-browser"
+          ]
+        },
+        {
+          "id": "amount-entry-and-history",
+          "contract": "The four amount controls are inside the document header and have no separate details buttons. Enter skips empty methods, and an empty receipt is blocked at the last field and before posting. The shared receipt history grid stays visible below the editor and refreshes after posting.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-header-and-history"
+          ]
+        },
+        {
+          "id": "cheque-qr-and-linked-payer",
+          "contract": "The receipt uses the shared dual calendar, system number and payer lookup components in the purchase header sizes. Code and name select the same payer and both search by either key. Each cheque row starts at QR, skips populated fields, focuses missing information in order and advances to the next row on amount Enter.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-cheque-qr-and-payer"
+          ]
+        },
+        {
+          "id": "workspace-navigation-and-cancel",
+          "contract": "The active workspace tab is brought into view on navigation and layout changes. Receipt payer code precedes name and both share the standard arrow. New receipt numbers use D starting at 1001. Cancel offers draft retention and returns to the latest posted receipt. The shared close control closes the workspace tab.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-navigation-and-number",
+            "finance.receipt-api"
+          ]
+        },
+        {
+          "id": "compact-qr-image-and-scanner",
+          "contract": "Cheque controls stay on a single row. The QR input shares their dimensions and shows a non-layout-changing 14px preview above it. An attached cheque image is decoded automatically, including when the native browser decoder is unavailable.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser"
+          ]
+        },
+        {
+          "id": "browse-shortcuts-and-audited-corrections",
+          "contract": "Receipt opens in browse mode with Space available before selecting the form. F3 appears during entry. F2 and F4 copy to a new draft. Correction and reversal are permission-gated, preserve the history and adjust posted balances and cheque operations.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-entry-operations-browser",
+            "finance.receipt-entry-operations-sql"
+          ]
+        },
+        {
+          "id": "compact-payer-fields",
+          "contract": "Payer code width follows its label, payer name is 25 percent narrower than the purchase-size reference, and the shared fields stay adjacent below the date without geometry shifts in empty, populated or focused states.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-compact-payer"
+          ]
+        },
+        {
+          "id": "detail-table-alignment",
+          "contract": "Cheque and bank entry share aligned table columns with each label displayed once in the header. Error feedback is an overlay. Enter or completing the bank slip opens the next row without shifting previous rows.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-detail-table"
+          ]
+        },
+        {
+          "id": "deposit-lookup-and-bank-metadata",
+          "contract": "Bank destination type uses the library lookup. Bank, branch and tracking number are displayed and saved, without bank voucher and memo controls.",
+          "status": "covered",
+          "checks": [
+            "finance.deposit-bank-metadata",
+            "finance.receipt-api"
+          ]
+        },
+        {
+          "id": "cheque-headers-bank-and-proof-stack",
+          "contract": "Cheque columns follow the approved order. Bank selectors offer the Iranian catalogue and require letters in a valid name. Bank deposits distinguish own and third-party accounts. Receipt proof images display as a compact file stack with individual previews and a count.",
+          "status": "covered",
+          "checks": [
+            "finance.receipt-cheque-bank-proof"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance.treasury",
+      "revision": 1,
+      "status": "operational-evidence",
+      "provenance": "Cashboxes, bank accounts and shared company identity approved for Global Trade",
+      "assets": [],
+      "dependencies": [
+        "TreasuryAccountsPage.tsx",
+        "TreasuryAccountsController.cs",
+        "TreasuryAccountLookup.tsx",
+        "TreasuryAccounts.cs",
+        "CustomerReceiptRows.tsx"
+      ],
+      "capabilities": [
+        {
+          "id": "registered-destinations",
+          "contract": "Define treasury accounts in one form shared with Laboratory; reuse the company identity and route receipts to the selected or configured account.",
+          "status": "covered",
+          "checks": [
+            "finance.treasury-api",
+            "finance.treasury-browser",
+            "finance.treasury-default-row"
           ]
         }
       ]

@@ -32,10 +32,11 @@ public sealed partial class YarnPurchasePhaseOneController
                 """).SingleOrDefaultAsync(ct);
             if (invoice is null) return NotFound();
             if (!invoice.RowVersion.SequenceEqual(input.RowVersion)) return Conflict(new { code = "CONCURRENCY_CONFLICT" });
+            var independent = runtime.Restored && IsIndependentEntryNumber(invoice.InternalNumber) && invoice.BusinessContractVersionId is null;
             if (invoice.Status != DocumentStatus.Draft || invoice.Currency != Currency.CNY || await ReadCurrencyAsync(invoiceId, ct) is not null
-                || (!runtime.Restored && invoice.PurchaseOrderId is null) || invoice.BusinessContractVersionId is not Guid contractId)
+                || (!runtime.Restored && invoice.PurchaseOrderId is null) || !independent && invoice.BusinessContractVersionId is null)
                 return Conflict(new { code = "APPROVED_FORM_DRAFT_REQUIRED" });
-            if (!await db.BusinessContractVersions.AnyAsync(x => x.Id == contractId && x.PartnerPersonId.HasValue && x.EffectiveFrom <= input.InvoiceDate, ct))
+            if (!independent && !await db.BusinessContractVersions.AnyAsync(x => x.Id == invoice.BusinessContractVersionId && x.PartnerPersonId.HasValue && x.EffectiveFrom <= input.InvoiceDate, ct))
                 return BadRequest(new { code = "PURCHASE_CONTRACT_NOT_EFFECTIVE" });
             var saved = await db.PurchaseInvoiceItems.Where(line => line.PurchaseInvoiceId == invoiceId).ToDictionaryAsync(line => line.Id, ct);
             if (saved.Count != submittedIds.Length || submittedIds.Any(id => !saved.ContainsKey(id)))
@@ -109,7 +110,7 @@ public sealed partial class YarnPurchasePhaseOneController
             invoice.TotalGrossWeight = totalGross;
             invoice.TotalPackages = (int)totalPackages;
             invoice.UpdatedAtUtc = DateTime.UtcNow;
-            await WriteHeader(invoiceId, input.SupplierDispatchReference, input.Payer, ct);
+            await WriteHeader(invoiceId, input.SupplierDispatchReference, independent ? BuyerFreightPayer : input.Payer, ct);
             await db.SaveChangesAsync(ct);
             foreach (var (item, price) in prices)
                 if (price.HasValue) await WriteDraftPrice(item.Id, price.Value, ct);

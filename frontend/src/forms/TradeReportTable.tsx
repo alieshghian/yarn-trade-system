@@ -13,13 +13,14 @@ export const reportColumn = (id: string, label: string, type: GridColumn<ReportR
 
 type ReportPage = GridPage<ReportRow> & { totals?: Record<string, number>; filteredTotals?: Record<string, number> }
 
-export function TradeReportTable({ id, preferencesId = id, title, path, language, columns, select, open, render, aboveToolbar, toolbarFilters, weightTotals = false, totalsAboveColumns = false, presentation }: {
+export function TradeReportTable({ id, preferencesId = id, title, path, language, columns, select, open, render, aboveToolbar, toolbarFilters, toolbarBottomControls, weightTotals = false, totalsAboveColumns = false, presentation }: {
   id: string; title?: string; path?: string; language: Language; columns: GridColumn<ReportRow>[]
   preferencesId?: string
   aboveToolbar?: React.ReactNode
   toolbarFilters?: React.ReactNode
+  toolbarBottomControls?: React.ReactNode
   weightTotals?: boolean
-  totalsAboveColumns?: boolean
+  totalsAboveColumns?: boolean | readonly string[]
   presentation?: { toolbar: GridToolbarSettings; rowHeight?: number; headerHeight?: number; columnStyles?: BaseFormGridBoundaryProps<ReportRow>['designerColumnStyles'] }
   select?: (row: ReportRow | null) => void; open?: (row: ReportRow) => void
   render?: (row: ReportRow, key: string) => React.ReactNode
@@ -36,6 +37,7 @@ export function TradeReportTable({ id, preferencesId = id, title, path, language
   const activeSummary = summary?.path === path ? summary : undefined
   const movementScope = (value: string | undefined) => value?.replace(/([?&])movement=[^&]+&?/, '$1').replace(/[?&]$/, '')
   const baseline = movementScope(summary?.path) === movementScope(path) ? summary?.total : undefined
+  const totalColumns = typeof totalsAboveColumns === 'object' ? totalsAboveColumns : undefined
   return <>
     {aboveToolbar}
     {!totalsAboveColumns && (weightTotals || activeSummary) && <div className={weightTotals ? 'stock-weight-totals' : 'invoice-summary-strip'} aria-live="polite">
@@ -55,14 +57,15 @@ export function TradeReportTable({ id, preferencesId = id, title, path, language
     <BaseFormGridBoundary reportWorkspace gridId={id} title={title} language={language} columns={columns} rows={[]}
     headerContent={toolbarFilters || (!presentation && totalsAboveColumns) ? { header: <>
       {toolbarFilters}
-      {!presentation && totalsAboveColumns && <LedgerToolbarTotals total={baseline} filtered={activeSummary?.filtered} format={format} />}
+      {!presentation && totalsAboveColumns && <LedgerToolbarTotals total={baseline} filtered={activeSummary?.filtered} format={format} columnIds={totalColumns} />}
     </> } : undefined}
     toolbarSplitter={Boolean(presentation)} toolbarSettings={presentation?.toolbar} configuredRowHeight={presentation?.rowHeight} designerHeaderHeight={presentation?.headerHeight}
     designerColumnStyles={presentation?.columnStyles}
     renderToolbarContent={presentation && totalsAboveColumns ? renderPart =>
-      <LedgerToolbarTotals total={baseline} filtered={activeSummary?.filtered} format={format} renderPart={renderPart} editable={false} /> : undefined}
+      <>{toolbarBottomControls && <div className="report-toolbar-bottom-controls">{toolbarBottomControls}</div>}
+        <LedgerToolbarTotals total={baseline} filtered={activeSummary?.filtered} format={format} columnIds={totalColumns} renderPart={renderPart} editable={false} /></> : undefined}
     remoteQuery={path ? query : undefined} fillViewport onRowSelectionChange={select} onRowDoubleClick={open}
-    operational={{ allowColumnReordering: true, protectExportSnapshot: true, intrinsicToolbarHeight: !presentation, preserveApprovedCellStyles: Boolean(presentation) }}
+    operational={{ allowColumnReordering: true, protectExportSnapshot: true, intrinsicToolbarHeight: !presentation || Boolean(toolbarBottomControls), preserveApprovedCellStyles: Boolean(presentation) }}
     columnPreferencesStorageKey={'trade-balances:' + currentUserKey() + ':' + preferencesId}
     renderCell={(row, key) => {
       const custom = render?.(row, key)

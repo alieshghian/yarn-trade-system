@@ -12,7 +12,7 @@
 
 - Keep the frontend at `http://127.1.0.1:5173/`; start it with `runapp2.bat`.
 - Start the API with `runapp1.bat` on `localhost:5223`. The script already carries the runtime compatibility setting; use it instead of explaining the runtime mismatch again.
-- Vite starts the color-sampler companion on `127.1.0.1:5174` automatically. Do not launch it manually.
+- Vite starts the color-sampler companion on `127.0.0.1:5174` automatically. Do not launch it manually.
 - If the page or data fails, check both frontend and API on these exact addresses, then restart the needed service with its script. Keep the user-facing browser on `127.1.0.1:5173`.
 
 ## CodeGraph workflow
@@ -106,7 +106,17 @@
 
 - Date controls use the Solar Hijri calendar and Persian digits in every interface language. Keep the ISO date-only value for API payloads.
 
+- Keep the reverse-results button to the left of the shared search input in Persian and to the right in English and Chinese. Apply this in Laboratory, forms and report grids, and assert rendered placement in the browser gate.
+
+## Workspace report windows
+
+- Use the shared workspace dialog for report windows. Confine its panel and backdrop below the top tabs and beside the sidebar. Keep both navigation surfaces clickable after resizing. Check actual tab and sidebar clicks in the browser gate.
+
 ## Date segment focus
+
+- Switchable dates use the shared compact yellow lock indicator above the upper-left corner of the switch. Render it only in the locked state and keep the switch geometry stable. Scope stored lock state by user and page. Paired date range controls share that page’s lock.
+
+- In every switchable date control, align the rendered `Date` caption with the physical left edge of its own Gregorian field, before and after the calendar switch. The Laboratory and operational forms use this shared contract.
 
 - Shared date controls keep their normal background during entry. Select the active day, month or year digits with the shared green text selection. Keep the segment free of outlines, borders and focus rings. Preserve the shared keyboard navigation and date-row dimensions. Assert these in the browser form gate.
 ## Performance and data correctness
@@ -122,3 +132,13 @@
 - دروازهٔ کنترل کیفیت، هش دارایی‌های مصوب و منابع آزمون را بررسی می‌کند. نسخه‌های ثبت‌شدهٔ آزمون و Registry به‌صورت افزایشی نگهداری می‌شوند. ارتقای مجاز باید نسخهٔ بعدی و دلیل تغییر را ثبت کند و آزمون‌های لازم و خط مبنای اصلی را حفظ کند.
 - برای تغییر متمرکز از npm run test:approved -- changed با SHA مبنا استفاده کنید. در تغییرات ناشناخته یا گسترده، دروازه دامنه را به آزمون کامل گسترش می‌دهد. شواهد آزمون‌های متمرکز، STARTUP READY و RELEASE PASS مستقل‌اند.
 - قبولی انتشار فقط با اجرای کامل روی چک‌اوت واحد، پوشش کامل قابلیت‌های ثبت‌شده و رسید با هویت سورس و هش شواهد صادر می‌شود. مغایرت بصری یا رفتاری، نبود شواهد، آزمون اجرا‌نشده و شواهد متعلق به نسخهٔ تاریخی مانع قبولی انتشار‌اند.
+
+## Report toolbar footer
+
+- Place search and form-specific controls in the shared bottom region of report toolbars. Keep both total rows near those controls and aligned with their grid columns. Verify that they stay fully visible and operable at narrow widths and after pointer, keyboard, and saved-height resizing. Use the same content-based height floor for both handles.
+- Keep the three search modes below the input with their bottom aligned to the filtered total. Keep reverse search beside and vertically centered on the input, with clearance from form controls. Keep each total label at a fixed gap from its amount and centered on its own row. In wide Persian reports place the dates beside the heading. Static toolbar text must resist drag selection and editable text must remain selectable. Enforce these behaviors through the shared report browser scenario.
+
+## Current menu forms in the Laboratory
+
+- Every operational form and menu variant must be selectable from the Laboratory's Current menu forms list and rendered through the same operational component and route configuration. Preserve field order, dimensions, styles, tables, actions and keyboard behavior. Use isolated test data and draft layout storage. Keep prior independent designs as drafts.
+- Open layout editing from the Laboratory. Verify both rendered paths, a representative interaction and draft isolation in the browser form gate before delivering a form change. Verify the top tabs and sidebar stay visible and clickable with the Laboratory open, including when a horizontal tab scrollbar is present.

@@ -21,7 +21,7 @@ internal sealed class LocalSamplerServer(SamplerController controller) : IDispos
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls("http://127.1.0.1:5174");
+        builder.WebHost.UseUrls("http://127.0.0.1:5174");
         var app = builder.Build();
         app.MapGet("/health", () => Results.Ok(new { service = "yarn-trade-color-sampler" }));
         app.UseWebSockets();

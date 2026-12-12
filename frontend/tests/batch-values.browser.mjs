@@ -62,6 +62,41 @@ try {
 
  await send('Page.navigate',{url:base+'/tests/batch-values.html'});
  await until("document.querySelector('[data-library] option[value=\"base-form.batch-values\"]')",'library component registered');
+ await evaluate(`(() => {
+   const select=document.createElement('select');
+   select.dataset.iconSelect='';
+   select.add(new Option('آزمون','test'));
+   document.querySelector('[data-field-presentation]').append(select);
+ })()`);
+ const selectIcon=()=>evaluate(`(() => {
+   const select=document.querySelector('[data-icon-select]'),style=getComputedStyle(select);
+   return {width:select.offsetWidth, image:style.backgroundImage, size:style.backgroundSize};
+ })()`);
+ const iconState=()=>evaluate(`(() => {
+   const box=document.querySelector('.person-number-control'), add=box.querySelector('.number-add-button'), arrow=box.querySelector('.number-chevron');
+   const mark=getComputedStyle(arrow,'::after');
+   return {bounds:[box.offsetWidth,box.offsetHeight], visible:[add,arrow].map(e=>getComputedStyle(e).visibility),
+     add:[add.offsetWidth,add.offsetHeight,getComputedStyle(add).fontSize],
+     arrow:[arrow.offsetWidth,mark.borderLeftWidth,mark.borderRightWidth,mark.borderTopWidth]};
+ })()`);
+ const entryIcons=await iconState();
+ const entrySelect=await selectIcon();
+ assert.match(entrySelect.image,/^url/);
+ assert.equal(entrySelect.size,'8px 5px');
+ assert.deepEqual(entryIcons.visible,['visible','visible']);
+ assert.deepEqual(entryIcons.add,[25,27,'16px']);
+ assert.deepEqual(entryIcons.arrow,[25,'4px','4px','5px']);
+ await evaluate("document.querySelector('[data-icon-mode]').click()");
+ await until("document.querySelector('[data-field-presentation=view]')",'view mode');
+ const viewIcons=await iconState();
+ assert.deepEqual(viewIcons.bounds,entryIcons.bounds);
+ assert.deepEqual(viewIcons.visible,['hidden','hidden']);
+ const viewSelect=await selectIcon();
+ assert.equal(viewSelect.width,entrySelect.width);
+ assert.equal(viewSelect.image,'none');
+ assert.equal(await evaluate("(()=>{document.querySelector('.number-add-button').focus();return document.activeElement.matches('.number-add-button')})()"),false);
+ await evaluate("document.querySelector('[data-icon-mode]').click()");
+ await until("document.querySelector('[data-field-presentation=entry]')",'return to entry mode');
  const setValue=async value=>evaluate("(()=>{const e=[...document.querySelectorAll('.new-number-row textarea')].at(-1);Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,"+JSON.stringify(value)+");e.dispatchEvent(new Event('input',{bubbles:true}))})()");
  const key=async key=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode:key==='F3'?114:key==='Escape'?27:0});await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:key==='F3'?114:key==='Escape'?27:0});};
  await evaluate("document.querySelector('.number-add-button').click()");await until("document.querySelector('.new-number-row textarea')",'entry opens');

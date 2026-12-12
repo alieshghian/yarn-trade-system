@@ -21,7 +21,8 @@ namespace YarnTrade.Api.Data.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
-            modelBuilder.HasSequence("CustomerReceiptNumbers");
+            modelBuilder.HasSequence("CustomerReceiptNumbers").StartsAt(1001L);
+            modelBuilder.HasSequence("ReceiptDocumentNumbers").StartsAt(1001L);
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
@@ -691,6 +692,8 @@ namespace YarnTrade.Api.Data.Migrations
                     b.HasIndex("CustomerId", "ReceivedDate");
                     b.HasIndex("DueDate", "CurrentStatus");
 
+                    b.Property<Guid?>("TreasuryCashboxId").HasColumnType("uniqueidentifier");
+                    b.HasIndex("TreasuryCashboxId");
                     b.ToTable("Checks");
                 });
 
@@ -1225,6 +1228,12 @@ namespace YarnTrade.Api.Data.Migrations
                     b.Property<int>("PaymentMethod")
                         .HasColumnType("int");
 
+                    b.Property<string>("ReceiptBankBranch").HasMaxLength(250).HasColumnType("nvarchar(250)");
+                    b.Property<string>("ReceiptBankName").HasMaxLength(250).HasColumnType("nvarchar(250)");
+                    b.Property<string>("ReceiptTrackingNumber").HasMaxLength(120).HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("ReceiptVoucherNumber").HasMaxLength(120).HasColumnType("nvarchar(120)");
+
                     b.Property<Guid?>("SaleId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1234,6 +1243,10 @@ namespace YarnTrade.Api.Data.Migrations
 
                     b.Property<int?>("LineNumber").HasColumnType("int");
                     b.HasIndex("CheckId").HasFilter("[CheckId] IS NOT NULL");
+                    b.Property<Guid?>("TreasuryAccountId").HasColumnType("uniqueidentifier");
+                    b.HasIndex("TreasuryAccountId");
+                    b.Property<string>("ExternalDepositRecipientName").HasMaxLength(250).HasColumnType("nvarchar(250)");
+                    b.Property<string>("ExternalDepositRecipientNationalCode").HasMaxLength(10).HasColumnType("nvarchar(10)");
                     b.ToTable("MoneyDocumentLines");
                 });
 
@@ -2585,6 +2598,9 @@ namespace YarnTrade.Api.Data.Migrations
                     b.Property<int>("Currency")
                         .HasColumnType("int");
 
+                    b.Property<int?>("Kind")
+                        .HasColumnType("int");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -2602,6 +2618,16 @@ namespace YarnTrade.Api.Data.Migrations
 
                     b.Property<int>("Priority")
                         .HasColumnType("int");
+
+                    b.Property<DateOnly?>("ProformaDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ProformaNumber")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateOnly?>("PromisedDeliveryDate")
+                        .HasColumnType("date");
 
                     b.Property<Guid>("RequestedByUserId")
                         .HasColumnType("uniqueidentifier");
@@ -2632,6 +2658,8 @@ namespace YarnTrade.Api.Data.Migrations
                     b.HasIndex("PreferredSupplierId");
 
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("Kind", "OrderDate");
 
                     b.HasIndex("Status", "OrderDate");
 
@@ -3020,6 +3048,42 @@ namespace YarnTrade.Api.Data.Migrations
                     b.HasIndex("SaleId");
 
                     b.ToTable("SalePaymentSchedules");
+                });
+
+            modelBuilder.Entity("YarnTrade.Api.Domain.TreasuryAccount", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("datetime2");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("datetime2");
+                    b.Property<byte[]>("RowVersion").IsConcurrencyToken().ValueGeneratedOnAddOrUpdate().HasColumnType("rowversion");
+                    b.Property<string>("Code").IsRequired().HasMaxLength(20).HasColumnType("nvarchar(20)");
+                    b.Property<string>("Name").IsRequired().HasMaxLength(160).HasColumnType("nvarchar(160)");
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(16).HasColumnType("nvarchar(16)");
+                    b.Property<string>("CurrencyCode").IsRequired().HasMaxLength(3).HasColumnType("nvarchar(3)");
+                    b.Property<string>("BankName").HasMaxLength(160).HasColumnType("nvarchar(160)");
+                    b.Property<string>("BranchName").HasMaxLength(160).HasColumnType("nvarchar(160)");
+                    b.Property<string>("AccountNumber").HasMaxLength(60).HasColumnType("nvarchar(60)");
+                    b.Property<string>("BankAccountType").HasMaxLength(16).HasColumnType("nvarchar(16)");
+                    b.Property<string>("OwnerType").HasMaxLength(16).HasColumnType("nvarchar(16)");
+                    b.Property<string>("OwnerName").HasMaxLength(160).HasColumnType("nvarchar(160)");
+                    b.Property<string>("OwnerIdentifier").HasMaxLength(12).HasColumnType("nvarchar(12)");
+                    b.Property<string>("CashboxCurrencies").HasMaxLength(15).HasColumnType("nvarchar(15)");
+                    b.Property<string>("BranchCode").HasMaxLength(30).HasColumnType("nvarchar(30)");
+                    b.Property<string>("BranchAddress").HasMaxLength(400).HasColumnType("nvarchar(400)");
+                    b.HasKey("Id");
+                    b.HasIndex("Code").IsUnique();
+                    b.ToTable("TreasuryAccounts");
+                    b.HasData(new { Id = new Guid("40000000-0000-0000-0000-000000000099"), Code = "99", Name = "صندوق پیش‌فرض ریالی", Kind = "Cashbox", CurrencyCode = "IRR", CreatedAtUtc = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
+                });
+
+            modelBuilder.Entity("YarnTrade.Api.Domain.Check", b =>
+                {
+                    b.HasOne("YarnTrade.Api.Domain.TreasuryAccount", null).WithMany().HasForeignKey("TreasuryCashboxId").OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("YarnTrade.Api.Domain.MoneyDocumentLine", b =>
+                {
+                    b.HasOne("YarnTrade.Api.Domain.TreasuryAccount", null).WithMany().HasForeignKey("TreasuryAccountId").OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("YarnTrade.Api.Domain.SystemSetting", b =>

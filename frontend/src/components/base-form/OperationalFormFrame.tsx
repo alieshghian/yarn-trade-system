@@ -10,6 +10,7 @@ import { DesignerFontPanel, type DesignerFontValue } from './DesignerFontPanel'
 import { ExcelColorPicker } from './ExcelColorPicker'
 import behaviorDefaults from './laboratoryOperationalBehavior.json'
 import './operationalFormFrame.css'
+import { reportToolbarResizeBounds } from './toolbarLayoutContract'
 import { OperationalGridCustomizationContext, type OperationalGridCustomization, type OperationalGridLayout } from './operationalGridCustomization'
 
 type PersonalStyle = Partial<Pick<DesignerFontValue, 'fontFamily' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'strikeThrough' | 'script'>> & Partial<Record<'textColor' | 'backgroundColor' | 'borderColor', string>>
@@ -18,7 +19,7 @@ type BehaviorContract = { personalCustomization: Pick<typeof behaviorDefaults.pe
 type TargetRule = { id: string; selector: string; backgroundSelector?: string; borderSelector?: string; label: { fa: string; en: string }; positionEditable: boolean; resize?: 'headerHeight' | 'toolbarHeight' | 'editorRatio' | 'formHeaderHeight' | 'actionBarHeight' }
 type TargetMatch = { key: string; node: HTMLElement; label: string; gridId?: string }
 export type OperationalSettingsControls = { actions: ReactNode; tools: ReactNode; editing: boolean; headerStyle?: CSSProperties }
-type Props = { formId: string; title: string; language: 'fa' | 'en' | 'zh'; permissions: ManagedFormCustomization; height?: number | null; notice?: ReactNode; fieldIds?: Record<string, string>; behaviorContract?: BehaviorContract; userId?: string; settingsDisabled?: boolean; gridBodyActionsFirst?: boolean }
+type Props = { formId: string; title: string; language: 'fa' | 'en' | 'zh'; permissions: ManagedFormCustomization; height?: number | null; notice?: ReactNode; fieldIds?: Record<string, string>; behaviorContract?: BehaviorContract; userId?: string; settingsDisabled?: boolean; onOperationalSettings?: () => void; gridBodyActionsFirst?: boolean }
   & ({ nativeLayout: true; frameNativeLayout?: boolean; children: (controls: OperationalSettingsControls) => ReactNode; width?: never; designerDraft?: never }
     | { nativeLayout?: false; frameNativeLayout?: never; width: number; designerDraft: DesignerDraft; children: (draft: DesignerDraft, controls: OperationalSettingsControls) => ReactNode })
 
@@ -219,13 +220,13 @@ export function OperationalFormFrame(p: Props) {
     setColor(property)
   }
   const resolveTarget = (element: Element): TargetMatch | null => {
-    if (element.closest('.operational-settings-tools, .operational-settings-header-actions')) return null
+    if (element.closest('.operational-settings-tools, .operational-settings-header-actions, .form-settings-menu')) return null
     const fieldPart = element.closest<HTMLElement>('.designer-input-part,.designer-label-part')
     if (fieldPart) {
       const field = fieldPart.closest('.laboratory-designer-field')?.querySelector<HTMLElement>('[data-field]')?.dataset.field
       if (field) return { key: (p.fieldIds?.[field] ?? field) + (fieldPart.classList.contains('designer-label-part') ? '::label' : '::input'), node: fieldPart, label: fieldPart.classList.contains('designer-label-part') ? (fa ? 'برچسب فیلد' : 'Field label') : (fa ? 'فیلد فرم' : 'Form field') }
     }
-    if (p.nativeLayout && element.closest('.person-form-grid')) {
+    if (p.nativeLayout && element.closest('.person-form-grid,[data-operational-editor]')) {
       const label = element.closest<HTMLElement>('label > span')
       const control = element.closest<HTMLElement>('[data-field]') ?? label?.parentElement?.querySelector<HTMLElement>('[data-field]')
       if (control?.dataset.field && (p.permissions.typography || p.permissions.colors)) {
@@ -271,7 +272,7 @@ export function OperationalFormFrame(p: Props) {
     if (actionBar) return target('action-bar', actionBar)
     const gridPanel = element.closest('.person-grid-panel')
     if (gridPanel) return target('grid-panel', gridPanel)
-    const editor = element.closest<HTMLElement>('.person-editor')
+    const editor = element.closest<HTMLElement>('.person-editor,[data-operational-editor]')
     if (editor) return target('form-editor', editor)
     const notice = element.closest('.operational-form-notice')
     if (notice) return target('form-notice', notice)
@@ -377,9 +378,11 @@ export function OperationalFormFrame(p: Props) {
     }
     if (!p.permissions.tablePresentation || !targetGridId) return
     const observed = metric === 'headerHeight' ? selectedNode.closest('thead') : selectedNode
-    const start = preferences.gridLayouts?.[targetGridId]?.[metric] ?? observed?.getBoundingClientRect().height ?? (metric === 'headerHeight' ? 42 : 120)
-    const minimum = metric === 'headerHeight' ? 28 : 56
-    const maximum = metric === 'headerHeight' ? 120 : 260
+    const footerBounds = metric === 'toolbarHeight' ? reportToolbarResizeBounds(selectedNode) : undefined
+    const renderedHeight = observed?.getBoundingClientRect().height
+    const start = (footerBounds ? renderedHeight : preferences.gridLayouts?.[targetGridId]?.[metric] ?? renderedHeight) ?? (metric === 'headerHeight' ? 42 : 120)
+    const minimum = footerBounds?.minimum ?? (metric === 'headerHeight' ? 28 : 56)
+    const maximum = footerBounds?.maximum ?? (metric === 'headerHeight' ? 120 : 260)
     captureDesignerPointer(event, (_dx, dy) => updateGridLayout(targetGridId, { [metric]: Math.max(minimum, Math.min(maximum, start + dy)) }), () => {})
   }
   const nudgeSelectedRegion = (direction: -1 | 1) => {
@@ -401,9 +404,10 @@ export function OperationalFormFrame(p: Props) {
     }
     if (!targetGridId || !p.permissions.tablePresentation || (metric !== 'toolbarHeight' && metric !== 'headerHeight')) return false
     const observed = metric === 'headerHeight' ? selectedNode.closest<HTMLElement>('thead') ?? selectedNode : selectedNode
-    const current = preferences.gridLayouts?.[targetGridId]?.[metric] ?? observed.getBoundingClientRect().height
-    const minimum = metric === 'headerHeight' ? 28 : 56
-    const maximum = metric === 'headerHeight' ? 120 : 260
+    const footerBounds = metric === 'toolbarHeight' ? reportToolbarResizeBounds(selectedNode) : undefined
+    const current = footerBounds ? observed.getBoundingClientRect().height : preferences.gridLayouts?.[targetGridId]?.[metric] ?? observed.getBoundingClientRect().height
+    const minimum = footerBounds?.minimum ?? (metric === 'headerHeight' ? 28 : 56)
+    const maximum = footerBounds?.maximum ?? (metric === 'headerHeight' ? 120 : 260)
     const height = Math.max(minimum, Math.min(maximum, current + direction * 2))
     if (metric === 'headerHeight') updateGridLayout(targetGridId, { headerHeight: height })
     else updateGridLayout(targetGridId, { toolbarHeight: height })
@@ -426,7 +430,10 @@ export function OperationalFormFrame(p: Props) {
     if (!match) return []
     const control = `[data-field="${match[1]}"]`
     const target = match[2] === 'label' ? `label:has(${control}) > span:first-child` : control
-    return `${scope} .person-form-grid ${target}{${cssDeclarations(style as PersonalStyle)}}`
+    const part = match[2] === 'label' ? '.designer-label-part' : '.designer-input-part'
+    const field = `.laboratory-designer-field[data-field-id="${match[1]}"] ${part}`
+    const declarations = cssDeclarations(style as PersonalStyle)
+    return `${scope} .person-form-grid ${target},${scope} [data-operational-editor] ${target},${scope} ${field},${scope} ${field} :is(input,textarea,select){${declarations}}`
   }).join('\n') : ''
   const styleSheet = personalStylesheet(preferences.regions ?? {}, contract, scope)+'\n'+(p.nativeLayout ? legacyStyles : treeWeights)
   const menuLabel = selectedRule?.label[fa ? 'fa' : 'en'] ?? (fa ? target?.endsWith('::label') ? 'برچسب فیلد' : 'فیلد فرم' : target?.endsWith('::label') ? 'Field label' : 'Form field')
@@ -434,7 +441,7 @@ export function OperationalFormFrame(p: Props) {
   const menuLeft = contextMenu ? Math.max(8, Math.min(window.innerWidth - 228, contextMenu.left > 236 ? contextMenu.left - 228 : contextMenu.left + 220)) : 8
   const gridCustomization: OperationalGridCustomization = { settingsOpen: Boolean(editing), canResize: p.permissions.tablePresentation, canResizeSplit: p.permissions.tablePresentation || p.permissions.formSize, editorRatio: preferences.editorRatio, layouts: preferences.gridLayouts ?? {}, updateLayout: updateGridLayout, updateEditorRatio }
 
-  const settingsActions = editing ? <div className="operational-settings-header-actions"><button type="button" onClick={saveSettings}>{fa ? 'ذخیره تنظیمات' : 'Save settings'}</button><button type="button" onClick={exitWithoutSaving}>{fa ? 'خروج بدون ذخیره' : 'Exit without saving'}</button></div> : !p.settingsDisabled && <FormSettingsButton language={p.language} onClick={() => { setError(''); clearSelection(); setEditing({ ...saved }) }} />
+  const settingsActions = editing ? <div className="operational-settings-header-actions"><button type="button" onClick={saveSettings}>{fa ? 'ذخیره تنظیمات' : 'Save settings'}</button><button type="button" onClick={exitWithoutSaving}>{fa ? 'خروج بدون ذخیره' : 'Exit without saving'}</button></div> : !p.settingsDisabled && <FormSettingsButton language={p.language} onOperationalSettings={p.onOperationalSettings} onClick={() => { setError(''); clearSelection(); setEditing({ ...saved }) }} />
   const settingsTools = editing && <div className="operational-settings-tools" role="toolbar" aria-label={fa ? 'تنظیمات مجاز فرم' : 'Available form settings'}><span>{fa ? 'بخش یا فیلد موردنظر را با موس انتخاب کنید.' : 'Select a section or field with the mouse.'}</span>{p.gridBodyActionsFirst && <span>{fa ? 'برای تنظیم ظاهر ستون، Alt را نگه دارید و روی سلول راست‌کلیک کنید.' : 'To format a column, hold Alt and right-click a cell.'}</span>}<button type="button" onClick={() => setEditing({})}>{fa ? 'بازنشانی به طرح اصلی' : 'Reset to designed settings'}</button>{error && <span role="alert">{error}</span>}</div>
   const headerStyle = preferences.formHeaderHeight ? { height: preferences.formHeaderHeight, minHeight: preferences.formHeaderHeight } : undefined
   const controls = { actions: settingsActions, tools: settingsTools, editing: Boolean(editing), headerStyle }

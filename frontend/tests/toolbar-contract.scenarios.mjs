@@ -63,6 +63,7 @@ export async function runToolbarContractScenarios({base,navigatePage,evaluate,un
     const reversePart = `(${panel}).querySelector('[data-toolbar-part="searchReverse"]')`
     await clickExpression(reversePart)
     const inputBefore = await rect(inputPart), reverseBefore = await rect(reversePart)
+    assert.ok(language === 'fa' ? reverseBefore.right <= inputBefore.left + 0.1 : reverseBefore.left >= inputBefore.right - 0.1, language+' reverse-results button is at the trailing edge of the search field')
     const grip = await rect(reversePart + '.querySelector(".grid-tool-move-handle")')
     const start = {x:grip.left+grip.width/2,y:grip.top+grip.height/2}
     const end = {x:start.x-8,y:start.y}

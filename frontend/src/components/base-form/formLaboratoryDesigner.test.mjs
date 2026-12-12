@@ -1354,7 +1354,7 @@ test('responsive centering recalculates equal real margins at every width and af
   const fitAfterChange = fitDesignerCanvasToViewportWithHysteresis(changed, 900)
   assert.ok(Math.abs((left + fitAfterChange.shift) - (fitAfterChange.canvas.width - right - fitAfterChange.shift)) < 0.1, 'a same-width geometry update gets a newly measured center shift')
   const page = readFileSync(new URL('../../FormLaboratoryPage.tsx', import.meta.url), 'utf8')
-  assert.match(page, /const canvasViewport = measuredCanvasViewport/, 'rendering uses the freshly measured projection')
+  assert.match(page, /const canvasViewport\s*=[\s\S]*?\n\s*: measuredCanvasViewport/, 'rendering uses the freshly measured projection')
   assert.doesNotMatch(page, /previousProjection\?\.width === editorViewportWidth \? previousProjection\.shift/, 'a stale shift is not reused after edits at the same viewport width')
 })
 
@@ -1540,7 +1540,7 @@ test('laboratory UI protects editable keyboard behavior, RTL, cancellation and i
   assert.match(page, /event\.ctrlKey \|\| event\.metaKey/)
   assert.match(page, /target\.matches\('input, textarea, \[contenteditable="true"\]'\)/)
   assert.match(page, /editingBaseline\.current/)
-  assert.match(app, /FormLaboratoryPage language=\{language\} authenticatedUserId=\{access\?\.id\}/)
+  assert.match(app, /FormLaboratoryPage language=\{language\} authenticatedUserId=\{access\?\.id \?\? \(demoMode \? 'local-demo' : undefined\)\}/)
   assert.match(page, /const targets = applyToAll \? activeFieldIds : selection/)
   assert.match(page, /setSelection\(geometryFieldIds\.map\(id => `\$\{id\}::input`\)\)/)
   assert.doesNotMatch(page, /document\.documentElement\.dataset\.theme|setTheme\(/)

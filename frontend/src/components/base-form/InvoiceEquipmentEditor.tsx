@@ -4,7 +4,7 @@ import { FormDocumentDialog } from './FormDocumentDialog'
 import { FormValueList } from './FormValueList'
 import { containerKey, type EquipmentMatch } from './invoiceShipments'
 
-type Candidate = { equipment: EquipmentMatch; verify?:boolean; index?:number; unavailable?:string; review: {
+type Candidate = { equipment: EquipmentMatch; verify?:boolean; index?:number; unavailable?:string; full?:boolean; review: {
   issue?: {column:string;message:string}; load:number; capacity:number; occupied:number; incoming:number;
   gross:number; incomingGross:number; payload:number
 } }
@@ -30,13 +30,16 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
   const [preferredType, setPreferredType] = useState(() => globalThis.localStorage?.getItem(preferenceKey) ?? '40HQ')
   const defaultType = eligibleContainerTypes.includes(preferredType) ? preferredType
     : eligibleContainerTypes.includes('40HQ') ? '40HQ' : eligibleContainerTypes[0] ?? '40HQ'
-  const [input, setInput] = useState(road ? '' : number)
+  const selectable = (candidate:Candidate) => !candidate.unavailable && !candidate.review.issue
+  const available = candidates.filter(selectable)
+  const continuation = !road && !number && available.length === 1 && !available[0].verify ? available[0] : undefined
+  const [input, setInput] = useState(road ? '' : continuation?.equipment.number ?? number)
   const [selected, setSelected] = useState(road ? 'TRUCK' : type === '40HC' ? '40HQ' : type || defaultType)
   const [error, setError] = useState('')
   const [numberInvalid, setNumberInvalid] = useState(false)
-  const [chosen, setChosen] = useState<Candidate>()
+  const [chosen, setChosen] = useState<Candidate | undefined>(continuation)
   const [inspected, setInspected] = useState<Candidate>()
-  const [newNumber, setNewNumber] = useState(false)
+  const [newNumber, setNewNumber] = useState(!road && !number && candidates.length > 0 && candidates.every(candidate=>candidate.full))
   const [checked, setChecked] = useState<Candidate>()
   const [registration, setRegistration] = useState<EquipmentMatch>()
   const [swap, setSwap] = useState('')
@@ -47,7 +50,6 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
   const confirm = useRef<HTMLButtonElement>(null)
   const numberControl = useRef<HTMLInputElement>(null)
   const correction = useRef<HTMLButtonElement>(null)
-  const selectable = (candidate:Candidate) => !candidate.unavailable && !candidate.review.issue
   const firstAvailable = fittingTypes?.map(type=>candidates.find(candidate=>selectable(candidate) &&
     (candidate.equipment.containerType==='40HC'?'40HQ':candidate.equipment.containerType)===type)).find(Boolean) ?? candidates.find(selectable)
   const firstCorrectable = candidates.find(candidate=>!candidate.unavailable && candidate.review.issue)
@@ -59,7 +61,7 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
   const canCorrect = current && (road || current===checked) && current.review.issue && !current.unavailable
   const statusOnly = !input && !newNumber && current && !selectable(current)
   useLayoutEffect(() => {
-    ;(numberControl.current ?? correction.current)?.focus({preventScroll:true})
+    ;((chosen ? confirm.current : numberControl.current) ?? correction.current)?.focus({preventScroll:true})
   }, [])
   useLayoutEffect(() => {
     if (busy) return
@@ -69,6 +71,8 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
   const validNumber = (value: string) => road || /^[A-Z0-9]+$/i.test(value) || (number !== '' && value === number)
   useEffect(() => () => request.current?.abort(), [])
   const label = road ? fa ? 'شماره تراک' : 'Truck number' : fa ? 'شماره کانتینر' : 'Container number'
+  const newContainerLabel = fa ? 'شماره کانتینر جدید' : 'New container number'
+  const focusType = () => typeControl.current?.querySelector('input')?.focus({preventScroll:true})
   const selectCurrent = (candidate:Candidate) => {
     if (!selectable(candidate)) return
     setChosen(candidate)
@@ -129,7 +133,7 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
     </div>
   </FormDocumentDialog>
 
-  return <FormDocumentDialog language={language} title={label} onClose={onClose}>
+  return <FormDocumentDialog language={language} title={newNumber ? newContainerLabel : label} onClose={onClose}>
     <form className="invoice-shipment-form" noValidate onKeyDown={event => {
       if (event.key !== 'Enter' || typeControl.current?.contains(event.target as Node) || !(event.target instanceof HTMLInputElement ||
         event.target === confirm.current || event.target instanceof HTMLButtonElement && event.target.hasAttribute('data-equipment-candidate')) || event.nativeEvent.isComposing) return
@@ -142,6 +146,7 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
       else if (event.target===numberControl.current) {
         const candidate = road ? undefined : inputCandidate() ?? (!input && !newNumber ? firstAvailable ?? firstCorrectable : undefined)
         if (candidate) pickFromInput(candidate)
+        else if (newNumber && input && validNumber(input)) focusType()
         else event.currentTarget.requestSubmit()
       }
       else if (road || event.target === confirm.current) event.currentTarget.requestSubmit()
@@ -173,14 +178,14 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
         }
         const registeredType = match.containerType === '40HC' ? '40HQ' : match.containerType
         const existingType = containerKey(match.number)===containerKey(number) ? (type==='40HC' ? '40HQ' : type) : ''
-        const nextType = registeredType || chosen?.equipment.containerType || existingType || (road ? 'TRUCK' : defaultType)
+        const nextType = registeredType || chosen?.equipment.containerType || existingType || (road ? 'TRUCK' : newNumber ? selected : defaultType)
         if ((match.transportMode && match.transportMode !== mode) || (nextType && (nextType === 'TRUCK') !== road)) {
           setError(fa ? 'روش حمل با وسیلهٔ ثبت‌شده مطابقت ندارد.' : 'The transport method does not match the registered equipment.')
           return
         }
         setSelected(nextType)
         const equipment = {...match,roster:match.roster ?? chosen?.equipment.roster,containerType:nextType}
-        if (!road && !chosen && !registeredType && !existingType && !match.roster) {
+        if (!road && !newNumber && !chosen && !registeredType && !existingType && !match.roster) {
           setRegistration(equipment)
           return
         }
@@ -218,6 +223,7 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
           onClick={()=>onCorrectWeight(current)}>{fa?'اصلاح وزن':'Correct weight'}</button>}
         {!road && <button type="button" onClick={()=>{
           setChosen(undefined);setInspected(undefined);setChecked(undefined);setInput('');setError('');setNumberInvalid(false)
+          setSelected(defaultType)
           setNewNumber(true);numberControl.current?.focus()
         }}>{fa?'کانتینر جدید':'New container'}</button>}
       </div>}
@@ -229,22 +235,18 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
       {swapReview?.totals && <ul aria-label={fa?'بار پس از جابه‌جایی':'Cargo after swap'}>
         {swapReview.totals.map(item=><li key={item.number}><bdi>{item.number} · {item.volume.toFixed(2)} CBM · {item.gross.toLocaleString()} kg</bdi></li>)}
       </ul>}
-      {!swap && !registration && <>
+      {!swap && <>
       <div className={road ? undefined : 'invoice-equipment-fields'}>
-      <label>{label}<input ref={numberControl} aria-invalid={numberInvalid || undefined} maxLength={40} dir="ltr" lang={road ? undefined : 'en'} data-typing-language={road ? undefined : 'en'}
+      {registration ? <span>{label} <bdi>{registration.number}</bdi></span> : <label>{newNumber ? newContainerLabel : label}<input ref={numberControl} aria-invalid={numberInvalid || undefined} maxLength={40} dir="ltr" lang={road ? undefined : 'en'} data-typing-language={road ? undefined : 'en'}
         aria-describedby={candidates.length && !road && !newNumber ? 'equipment-number-hint' : undefined}
         value={input} readOnly={busy} onFocus={road ? undefined : event => event.currentTarget.select()} onChange={event => {
           const value = road ? event.target.value : event.target.value.replace(/[۰-۹٠-٩]/g,digit=>
             String(digit.charCodeAt(0)-(digit>='۰' ? '۰' : '٠').charCodeAt(0)))
           if (!value || validNumber(value)) { setInput(road ? value : value.toUpperCase());setChosen(undefined);setInspected(undefined);setChecked(undefined);setError('');setNumberInvalid(false) }
           else { setNumberInvalid(true);setError(fa ? 'شماره کانتینر فقط حروف و ارقام انگلیسی می‌پذیرد.' : 'Use only English letters and digits for the container number.') }
-        }}/></label>
-      {!road && !current && !newNumber && <span>{fa?'نوع پیشنهادی':'Default type'} <bdi>{selected}</bdi></span>}
-      </div>
-      {candidates.length>0 && !road && !newNumber && <small id="equipment-number-hint">{fa?'شمارهٔ زیر کادر یا شمارهٔ واقعی کانتینر را وارد کنید.':'Enter the number below a container or its actual identifier.'}</small>}
-      </>}
-      {registration && <div className="invoice-equipment-fields" data-equipment-registration>
-        <span>{label} <bdi>{registration.number}</bdi></span>
+        }}/></label>}
+      {!road && !current && !newNumber && !registration && <span>{fa?'نوع پیشنهادی':'Default type'} <bdi>{selected}</bdi></span>}
+      {(newNumber || registration) && <>
         <div ref={typeControl} data-equipment-type>
           <span>{fa?'نوع کانتینر جدید':'New container type'}</span>
           <FormValueList field="container-type" label={fa?'نوع کانتینر جدید':'New container type'}
@@ -260,11 +262,14 @@ export function InvoiceEquipmentEditor({ number, type, mode, language, find, onS
           localStorage.setItem(preferenceKey, selected)
           setPreferredType(selected)
         }}>{fa?'ذخیرهٔ نوع پیش‌فرض':'Save type as default'}</button>
-        <button type="button" onClick={()=>{
+        {registration && <button type="button" onClick={()=>{
           setRegistration(undefined)
           requestAnimationFrame(()=>numberControl.current?.focus())
-        }}>{fa?'بازگشت به شماره':'Back to number'}</button>
-      </div>}
+        }}>{fa?'بازگشت به شماره':'Back to number'}</button>}
+      </>}
+      </div>
+      {candidates.length>0 && !road && !newNumber && !registration && <small id="equipment-number-hint">{fa?'شمارهٔ زیر کادر یا شمارهٔ واقعی کانتینر را وارد کنید.':'Enter the number below a container or its actual identifier.'}</small>}
+      </>}
       {error && <p role="alert">{error}</p>}
       <div className="form-document-settings-buttons">
         <button ref={confirm} type="submit" disabled={busy||Boolean(swapReview?.message || chosen?.review.issue || road && input && current && !selectable(current))}>

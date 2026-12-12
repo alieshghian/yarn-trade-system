@@ -13,6 +13,7 @@
     "build:release": "npm run package:color-sampler && npm run build",
     "preview": "vite preview",
     "test:app-lazy-loading:browser": "node tests/app-lazy-loading.browser.mjs",
+    "test:stock-movement:browser": "node tests/stock-movement-approved.browser.mjs",
     "test:form-designer:browser": "node tests/component-role-runtime.browser.mjs && node tests/session-continuity.browser.mjs && node tests/runtime-typing-focused.browser.mjs && node tests/packaging-volume.browser.mjs && node tests/editor-content-scroll.browser.mjs && node tests/component-identity.browser.mjs && node tests/batch-master-runtime.browser.mjs && node tests/numeric-derived.browser.mjs && node tests/lookup-geometry.browser.mjs && node tests/batch-values.browser.mjs && node tests/grid-reset-validation.browser.mjs && node tests/yarn-uniqueness.browser.mjs && node tests/design-handoff.browser.mjs && node tests/form-designer.browser.mjs && node tests/form-runtime.browser.mjs && node tests/focus-navigation.browser.mjs && node tests/component-settings.browser.mjs && node tests/tree-geometry.browser.mjs && node tests/tree-geometry.browser.mjs --canvas && node tests/tree-geometry.browser.mjs --registered && node tests/tree-geometry.browser.mjs --edge-keyboard && node tests/tree-report.browser.mjs && node tests/layout-preview.browser.mjs && node tests/shared-interaction.browser.mjs && node tests/design-reopen.browser.mjs --stock-ledger && node tests/design-reopen.browser.mjs --legacy-stock-ledger && node tests/design-reopen.browser.mjs --scattered-stock-ledger && node tests/design-reopen.browser.mjs --narrow-stock-ledger && node tests/design-reopen.browser.mjs --responsive-stock-ledger",
     "validate:form-designer": "npm run test:form-designer && node --test src/dateEntry.test.mjs src/components/base-form/designerSession.test.mjs src/components/base-form/formLaboratoryDesigner.test.mjs && tsc --noEmit -p tsconfig.app.json && npm run test:form-designer:browser",
     "test:operational-contract": "node --test src/components/base-form/operationalAcceptance.test.mjs src/components/base-form/formDesignExport.test.mjs src/components/base-form/formCatalogAndTheme.test.mjs && tsc --noEmit -p tsconfig.app.json && node tests/form-presentation-runtime.browser.mjs && node tests/product-group-grid-query.browser.mjs && node tests/brands-operational.browser.mjs",
@@ -24,6 +25,7 @@
     "test:yarn-linked-path:browser": "node tests/yarn-linked-path.browser.mjs"
   },
   "dependencies": {
+    "jsqr": "1.4.0",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },

@@ -6,6 +6,13 @@
 .invoice-compact-40hq {cursor:pointer;pointer-events:auto}
 .invoice-compact-40hq > svg {display:block;width:100%;height:100%;pointer-events:none}
 .invoice-compact-container {position:relative}
+.invoice-load-indicator:has(> [data-invoice-equipment-caption]) {position:relative}
+[data-invoice-equipment-caption] {
+  position:absolute;transform:translate(-100%,calc(-100% - 4px));white-space:nowrap;
+  direction:inherit;font-weight:700;line-height:1.35;pointer-events:none;visibility:hidden;
+}
+[data-invoice-equipment-caption][data-aligned] {visibility:visible}
+[data-compact-container-field]:has([data-invoice-equipment-caption][data-aligned]) .invoice-container-caption {visibility:hidden}
 .invoice-compact-container > svg {display:block;width:100%;height:100%}
 .invoice-transport-open {position:relative;display:block;width:100%;height:100%;padding:0;border:0;background:transparent}
 .invoice-compact-transport svg.invoice-standard-container-art {display:block;width:100%;height:100%}

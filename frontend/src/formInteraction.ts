@@ -240,7 +240,7 @@ export function installFormInteraction(root: Document = document) {
     if (numberSave && !numberSave.disabled) { numberSave.click(); return }
     const pane = root.querySelector('.form-tab-pane.active')
     const scope = typeof HTMLElement !== 'undefined' && event.target instanceof HTMLElement ? event.target.closest('[data-form-scope],[data-form-laboratory]') : null
-    const modal = event.target instanceof Element ? event.target.closest('[role="dialog"][aria-modal="true"]') : null
+    const modal = event.target instanceof Element ? event.target.closest('[role="dialog"][aria-modal="true"],[data-workspace-dialog]:has([data-workspace-save-scope])') : null
     const saveRoot = modal ? scope && modal.contains(scope) ? scope : modal : scope && (!pane || pane.contains(scope)) ? scope : pane
     const save = Array.from(saveRoot?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(button =>
       !button.disabled && button.getClientRects().length > 0 &&

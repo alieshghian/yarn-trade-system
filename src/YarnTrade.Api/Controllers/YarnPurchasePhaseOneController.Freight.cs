@@ -89,10 +89,11 @@ public sealed partial class YarnPurchasePhaseOneController
 
     public sealed record FreightEdit(decimal Amount, Currency Currency, byte[]? RowVersion);
 
-    private async Task<List<FreightValuation>?> ValueFreight(Guid invoiceId, DateOnly date, CancellationToken ct)
+    private async Task<List<FreightValuation>?> ValueFreight(Guid invoiceId, DateOnly date, Guid[] sharedIds, CancellationToken ct)
     {
-        var entries = await FreightRows(invoiceId).Where(row => row.InvoiceId == invoiceId).ToListAsync(ct);
-        var currencies = entries.Where(row => row.Amount > 0 && row.Currency != Currency.USD)
+        var entries = await FreightRows(invoiceId)
+            .Where(row => row.Amount.HasValue && (row.InvoiceId == invoiceId || sharedIds.Contains(row.ContainerId))).ToListAsync(ct);
+        var currencies = entries.Where(row => !row.BookedUsd.HasValue && row.Amount > 0 && row.Currency != Currency.USD)
             .Select(row => row.Currency!.Value).Distinct().ToArray();
         var rates = await db.ExchangeRates.AsNoTracking().Where(x => x.RateDate == date && x.IsFinal && x.Rate > 0
             && x.FromCurrency == Currency.USD && currencies.Contains(x.ToCurrency)).ToListAsync(ct);
@@ -100,8 +101,8 @@ public sealed partial class YarnPurchasePhaseOneController
         return entries.Select(entry =>
         {
             var rate = rates.SingleOrDefault(item => item.ToCurrency == entry.Currency);
-            var usd = entry.Amount == 0 ? 0 : decimal.Round(entry.Amount!.Value / (rate?.Rate ?? 1), 6, MidpointRounding.AwayFromZero);
-            return new FreightValuation(entry.ContainerId, usd, rate);
+            var usd = entry.BookedUsd ?? decimal.Round(entry.Amount!.Value / (rate?.Rate ?? 1), 6, MidpointRounding.AwayFromZero);
+            return new FreightValuation(entry.ContainerId, entry.InvoiceId, usd, rate);
         }).ToList();
     }
 
@@ -114,7 +115,7 @@ public sealed partial class YarnPurchasePhaseOneController
                 0, 0, 0, {Money("contribution", amount)}, N'PurchaseInvoice', {invoiceId}, 1, SYSUTCDATETIME());
             """, ct);
 
-    private sealed record FreightValuation(Guid ContainerId, decimal Usd, ExchangeRate? Rate);
+    private sealed record FreightValuation(Guid ContainerId, Guid? InvoiceId, decimal Usd, ExchangeRate? Rate);
     private sealed class ContainerFreight
     {
         public Guid ContainerId { get; set; }

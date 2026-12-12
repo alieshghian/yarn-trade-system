@@ -219,9 +219,6 @@ body:has(:is(.stock-movement-dialog,.trade-report-dialog) .excel-filter-trigger[
 }
 .stock-movement-approved .grid-toolbar { position: relative; }
 .stock-movement-approved .grid-toolbar [data-report-row-id="stock-ledger-filters"] {
-  position: absolute;
-  grid-area: auto;
-  inset: 12px 10px auto;
   pointer-events: none;
 }
 .stock-movement-approved-fields :is(.designer-input-part,.designer-label-part) {

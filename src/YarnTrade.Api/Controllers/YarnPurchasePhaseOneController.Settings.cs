@@ -88,27 +88,37 @@ public sealed partial class YarnPurchasePhaseOneController
         PackageWeights? PackageWeights = null, bool? FobWithTax = null, bool? AllowMixedTransport = null);
 
     [HttpPost("reserve-invoice-number"), RequirePermission("commerce.edit"), RequirePermission("purchases.create")]
-    public async Task<IActionResult> ReserveInvoiceNumber(CancellationToken ct)
+    public async Task<IActionResult> ReserveInvoiceNumber(CancellationToken ct, string? kind = null)
     {
         if (!Enabled || !runtime.Restored) return NotFound();
+        var prefix = EntryNumberPrefix(kind);
+        if (prefix is null) return BadRequest();
         return await InTransaction(async () =>
         {
-            return Ok(new {number = await NextPurchaseInvoiceNumber(ct)});
+            if (kind == "partner")
+            {
+                if (await ReadPartnerPurchaseAccount(ct) is not { } account)
+                    return Conflict(new { error = "ابتدا حساب خرید از شریک و برند ۸۸۸ را تعریف کنید." });
+                return Ok(new { number = await NextPurchaseInvoiceNumber(ct, prefix), supplierId = account.Supplier.Id,
+                    supplierName = account.Brand.BrandName, supplierCode = account.Supplier.PersonCode });
+            }
+            return Ok(new {number = await NextPurchaseInvoiceNumber(ct, prefix)});
         }, ct);
     }
 
-    private async Task<string> NextPurchaseInvoiceNumber(CancellationToken ct)
+    private async Task<string> NextPurchaseInvoiceNumber(CancellationToken ct, string prefix = "K")
     {
-            const string counter = "YarnPurchase.InvoiceNumber";
+            var counter = prefix == "K" ? "YarnPurchase.InvoiceNumber" : "YarnPurchase.InvoiceNumber." + prefix;
             await db.Database.ExecuteSqlRawAsync("""
                 DECLARE @result int;
                 EXEC @result = sys.sp_getapplock @Resource='YarnPurchase.InvoiceNumber', @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000;
                 IF @result < 0 THROW 51000, 'Could not reserve a purchase invoice number.', 1;
                 """, ct);
             var setting = await db.SystemSettings.SingleOrDefaultAsync(x => x.Key == counter && x.ValidFrom == PurchaseSettingsDate, ct);
-            var saved = await db.Database.SqlQueryRaw<long>("""
-                SELECT COALESCE(MAX(TRY_CONVERT(bigint, SUBSTRING(InternalNumber, 2, 32))), 1000) AS Value
-                FROM dbo.PurchaseInvoices WHERE InternalNumber LIKE 'K[0-9]%'
+            var pattern = prefix + "[0-9]%";
+            var saved = await db.Database.SqlQuery<long>($"""
+                SELECT COALESCE(MAX(TRY_CONVERT(bigint, SUBSTRING(InternalNumber, {prefix.Length + 1}, 32))), 1000) AS Value
+                FROM dbo.PurchaseInvoices WHERE InternalNumber LIKE {pattern}
                 """).SingleAsync(ct);
             var last = setting is not null && long.TryParse(setting.Value, out var reserved) ? reserved : 1000;
             var next = checked(Math.Max(1000, Math.Max(saved, last)) + 1);
@@ -116,7 +126,7 @@ public sealed partial class YarnPurchasePhaseOneController
                 db.SystemSettings.Add(new SystemSetting { Key = counter, ValidFrom = PurchaseSettingsDate, Value = next.ToString(System.Globalization.CultureInfo.InvariantCulture) });
             else setting.Value = next.ToString(System.Globalization.CultureInfo.InvariantCulture);
             await db.SaveChangesAsync(ct);
-            return FormattableString.Invariant($"K{next}");
+            return FormattableString.Invariant($"{prefix}{next}");
     }
 
     [HttpGet("invoice-price-suggestion"), RequirePermission("commerce.view"), RequirePermission("purchases.view")]

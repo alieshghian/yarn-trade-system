@@ -44,6 +44,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<SalePaymentSchedule> SalePaymentSchedules => Set<SalePaymentSchedule>();
     public DbSet<SaleCostAllocation> SaleCostAllocations => Set<SaleCostAllocation>();
     public DbSet<MoneyDocument> MoneyDocuments => Set<MoneyDocument>();
+    public DbSet<TreasuryAccount> TreasuryAccounts => Set<TreasuryAccount>();
     public DbSet<MoneyDocumentLine> MoneyDocumentLines => Set<MoneyDocumentLine>();
     public DbSet<ReceiptThirdPartyDeposit> ReceiptThirdPartyDeposits => Set<ReceiptThirdPartyDeposit>();
     public DbSet<Check> Checks => Set<Check>();
@@ -157,6 +158,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<Warehouse>().HasIndex(x => x.Code).IsUnique();
         builder.Entity<ExchangeRate>().HasIndex(x => new { x.RateDate, x.FromCurrency, x.ToCurrency }).IsUnique();
         builder.Entity<PurchaseOrder>().HasIndex(x => x.OrderNumber).IsUnique();
+        builder.Entity<PurchaseOrder>().HasIndex(x => new { x.Kind, x.OrderDate });
+        builder.Entity<PurchaseOrder>().Property(x => x.ProformaNumber).HasMaxLength(80);
         builder.Entity<PurchaseOrder>().HasIndex(x => new { x.Status, x.OrderDate });
         builder.Entity<PurchaseOrder>().Property(x => x.OrderNumber).HasMaxLength(30);
         builder.Entity<PurchaseOrder>().Property(x => x.Notes).HasMaxLength(1000);
@@ -183,7 +186,35 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<Check>().HasIndex(x => x.SayadNumber);
         builder.Entity<PartnerLedgerEntry>().HasIndex(x => new { x.PartnerId, x.EntryDate });
         builder.Entity<MoneyDocument>().HasIndex(x => x.DocumentNumber).IsUnique();
-        builder.HasSequence<long>("CustomerReceiptNumbers");
+        builder.HasSequence<long>("CustomerReceiptNumbers").StartsAt(1001);
+        builder.HasSequence<long>("ReceiptDocumentNumbers").StartsAt(1001);
+        builder.Entity<TreasuryAccount>(entity =>
+        {
+            entity.Property(x => x.Code).HasMaxLength(20);
+            entity.Property(x => x.Name).HasMaxLength(160);
+            entity.Property(x => x.Kind).HasMaxLength(16);
+            entity.Property(x => x.CurrencyCode).HasMaxLength(3);
+            entity.Property(x => x.BankName).HasMaxLength(160);
+            entity.Property(x => x.BranchName).HasMaxLength(160);
+            entity.Property(x => x.AccountNumber).HasMaxLength(60);
+            entity.Property(x => x.BankAccountType).HasMaxLength(16);
+            entity.Property(x => x.OwnerType).HasMaxLength(16);
+            entity.Property(x => x.OwnerName).HasMaxLength(160);
+            entity.Property(x => x.OwnerIdentifier).HasMaxLength(12);
+            entity.Property(x => x.CashboxCurrencies).HasMaxLength(15);
+            entity.Property(x => x.BranchCode).HasMaxLength(30);
+            entity.Property(x => x.BranchAddress).HasMaxLength(400);
+            entity.HasIndex(x => x.Code).IsUnique();
+            entity.HasData(new TreasuryAccount { Id = TreasuryAccount.DefaultCashboxId, Code = "99", Name = "صندوق پیش‌فرض ریالی", Kind = "Cashbox", CurrencyCode = "IRR", CreatedAtUtc = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
+        });
+        builder.Entity<MoneyDocumentLine>().HasOne<TreasuryAccount>().WithMany().HasForeignKey(x => x.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<Check>().HasOne<TreasuryAccount>().WithMany().HasForeignKey(x => x.TreasuryCashboxId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<MoneyDocumentLine>().Property(x => x.ExternalDepositRecipientName).HasMaxLength(250);
+        builder.Entity<MoneyDocumentLine>().Property(x => x.ExternalDepositRecipientNationalCode).HasMaxLength(10);
+        builder.Entity<MoneyDocumentLine>().Property(x => x.ReceiptVoucherNumber).HasMaxLength(120);
+        builder.Entity<MoneyDocumentLine>().Property(x => x.ReceiptTrackingNumber).HasMaxLength(120);
+        builder.Entity<MoneyDocumentLine>().Property(x => x.ReceiptBankName).HasMaxLength(250);
+        builder.Entity<MoneyDocumentLine>().Property(x => x.ReceiptBankBranch).HasMaxLength(250);
         builder.Entity<MoneyDocumentLine>().HasIndex(x => x.CheckId).HasFilter("[CheckId] IS NOT NULL");
         builder.Entity<ReceiptThirdPartyDeposit>(entity =>
         {

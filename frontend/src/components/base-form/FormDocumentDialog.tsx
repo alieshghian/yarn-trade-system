@@ -14,9 +14,10 @@ export function DocumentDialogCloseButton({children}:{children:ReactNode}) {
 type RenderHeader = (actions: ReactNode, style?: CSSProperties) => ReactNode
 type DialogBody = { children: ReactNode; renderBody?: never } | { children?: never; renderBody: (header: RenderHeader) => ReactNode }
 
-export function FormDocumentDialog({language,title,children,renderBody,onClose,dirty=false,onSave,onDiscard,hidden=false,panelClassName=''}:
-  {language:'fa'|'en'|'zh';title:string;onClose:()=>void;hidden?:boolean;panelClassName?:string}&Partial<CloseGuard>&DialogBody) {
+export function FormDocumentDialog({language,title,children,renderBody,onClose,dirty=false,onSave,onDiscard,hidden=false,workspace=false,panelClassName=''}:
+  {language:'fa'|'en'|'zh';title:string;onClose:()=>void;hidden?:boolean;workspace?:boolean;panelClassName?:string}&Partial<CloseGuard>&DialogBody) {
   const [confirm,setConfirm]=useState(false), [position,setPosition]=useState({x:0,y:0}), [dragging,setDragging]=useState(false), guard=useRef<CloseGuard|null>(null), section=useRef<HTMLElement|null>(null)
+  const origin=useRef<HTMLSpanElement>(null), backdrop=useRef<HTMLDivElement>(null)
   const drag=useRef<{pointerId:number;pointerX:number;pointerY:number;left:number;top:number;width:number;height:number;x:number;y:number}|null>(null)
   const register=useCallback((value:CloseGuard|null)=>{guard.current=value},[])
   const activeGuard=()=>guard.current??{dirty,onSave,onDiscard}
@@ -33,7 +34,11 @@ export function FormDocumentDialog({language,title,children,renderBody,onClose,d
   const moveDrag=(event:ReactPointerEvent<HTMLElement>)=>{
     const start=drag.current
     if(!start||start.pointerId!==event.pointerId)return
-    const margin=16,left=Math.min(Math.max(margin,start.left+event.clientX-start.pointerX),Math.max(margin,window.innerWidth-margin-start.width)),top=Math.min(Math.max(margin,start.top+event.clientY-start.pointerY),Math.max(margin,window.innerHeight-margin-start.height))
+    const bounds=workspace ? backdrop.current?.getBoundingClientRect() : undefined
+    const margin=16,minX=(bounds?.left??0)+margin,maxX=(bounds?.right??window.innerWidth)-margin-start.width
+    const minY=(bounds?.top??0)+margin,maxY=(bounds?.bottom??window.innerHeight)-margin-start.height
+    const left=Math.min(Math.max(minX,start.left+event.clientX-start.pointerX),Math.max(minX,maxX))
+    const top=Math.min(Math.max(minY,start.top+event.clientY-start.pointerY),Math.max(minY,maxY))
     setPosition({x:start.x+left-start.left,y:start.y+top-start.top})
   }
   const finishDrag=(event:ReactPointerEvent<HTMLElement>)=>{
@@ -42,6 +47,34 @@ export function FormDocumentDialog({language,title,children,renderBody,onClose,d
     if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId)
     setDragging(false)
   }
+  useLayoutEffect(()=>{
+    const overlay=backdrop.current
+    const main=origin.current?.closest('main')
+    if(!workspace || !overlay || !main) return
+    const tab=origin.current?.closest('.form-tab-pane')
+    const content=origin.current?.closest('.tabbed-content')
+    const header=main.querySelector(':scope > .workspace-header')
+    const sync=()=>{
+      overlay.toggleAttribute('data-workspace-inactive',tab?.getAttribute('aria-hidden')==='true')
+      const bounds=main.getBoundingClientRect()
+      overlay.style.left=Math.max(0,bounds.left)+'px'
+      overlay.style.right=Math.max(0,innerWidth-bounds.right)+'px'
+      const area=content?.getBoundingClientRect()
+      const top=Math.min(innerHeight,Math.max(0,area?.top??bounds.top,header?.getBoundingClientRect().bottom??0))
+      overlay.style.top=top+'px'
+      overlay.style.bottom=Math.max(0,innerHeight-Math.max(top,area?.bottom??innerHeight))+'px'
+    }
+    const size=new ResizeObserver(sync)
+    const activation=new MutationObserver(sync)
+    size.observe(main)
+    if(content)size.observe(content)
+    if(header)size.observe(header)
+    if(tab)activation.observe(tab,{attributes:true,attributeFilter:['aria-hidden']})
+    window.addEventListener('resize',sync)
+    window.addEventListener('scroll',sync)
+    sync()
+    return()=>{size.disconnect();activation.disconnect();window.removeEventListener('resize',sync);window.removeEventListener('scroll',sync)}
+  },[workspace])
   useLayoutEffect(()=>{
     if(hidden)return
     const previous=document.activeElement as HTMLElement|null
@@ -57,12 +90,12 @@ export function FormDocumentDialog({language,title,children,renderBody,onClose,d
     {actions}
     <button type="button" className="form-document-dialog-close" aria-label="بستن پنجره" title="بستن (Escape)" onClick={close}>×</button>
   </header>
-  return createPortal(<DialogContext.Provider value={{close,register}}><div className="form-document-dialog-backdrop" style={hidden?{display:'none'}:undefined} role="dialog" aria-modal="true" aria-label={title} dir={language==='fa'?'rtl':'ltr'} onKeyDownCapture={event=>{
+  return <>{workspace && <span ref={origin} hidden/>}{createPortal(<DialogContext.Provider value={{close,register}}><div ref={backdrop} className="form-document-dialog-backdrop" data-workspace-dialog={workspace||undefined} style={hidden?{display:'none'}:undefined} role="dialog" aria-modal={!workspace||confirm||undefined} aria-label={title} dir={language==='fa'?'rtl':'ltr'} onKeyDownCapture={event=>{
     if((event.target as Element).closest('[role="dialog"]')!==event.currentTarget)return
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(confirm)setConfirm(false);else close()}
-    if(event.key==='Tab'){const root=confirm?section.current?.querySelector('[role="alertdialog"]'):section.current;const controls=[...(root?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]')??[])].filter(item=>item.getClientRects().length);const first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}}
+    if(event.key==='Tab'&&(!workspace||confirm)){const root=confirm?section.current?.querySelector('[role="alertdialog"]'):section.current;const controls=[...(root?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]')??[])].filter(item=>item.getClientRects().length);const first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}}
   }}><section ref={section} className={'form-document-dialog '+panelClassName} style={position.x||position.y?{left:position.x,top:position.y}:undefined}>
     {renderBody ? renderBody(renderHeader) : <>{renderHeader(null)}{children}</>}
     {confirm&&<div className="form-dialog-confirm-shade"><div className="form-dialog-close-confirm" role="alertdialog" aria-label="تغییرات ثبت‌نشده"><p>تغییرات ثبت‌نشده دارید. چگونه پنجره بسته شود؟</p><div className="form-document-settings-buttons"><button type="button" disabled={!activeGuard().onSave} onClick={()=>{const saved=activeGuard().onSave?.();setConfirm(false);if(saved!==false)onClose()}}>ثبت و بستن</button><button type="button" onClick={()=>{activeGuard().onDiscard?.();setConfirm(false);onClose()}}>بستن بدون ثبت</button><button type="button" autoFocus onClick={()=>setConfirm(false)}>ادامهٔ ویرایش</button></div></div></div>}
-  </section></div></DialogContext.Provider>,document.body)
+  </section></div></DialogContext.Provider>,document.body)}</>
 }

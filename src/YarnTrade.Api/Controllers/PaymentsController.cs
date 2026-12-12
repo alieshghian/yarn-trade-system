@@ -14,7 +14,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
 {
     private const decimal MaximumIRR = 999_999_999_999_999m;
     public sealed record PaymentLine(string Method, decimal AmountIRR, string? Account, string? Description,
-        decimal AmountUSD = 0, Guid? CheckId = null, byte[]? CheckVersion = null);
+        decimal AmountUSD = 0, Guid? CheckId = null, byte[]? CheckVersion = null, Guid? TreasuryAccountId = null);
     public sealed record PaymentInput(Guid RequestId, Guid PersonId, DateOnly Date, string? Description, List<PaymentLine> Lines);
     public sealed class PaymentHeader
     {
@@ -74,10 +74,12 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
         var lines = await db.MoneyDocumentLines.AsNoTracking().Where(row => row.MoneyDocumentId == id)
             .OrderBy(row => row.LineNumber).ThenBy(row => row.Id)
             .Select(row => new { row.Id, row.PaymentMethod, Amount = row.AmountIRR, row.AmountUSD, row.ExchangeRate, row.CheckId,
-                Account = row.CashOrBankAccount, row.Description })
+                row.TreasuryAccountId,
+                Account = row.CashOrBankAccount ?? db.TreasuryAccounts.Where(account => account.Id == row.TreasuryAccountId)
+                    .Select(account => account.Code + " — " + account.Name).FirstOrDefault(), row.Description })
             .ToListAsync(ct);
         return Ok(new { header, lines = lines.Select(row => new { row.Id, Method = row.PaymentMethod.ToString(), row.Amount,
-            row.AmountUSD, row.ExchangeRate, row.CheckId, row.Account, row.Description }) });
+            row.AmountUSD, row.ExchangeRate, row.CheckId, row.TreasuryAccountId, row.Account, row.Description }) });
     }
 
     [HttpPost, RequirePermission("finance.create"), RequirePermission("finance.post"), RequirePermission("finance.view")]
@@ -144,6 +146,12 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                     && doc.DocumentType == MoneyDocumentType.Payment && doc.Status == DocumentStatus.Posted), ct))
                 return Conflict(new { error = "یکی از چک‌ها قبلاً به سند پرداخت دیگری واگذار شده است." });
 
+            var treasury = new TreasuryAccounts(db);
+            var treasuryAccounts = await treasury.Find(lines.Select(line => line.TreasuryAccountId), ct);
+            if (lines.Any(line => line.TreasuryAccountId.HasValue && TreasuryAccounts.Match(treasuryAccounts, line.TreasuryAccountId,
+                line.Method == "BankTransfer" ? "Bank" : "Cashbox", line.Method == "USD" ? "USD" : "IRR") is null))
+                return BadRequest(new { error = "نوع یا ارز حساب پرداخت معتبر نیست." });
+
             var amounts = lines.Select(line => line.Method switch
             {
                 "USD" => BusinessCalculations.ConvertUsdToIrr(line.AmountUSD, usdRate),
@@ -164,6 +172,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                     LineNumber = index + 1, PaymentMethod = Enum.Parse<PaymentMethod>(line.Method), AmountIRR = amounts[index],
                     AmountUSD = line.AmountUSD, ExchangeRate = line.Method == "USD" ? usdRate : 0,
                     CheckId = line.CheckId, DueDate = line.CheckId is Guid id ? checks[id].DueDate : null,
+                    TreasuryAccountId = line.TreasuryAccountId ?? (line.CheckId is Guid checkId ? checks[checkId].TreasuryCashboxId : null),
                     CashOrBankAccount = line.Account, Description = line.Description
                 }).ToList()
             };
@@ -190,19 +199,19 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
         if (line.Description?.Length > 500 || line.Account?.Length > 120) return false;
         if (line.Method == "ThirdPartyCheck")
             return line.CheckId is Guid id && id != Guid.Empty && line.CheckVersion is { Length: 8 }
-                && line.AmountUSD == 0 && line.AmountIRR == 0 && string.IsNullOrWhiteSpace(line.Account);
+                && !line.TreasuryAccountId.HasValue && line.AmountUSD == 0 && line.AmountIRR == 0 && string.IsNullOrWhiteSpace(line.Account);
         if (line.CheckId.HasValue || line.CheckVersion is not null) return false;
         if (line.Method == "USD")
             return line.AmountIRR == 0 && line.AmountUSD is > 0 and <= 999_999_999m
-                && decimal.Round(line.AmountUSD, 2) == line.AmountUSD && !string.IsNullOrWhiteSpace(line.Account);
+                && decimal.Round(line.AmountUSD, 2) == line.AmountUSD && (line.TreasuryAccountId.HasValue || !string.IsNullOrWhiteSpace(line.Account));
         return line.Method is "Cash" or "BankTransfer" && line.AmountUSD == 0
             && line.AmountIRR is > 0 and <= MaximumIRR && decimal.Truncate(line.AmountIRR) == line.AmountIRR
-            && (line.Method == "Cash" || !string.IsNullOrWhiteSpace(line.Account));
+            && (line.Method == "Cash" || line.TreasuryAccountId.HasValue || !string.IsNullOrWhiteSpace(line.Account));
     }
 
     private static PaymentLine StoredIntent(MoneyDocumentLine line) => new(line.PaymentMethod.ToString(),
         line.PaymentMethod is PaymentMethod.USD or PaymentMethod.ThirdPartyCheck ? 0 : line.AmountIRR,
-        line.CashOrBankAccount, line.Description, line.AmountUSD, line.CheckId);
+        line.CashOrBankAccount, line.Description, line.AmountUSD, line.CheckId, TreasuryAccountId: line.CheckId.HasValue ? null : line.TreasuryAccountId);
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

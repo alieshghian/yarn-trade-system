@@ -14,6 +14,42 @@ export type BillRoster = { number: string; containers: string[]; truck?:boolean 
 export type EquipmentMatch = { number: string; containerType?: string; transportMode?: string; verifiedPayloadKg?: number; roster?: BillRoster; loadingClosed?: boolean }
 export type ContainerDocuments = { container: string; packingList?: string; photos?: string; other?: string }
 export type ShipmentData = { rosters?: BillRoster[]; containerDocuments?: ContainerDocuments[]; commercialInvoice?: string; billAttachments?: Record<string,string> }
+
+export function invoiceEquipmentType(row?: InvoiceItem, registeredType?: string) {
+  if (row?.transportMode === 'ROAD') return 'TRUCK'
+  const type = String(row?.equipmentType || registeredType || '').trim().toUpperCase()
+  if (type === '40HC' || type === '40HQ') return '40HQ'
+  if (type === '40GP' || type === '20GP' || type === 'TRUCK') return type
+}
+
+export function invoiceEquipmentName(type: string | undefined, language: 'fa' | 'en' | 'zh') {
+  switch (type) {
+    case 'TRUCK': return language === 'fa' ? 'تراک' : language === 'zh' ? '卡车' : 'Truck'
+    case '40HQ': return language === 'fa' ? 'کانتینر ۴۰ فوت های‌کیوب' : '40HQ · High Cube'
+    case '40GP': return language === 'fa' ? 'کانتینر ۴۰ فوت استاندارد' : '40GP · Standard'
+    case '20GP': return language === 'fa' ? 'کانتینر ۲۰ فوت' : '20GP · 20 ft'
+  }
+}
+
+export function shipmentAfterRemovingInvoiceRows(shipment: ShipmentData | undefined, removed: readonly InvoiceItem[],
+  remaining: readonly InvoiceItem[]): ShipmentData | undefined {
+  if (!shipment) return shipment
+  const reference = (rows: readonly InvoiceItem[], read: (row: InvoiceItem) => string, key = shipmentKey) =>
+    new Set(rows.map(row => key(read(row))).filter(Boolean))
+  const removedBills = reference(removed, invoiceBillNumber)
+  const remainingBills = reference(remaining, invoiceBillNumber)
+  const removedEquipment = reference(removed, invoiceContainerNumber, containerKey)
+  const remainingEquipment = reference(remaining, invoiceContainerNumber, containerKey)
+  const keepBill = (number: string) => !removedBills.has(shipmentKey(number)) || remainingBills.has(shipmentKey(number))
+  return {
+    ...shipment,
+    rosters: shipment.rosters?.filter(roster => keepBill(roster.number)),
+    billAttachments: shipment.billAttachments && Object.fromEntries(Object.entries(shipment.billAttachments)
+      .filter(([number]) => keepBill(number))),
+    containerDocuments: shipment.containerDocuments?.filter(({container}) =>
+      !removedEquipment.has(containerKey(container)) || remainingEquipment.has(containerKey(container))),
+  }
+}
 export type ShipmentInvoice = { id: string; number: string; supplier: string; rows: InvoiceItem[]; shipment?: ShipmentData }
 
 export function sameTruckAndBillNumber(truck: string, bill: string) {
@@ -162,6 +198,10 @@ export function hasInvoiceCargo(row: InvoiceItem) {
   return Boolean(String(row.yarn ?? '').trim() || String(row.orderReference ?? '').trim() ||
     invoiceContainerNumber(row) || invoiceBillNumber(row) ||
     ['netWeight', 'grossWeight', 'packageCount', 'cbm', 'unitPriceCNY'].some(key => Number(row[key]) > 0))
+}
+
+export function hasPurchaseInvoiceEntry(row: InvoiceItem) {
+  return !row.inlineNew || Boolean(row.yarnItemId || row.yarnCode) || hasInvoiceCargo(row)
 }
 
 export function invoiceShipmentIssue(rows: readonly InvoiceItem[], otherInvoices: readonly ShipmentInvoice[], fa: boolean) {

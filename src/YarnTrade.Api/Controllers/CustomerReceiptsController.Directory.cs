@@ -12,7 +12,7 @@ public sealed partial class CustomerReceiptsController
         if (saleId.HasValue)
             source = source.Where(receipt => receipt.SaleId == saleId);
         var result = await ServerReportQuery.Run(source, request, ct,
-            ["DocumentNumber", "DocumentDate", "CustomerName", "SaleNumber", "TotalIRR"],
+            ["DocumentNumber", "DocumentDate", "CustomerName", "SaleNumber", "Status", "TotalIRR"],
             recencyColumn: "DocumentNumber");
         return result.Result ?? Ok(result.Value);
     }

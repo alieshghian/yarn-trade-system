@@ -1,3 +1,4 @@
+import { verifyCalendarLockBadge } from './report-toolbar.scenarios.mjs'
 import {revealMenuExpression} from './form-context-navigation.mjs'
 import {runLabelTranslationScenarios} from './label-translation.scenarios.mjs'
 import {runDesignHandoffScenarios} from './design-handoff.scenarios.mjs'
@@ -319,6 +320,7 @@ try {
     const active = `(${date}).querySelector('[data-calendar-entry="active"]')`
     const activeDay = `(${active}).querySelector('input.day')`
     const caption = `(${active}).querySelector('.laboratory-calendar-label')`
+    const captionOnLeft = `(() => {const slot=(${date}).querySelector("[data-calendar-kind=gregorian]"), label=slot.querySelector(".laboratory-calendar-label"), field=slot.querySelector(".system-date-field"); const text=document.createRange();text.selectNodeContents(label);return label.textContent==="Date"&&Math.abs(text.getBoundingClientRect().left-field.getBoundingClientRect().left)<1&&label.getBoundingClientRect().bottom<=field.getBoundingClientRect().top})()`
     const gregorianWeights = weight => `(()=>{const slot=(${date}).querySelector('[data-calendar-kind=gregorian]');return getComputedStyle(slot.querySelector('.laboratory-calendar-label')).fontWeight==='400'&&[...slot.querySelectorAll('.system-date-segment')].every(segment=>getComputedStyle(segment).fontWeight==='${weight}')})()`
     await clickExpression(`${field('invoiceDate')}.querySelector('.laboratory-field-select')`)
     const swap = `(${date}).querySelector('.laboratory-date-conversion')`
@@ -327,8 +329,10 @@ try {
     const ordinaryCaptions = `(()=>{const peer=getComputedStyle(${field('supplierId')}.querySelector('.designer-label-part'));return [...(${date}).querySelectorAll('.laboratory-calendar-label')].every(label=>{const style=getComputedStyle(label);const expectedWeight=label.parentElement.dataset.calendarKind==='gregorian'?'400':peer.fontWeight;return style.fontWeight===expectedWeight&&['fontSize','color','opacity'].every(property=>style[property]===peer[property])})})()`
     await click('آزمایش فرم کامل')
     await until(`!!document.querySelector('[data-runtime-mode="view"]')`)
+    await check('Gregorian caption text starts at the left edge of its field in Laboratory view mode',captionOnLeft)
     await check('view-mode date captions match the other invoice fields before entry',ordinaryCaptions)
     await check('view-mode Gregorian digits and caption use regular weight',gregorianWeights(400))
+    await verifyCalendarLockBadge(evaluate,send,until,'['+swap+']')
     const runtimeKey = async (key,code,windowsVirtualKeyCode) => {
       await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode})
       await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode})
@@ -347,6 +351,7 @@ try {
     await clickExpression(swap)
     await until(`!!(${active}).querySelector('.calendar-gregorian input.day') && document.activeElement===${activeDay}`)
     await check('switch keeps the other calendar display-only and moves entry focus to the new day', `!!(${date}).querySelector('[data-calendar-entry="equivalent"] .calendar-persian output')&&!(${date}).querySelector('[data-calendar-entry="equivalent"] input')`)
+    await check('Gregorian caption remains left aligned when its editor switches to the right side',captionOnLeft)
     await check('Gregorian day stays selected without a segment outline',dateFocusAppearance('day'))
     await check('Gregorian entry bolds the digits only',gregorianWeights(700))
     await check('active Gregorian digits are two pixels larger during entry',activeDigitSize)
@@ -515,7 +520,7 @@ try {
     const record = id => `(${grid}).querySelector('tr[data-record-id="${id}"]')`
     const header = `(${grid}).querySelector('.grid-toolbar[data-toolbar-part="header"]')`
     const search = `(${header}).querySelector('.grid-search-control input')`
-    await check('invoice search and filter modes stay above the table with the reverse button on the right',`(()=>{const grid=${grid},header=${header},field=${search},reverse=header.querySelector('.grid-search-reverse'),options=header.querySelector('.grid-search-options'),rect=e=>e.getBoundingClientRect(),input=rect(field),bar=rect(header);return getComputedStyle(header).display==='grid'&&input.top>=bar.top&&rect(options).top>=input.bottom-0.1&&options.querySelectorAll('input[type=radio]').length===3&&rect(reverse).left>=input.right-0.1&&rect(options).bottom<=rect(grid.querySelector('table')).top+1})()`)
+    await check('invoice search and filter modes stay above the table with the reverse button on the left',`(()=>{const grid=${grid},header=${header},field=${search},reverse=header.querySelector('.grid-search-reverse'),options=header.querySelector('.grid-search-options'),rect=e=>e.getBoundingClientRect(),input=rect(field),bar=rect(header);return getComputedStyle(header).display==='grid'&&input.top>=bar.top&&rect(options).top>=input.bottom-0.1&&options.querySelectorAll('input[type=radio]').length===3&&rect(reverse).right<=input.left+0.1&&rect(options).bottom<=rect(grid.querySelector('table')).top+1})()`)
     await clickExpression(search)
     const move = `(${header}).querySelector('[data-toolbar-part="searchInput"] > .grid-tool-move-handle')`
     await check('invoice search participates in the shared Designer move controls',`!!(${move})`)

@@ -22,7 +22,19 @@
 .laboratory-date-conversion {position:relative;touch-action:manipulation;user-select:none;pointer-events:auto}
 .laboratory-dual-date[data-calendar-editing="true"] [data-calendar-entry="active"] .system-date-input .system-date-field > .system-date-segment {font-size:calc(1em + 2px)!important}
 .laboratory-date-conversion:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
-.laboratory-date-order-lock {position:absolute;top:0;left:1px;width:10px;height:10px;background:var(--surface,#fff);border-radius:2px;pointer-events:none}
+.laboratory-date-conversion > .laboratory-date-order-lock {
+  position: absolute;
+  top: -4px;
+  left: 1px;
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+  color: #ca8a04;
+  stroke: none;
+  background: var(--surface, #fff);
+  border-radius: 2px;
+  pointer-events: none;
+}
 
 .laboratory-dual-date[data-report-date] .calendar-persian .system-date-field {
   grid-template-columns: minmax(0,24px) minmax(0,1.6fr) 8px minmax(0,1fr) 8px minmax(0,1fr) !important;

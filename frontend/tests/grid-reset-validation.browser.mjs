@@ -97,12 +97,14 @@ try {
   await send('Input.insertText',{text:'A'});
   await until("!document.querySelector('.shared-field-error')",'typing clears tooltip');
   await send('Page.navigate',{url:base+'/tests/grid-reset-validation.html?orders'})
-  await until("!!document.querySelector('.person-table tbody tr.selected')",'sample purchase order')
-  await evaluate("document.querySelector('.person-table .excel-filter-trigger').click()")
+  await until("[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='فهرست سفارش‌ها'&&!button.disabled)",'purchase order directory')
+  await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='فهرست سفارش‌ها').click()")
+  await until("!!document.querySelector('[data-grid-id=order-directory] tbody tr[aria-selected=true]')",'sample purchase order')
+  await evaluate("document.querySelector('[data-grid-id=order-directory] .excel-filter-trigger').click()")
   await until("document.activeElement?.matches('.filter-value-search')",'purchase order shared filter')
   await send('Input.insertText',{text:'unknown'})
   await evaluate("document.querySelector('.filter-close').click()")
-  assert.equal(await evaluate("document.querySelectorAll('.person-table tbody tr.selected').length"),1)
+  assert.equal(await evaluate("document.querySelectorAll('[data-grid-id=order-directory] tbody tr[aria-selected=true]').length"),1)
   console.log('PASS purchase order uses shared filter and close preserves the selection')
   console.log('PASS F8 local/portal/remote/modal isolation; validation tooltip no reflow, retained focus and clear on typing');
 } finally {

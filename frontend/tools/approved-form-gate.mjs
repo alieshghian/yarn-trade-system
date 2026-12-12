@@ -22,6 +22,12 @@ const developmentChecks = [
     required: ['opt-in entry grids retain only actual stable rows and hide view-only search and column actions'] },
   { id: 'laboratory.private-stock-baseline', lane: 'unit', file: 'src/components/base-form/formCatalogAndTheme.test.mjs',
     required: ['the stock ledger receipt activates only the approved dialog release and never a duplicate menu route'] },
+  { id: 'shipping.receipt-live', lane: 'integration', required: ['Shipment_receipt_browser_HTTP_and_SQL_roundtrip'] },
+  { id: 'shipping.container-report', lane: 'operational-runtime', file: 'tests/shipment-container-report.browser.mjs',
+    required: [
+      'container report columns, keyboard width, Excel, PDF, print and mixed transition results',
+      'shipment menu forms are registered in Laboratory and report preview uses isolated data',
+    ] },
 ]
 const developmentSuites = registry => [...registry.suites.map(suite => suite.id === 'persons.rendered-geometry'
   ? { ...suite, required: ['Persons Golden editor geometry survives the shared toolbar', ...suite.required.slice(1)] }
@@ -99,6 +105,10 @@ async function writeReceipt(source, suites, coverage, development) {
   console.log(status, path)
 }
 const isBackend = lane => lane === 'integration' || lane === 'theme-security'
+const dotnet = mode === 'development' ? process.env.YARN_TRADE_DOTNET8 ?? 'dotnet' : 'dotnet'
+const localDevelopmentSql = mode === 'development' && process.platform === 'win32'
+  ? 'Server=.;Database=master;Integrated Security=True;TrustServerCertificate=True'
+  : undefined
 
 function run(command, args, { cwd = frontend, env = process.env } = {}) {
   return new Promise((resolve, reject) => {
@@ -166,7 +176,7 @@ async function checkFixtures(suites) {
   const server = await createServer({
     root: fileURLToPath(frontend), configFile: false,
     cacheDir: fileURLToPath(new URL('.vite-approved', frontend)),
-    optimizeDeps: { noDiscovery: true, include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'] },
+    optimizeDeps: { noDiscovery: true, include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'jsqr'] },
     plugins: [react(), {
       name: 'approved-form-fixture-boundary',
       configureServer(server) {
@@ -239,7 +249,8 @@ async function checkArchivedPersonsGeometry(preview, temporary) {
 
 async function checkBackend(suites, lane, targeted) {
   const integration = lane === 'integration'
-  if (integration && !process.env.YARN_TRADE_SQL_TEST_CONNECTION) {
+  const sql = process.env.YARN_TRADE_SQL_TEST_CONNECTION ?? localDevelopmentSql
+  if (integration && !sql) {
     throw new Error('Required YARN_TRADE_SQL_TEST_CONNECTION is missing. Integration tests require disposable databases.')
   }
   const filter = targeted ? [...new Set(suites.flatMap(suite => suite.required))]
@@ -247,11 +258,20 @@ async function checkBackend(suites, lane, targeted) {
     'FullyQualifiedName~Theme_design|FullyQualifiedName~UserSettingsRules|FullyQualifiedName~Shared_title_list'
   const temporary = await mkdtemp(join(tmpdir(), 'yarn-approved-trx-'))
   try {
-    await run('dotnet', [
+    await run(dotnet, [
       'test', 'tests/YarnTrade.Tests/YarnTrade.Tests.csproj', '--filter', filter,
       '--results-directory', temporary, '--logger', 'trx;LogFileName=approved.trx',
       '--logger', 'console;verbosity=minimal',
-    ], { cwd: root, env: { ...process.env, DOTNET_ROLL_FORWARD: process.env.DOTNET_ROLL_FORWARD ?? 'LatestPatch' } })
+    ], { cwd: root, env: { ...process.env,
+      ...(integration ? { YARN_TRADE_SQL_TEST_CONNECTION: sql } : {}),
+      ...(suites.some(suite => suite.id === 'shipping.receipt-live') ? {
+        YARN_SHIPPING_BROWSER_TEST: '1',
+        YARN_LOGISTICS_FRONTEND: fileURLToPath(frontend),
+        YARN_LOGISTICS_TEST_SCRIPTS: fileURLToPath(new URL('scripts/yarn-purchase-phase1', root)),
+        FORM_TEST_LOGISTICS_ARTIFACTS: runDirectory,
+      } : {}),
+      DOTNET_ROLL_FORWARD: process.env.DOTNET_ROLL_FORWARD ?? 'LatestPatch',
+    } })
     const evidence = trxEvidence(await readFile(join(temporary, 'approved.trx'), 'utf8'))
     for (const suite of suites) recordEvidence(suite, evidence)
   } finally {
@@ -321,6 +341,16 @@ try {
   lockDirectory = lock
   runDirectory = await mkdtemp(join(evidenceRoot, 'run-'))
   const groups = Map.groupBy(suites, suite => suite.lane)
+  if (mode === 'development' && !process.env.DOTNET_ROLL_FORWARD &&
+      (groups.has('theme-security') || groups.has('integration'))) {
+    const runtimes = await run(dotnet, ['--list-runtimes'], { cwd: root })
+    assert.ok(/^Microsoft\.NETCore\.App 8\./m.test(runtimes) && /^Microsoft\.AspNetCore\.App 8\./m.test(runtimes),
+      'Install the .NET 8 SDK or the .NET 8 and ASP.NET Core 8 runtimes before running the development gate.')
+  }
+  if (mode === 'development' && groups.has('operational-runtime')) {
+    const { verifyApprovedOperationalTarget } = await import('./approved-operational-runtime.mjs')
+    await verifyApprovedOperationalTarget(before, { development: true })
+  }
   if (mode === 'suite' && selection === 'shared.date-entry') await checkDateSuite(suites[0])
   else if (groups.has('unit')) await checkNode(groups.get('unit'))
   const browserSuites = suites.filter(suite => fixtures.includes(suite.lane))
@@ -331,7 +361,7 @@ try {
   }
   if (groups.has('operational-runtime')) {
     const { withApprovedOperationalRuntime } = await import('./approved-operational-runtime.mjs')
-    await withApprovedOperationalRuntime(before ?? identity(), env => checkNode(groups.get('operational-runtime'), env))
+    await withApprovedOperationalRuntime(before ?? identity(), env => checkNode(groups.get('operational-runtime'), env), { development: mode === 'development' })
   }
   if (before) assert.deepEqual(identity(), before, 'Effective source changed during validation')
   if (mode === 'all' || mode === 'development') {

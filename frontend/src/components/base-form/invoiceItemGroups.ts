@@ -39,14 +39,30 @@ export function orderedInvoiceItems(rows: readonly InvoiceItem[]) {
   return groupBy(rows, billNumber, true).flatMap(bill => groupBy(bill, row => containerKey(invoiceContainerNumber(row))).flat())
 }
 
-export function invoiceCellSpans(rows: readonly InvoiceItem[], editingId: string | number | null) {
+export function hasInvoiceShipmentAssignment(row: InvoiceItem) {
+  return Boolean(invoiceContainerNumber(row) && invoiceBillNumber(row))
+}
+
+export function orderedPurchaseShipmentItems(rows: readonly InvoiceItem[]) {
+  const containers: InvoiceItem[] = [], trucks: InvoiceItem[] = [], pending: InvoiceItem[] = []
+  for (const row of rows) {
+    if (!hasInvoiceShipmentAssignment(row)) pending.push(row)
+    else if (row.transportMode === 'ROAD') trucks.push(row)
+    else containers.push(row)
+  }
+  return [...orderedInvoiceItems(containers), ...orderedInvoiceItems(trucks), ...pending]
+}
+
+export function invoiceCellSpans(rows: readonly InvoiceItem[], editingId: string | number | null, requireAssignment = false) {
+  const groupKey = (row: InvoiceItem, key: (row: InvoiceItem) => string) =>
+    requireAssignment && !hasInvoiceShipmentAssignment(row) ? '' : key(row)
   const plan = (key: (row: InvoiceItem) => string) => {
     const spans = Array<number>(rows.length).fill(1)
     for (let start = 0; start < rows.length;) {
-      const value = key(rows[start])
+      const value = groupKey(rows[start], key)
       let end = start + 1
       if (value && rows[start].id !== editingId) {
-        while (end < rows.length && rows[end].id !== editingId && key(rows[end]) === value) end++
+        while (end < rows.length && rows[end].id !== editingId && groupKey(rows[end], key) === value) end++
       }
       spans[start] = end - start
       spans.fill(0, start + 1, end)

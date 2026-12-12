@@ -1,3 +1,4 @@
+import { laboratoryDatabaseName } from '../../laboratoryPreview'
 export type OperationalDraft = {
   mode: 'create' | 'edit'
   recordId: string | null
@@ -16,7 +17,7 @@ let draftDatabase: Promise<IDBDatabase> | undefined
 function openDraftDatabase() {
   if (!draftDatabase) {
     draftDatabase = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('global-trade-offline-drafts', 1)
+      const request = indexedDB.open(laboratoryDatabaseName('global-trade-offline-drafts'), 1)
       request.onupgradeneeded = () => { request.result.createObjectStore('forms') }
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)

@@ -16,13 +16,13 @@ public sealed partial class SecurityBaselineTests
     {
         await using var sql=await A4SqlDatabase.CreateLatest();
         await VerifyLogisticsAtVolume(sql);
+
     }
 
-    private static async Task VerifyLogisticsAtVolume(A4SqlDatabase sql)
+    private static async Task LoadLogisticsSchema(YarnTrade.Api.Data.AppDbContext db)
     {
-        await using var db=sql.Context();
         var connection=db.Database.GetDbConnection();
-        await connection.OpenAsync();
+        if(connection.State!=System.Data.ConnectionState.Open)await connection.OpenAsync();
         Assert.Matches("^YarnTrade_A4_Test_[0-9a-f]{32}$",connection.Database);
         var identity=await db.Database.SqlQuery<Guid>($"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync();
         var server=await db.Database.SqlQuery<string>($"SELECT CONVERT(nvarchar(128),SERVERPROPERTY('ServerName')) AS Value").SingleAsync();
@@ -38,6 +38,14 @@ public sealed partial class SecurityBaselineTests
             await using var command=connection.CreateCommand();
             command.CommandText=ddl;await command.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task VerifyLogisticsAtVolume(A4SqlDatabase sql)
+    {
+        await using var db=sql.Context();
+        var connection=db.Database.GetDbConnection();
+        await connection.OpenAsync();
+        await LoadLogisticsSchema(db);
         // The bulk fixture can share this workstation with other tests. Keep service timings separate.
         await using var seed = connection.CreateCommand();
         seed.CommandTimeout = 180;
@@ -141,3 +149,4 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(30, await db.InventoryMovements.Where(m => m.PurchaseInvoiceItemId == line.Id).SumAsync(m => m.Quantity));
     }
 }
+

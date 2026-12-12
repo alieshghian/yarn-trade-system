@@ -23,15 +23,7 @@ public sealed class PersonAccountService(AppDbContext db)
 
     public async Task<PersonAccountSummary> GetSummaryAsync(Guid personId, CancellationToken ct = default)
     {
-        var creditSales = await db.Sales.AsNoTracking()
-            .Where(x => x.CustomerId == personId && x.Status == DocumentStatus.Posted && x.SaleMode == SaleMode.Credit)
-            .SumAsync(x => (decimal?)x.TotalCreditSaleIRR, ct) ?? 0m;
-        var receipts = await db.MoneyDocuments.AsNoTracking()
-            .Where(x => x.PersonId == personId && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Receipt)
-            .SumAsync(x => (decimal?)x.TotalIRR, ct) ?? 0m;
-        var payments = await db.MoneyDocuments.AsNoTracking()
-            .Where(x => x.PersonId == personId && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Payment)
-            .SumAsync(x => (decimal?)x.TotalIRR, ct) ?? 0m;
+        var balance = await GetBalanceAsync(personId, ct: ct);
 
         var hasHistory = await db.PurchaseInvoices.AnyAsync(x => x.SupplierId == personId, ct)
             || await db.Sales.AnyAsync(x => x.CustomerId == personId || x.SellerId == personId, ct)
@@ -45,6 +37,21 @@ public sealed class PersonAccountService(AppDbContext db)
             || await db.PartnerLedgerEntries.AnyAsync(x => x.PartnerId == personId, ct)
             || await db.PartnerSettlements.AnyAsync(x => x.PartnerId == personId, ct);
 
-        return new(creditSales + payments - receipts, hasHistory);
+        return new(balance, hasHistory);
+    }
+
+    public async Task<decimal> GetBalanceAsync(Guid personId, DateOnly? asOf = null, CancellationToken ct = default)
+    {
+        var creditSales = await db.Sales.AsNoTracking()
+            .Where(x => x.CustomerId == personId && (!asOf.HasValue || x.SaleDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.SaleMode == SaleMode.Credit)
+            .SumAsync(x => (decimal?)x.TotalCreditSaleIRR, ct) ?? 0m;
+        var receipts = await db.MoneyDocuments.AsNoTracking()
+            .Where(x => x.PersonId == personId && (!asOf.HasValue || x.DocumentDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Receipt)
+            .SumAsync(x => (decimal?)x.TotalIRR, ct) ?? 0m;
+        var payments = await db.MoneyDocuments.AsNoTracking()
+            .Where(x => x.PersonId == personId && (!asOf.HasValue || x.DocumentDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Payment)
+            .SumAsync(x => (decimal?)x.TotalIRR, ct) ?? 0m;
+
+        return creditSales + payments - receipts;
     }
 }

@@ -18,11 +18,14 @@ public sealed partial class SecurityBaselineTests
         var recipient = new Person { PersonCode = "TEST-DEPOSIT-1", DisplayName = "مقصد آزمایشی" };
         db.AddRange(recipient, new PersonRole { PersonId = customer, Role = "Customer" });
         await db.SaveChangesAsync();
+        var banks = await f.Host.Client.GetFromJsonAsync<string[]>(ReceiptApi + "/banks?q=" + Uri.EscapeDataString("سپه"));
+        Assert.Contains("بانک سپه", banks!);
         var transfer = new { method = "ThirdPartyBankTransfer", amountIRR = 1200,
-            cashOrBankAccount = "  حساب ۱۲  ", depositRecipientId = recipient.Id };
+            cashOrBankAccount = "  حساب ۱۲  ", depositRecipientId = recipient.Id, trackingNumber = "TRACE-901",
+            bankName = "بانک آزمون", branchName = "شعبه نمونه" };
         var request = new { customerId = customer, documentDate = f.Sale.SaleDate, requestId = Guid.NewGuid(), lines = new[] { transfer } };
         foreach (var invalid in new[] { transfer with { depositRecipientId = customer }, transfer with { depositRecipientId = Guid.NewGuid() },
-            transfer with { cashOrBankAccount = " " }, transfer with { method = "BankTransfer" } })
+            transfer with { cashOrBankAccount = " " }, transfer with { method = "BankTransfer" }, transfer with { bankName = "۲۳۴۱۴۱" } })
         {
             using var rejected = await f.Host.Client.PostAsJsonAsync(ReceiptApi, request with { lines = [invalid] });
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
@@ -33,7 +36,23 @@ public sealed partial class SecurityBaselineTests
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
             return await response.Content.ReadFromJsonAsync<JsonElement>();
         }
+        var balancePath = $"{ReceiptApi}/customer-position?customerId={customer}&documentDate={f.Sale.SaleDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}";
+        var before = await f.Host.Client.GetFromJsonAsync<JsonElement>(balancePath);
+        var nextNumber = await f.Host.Client.GetFromJsonAsync<JsonElement>(ReceiptApi + "/next-number");
+        Assert.Equal("D1001", nextNumber.GetProperty("number").GetString());
+        using (var noReceipt = await f.Host.Client.GetAsync(ReceiptApi + "/latest"))
+            Assert.Equal(HttpStatusCode.NoContent, noReceipt.StatusCode);
         var posted = await Task.WhenAll(Send(), Send());
+        var databaseDoc = await db.MoneyDocuments.AsNoTracking().SingleAsync();
+        Assert.Equal(customer, databaseDoc.PersonId);
+        Assert.Equal(DocumentStatus.Posted, databaseDoc.Status);
+        Assert.Equal(f.Sale.SaleDate, databaseDoc.DocumentDate);
+        Assert.Equal(1200, databaseDoc.TotalIRR);
+        var balanceService = new PersonAccountService(db);
+        Assert.Equal(-1200, await balanceService.GetBalanceAsync(customer));
+        Assert.Equal(-1200, await balanceService.GetBalanceAsync(customer, f.Sale.SaleDate));
+        var after = await f.Host.Client.GetFromJsonAsync<JsonElement>(balancePath);
+        Assert.Equal(long.Parse(before.GetProperty("balanceIRR").GetString()!) - 1200, long.Parse(after.GetProperty("balanceIRR").GetString()!));
         Assert.Equal(posted[0].GetProperty("id").GetGuid(), posted[1].GetProperty("id").GetGuid());
         var result = posted[0];
         Assert.Equal(customer, result.GetProperty("customerId").GetGuid());
@@ -45,9 +64,83 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal("ThirdPartyBankTransfer", line.GetProperty("method").GetString());
         Assert.Equal(recipient.Id, line.GetProperty("depositRecipientId").GetGuid());
         Assert.Equal("حساب ۱۲", line.GetProperty("cashOrBankAccount").GetString());
+        Assert.Equal(JsonValueKind.Null, line.GetProperty("voucherNumber").ValueKind);
+        Assert.Equal("بانک آزمون", line.GetProperty("bankName").GetString());
+        Assert.Equal("شعبه نمونه", line.GetProperty("branchName").GetString());
+        Assert.Equal("TRACE-901", line.GetProperty("trackingNumber").GetString());
+        Assert.Equal("D1001", result.GetProperty("documentNumber").GetString());
+        nextNumber = await f.Host.Client.GetFromJsonAsync<JsonElement>(ReceiptApi + "/next-number");
+        Assert.Equal("D1002", nextNumber.GetProperty("number").GetString());
+        var latest = await f.Host.Client.GetFromJsonAsync<JsonElement>(ReceiptApi + "/latest");
+        Assert.Equal(result.GetProperty("id").GetGuid(), latest.GetProperty("id").GetGuid());
+        await using var photosHost = await A7Create(sqlConnection: f.Sql.Connection);
+        var photoClient = photosHost.Host.Client;
+        var path = $"{ReceiptApi}/bank-lines/{line.GetProperty("id").GetGuid()}/attachments";
+        using var batch = new MultipartFormDataContent();
+        using var picture = new ByteArrayContent(A7Png());
+        picture.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        batch.Add(picture, "file", "bank-slip.png");
+        using var uploaded = await photoClient.PostAsync(path, batch);
+        Assert.True(uploaded.IsSuccessStatusCode, await uploaded.Content.ReadAsStringAsync());
+        var photos = await photoClient.GetFromJsonAsync<JsonElement>(path);
+        var photoId = Assert.Single(photos.EnumerateArray()).GetProperty("id").GetGuid();
+        using var downloaded = await photoClient.GetAsync($"{path}/{photoId}");
+        Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
         Assert.Equal(1, await db.ReceiptThirdPartyDeposits.CountAsync());
         Assert.Equal(PaymentMethod.BankTransfer, (await db.MoneyDocumentLines.SingleAsync()).PaymentMethod);
     }
+
+    [Fact]
+    public async Task CustomerReceiptWorkflow_corrects_and_reverses_posted_documents_with_audit_and_check_history()
+    {
+        await using var f = await A5Create(role: "Administrator");
+        await using var db = f.Sql.Context();
+        var customer = f.Sale.CustomerId;
+        db.Add(new PersonRole { PersonId = customer, Role = "Customer" });
+        await db.SaveChangesAsync();
+        var balance = new PersonAccountService(db);
+        var before = await balance.GetBalanceAsync(customer);
+        var client = f.Host.Client;
+        using var post = await client.PostAsJsonAsync(ReceiptApi, new
+        {
+            requestId = Guid.NewGuid(), customerId = customer, documentDate = f.Sale.SaleDate,
+            lines = new[] { new { method = "Check", amountIRR = 1000, checkNumber = "EDITABLE-1000",
+                bankName = "Test Bank", dueDate = f.Sale.SaleDate.AddDays(10) } }
+        });
+        Assert.True(post.IsSuccessStatusCode, await post.Content.ReadAsStringAsync());
+        var posted = await post.Content.ReadFromJsonAsync<JsonElement>();
+        var id = posted.GetProperty("id").GetGuid();
+        var version = posted.GetProperty("rowVersion").GetString();
+        var line = Assert.Single(posted.GetProperty("lines").EnumerateArray());
+        var checkId = line.GetProperty("checkId").GetGuid();
+        var change = new { rowVersion = version, reason = "correct amount", documentDate = f.Sale.SaleDate,
+            lines = new[] { new { id = line.GetProperty("id").GetGuid(), amountIRR = 1800 } } };
+        using var correction = await client.PutAsJsonAsync($"{ReceiptApi}/{id}/correction", change);
+        Assert.True(correction.IsSuccessStatusCode, await correction.Content.ReadAsStringAsync());
+        var corrected = await correction.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("D1001", corrected.GetProperty("documentNumber").GetString());
+        Assert.Equal(before - 1800, await balance.GetBalanceAsync(customer));
+        Assert.Equal(1800, await db.Checks.Where(check => check.Id == checkId).Select(check => check.AmountIRR).SingleAsync());
+
+        using var stale = await client.PostAsJsonAsync($"{ReceiptApi}/{id}/reversal", new { rowVersion = version, reason = "stale version" });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(before - 1800, await balance.GetBalanceAsync(customer));
+
+        using var reversal = await client.PostAsJsonAsync($"{ReceiptApi}/{id}/reversal",
+            new { rowVersion = corrected.GetProperty("rowVersion").GetString(), reason = "reverse receipt" });
+        Assert.True(reversal.IsSuccessStatusCode, await reversal.Content.ReadAsStringAsync());
+        Assert.Equal("Reversed", (await reversal.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        Assert.Equal(before, await balance.GetBalanceAsync(customer));
+        Assert.Equal(CheckStatus.Cancelled, await db.Checks.Where(check => check.Id == checkId).Select(check => check.CurrentStatus).SingleAsync());
+        Assert.Equal(2, await db.CheckOperations.CountAsync(op => op.CheckId == checkId &&
+            (op.OperationType == "ReceiptCorrected" || op.OperationType == "ReceiptReversed")));
+        Assert.Equal(2, await db.AuditLogs.CountAsync(log => log.EntityId == id.ToString() &&
+            (log.Action == "Correct" || log.Action == "Reverse") && log.PreviousValueJson != null && log.NewValueJson != null));
+        using var empty = await client.GetAsync(ReceiptApi + "/latest");
+        Assert.Equal(HttpStatusCode.NoContent, empty.StatusCode);
+        Assert.Equal("Reversed", (await client.GetFromJsonAsync<JsonElement>($"{ReceiptApi}/{id}")).GetProperty("status").GetString());
+    }
+
 
     private const string ReceiptApi = "/api/finance/customer-receipts";
 

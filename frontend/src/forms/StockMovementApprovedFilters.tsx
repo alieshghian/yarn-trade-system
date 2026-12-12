@@ -7,7 +7,7 @@ import { fitStockMovementFilters } from './stockMovementPresentation'
 import design from './stock-movement-approved-presentation.json'
 
 const canvas: DesignerCanvas = design.canvas
-const ids = design.fields.map(field => field.id)
+const ids = design.fields.map(field => field.id).filter(id => id !== 'incoming' && id !== 'outgoing')
 const words = {
   fa: { dateRangeEnabled: 'بازهٔ تاریخ', dateFrom: 'از:', dateTo: 'تا:', incoming: 'ورود', outgoing: 'خروج' },
   en: { dateRangeEnabled: 'Date range', dateFrom: 'From:', dateTo: 'To:', incoming: 'Incoming', outgoing: 'Outgoing' },
@@ -15,9 +15,8 @@ const words = {
 }
 const captionRoom = 22
 
-export function StockMovementApprovedFilters({ language, userId, range, setRange, ready, incoming, setIncoming, outgoing, setOutgoing }: {
+export function StockMovementApprovedFilters({ language, userId, range, setRange, ready }: {
   language: Language; userId?: string; range: ReportDateRangeValue; setRange: (value: ReportDateRangeValue) => void; ready: boolean
-  incoming: boolean; outgoing: boolean; setIncoming: (value: boolean) => void; setOutgoing: (value: boolean) => void
 }) {
   const boundId = useId()
   const host = useRef<HTMLDivElement>(null)
@@ -42,12 +41,13 @@ export function StockMovementApprovedFilters({ language, userId, range, setRange
   }, [range.enabled, ready])
   const projection = fitStockMovementFilters(canvas, width, language === 'fa', ids, true)
   const boxes = projection.canvas.fields
-  const top = Math.min(0, boxes.dateFrom.input.top - captionRoom, ...Object.values(boxes).map(box => box.label.top))
-  const height = Math.max(...Object.values(boxes).flatMap(box => [bottomOf(box.input), bottomOf(box.label)])) - top
+  const activeBoxes = ids.map(id => boxes[id])
+  const top = Math.min(0, boxes.dateFrom.input.top - captionRoom, ...activeBoxes.map(box => box.label.top))
+  const height = Math.max(...activeBoxes.flatMap(box => [bottomOf(box.input), bottomOf(box.label)])) - top
   const place = (rect: DesignerRect): CSSProperties => ({
     position: 'absolute', left: rect.left + projection.shift, top: rect.top - top, width: rect.width, height: rect.height,
   })
-  const toggle = (id: 'dateRangeEnabled' | 'incoming' | 'outgoing', checked: boolean, update: (value: boolean) => void) => {
+  const toggle = (id: 'dateRangeEnabled', checked: boolean, update: (value: boolean) => void) => {
     const { input, label } = boxes[id]
     return <label data-field-id={id} className="active-check" data-centered-checkbox-pair>
       <span className="designer-label-part" style={place(label)}>{words[language][id]}</span>
@@ -75,8 +75,6 @@ export function StockMovementApprovedFilters({ language, userId, range, setRange
         })}
       </DualCalendarRange>
       {toggle('dateRangeEnabled', range.enabled, enabled => { requestedFocus.current = enabled; setRange({ ...range, enabled }) })}
-      {toggle('incoming', incoming, setIncoming)}
-      {toggle('outgoing', outgoing, setOutgoing)}
     </div>
   </div>
 }

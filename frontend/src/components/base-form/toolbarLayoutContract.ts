@@ -96,6 +96,10 @@ export function keepToolbarTopReachable(panel: HTMLElement) {
   panel.style.transform = transform(offset.x, offset.y + hidden)
 }
 
+function reportSearchDrop(panel: HTMLElement) {
+  return parseFloat(getComputedStyle(panel).getPropertyValue('--report-footer-search-drop')) || 0
+}
+
 function alignSearchReverse(panel: HTMLElement, scrollable: boolean) {
   const search = panel.querySelector<HTMLElement>(':scope > .grid-search-panel')
   const input = search?.querySelector<HTMLElement>('[data-toolbar-part="searchInput"]')
@@ -105,6 +109,7 @@ function alignSearchReverse(panel: HTMLElement, scrollable: boolean) {
   const field = input.getBoundingClientRect()
   const button = reverse.getBoundingClientRect()
   const bounds = contentBox(panel)
+  bounds.height += reportSearchDrop(panel)
   if (scrollable) {
     bounds.top -= panel.scrollTop
     bounds.height = Math.max(bounds.height, panel.scrollHeight)
@@ -125,6 +130,14 @@ function alignSearchReverse(panel: HTMLElement, scrollable: boolean) {
   reverse.style.transform = transform(buttonOffset.x + left - button.left + delta.x, buttonOffset.y + top - button.top + delta.y)
 }
 
+export function reportToolbarResizeBounds(panel: HTMLElement) {
+  if (!panel.hasAttribute('data-report-toolbar-footer')) return
+  const minimum = Math.max(56, parseFloat(getComputedStyle(panel).minHeight) || 0)
+  const table = panel.closest('.base-grid-boundary')?.querySelector(':scope > .base-grid-table-wrap')
+  const spare = Math.max(0, (table?.getBoundingClientRect().height ?? 0) - 80)
+  return { minimum, maximum: Math.max(minimum, Math.min(600, panel.getBoundingClientRect().height + spare)) }
+}
+
 /** Height is bounded by real content, never by the previous saved min-height.
  * Recover old offsets in the view only; opening a form never rewrites its document. */
 export function fitToolbarPanel(panel: HTMLElement, settings: GridToolbarSettings, restoreOffsets = true) {
@@ -138,7 +151,8 @@ export function fitToolbarPanel(panel: HTMLElement, settings: GridToolbarSetting
     .filter(node => node.closest('.grid-toolbar') === panel)
   const panelHeight = panel.style.height
   const canSplit = panel.hasAttribute('data-toolbar-resizable')
-  const scrollable = canSplit && panel.style.getPropertyValue('--toolbar-overflow') !== 'visible'
+  const pinnedFooter = panel.hasAttribute('data-report-toolbar-footer')
+  const scrollable = canSplit && !pinnedFooter && panel.style.getPropertyValue('--toolbar-overflow') !== 'visible'
   const scrollTop = panel.scrollTop
   panel.style.height = 'auto'
   panel.style.minHeight = '0px'
@@ -149,7 +163,8 @@ export function fitToolbarPanel(panel: HTMLElement, settings: GridToolbarSetting
   }
   if (restoreOffsets) for (const node of nodes) {
     const style = settings[node.dataset.toolbarPart as GridToolbarPart]
-    node.style.transform = transform(style?.x, style?.y)
+    const pinnedSearch = pinnedFooter && node.closest('.grid-search-panel')
+    node.style.transform = transform(style?.x, pinnedSearch ? undefined : style?.y)
   }
   // Work inside out, so a smaller header cannot hide a wrapped search option or title.
   for (const node of [...nodes].reverse()) {
@@ -161,12 +176,13 @@ export function fitToolbarPanel(panel: HTMLElement, settings: GridToolbarSetting
     node.style.minHeight = `${minimum}px`
   }
   const reportFloor = canSplit ? compactToolbarCanvases(panel, scrollable ? Infinity : Number.parseFloat(panelHeight)) : undefined
-  if (!scrollable) panel.style.minHeight = `${Math.ceil(reportFloor ?? panel.getBoundingClientRect().height)}px`
+  if (!scrollable) panel.style.minHeight = `${Math.ceil(pinnedFooter ? panel.getBoundingClientRect().height : reportFloor ?? panel.getBoundingClientRect().height)}px`
   panel.style.height = panelHeight
   if (scrollable) panel.scrollTop = scrollTop
   for (const node of nodes) {
     const parent = toolbarContainmentParent(node,panel)
     const bounds = contentBox(parent)
+    if (parent === panel && pinnedFooter && node.closest('.grid-search-panel')) bounds.height += reportSearchDrop(panel)
     node.style.maxWidth = `${bounds.width}px`
     if (scrollable && parent === panel) {
       bounds.top -= panel.scrollTop

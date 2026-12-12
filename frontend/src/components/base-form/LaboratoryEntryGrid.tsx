@@ -13,11 +13,12 @@ import { BillRosterDisplay, BillRosterEditor, ShipmentContainerDetails } from '.
 import { InvoiceEquipmentEditor } from './InvoiceEquipmentEditor'
 import { InvoiceNumberEditor } from './InvoiceNumberEditor'
 import { InvoicePaperclip, type InvoiceAttachmentTransport } from './InvoiceAttachments'
-import { completedInvoiceBills, confirmInvoicePlanningOverage, containerAllocations, containerKey, hasInvoiceCargo, invoiceEquipmentCapacityIssue, invoiceEquipmentPayload, invoicePlanningLoad, invoiceShipmentIssue, measuredWeight, occupiedVolume, remainingInvoiceGrossKg, shipmentKey, shipmentRoster, type BillRoster, type EquipmentMatch, type ShipmentData, type ShipmentInvoice } from './invoiceShipments'
+import { completedInvoiceBills, confirmInvoicePlanningOverage, containerAllocations, containerKey, hasInvoiceCargo, invoiceEquipmentCapacityIssue, invoiceEquipmentPayload, invoicePlanningLoad, invoiceShipmentIssue, measuredWeight, occupiedVolume, remainingInvoiceGrossKg, shipmentAfterRemovingInvoiceRows, shipmentKey, shipmentRoster, type BillRoster, type EquipmentMatch, type ShipmentData, type ShipmentInvoice } from './invoiceShipments'
 import type { DemoContainer } from './ContainerLoadPreview'
 import { InvoiceContainerPerspective } from './InvoiceContainerIndicator'
+import { invoiceEquipmentName, invoiceEquipmentType } from './invoiceShipments'
 import { invoiceContainerIndicatorDefaults, invoiceContainerLoad } from './invoiceContainerBinding'
-import { formatInvoiceNumber, invoiceBillGroupEnds, invoiceBillNumber, invoiceCellSpans, invoiceContainerGroupEnds, invoiceContainerNumber, invoiceNumericColumns, invoiceItemVolume, orderedInvoiceItems, updateInvoiceItem, type InvoiceItem } from './invoiceItemGroups'
+import { formatInvoiceNumber, hasInvoiceShipmentAssignment, invoiceBillGroupEnds, invoiceBillNumber, invoiceCellSpans, invoiceContainerGroupEnds, invoiceContainerNumber, invoiceNumericColumns, invoiceItemVolume, orderedInvoiceItems, orderedPurchaseShipmentItems, updateInvoiceItem, type InvoiceItem } from './invoiceItemGroups'
 import type { SystemLookupProps } from './SystemLookup'
 import type { SystemLookupSource } from './systemLookupSources'
 import { allowsFieldArrow } from './fieldArrowNavigation'
@@ -58,6 +59,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     invoiceDate?: string
     currencyQuote?: InvoiceQuoteReader
     packageLimits?: PurchasePackageWeights
+    packagingDefaults?: boolean
     priceSuggestion?: (yarnId: string, color: string, date: string, signal: AbortSignal) => Promise<{price: string; exactColor: boolean} | null>
     packingList?: (invoiceId:string, containerNumber:string) => InvoiceAttachmentTransport
     billDocuments?: (bill:string) => InvoiceAttachmentTransport
@@ -68,7 +70,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
   const [selectedId, setSelectedId] = useState<string | number | null>(null)
   const [editingId, setEditingId] = useState<string | number | null>(null)
   const scrollHost = useRef<HTMLDivElement>(null)
-  const pendingCell = useRef<{ id: Row['id']; column: string } | null>(null)
+  const pendingCell = useRef<{ id: Row['id']; column: string; afterDialog?: boolean } | null>(null)
   // Generic sample grids edit their supplied rows directly. Invoice grids keep
   // their established row activation and blank display tracks.
   const sampleGrid = !demo.invoiceSummary && !demo.operational && !demo.readRecordedAmounts &&
@@ -150,18 +152,24 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     return ()=>request.abort()
   },[activeColor,activeNewProduct,activeYarnId,editing,invoiceDate,suggestPrice])
   const recordedVolume = Boolean(invoiceLoading)
-  const groupRows = editing === null && !inlineEntry
+  const groupRows = rosterCards ? orderedPurchaseShipmentItems : editing === null && !inlineEntry ? orderedInvoiceItems : undefined
   const rows = useMemo<(Row & {lineNumber:number|'';lineAmount:number|string;cbm:number|string})[]>(() => {
     let nextLine = 0
-    const data = groupRows ? orderedInvoiceItems(demo.rows) : demo.rows
-    return data.map(row => ({ ...row,
+    const data = groupRows?.(demo.rows) ?? demo.rows
+    return data.map(stored => {
+      const legacyBlank = rosterCards && stored.inlineNew && stored.packageCount===0 && stored.unitPriceCNY===0 &&
+        !stored.yarnItemId && !stored.yarnCode && !stored.packaging && !stored.manualUnitPrice && !hasInvoiceCargo(stored)
+      const row = legacyBlank ? {...stored,packageCount:'',unitPriceCNY:'',transportMode:''} : stored
+      const canCalculate = !rosterCards || (Number(row.netWeight)>0 && String(row.unitPriceCNY ?? '').trim()!=='')
+      return {...row,
       lineNumber: row.inlineNew || ['yarn','orderReference','containerNumber','billOfLading'].some(column=>String(row[column]??'').trim()) ||
         [...invoiceNumericColumns].some(column=>column!=='lineNumber'&&column!=='lineAmount'&&Number(row[column])!==0&&Number.isFinite(Number(row[column]))) ? ++nextLine : '' as const,
       lineAmount: demo.readRecordedAmounts ? (typeof row.lineAmount === 'number' ? row.lineAmount : '')
-        : Math.round(Number(row.netWeight || 0) * Number(row.unitPriceCNY || 0) * 100) / 100,
-      cbm: recordedVolume ? row.cbm??'' : invoiceItemVolume(row),
-    }))
-  },[demo.readRecordedAmounts,demo.rows,groupRows,recordedVolume])
+        : canCalculate ? Math.round(Number(row.netWeight || 0) * Number(row.unitPriceCNY || 0) * 100) / 100 : '',
+      cbm: recordedVolume ? row.cbm??'' : rosterCards && !Number(row.packageCount) ? '' : invoiceItemVolume(row),
+      }
+    })
+  },[demo.readRecordedAmounts,demo.rows,groupRows,recordedVolume,rosterCards])
   const searchSaved=shipmentContext?.searchInvoiceItems
   const savedId=shipmentContext?.id
   const remoteItemQuery=useMemo(()=>{
@@ -183,7 +191,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     }
     return cargo
   },[rows,shipmentContext?.others])
-  const computeSpans = useCallback((visible: readonly Row[]) => invoiceCellSpans(visible,editing),[editing])
+  const computeSpans = useCallback((visible: readonly Row[]) => invoiceCellSpans(visible,editing,rosterCards),[editing,rosterCards])
   const total = rows.reduce((sum, row) => sum + Number(row.lineAmount), 0)
   const readQuote = shipmentContext?.currencyQuote
   const quoteState = useInvoiceCurrencyQuote(readQuote, invoiceDate, shipmentContext?.id)
@@ -192,11 +200,20 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
   const vat = readQuote ? quote?.vat : demo.vat ?? (demo.operational ? undefined : 13)
   const currency = quote?.finalized ? quote : demo.readRecordedAmounts || referenceRate == null || vat == null
     ? null : purchaseInvoiceCurrency(referenceRate, total, vat)
+  const requiredTransport = (id: Row['id']) =>
+    rosterCards ? demo.rows.find(row=>row.id!==id && ['SEA','RAIL','ROAD'].includes(String(row.transportMode)))?.transportMode : undefined
   const changeTransport = (id:Row['id'],value:string) => {
+    const required = requiredTransport(id)
+    if (required && value!==required) {
+      setEntryIssue({id,column:'transportMode',message:fa?'هر فاکتور فقط یک روش حمل دارد.':'Each invoice uses one transport mode.'})
+      return
+    }
     onChange({...demo, rows:demo.rows.map(row => {
       if (row.id !== id) return row
       const road = row.transportMode === 'ROAD'
-      if (road === (value === 'ROAD')) return {...row, transportMode:value}
+      if (road === (value === 'ROAD')) return rosterCards && row.transportMode && row.transportMode!==value
+        ? {...row,transportMode:value,containerNumber:'',billOfLading:'',equipmentType:'',equipmentPayload:'',equipmentOverage:''}
+        : {...row, transportMode:value}
       const leaving = road ? 'truck' : 'container'
       const entering = road ? 'container' : 'truck'
       return {...row,transportMode:value,
@@ -286,7 +303,12 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
       changeTransport(id,value)
       return
     }
-    onChange({...currentDemo,rows:updateInvoiceItem(currentDemo.rows,id,column,value)})
+    const updatedRows = updateInvoiceItem(currentDemo.rows,id,column,value)
+    if (column === 'packaging' && shipmentContext?.packagingDefaults) {
+      onChange({...currentDemo,rows:updatedRows.map(row=>row.id === id ? {...row,packagingDefaultPending:0} : row)})
+      return
+    }
+    onChange({...currentDemo,rows:updatedRows})
   }
   const linkSharedContainer = (row: Row, value: string) => {
     if (!shipmentContext || !editable || !value.trim() || row.transportMode === 'ROAD') return
@@ -308,14 +330,22 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     if (!editable || !demo.rows.some(row => ids.has(row.id))) return
     if (editingId !== null && ids.has(editingId)) setEditingId(null)
     if (selectedId !== null && ids.has(selectedId)) setSelectedId(null)
-    onChange({...demo,rows:demo.rows.filter(row => !ids.has(row.id))})
+    const rows = demo.rows.filter(row => !ids.has(row.id))
+    const shipment = shipmentContext
+      ? shipmentAfterRemovingInvoiceRows(demo.shipment, demo.rows.filter(row => ids.has(row.id)), rows)
+      : demo.shipment
+    onChange({...demo, rows, shipment})
   }
-  const addRow = (column = 'yarnCode', current = demo) => {
+  const addRow = (column = 'yarnCode', current = demo, afterDialog = false) => {
     if (!editable) return
     const id = crypto.randomUUID()
-    if (inlineEntry) pendingCell.current = { id, column }
+    if (inlineEntry) pendingCell.current = { id, column, afterDialog }
     setSelectedId(id); setEditingId(id)
-    onChange({...current,rows:[...current.rows,{id,packaging:'کارتن',packageCount:0,netWeight:shipmentContext?'':0,unitPriceCNY:0,...(inlineEntry?{inlineNew:1}:{})}]})
+    const row = rosterCards ? {id,inlineNew:1} : {
+      id,packaging:shipmentContext?.packagingDefaults?'':'کارتن',packageCount:0,
+      netWeight:shipmentContext?'':0,unitPriceCNY:0,...(inlineEntry?{inlineNew:1}:{})
+    }
+    onChange({...current,rows:[...current.rows,row]})
   }
   const findCell = (id: Row['id'], column: string) => {
     const row = scrollHost.current?.querySelector(`tr[data-record-id="${CSS.escape(String(id))}"]`)
@@ -341,7 +371,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     if (!control) return false
     control.focus()
     if (control instanceof HTMLInputElement && !control.readOnly) control.select()
-    return true
+    return document.activeElement === control
   }
   const enterCell = (id: Row['id'], column: string) => {
     setSelectedId(id)
@@ -352,7 +382,17 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
   useLayoutEffect(() => {
     const pending = pendingCell.current
     if (!inlineEntry) pendingCell.current = null
-    else if (pending && focusCell(pending.id, pending.column)) pendingCell.current = null
+    else if (pending) {
+      const focusPending = () => {
+        if (pendingCell.current === pending && focusCell(pending.id, pending.column)) pendingCell.current = null
+      }
+      if (!pending.afterDialog) focusPending()
+      else {
+        // Wait for the dialog's focus restoration and the new row to finish mounting.
+        const frame = requestAnimationFrame(focusPending)
+        return () => cancelAnimationFrame(frame)
+      }
+    }
   })
   const firstProductColumn = () => scrollHost.current?.querySelector('th[data-column="yarnCode"]') ? 'yarnCode' : 'yarn'
   useLayoutEffect(() => {
@@ -412,7 +452,8 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
       }
       if (rosterCards && key === 'Enter' && next.dataset.column === 'transportMode' && active && !active.transportMode) {
         const prior = priorEquipment(active)
-        if (prior?.transportMode && !capacityIssue(active,prior)) update(active.id,'transportMode',prior.transportMode)
+        const mode = requiredTransport(active.id) ?? (prior?.transportMode && !capacityIssue(active,prior) ? prior.transportMode : undefined)
+        if (mode) update(active.id,'transportMode',String(mode))
       }
       return enterCell(editing!, next.dataset.column)
     }
@@ -454,8 +495,9 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
   }))
   const capacityFor = (container:string) => {
     const equipment = cargoByEquipment.get(containerKey(container))?.[0]
-    const type = equipment?.equipmentType
-    return demo.containers?.find(item=>item.number===container)?.capacity
+    const saved = demo.containers?.find(item=>containerKey(item.number)===containerKey(container))
+    const type = invoiceEquipmentType(equipment,saved?.type)
+    return (invoiceEquipmentType(undefined,saved?.type) === type ? saved?.capacity : undefined)
       ?? (type === '20GP' ? 30 : type === '40GP' ? 60 : type === 'TRUCK' || equipment?.transportMode==='ROAD' ? 80 : 68)
   }
   const shipmentDisplay = shipmentContext && { invoice: { ...shipmentContext, rows, shipment:demo.shipment }, others:shipmentContext.others, language:props.language, capacityFor }
@@ -594,7 +636,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     })
     return ()=>{saveReview.current=null}
   })
-  const finishRow = (current: DemoGridSettings, row: Row) => {
+  const finishRow = (current: DemoGridSettings, row: Row, afterDialog = false) => {
     const index = current.rows.findIndex(item => item.id === row.id)
     if (index < 0) return
     const marked = {...current,rows:current.rows.map(item=>item.id===row.id?{...item,rowChecked:1}:item)}
@@ -607,9 +649,14 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
       return
     }
     setEntryIssue(null)
-    const next = current.rows[index + 1]
-    if (!next) return addRow(firstProductColumn(), marked)
-    onChange(marked)
+    const next = rosterCards
+      ? marked.rows.find(item=>item.id!==row.id && !hasInvoiceShipmentAssignment(item))
+      : current.rows[index + 1]
+    const completed = invoiceBillNumber(row)
+      ? {...marked,rows:(rosterCards ? orderedPurchaseShipmentItems : orderedInvoiceItems)(marked.rows)}
+      : marked
+    if (!next) return addRow(firstProductColumn(), completed, afterDialog)
+    onChange(completed)
     requestAnimationFrame(()=>enterCell(next.id, firstProductColumn()))
   }
   const completedBills = completedInvoiceBills(rows, demo.shipment?.rosters ?? [])
@@ -636,7 +683,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         pendingCell.current = {id:billRow.id,column:following.dataset.column}
         return
       }
-      finishRow(current, {...submitted,billOfLading:plan.number})
+      finishRow(current, {...submitted,billOfLading:plan.number},true)
       return
     }
     onChange(current)
@@ -648,6 +695,12 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     const existing = siblings.find(row => containerKey(invoiceContainerNumber(row)) === containerKey(match.number))
     const plan = match.roster ?? demo.shipment?.rosters?.find(roster => roster.containers.some(number => containerKey(number) === containerKey(match.number)))
     const road = target.transportMode === 'ROAD'
+    const required = requiredTransport(target.id)
+    if (required && target.transportMode!==required)
+      return fa?'هر فاکتور فقط یک روش حمل دارد.':'Each invoice uses one transport mode.'
+    if (rosterCards && road && siblings.some(row=>row.transportMode==='ROAD' && invoiceContainerNumber(row) &&
+        containerKey(invoiceContainerNumber(row))!==containerKey(match.number)))
+      return fa?'برای تراک دیگر فاکتور جداگانه ثبت کنید.':'Create a separate invoice for the other truck.'
     if (target.transportMode==='RAIL' && match.containerType==='20GP')
       return fa?'برای حمل ریلی فقط کانتینر ۴۰ فوت یا ۴۰ فوت های‌کیوب مجاز است.':'Rail accepts only 40GP and 40HQ containers.'
     if (rosterCards && road && plan?.containers.some(number => containerKey(number) !== containerKey(match.number)))
@@ -662,7 +715,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     const rosters = demo.shipment?.rosters ?? []
     const shipment = plan ? {...demo.shipment, rosters: [...rosters.filter(item => shipmentKey(item.number) !== shipmentKey(plan.number)), plan]} : demo.shipment
     const rowBill = containerKey(invoiceContainerNumber(target))===containerKey(match.number) ? invoiceBillNumber(target) : ''
-    const billOfLading = road ? rowBill : bill || rowBill
+    const billOfLading = road ? rowBill || (rosterCards && existing?.transportMode==='ROAD' ? invoiceBillNumber(existing) : '') : bill || rowBill
     const derived = rows.find(row=>row.id === target.id) ?? target
     const capacity = rosterCards ? capacityState(derived,match) : undefined
     if (capacity?.issue) return capacity.issue.message
@@ -673,21 +726,24 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     const current = {...demo, shipment, rows:demo.rows.map(row => row.id === target.id ? {...row,...allocation} : row)}
     weightCorrection.current = null
     setEquipmentRowId(null)
-    if (equipmentEdit.current) {
+    if (rosterCards && inlineEntry && !billOfLading) {
       onChange(current)
+      setSelectedId(target.id)
+      setEditingId(target.id)
+      setBillRow({...target,...allocation})
+      return
+    }
+    if (equipmentEdit.current) {
+      onChange(billOfLading ? {...current,rows:(rosterCards ? orderedPurchaseShipmentItems : orderedInvoiceItems)(current.rows)} : current)
       if (!billOfLading) requestAnimationFrame(()=>enterCell(target.id,'billOfLading'))
       else if (target.id===editing) requestAnimationFrame(()=>focusCell(target.id,'containerNumber'))
       return
     }
     if (rosterCards && inlineEntry && billOfLading && target.yarnItemId) {
-      finishRow(current,{...derived,...allocation})
+      finishRow(current,{...derived,...allocation},true)
       return
     }
     onChange(current)
-    if (rosterCards && inlineEntry && !billOfLading) {
-      requestAnimationFrame(()=>enterCell(target.id,'billOfLading'))
-      return
-    }
     requestAnimationFrame(() => { const cell = findCell(target.id, 'containerNumber'); if (cell) navigateCell(cell, 'Enter') })
   }
   const preview = !invoiceLoading && invoiceContainerLoad(rows,previewNumber,invoiceContainerIndicatorDefaults,capacityFor(previewNumber),true)
@@ -697,7 +753,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
   const eligibleTypes = rosterCards && targetCargo ? fittingContainerTypes(targetCargo) : undefined
   const candidates = (() => {
     if (!rosterCards || !targetCargo || !shipmentDisplay || oversize) return []
-    const sameTransport = (row:Row) => (row.transportMode==='ROAD')===(targetCargo.transportMode==='ROAD')
+    const sameTransport = (row:Row) => row.transportMode===targetCargo.transportMode
     const relatedRows = rows.filter(row => row.id !== targetCargo.id && sameTransport(row) && invoiceContainerNumber(row))
     const targetIndex = rows.findIndex(row=>row.id===targetCargo.id)
     const prior = rows.slice(0,targetIndex).reverse().find(row=>sameTransport(row) && invoiceBillNumber(row))
@@ -718,13 +774,14 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         !eligibleTypes.some(type=>type===(equipment.containerType==='40HC'?'40HQ':equipment.containerType))) return []
       const review = capacityState(targetCargo,equipment)
       if (!review) return []
-      const unavailable = review.baseLoad >= 1-1e-8 || review.gross >= review.payload
+      const full = review.baseLoad >= 1-1e-8 || review.gross >= review.payload
+      const unavailable = full
         ? (fa?'کانتینر پر است.':'Container is full.')
         : recorded && (recorded.transportMode!==targetCargo.transportMode ||
             (currentBill && invoiceBillNumber(recorded) && shipmentKey(invoiceBillNumber(recorded))!==shipmentKey(currentBill)))
           ? (fa?'این کانتینر برای این ردیف قابل انتخاب نیست.':'This container is unavailable for this row.')
           : undefined
-      return [{equipment:{...equipment,roster:roster || undefined},review,unavailable,
+      return [{equipment:{...equipment,roster:roster || undefined},review,unavailable,full,
         index:index+1,verify:!recorded}]
     })
   })()
@@ -849,7 +906,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
       preview={rosterCards && targetCargo ? equipment=>capacityState(targetCargo,equipment) : undefined}
       oversize={oversize}
       fittingTypes={targetCargo?.yarnItemId && Number(targetCargo.netWeight)>0 ? eligibleTypes : undefined}
-      onUseTruck={truckReview && !truckReview.issue ? ()=>{
+      onUseTruck={truckReview && !truckReview.issue && !requiredTransport(equipmentRow.id) ? ()=>{
         changeTransport(equipmentRow.id,'ROAD')
         setEquipmentRowId(null)
         requestAnimationFrame(()=>setEquipmentRowId(equipmentRow.id))
@@ -917,7 +974,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         selectedRowId={realRow(selectedId) ? String(selectedId) : null}
         onRowSelectionChange={row => setSelectedId(row && realRow(row.id) ? row.id : null)}
         onRowDoubleClick={editable ? editRow : undefined} localCellSpans={demo.invoiceSummary ? computeSpans : undefined}
-        localGroupOrder={demo.invoiceSummary && editing===null && !inlineEntry ? orderedInvoiceItems : undefined}
+        localGroupOrder={demo.invoiceSummary ? groupRows : undefined}
         onBulkDelete={editable ? async selected => removeRows(new Set(selected.map(row => row.id))) : undefined}
         rowActions={editable ? row => realRow(row.id) ? [
           {id:'edit',label:editLabel,run:() => editRow(row)},
@@ -959,8 +1016,11 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
               settings={{ sourceId: source.id, selectedDisplay: id === 'yarnCode' ? 'code' : id==='yarnColorCode' ? 'colorCode' : 'name' }}
               required={Boolean(findEquipment)}
               value={lookupId} onChange={()=>{}} onChoose={item => {
+                const yarnItemId = item?.recordId ?? item?.id ?? ''
                 onChange({...demo,rows:demo.rows.map(line=>line.id===row.id
-                  ? {...line,yarnItemId:item?.recordId ?? item?.id ?? '',yarnCode:item?.code ?? '',yarn:item?.name ?? '',
+                  ? {...line,yarnItemId,yarnCode:item?.code ?? '',yarn:item?.name ?? '',
+                    ...(shipmentContext?.packagingDefaults && String(line.yarnItemId ?? '') !== yarnItemId
+                      ? {packaging:'',packagingDefaultPending:yarnItemId?1:0} : {}),
                     ...(String(line.yarnItemId)!==String(item?.recordId??item?.id??'') && suggestPrice ? {manualUnitPrice:0,unitPriceCNY:''} : {}),
                     ...(productLookup.colorVariants&&{yarnLookupId:item?invoiceYarnLookupId(item.recordId??item.id,item.colorCode):'',
                       yarnColorCode:item?.colorCode??'',yarnColorId:item?.colorId??''})} : line)})
@@ -969,25 +1029,26 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         }
         if (demo.transportModes && id === 'transportMode') {
           const value = String(row.transportMode ?? '')
+          const required = requiredTransport(row.id)
           return row.id === editing
             ? <select aria-label={fa?'روش حمل':props.language==='zh'?'运输方式':'Transport mode'} data-invoice-row-editor={id}
                 aria-invalid={entryIssue?.id===row.id && entryIssue.column===id || undefined}
                 aria-errormessage={entryIssue?.id===row.id && entryIssue.column===id ? 'invoice-entry-alert' : undefined}
                 value={value} onClick={event=>event.stopPropagation()} onChange={event=>update(row.id,id,event.target.value)}>
-                <option value=""/>{Object.entries(transportLabels).map(([code, name])=><option key={code} value={code}>{name}</option>)}
+                <option value="" disabled={Boolean(required)}/>{Object.entries(transportLabels).filter(([code])=>!required || code===required || code===value).map(([code, name])=><option key={code} value={code} disabled={Boolean(required && code!==required)}>{name}</option>)}
               </select>
             : transportLabels[value] ?? null
         }
         if (shipmentDisplay && id === 'billOfLading') {
           const bill = invoiceBillNumber(row)
           const billControl = row.id === editing ? <button type="button" data-invoice-row-editor={id} data-enter-control className="invoice-bill-edit"
-            aria-haspopup="dialog" onClick={event=>{event.stopPropagation();setBillRow(row)}}
+            aria-haspopup="dialog" aria-label={label(id)} onClick={event=>{event.stopPropagation();setBillRow(row)}}
             onKeyDown={event=>{
               if (!shipmentContext?.validateShipmentRoster || event.key !== 'Enter' || event.nativeEvent.isComposing) return
               event.preventDefault()
               event.stopPropagation()
               if (!event.repeat) setBillRow(row)
-            }}>{bill || (fa ? 'تعیین بارنامه…' : 'Set bill of lading…')}</button> : undefined
+            }}>{bill || (rosterCards && !invoiceContainerNumber(row) ? '' : fa ? 'تعیین بارنامه…' : 'Set bill of lading…')}</button> : undefined
           return bill && (!billControl || shipmentContext?.orderSource) ? <BillRosterDisplay {...shipmentDisplay} bill={bill} billControl={billControl} onSelect={setDocumentContainer} strict={Boolean(findEquipment)} rosterCards={rosterCards}
             linkedContainer={linkedContainer} onContainerPointer={markContainerPointer} onContainerFocus={setFocusedContainer}
             truck={Boolean(shipmentContext?.validateShipmentRoster) && row.transportMode === 'ROAD'}
@@ -1010,6 +1071,9 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
           const volumeTitle = used.toFixed(2)+' / '+capacity+' CBM'
           const percent = capacity>0?Math.round(100*used/capacity):0
           const allowance = rosterCards ? allowanceText(remainingFor(activeProduct?.yarnItemId && activeProduct.packaging ? activeProduct : row,equipmentForRow(row))) : undefined
+          const type = demo.transportModes ? invoiceEquipmentType(row,
+            demo.containers?.find(item=>containerKey(item.number)===containerKey(container))?.type) : undefined
+          const numberAndType = [container, type === 'TRUCK' ? invoiceEquipmentName(type, props.language) : type].filter(Boolean).join(' · ')
           const itemVolumes = findEquipment && aggregateRows ? aggregateRows.map(item => [
             item.yarn, item.cbmPerTon ? formatInvoiceNumber(item.cbmPerTon) + ' CBM/t' : '',
             item.cbm !== '' && item.cbm !== undefined ? formatInvoiceNumber(item.cbm) + ' CBM' : '',
@@ -1021,7 +1085,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
               data-invoice-truck-preview-trigger={invoiceLoading?.truckPreview && (row.transportMode==='ROAD'||(!row.transportMode&&
                 (row.equipmentType==='TRUCK'||demo.containers?.some(item=>containerKey(item.number)===containerKey(container)&&item.type==='TRUCK'))))||undefined}
               aria-haspopup="dialog" aria-expanded={(invoiceLoading?.openNumber??previewNumber) === container} dir="ltr"
-              title={[...(findEquipment ? [container] : []),allowance,grossTitle,volumeTitle,...itemVolumes].filter(Boolean).join('\n') || undefined}
+              title={[...(findEquipment || type ? [numberAndType] : []),allowance,grossTitle,volumeTitle,...itemVolumes].filter(Boolean).join('\n') || undefined}
               onPointerEnter={()=>{onContainerHover?.(row);markContainerPointer(container)}} onPointerLeave={()=>markContainerPointer('')}
               onFocus={()=>{onContainerHover?.(row);if(rosterCards)setFocusedContainer(container)}} onBlur={rosterCards ? ()=>setFocusedContainer('') : undefined}
               onKeyDown={editable && findEquipment ? event=>{
@@ -1032,7 +1096,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
               }:undefined}
               onClick={event => {event.stopPropagation();if(editable && findEquipment){openEquipment(row,true);return} onContainerHover?.(row);if(invoiceLoading)invoiceLoading.onOpen(container);else setPreviewNumber(container)}}>
               <span aria-hidden="true" style={{width:Math.min(100,percent)+'%'}}/>
-              <bdi>{container}</bdi><small dir="auto">{allowance ?? grossKg+' kg'} · {percent}%</small>
+              <bdi data-invoice-equipment-number={type}>{numberAndType}</bdi><small dir="auto">{allowance ?? grossKg+' kg'} · {percent}%</small>
             </button>
             {shipmentDisplay && <button type="button" className="invoice-container-documents-trigger" aria-haspopup="dialog" title={fa?'مدارک و وزن کانتینر':'Container documents and weight'} onClick={event=>{event.stopPropagation();setDocumentContainer(container)}}>{findEquipment
               ? <InvoicePaperclip/> : fa?'مدارک':'Documents'}</button>}
@@ -1051,7 +1115,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
             event.stopPropagation()
             if (!event.repeat) openEquipment(row,false)
           }}>
-          {suggestion ? <><bdi>{suggestion.number || suggestion.containerType}</bdi><br/><small data-loading-allowance>{allowanceText(remainingFor(row,suggestion))}</small></> : container || editorLabel}</button>
+          {suggestion ? <><bdi>{suggestion.number || suggestion.containerType}</bdi><br/><small data-loading-allowance>{allowanceText(remainingFor(row,suggestion))}</small></> : container || (rosterCards && !row.transportMode ? '' : editorLabel)}</button>
         }
         const problem = entryIssue?.id === row.id && entryIssue.column === id ? entryIssue.message : undefined
         const common = { 'aria-label': `${editorLabel} ${row.lineNumber}`, 'aria-invalid':Boolean(problem) || undefined,
@@ -1079,7 +1143,9 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
             onFocus={id==='unitPriceCNY' ? event=>event.currentTarget.select() : undefined}
             required={id==='grossWeight'||undefined} onValueChange={value=>update(row.id,id,value)} />
         }
-        return editor.type === 'select' ? <select {...common} data-invoice-row-editor={id}><option value=""/>{editor.options?.map(value => <option key={value}>{value}</option>)}</select> : <input {...common} type="text" onFocus={inlineEntry ? event=>event.currentTarget.select() : undefined} placeholder={demo.transportModes && id==='containerNumber' ? editorLabel : undefined} onBlur={id==='containerNumber'?event=>linkSharedContainer(row,event.currentTarget.value):undefined} list={id==='containerNumber'&&shipmentContext&&row.transportMode!=='ROAD'?'invoice-shipment-container-options':undefined} data-invoice-row-editor={id}/>
+        const options = id === 'packaging' && shipmentContext?.packagingDefaults && row.packaging
+          ? [...new Set([...(editor.options ?? []),String(row.packaging)])] : editor.options
+        return editor.type === 'select' ? <select {...common} data-invoice-row-editor={id}><option value=""/>{options?.map(value => <option key={value}>{value}</option>)}</select> : <input {...common} type="text" onFocus={inlineEntry ? event=>event.currentTarget.select() : undefined} placeholder={demo.transportModes && id==='containerNumber' ? editorLabel : undefined} onBlur={id==='containerNumber'?event=>linkSharedContainer(row,event.currentTarget.value):undefined} list={id==='containerNumber'&&shipmentContext&&row.transportMode!=='ROAD'?'invoice-shipment-container-options':undefined} data-invoice-row-editor={id}/>
       }}/>
     </div>
     {editable && <div className="invoice-row-actions">

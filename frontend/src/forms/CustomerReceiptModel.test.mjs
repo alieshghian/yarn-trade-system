@@ -10,8 +10,8 @@ function source(path, dependencies={}) {
   return 'data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(code)).toString('base64')
 }
 const calendar=source('../dateCalendar.ts',{'./persianDate':source('../persianDate.ts')})
-const {newDraft,newLine,receiptTotals,persianDate,dueIso,validAmount,lineBody}=await import(source('./CustomerReceiptModel.ts',{
-  '../dateCalendar':calendar,'../components/base-form/groupedNumber':source('../components/base-form/groupedNumber.ts')
+const {newDraft,newLine,receiptLineStarted,receiptTotals,persianDate,dueIso,validAmount,lineBody}=await import(source('./CustomerReceiptModel.ts',{
+  '../laboratoryPreview':source('../laboratoryPreview.ts'),'../dateCalendar':calendar,'../components/base-form/groupedNumber':source('../components/base-form/groupedNumber.ts')
 }))
 
 test('mixed receipt weights cash and bank on the receipt date and cheques on their maturities',()=>{
@@ -73,4 +73,11 @@ test('third-party deposits remain bank payments at the receipt date and keep the
   assert.equal(lineBody(transfer).depositRecipientId,'other')
   assert.equal(lineBody(transfer).cashOrBankAccount,'حساب ۱۲')
   assert.equal(lineBody({...transfer,method:'BankTransfer'}).depositRecipientId,undefined)
+})
+
+test('default bank metadata does not count as an unfinished receipt row',()=>{
+  const row={...newLine('BankTransfer'),treasuryAccountId:'default-bank',cashOrBankAccount:'2344',bankName:'بانک سپه',branchName:'مرکزی'}
+  assert.equal(receiptLineStarted(row),false)
+  assert.equal(receiptLineStarted({...row,amount:'1200'}),true)
+  assert.equal(receiptLineStarted({...row,trackingNumber:'TR-01'}),true)
 })

@@ -1,3 +1,4 @@
+import { SystemDocumentNumber } from '../components/base-form/SystemDocumentNumber'
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import {apiRequest, currentUserKey, hasPermission} from '../api'
 import {Field, Shortcut} from '../DefinitionControls'
@@ -197,11 +198,11 @@ export default function DispatchOrderPage({language,selected,onClose,onChanged,o
         <FormCompositionSplitter language={language} editor={<InvoiceHeaderCanvas editing={editing} referenceCanvas={dispatchHeaderCanvas} slots={[
           {source:dispatchHeaderSources.documentDate,content:<div data-field-id="dispatch-date" data-focus-order="1" data-enter-target="dispatch-customer">
             <DualCalendarInput value={documentDate} language={language} disabled={!editing||busy} onChange={setDate}/></div>},
-          {source:dispatchHeaderSources.number,content:<Field className="invoice-header-field" label="شمارهٔ دستور"><input data-form-field-surface="single" value={header?.number??''} readOnly/></Field>},
+          {source:dispatchHeaderSources.number,content:<Field className="invoice-header-field system-document-number-host" label="شمارهٔ دستور"><SystemDocumentNumber label="شمارهٔ دستور" value={header?.number??''}/></Field>},
           {source:dispatchHeaderSources.customerId,content:<div data-field-id="dispatch-customer" data-focus-order="2"><Field className="invoice-header-field" label="مشتری" container="div">{editing?<SystemLookup field="dispatch-customer" label="مشتری"
             language={language} required disabled={busy} value={buyer} onChange={setBuyer} sourceOverride={buyers}
             onSelected={()=>focused('.dispatch-immediate input')}/>:<input data-form-field-surface="single" value={header?.customer??''} readOnly/>}</Field></div>},
-          {source:dispatchHeaderSources.releaseNumber,content:<Field className="invoice-header-field" label="شمارهٔ حوالهٔ انبار"><input data-system-document-number data-form-field-surface="single" value={header?.releaseNumber??''} readOnly/></Field>},
+          {source:dispatchHeaderSources.releaseNumber,content:<Field className="invoice-header-field system-document-number-host" label="شمارهٔ حوالهٔ انبار"><SystemDocumentNumber label="شمارهٔ حوالهٔ انبار" value={header?.releaseNumber??''}/></Field>},
           {source:dispatchHeaderSources.allowImmediateIssue,content:<label className="dispatch-immediate"><input type="checkbox" checked={editing?permission:header?.allowImmediateIssue??false}
             disabled={!editing||busy} onChange={event=>setPermission(event.target.checked)}
             onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();focused('code')}}}/> اجازهٔ خروج پس از آماده‌سازی</label>}

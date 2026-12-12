@@ -283,6 +283,40 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(code, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
+    [Fact]
+    public async Task PurchaseOrderMigrationPreservesLegacyRowsAndStoresFollowUpOnSqlServer()
+    {
+        await using var sql = await A4SqlDatabase.Create();
+        await using var db = sql.Context();
+        await db.GetService<IMigrator>().MigrateAsync("20261205000200_ReceiptThirdPartyDeposits");
+        var legacyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var user = new AppUser { Id = userId, UserName = "order-test" };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        var date = new DateOnly(2026, 12, 11);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO dbo.PurchaseOrders (Id, OrderNumber, OrderDate, Priority, Currency, RequestedByUserId, Status, CreatedAtUtc)
+            VALUES ({legacyId}, N'LEGACY-ORDER', {date}, 0, 0, {userId}, 0, SYSUTCDATETIME())
+            """);
+        await db.Database.MigrateAsync();
+        var order = await db.PurchaseOrders.SingleAsync();
+        Assert.Equal("LEGACY-ORDER", order.OrderNumber);
+        Assert.Null(order.Kind);
+        Assert.Null(order.PromisedDeliveryDate);
+        order.Kind = PurchaseOrderKind.Free;
+        order.PromisedDeliveryDate = date.AddDays(10);
+        order.ProformaNumber = "PF-42";
+        order.ProformaDate = date.AddDays(1);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var followUp = await db.PurchaseOrders.Where(x => x.Kind == PurchaseOrderKind.Free).SingleAsync();
+        Assert.Equal(legacyId, followUp.Id);
+        Assert.Equal("PF-42", followUp.ProformaNumber);
+        Assert.Equal(date.AddDays(10), followUp.PromisedDeliveryDate);
+        Assert.Equal(date.AddDays(1), followUp.ProformaDate);
+    }
+
     private sealed class A4SqlDatabase : IAsyncDisposable
     {
         public const string BeforeA4 = "20260810160000_AddUserPresenceAndMaintenanceNotices";

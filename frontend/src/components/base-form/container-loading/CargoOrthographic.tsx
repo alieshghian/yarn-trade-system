@@ -139,7 +139,7 @@ export function CargoElevation({plan,width,height=300,view,onSelect,selectedId,c
       return <rect key={block.id} data-pallet-contact="" x={box.x-band/2} y={box.y} width={band} height={box.height}
         fill={`url(#${shadow}-materials)`} mask={`url(#${shadow}-mask)`} pointerEvents="none" aria-hidden="true"/>
     })}
-    {containerFrame&&<g aria-hidden="true">
+    {containerFrame&&<g aria-hidden="true" data-compact-container-frame="">
       {[frame.y-10,frame.y+frame.height].map((y,i)=><g key={y}>
         <rect x={frame.x-9} y={y} width={frame.width+18} height={i?12:10} rx="1" fill={`url(#${artworkId}-frame)`} stroke="#1b436b"/>
         <path d={`M${frame.x} ${y+2}h${frame.width} M${frame.x} ${y+(i?9:7)}h${frame.width}`} stroke="#92c4e8" strokeOpacity=".78" fill="none"/>

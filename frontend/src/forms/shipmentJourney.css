@@ -6,6 +6,12 @@
 .shipment-header-fields label { display: grid; gap: .2rem; }
 .shipment-loading-entry { overflow: auto; }
 .shipment-loading-entry > * { margin-block-end: .65rem; }
+.shipment-loading-entry > .shortcut-bar { position: sticky; bottom: 0; z-index: 2; margin-block-end: 0; }
+.shipment-loading-entry fieldset > label { display: inline-flex; align-items: center; gap: .35rem; margin-inline-end: .75rem; }
+.shipment-loading-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.shipment-loading-illustration { inline-size: min(100%, 23rem); }
+.shipment-loading-illustration > :first-child { block-size: 6.5rem; }
+.shipment-loading-illustration output { display: block; text-align: center; }
 .shipment-lines { overflow-x: auto; }
 .shipment-lines table { border-collapse: collapse; width: 100%; }
 .shipment-lines th,.shipment-lines td { padding: .25rem; border: 1px solid #bacfc7; }

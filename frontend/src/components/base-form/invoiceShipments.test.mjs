@@ -1,12 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { completedInvoiceBills, containerAllocations, invoiceShipmentIssue, measuredWeight, occupiedVolume, remainingInvoiceGrossKg, shipmentRoster } from './invoiceShipments.ts'
+import { completedInvoiceBills, containerAllocations, hasPurchaseInvoiceEntry, invoiceShipmentIssue, measuredWeight, occupiedVolume, remainingInvoiceGrossKg, shipmentAfterRemovingInvoiceRows, shipmentRoster } from './invoiceShipments.ts'
 import { invoiceBillGroupEnds, invoiceContainerGroupEnds, invoiceCellSpans, orderedInvoiceItems } from './invoiceItemGroups.ts'
 import { yarnPurchasePrototype } from './yarnPurchasePrototype.ts'
 
 const row = {id:'1',yarn:'Yarn',containerNumber:'CNU 482193-4',billOfLading:'BOL-78',netWeight:1000,grossWeight:1100,cbm:20}
 const first = {id:'a',number:'A-10',supplier:'Supplier A',rows:[row],shipment:{rosters:[{number:'BOL-78',containers:['CNU 482193-4','','','']}],containerDocuments:[{container:'CNU 482193-4',packingList:'A packing'}]}}
 const second = {id:'b',number:'B-10',supplier:'Supplier B',rows:[{...row,id:'2',containerNumber:'cnu482193-4',netWeight:200,grossWeight:240,cbm:9}],shipment:{rosters:[{number:'bol-78',containers:['CNU 482193-4','Second','','']}]}}
+
+test('removing the last referencing invoice row detaches dependent records without discarding a surviving plan', () => {
+  const truck = {id:'truck', containerNumber:'TRUCK-9', billOfLading:'ROAD-9'}
+  const sea = {number:'BOL-78', containers:[row.containerNumber,'FUTURE']}
+  const shipment = {
+    rosters:[sea,{number:'ROAD-9',containers:['TRUCK-9']}],
+    billAttachments:{'BOL-78':'sea attachment','road-9':'truck attachment'},
+    containerDocuments:[{container:'TRUCK-9',packingList:'truck'},{container:row.containerNumber,packingList:'sea'}],
+  }
+  const current=shipmentAfterRemovingInvoiceRows(shipment,[truck,row],[second.rows[0]])
+  assert.deepEqual(current,{rosters:[sea],billAttachments:{'BOL-78':'sea attachment'},containerDocuments:[shipment.containerDocuments[1]]})
+  assert.equal(shipment.rosters.length,2,'source shipment and stored history are unchanged')
+})
 
 test('nominal remaining gross kilos follow the incoming packaging and the committed mixed cargo', () => {
   const sack = {referenceGross40HQ:22000,cbmPerTonBasis:'gross',cbmPerTon:3}
@@ -105,4 +118,11 @@ test('excess CBM is reported separately from the gross weight limit', async () =
   assert.equal(invoiceEquipmentCapacityIssue({cbm:75,grossWeight:24000,cbmPerTonBasis:'gross'},
     [],68,27000,false,'40HQ')?.column,'grossWeight')
   assert.match(review(75,28000).message,/CBM capacity.*gross weight/)
+})
+
+test('purchase saving excludes legacy empty rows with default zeros and transport', () => {
+  assert.equal(hasPurchaseInvoiceEntry({id:'placeholder',inlineNew:1,transportMode:'SEA',packageCount:0,unitPriceCNY:0}),false)
+  assert.equal(hasPurchaseInvoiceEntry({id:'entered',inlineNew:1,yarnCode:'1010',unitPriceCNY:0}),true)
+  assert.equal(hasPurchaseInvoiceEntry({id:'partial',inlineNew:1,netWeight:120}),true)
+  assert.equal(hasPurchaseInvoiceEntry({id:'recorded',netWeight:0}),true)
 })

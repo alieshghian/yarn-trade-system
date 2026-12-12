@@ -16,6 +16,8 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
     private const string BillParent = "YarnPurchaseBillOfLading";
     private const string ClearanceExpenseParent = "YarnClearanceExpense";
     private const string ReceiptCheckFiles = "~/api/finance/customer-receipts/checks/{checkId:guid}/attachments";
+    private const string ReceiptBankParent = "CustomerReceiptBankLine";
+    private const string ReceiptBankFiles = "~/api/finance/customer-receipts/bank-lines/{lineId:guid}/attachments";
     internal const string DispatchIssueParent = "DispatchIssueEvidence";
     private const string DispatchIssueFiles = "~/api/dispatch-orders/{orderId:guid}/evidence";
     private const string SignedSaleParent = "SignedSaleInvoice";
@@ -69,6 +71,24 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
     public async Task<IActionResult> DownloadCheck(Guid checkId, Guid id, CancellationToken ct)
     {
         if (!await db.Attachments.AnyAsync(x => x.Id == id && x.EntityType == nameof(Check) && x.EntityId == checkId, ct))
+            return NotFound();
+        return await Download(id, ct);
+    }
+
+    [HttpPost(ReceiptBankFiles), RequirePermission("finance.create"), RequirePermission("finance.post")]
+    [EnableRateLimiting(InternetSecurity.Uploads), RequestSizeLimit(AttachmentSecurityService.MaxFileBytes)]
+    public Task<ActionResult<AttachmentMetadata>> UploadBankReceipt(Guid lineId, IFormFile file,
+        [FromForm] string? description, CancellationToken ct) =>
+        Upload(file, ReceiptBankParent, lineId, "BankReceiptPhoto", description, ct);
+
+    [HttpGet(ReceiptBankFiles), RequirePermission("finance.view")]
+    public Task<ActionResult<List<AttachmentMetadata>>> BankReceiptFiles(Guid lineId, CancellationToken ct) =>
+        List(ReceiptBankParent, lineId, ct);
+
+    [HttpGet(ReceiptBankFiles + "/{id:guid}"), RequirePermission("finance.view")]
+    public async Task<IActionResult> DownloadBankReceipt(Guid lineId, Guid id, CancellationToken ct)
+    {
+        if (!await db.Attachments.AnyAsync(x => x.Id == id && x.EntityType == ReceiptBankParent && x.EntityId == lineId, ct))
             return NotFound();
         return await Download(id, ct);
     }
@@ -193,6 +213,13 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
             if (!allowed) throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);
             return;
         }
+        if (type == ReceiptBankParent)
+        {
+            var rights = permissions is null ? null : await permissions.GetEffectiveAsync(User, ct);
+            if (rights is null || !rights.Contains("finance.view") ||
+                write && (!rights.Contains("finance.create") || !rights.Contains("finance.post")))
+                throw new AttachmentSecurityException("ATTACHMENT_FORBIDDEN", 403);
+        }
         if (type == nameof(Check))
         {
             var rights = permissions is null ? null : await permissions.GetEffectiveAsync(User, ct);
@@ -218,9 +245,14 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
         }
         var exists = type switch
         {
+            ReceiptBankParent => await (from line in db.MoneyDocumentLines
+                join doc in db.MoneyDocuments on line.MoneyDocumentId equals doc.Id
+                where line.Id == id && line.PaymentMethod == PaymentMethod.BankTransfer &&
+                    doc.ReceiptRequestId != null && (doc.Status == DocumentStatus.Posted || !write && doc.Status == DocumentStatus.Reversed)
+                select line.Id).AnyAsync(ct),
             nameof(Check) => await (from line in db.MoneyDocumentLines
                 join doc in db.MoneyDocuments on line.MoneyDocumentId equals doc.Id
-                where line.CheckId == id && doc.ReceiptRequestId != null && doc.Status == DocumentStatus.Posted
+                where line.CheckId == id && doc.ReceiptRequestId != null && (doc.Status == DocumentStatus.Posted || !write && doc.Status == DocumentStatus.Reversed)
                 select line.Id).AnyAsync(ct),
             nameof(PurchaseOrder) => await db.PurchaseOrders.AnyAsync(x => x.Id == id, ct),
             nameof(PurchaseInvoice) => await db.PurchaseInvoices.AnyAsync(x => x.Id == id, ct),

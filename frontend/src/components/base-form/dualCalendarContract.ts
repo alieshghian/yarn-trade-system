@@ -1,8 +1,9 @@
 const gregorianCaption = 'Date' as const
 
 export const dualCalendarContract = {
-  version: 10,
+  version: 13,
   gregorianCaption,
+  gregorianCaptionAlignment: 'left',
   componentId: 'base-form.date-input',
   settingsFlag: 'dualCalendar',
   value: 'shared-date-only-iso',
@@ -26,8 +27,9 @@ export const dualCalendarContract = {
   switchIcon: 'shared-reverse-direction-17px',
   lockIndicatorSide: 'left',
   lockIndicatorPlacement: 'upper-left-overlay-without-resizing-switch',
+  lockIndicator: { sizePx: 12, topOffsetPx: -4, color: '#ca8a04', visibility: 'locked-only' },
   lockHoldMs: 2000,
-  lockScope: 'user-in-current-browser',
+  lockScope: 'user-and-page-in-current-browser',
   lockedClick: 'ignore',
   labels: {
     fa: { group: 'تاریخ', fa: 'تاریخ شمسی', en: gregorianCaption },

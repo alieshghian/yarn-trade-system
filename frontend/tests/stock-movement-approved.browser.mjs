@@ -1,3 +1,4 @@
+import { reportToolbarIssues, verifyCalendarLockBadge, verifyReportToolbarDrag } from './report-toolbar.scenarios.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -105,7 +106,7 @@ try {
   const initial = await metrics()
   assert.equal(initial.release, 'de7f9545-9e17-49e9-9901-80fbd134d9d6')
   assert.ok(initial.rows >= 1 && initial.rows <= 100)
-  assert.equal(initial.fields.length, 10)
+  assert.equal(initial.fields.length, 6)
   for (const tool of ['export', 'pdf', 'print']) assert.ok(initial.tools.includes(tool))
   for (const box of initial.fields) assert.ok(box.l >= -1 && box.l+box.w <= initial.width+1, JSON.stringify(box))
   const checkedGeometry = await evaluate(`(async () => {
@@ -113,7 +114,7 @@ try {
     const { fitStockMovementFilters } = await import('/src/forms/stockMovementPresentation.ts')
     const panel = document.querySelector('.stock-movement-approved [data-report-row-id]')
     const root = panel.querySelector('.stock-movement-approved-fields').getBoundingClientRect()
-    const ids = design.fields.map(field => field.id)
+    const ids = design.fields.map(field => field.id).filter(id => !["incoming", "outgoing"].includes(id))
     const { canvas, shift } = fitStockMovementFilters(design.canvas, panel.clientWidth, true, ids, true)
     const fields = canvas.fields
     const originY = Math.min(0, fields.dateFrom.input.top - 22, ...Object.values(fields).map(box => box.label.top))
@@ -121,7 +122,7 @@ try {
     for (const id of ids) {
       for (const part of ['input','label']) {
         const expected = { ...fields[id][part] }
-        if (part === 'input' && ['incoming','outgoing','dateRangeEnabled'].includes(id))
+        if (part === 'input' && id === 'dateRangeEnabled')
           expected.top = fields[id].label.top + (fields[id].label.height - expected.height) / 2
         const rect = panel.querySelector('[data-field-id=' + id + '] .designer-' + part + '-part').getBoundingClientRect()
         const actualBox = [rect.left-root.left, rect.top-root.top, rect.width, rect.height]
@@ -136,6 +137,43 @@ try {
   })()`)
   assert.deepEqual(checkedGeometry.issues, [], 'Every approved field and label matches its projected Canvas rectangle')
   assert.equal(checkedGeometry.overlap, false, 'The date range control stays clear of both endpoints')
+  const toolbarIssues = `(${reportToolbarIssues.toString()})(${dialog})`
+  const totalsLayout = toolbarIssues+'.length===0'
+  await until(totalsLayout,'initial totals track their columns and clear the filters').catch(async error=>{
+    throw new Error((await evaluate(toolbarIssues)).join('; '),{cause:error})
+  })
+  await verifyReportToolbarDrag(evaluate,send,dialog)
+  const totalsToolbar = dialog + '.querySelector(".grid-toolbar:has([data-total-anchor])")'
+  const toolbarHeight=await evaluate(totalsToolbar+'.getBoundingClientRect().height')
+  const pointFor = target => evaluate(`(()=>{const rect=${target}.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()`)
+  const clickAt = async target => {
+    const point=await pointFor(target)
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point})
+    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
+    const visiblePoint=`(()=>{const button=${target};const r=button.getBoundingClientRect()
+      const x=r.left+r.width/2,y=r.top+r.height/2
+      return button.contains(document.elementFromPoint(x,y))?{x,y}:false
+    })()`
+    await until(visiblePoint,'the physical pointer can reach '+target)
+    const settled=await evaluate(visiblePoint)
+    assert.ok(settled,'the pointer target remains visible')
+    for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...settled})
+  }
+  const resizeTotalColumn = async (id,delta) => {
+    const grip=dialog+`.querySelector('th[data-column="${id}"] .base-grid-resizer')`
+    await evaluate(grip+'.scrollIntoView({block:"nearest",inline:"nearest"})')
+    const previous=await evaluate(grip+'.getAttribute("aria-valuenow")')
+    const point=await pointFor(grip)
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point})
+    const moved={x:point.x+delta,y:point.y}
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,...moved})
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...moved})
+    await until(grip+'.getAttribute("aria-valuenow")!=='+JSON.stringify(previous),'column width really changed: '+id)
+    await until(totalsLayout,'totals follow resize of '+id)
+    assert.ok(Math.abs((await evaluate(totalsToolbar+'.getBoundingClientRect().height'))-toolbarHeight)<1,'horizontal resize leaves the toolbar height fixed')
+  }
+  await resizeTotalColumn('incoming',-140)
+  await resizeTotalColumn('outgoing',115)
   const searchGeometry = () => evaluate(`(() => {
     const search = ${dialog}.querySelector('.grid-search-panel')
     const field = search.querySelector('input[type="search"]').getBoundingClientRect()
@@ -157,7 +195,6 @@ try {
     assert.ok(Math.abs(toggle.widthScale - 1.2) < 0.02, JSON.stringify(toggle))
   }
   assert.deepEqual(await evaluate('['+['incoming','outgoing'].map(id=>'getComputedStyle('+dialog+'.querySelector("tbody tr[data-record-id] td[data-column='+id+']")).backgroundColor').join(',')+']'), ['rgb(216, 239, 207)', 'rgb(249, 227, 216)'])
-  assert.equal(Math.round(await evaluate(dialog + '.querySelector(".grid-toolbar").getBoundingClientRect().height')), 208);
   const gregorian = await evaluate(dialog + '.querySelector("[data-field-id=dateFrom] [data-calendar-kind=gregorian] .laboratory-calendar-label").textContent')
   assert.equal(gregorian, 'Date')
   assert.equal(await evaluate('!!' + dialog + '.querySelector("[data-field-id=dateTo] .laboratory-calendar-label")'), false)
@@ -231,11 +268,13 @@ try {
   assert.deepEqual(compact.fields.map(f=>f.t), initial.fields.map(f=>f.t), 'Width must not move field vertical coordinates')
   for (const box of compact.fields) assert.ok(box.l >= -1 && box.l+box.w <= compact.width+1, JSON.stringify(box))
   assert.deepEqual((await unobscured()).filter(item=>item.id!==item.hit), [], 'The compact toolbar leaves all filters clickable')
+  await until(totalsLayout,'the compact window keeps the totals aligned without overlaps')
   const search = dialog + '.querySelector("input[type=search]")'
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
   assert.ok(await evaluate('document.activeElement === '+search), 'F1 focuses the report search')
   const row = dialog + '.querySelector("tbody tr[data-record-id]")'
+  await until('Boolean('+row+')','report rows are available after resizing the viewport')
   const firstRecord = await evaluate(row + '.dataset.recordId')
   await evaluate(row + '.querySelector("td").click()')
   assert.equal(await evaluate(dialog + '.querySelector("tbody tr[aria-selected=true]").dataset.recordId'), firstRecord)
@@ -273,18 +312,20 @@ try {
   const tracks = () => evaluate('(()=>{const d='+dialog+';return [d.querySelector(".grid-toolbar").getBoundingClientRect().height,d.querySelector(".base-grid-table-wrap").getBoundingClientRect().height]})()')
   const savedTracks = await tracks()
   await evaluate(split + '.focus()')
-  await send('Input.dispatchKeyEvent', { type:'keyDown', key:'ArrowUp', code:'ArrowUp', windowsVirtualKeyCode:38 })
-  await send('Input.dispatchKeyEvent', { type:'keyUp', key:'ArrowUp', code:'ArrowUp', windowsVirtualKeyCode:38 })
-  await pause(120)
+  const resizeWithKey = async direction => {
+    const key = 'Arrow' + direction
+    for (const type of ['keyDown','keyUp'])
+      await send('Input.dispatchKeyEvent', { type, key, code:key, windowsVirtualKeyCode:direction==='Down'?40:38 })
+  }
+  await resizeWithKey('Down')
+  await resizeWithKey('Down')
+  await until(totalsLayout, 'Growing the toolbar keeps the footer visible')
+  const expandedTracks = await tracks()
+  assert.ok(expandedTracks[0]>savedTracks[0]&&expandedTracks[1]<savedTracks[1], JSON.stringify({savedTracks,expandedTracks}))
+  await resizeWithKey('Up')
+  await until(totalsLayout, 'Shrinking the toolbar keeps the footer visible')
   const raised = await tracks()
-  assert.ok(raised[0]<savedTracks[0]&&raised[1]>savedTracks[1], JSON.stringify({savedTracks,raised}))
-  await send('Input.dispatchKeyEvent', { type:'keyDown', key:'ArrowDown', code:'ArrowDown', windowsVirtualKeyCode:40 })
-  await send('Input.dispatchKeyEvent', { type:'keyUp', key:'ArrowDown', code:'ArrowDown', windowsVirtualKeyCode:40 })
-  await pause(120)
-  assert.ok((await tracks())[0]>raised[0])
-  await evaluate(split + '.focus()')
-  await send('Input.dispatchKeyEvent', { type:'keyDown', key:'ArrowUp', code:'ArrowUp', windowsVirtualKeyCode:38 })
-  await send('Input.dispatchKeyEvent', { type:'keyUp', key:'ArrowUp', code:'ArrowUp', windowsVirtualKeyCode:38 })
+  assert.ok(raised[0]<expandedTracks[0]&&raised[1]>expandedTracks[1], JSON.stringify({expandedTracks,raised}))
   const assertPreferences = () => evaluate("localStorage.getItem('yarn-trade:operational-form-preferences:v1:stock-movement-regression:stock-movement-dialog')")
   assert.match(await assertPreferences(), /toolbarHeight/)
   const previousDocument = await evaluate('performance.timeOrigin')
@@ -294,6 +335,33 @@ try {
   assert.ok(Math.abs((await tracks())[0] - raised[0]) <= 1, 'Personal splitter height persists')
   await evaluate(dialog + '.querySelector(".form-settings-button").click()')
   await until('!!' + dialog + '?.querySelector("[data-personal-edit=true]")', 'Personal appearance settings')
+  const panelPoint = await evaluate(`(()=>{const r=(${totalsToolbar}).getBoundingClientRect();return {x:r.right-8,y:r.top+8}})()`)
+  for (const type of ['mousePressed','mouseReleased'])
+    await send('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...panelPoint})
+  const greenHandle = 'document.querySelector(' + JSON.stringify('.stock-movement-approved .grid-toolbar .operational-region-resize-handle[data-resize-kind=toolbarHeight]') + ')'
+  await until("!!" + greenHandle, 'The green resize handle is visible in personal settings')
+  const dragGreen = async distance => {
+    const point = await evaluate(`(()=>{const handle=${greenHandle};const box=handle.getBoundingClientRect();
+      const x=box.left+box.width/2,y=box.top+box.height/2
+      return {x,y,hit:handle.contains(document.elementFromPoint(x,y))}
+    })()`)
+    assert.ok(point.hit, 'The full green handle is clickable inside the toolbar')
+    const {x,y}=point
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1})
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y:y+distance,button:'left',buttons:1})
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y:y+distance,button:'left',buttons:0,clickCount:1})
+  }
+  const beforeGreen = await tracks()
+  await dragGreen(40)
+  await until(totalsToolbar + '.getBoundingClientRect().height>' + beforeGreen[0], 'Dragging the green handle grows the toolbar')
+  await until(totalsLayout,'The green resize handle keeps the footer visible after growing')
+  const afterGreen = await tracks()
+  assert.ok(afterGreen[0]>beforeGreen[0]&&afterGreen[1]<beforeGreen[1],JSON.stringify({beforeGreen,afterGreen}))
+  await dragGreen(-140)
+  await until(totalsToolbar + '.getBoundingClientRect().height<' + afterGreen[0], 'Dragging the green handle shrinks the toolbar')
+  await until(totalsLayout,'The green resize handle stops at the visible footer')
+  assert.ok((await tracks())[0]<afterGreen[0])
+
   const dataCell = dialog + '.querySelector("tbody tr[data-record-id] td[data-column=documentDate]")'
   const rightClick = async (target, modifiers = 0) => {
     const point = await evaluate(`(() => {
@@ -347,6 +415,77 @@ try {
   await evaluate('[...'+dialog+'.querySelectorAll("button")].find(e=>e.textContent.trim()==="ذخیره تنظیمات").click()')
   await until('!' + dialog + '?.querySelector("[data-personal-edit=true]")', 'Personal settings saved')
   assert.match(await assertPreferences(), /#0070c0/i)
+  await send('Emulation.clearDeviceMetricsOverride')
+  await send('Page.navigate',{url:base+'/tests/stock-movement-approved.html?workspace=1&code='+encodeURIComponent(code)})
+  const group='document.querySelector(".sidebar .navigation-node[data-nav-id=definitions] > button[aria-expanded]")'
+  const asideClick='document.querySelector(".sidebar [data-fixture-toggle-menu]")'
+  await until('Boolean('+group+' && '+dialog+')','real sidebar and report render in the same workspace')
+  assert.ok(await evaluate(`(()=>{
+    const button=${group},icon=button.querySelector('svg'),rect=button.getBoundingClientRect();
+    const label=button.querySelector('b'), leaf=document.querySelector('.sidebar [data-nav-route=dashboard] b')
+    const font=getComputedStyle(label)
+    return icon.getBoundingClientRect().width>=16 &&
+      !button.querySelector(':scope > span') &&
+      icon.getBoundingClientRect().left>=label.getBoundingClientRect().right && font.color==='rgb(255, 255, 255)' &&
+      Number(font.fontWeight)>=700 && parseFloat(font.fontSize)>parseFloat(getComputedStyle(leaf).fontSize) &&
+      button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))
+  })()`),'a visible sidebar arrow and button remain clickable with the report open')
+  const expanded=await evaluate(group+'.getAttribute("aria-expanded")')
+  await clickAt(group)
+  await until(group+'.getAttribute("aria-expanded")!=='+JSON.stringify(expanded),'a real sidebar click changes the group state')
+  assert.equal(await evaluate(group+'.querySelector("path").getAttribute("d")'),expanded==='true'?'M14 3v14L4 10z':'M3 6h14l-7 9z')
+  if (expanded==='true') await clickAt(group)
+  await until(`(()=>{const button=${group}, child=button.parentElement.querySelector(':scope > .navigation-node > button > b')
+    if (!child) return false
+    const scale=button.getBoundingClientRect().width/button.offsetWidth
+    const indent=button.querySelector('b').getBoundingClientRect().right-child.getBoundingClientRect().right
+    return Math.abs(indent-35*scale)<1
+  })()`,'child labels retain their indent while the group label moves right')
+  await clickAt(asideClick)
+  await until('document.querySelector(".app-shell").classList.contains("sidebar-collapsed")','the sidebar can collapse while the report is open')
+  const dashboard='document.querySelector(".sidebar [data-nav-route=dashboard]")'
+  await until('Boolean('+dashboard+')','dashboard route is visible')
+  await clickAt(dashboard)
+  await until('document.querySelector("[data-fixture-route=dashboard]") && '+dialog+'.getClientRects().length===0','changing tabs hides the old report')
+  const warehouses=await get('warehouse-activity/query',{pageSize:5,sort:[{id:'incoming',direction:'desc'}]})
+  const warehouse=warehouses.items[0]
+  assert.ok(warehouse?.id,'the restored stock fixture includes an actual warehouse')
+  const otherWarehouse = warehouses.items[1]?.id ?? '2f85db38-4168-4057-a3b9-e64634194728'
+  const reportsUrl = base+'/tests/stock-movement-approved.html?workspace=1&code='+encodeURIComponent(code)
+  const warehouseUrl = ids => reportsUrl+'&'+new URLSearchParams([
+    ['warehouseLedger','1'],['warehouseCode',String(warehouse.warehouse)],...ids.map(id=>['warehouse',id]),
+  ])
+  const openLedger = async (url, title) => {
+    await send('Page.navigate',{url})
+    await until('location.href==='+JSON.stringify(url)+' && Boolean('+dialog+'?.querySelector(".laboratory-date-conversion")) && document.body.innerText.includes('+JSON.stringify(title)+')',title)
+  }
+  const productTitle = 'ریز گردش · کد کالا'
+  const warehouseTitle = 'ریز گردش · انبار '+warehouse.warehouse
+  const switches = dialog+'.querySelectorAll(".laboratory-date-conversion")'
+  const warehouseColumn = dialog+'?.querySelector("th[data-column=warehouse]")'
+  await openLedger(reportsUrl,productTitle)
+  await evaluate("localStorage.setItem('yarn-trade:dual-calendar-order:v1:stock-movement-regression','en')")
+  await openLedger(reportsUrl,productTitle)
+  await verifyCalendarLockBadge(evaluate,send,until,switches,async()=>{
+    await openLedger(warehouseUrl([warehouse.id]),warehouseTitle)
+    assert.deepEqual(await evaluate('Array.from('+switches+',button=>button.dataset.orderLocked)'),['false','false'],
+      'locking the stock item date must not lock the warehouse date')
+    await openLedger(reportsUrl,productTitle)
+  })
+  for (const [ids,title] of [[[],'ریز گردش · همهٔ انبارها'],[[warehouse.id,otherWarehouse],'ریز گردش · انبارهای انتخاب‌شده']]) {
+    await openLedger(warehouseUrl(ids),title)
+    await until('Boolean('+warehouseColumn+')','all or multiple warehouses keep the warehouse column')
+  }
+  await openLedger(warehouseUrl([warehouse.id]),warehouseTitle)
+  await until('Boolean('+dialog+'?.querySelector("th[data-column=code]"))','warehouse movement shows item codes')
+  assert.ok(await evaluate('!('+warehouseColumn+')'),'a single warehouse omits its redundant warehouse column')
+  const scoped=await get('stock/activity/query?'+new URLSearchParams({warehouses:warehouse.id}),{pageSize:20})
+  assert.ok(scoped.items.length && scoped.items.every(row=>String(row.warehouse)===String(warehouse.warehouse)),
+    'warehouse scope limits activity to that warehouse before paging')
+  await until(totalsLayout,'warehouse movement uses the same aligned totals')
+  await clickAt(asideClick)
+  await until('document.querySelector(".app-shell").classList.contains("sidebar-collapsed")','warehouse movement leaves the menu usable')
+  console.log('PASS report viewport leaves real sidebar navigation available and totals track multiple column widths without overlap')
   console.log(JSON.stringify({ release: initial.release, api: { rows: data.total, scopeRows: ascending.total, optionCount: options.filterValues.length }, visibleRows: initial.rows, dimensions: [initial.width,compact.width], checks: ['runtime-controls','release-identity','calendar-sync','responsive-field-placement','server-paging','server-search','server-sort','server-filter-options','bounded-browser-rendering','sticky-header-controls','row-selection-binding','keyboard-and-focus','save-reload','approved-appearance','protected-export','print','column-filter-overlay','row-context-menu','row-context-copy','row-context-filter','row-context-inverse-filter','date-range-space','date-range-search-space'] }, null, 2))
 } catch(error){console.error(error);console.error(errors);process.exitCode=1}
 finally{

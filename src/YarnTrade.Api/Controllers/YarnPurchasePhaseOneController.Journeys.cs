@@ -127,11 +127,23 @@ public sealed partial class YarnPurchasePhaseOneController
         return await db.Database.SqlQuery<int>($"SELECT LastNumber AS Value FROM dbo.YarnJourneyNumbers WHERE Prefix={prefix}").SingleAsync(ct);
     }
 
+    private async Task<int> EnsureLoadingNumber(Guid billId, CancellationToken ct)
+    {
+        var existing = await db.Database.SqlQuery<int?>($"""
+            SELECT Number AS Value FROM dbo.YarnLoadingDocuments WHERE BillId={billId}
+            """).SingleOrDefaultAsync(ct);
+        if (existing.HasValue) return existing.Value;
+        var number = await NextJourneyNumber("L", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT dbo.YarnLoadingDocuments VALUES ({billId},{number})", ct);
+        return number;
+    }
+
     public sealed record LoadingCargo(Guid Id, Guid SupplierId, string PurchaseKind, Guid? ContractVersionId,
         string Description, string Packaging, int Packages, decimal NetKg, decimal GrossKg, decimal Cbm,
-        Guid? YarnItemId=null, Guid? YarnColorId=null, Guid? PackagingId=null);
+        Guid? YarnItemId=null, Guid? YarnColorId=null, Guid? PackagingId=null, Guid? PurchaseOrderItemId=null);
     public sealed record LoadEquipment(DateOnly Date, string Origin, string Destination, string BillNumber,
-        string ContainerNumber, string ContainerType, string TransportMode, LoadingCargo[] Cargo, bool AllowOverage);
+        string ContainerNumber, string ContainerType, string TransportMode, LoadingCargo[] Cargo, bool AllowOverage,
+        WaybillRate? FreightRate = null, string? LoadingDecision = null);
 
     [HttpPost("journeys/loading"), RequirePermission("commerce.edit"), RequirePermission("purchases.edit")]
     public async Task<IActionResult> LoadJourney(LoadEquipment input, CancellationToken ct)
@@ -140,7 +152,9 @@ public sealed partial class YarnPurchasePhaseOneController
         var cargo = input.Cargo;
         if (!ValidJourneyDate(input.Date) || string.IsNullOrWhiteSpace(input.Origin) || input.Origin.Length > 160
             || string.IsNullOrWhiteSpace(input.Destination) || input.Destination.Length > 160 || cargo.Length is 0 or > 1000
-            || cargo.Select(x => x.Id).Distinct().Count() != cargo.Length) return BadRequest("اطلاعات بارگیری کامل نیست.");
+            || cargo.Select(x => x.Id).Distinct().Count() != cargo.Length
+            || input.LoadingDecision is not (null or "keepOpen" or "close")) return BadRequest("اطلاعات بارگیری کامل نیست.");
+        if (input.LoadingDecision == "close" && ActorId is null) return Unauthorized();
         var weights = await ReadPackageWeights(ct);
         foreach (var line in cargo)
         {
@@ -175,28 +189,33 @@ public sealed partial class YarnPurchasePhaseOneController
         }
         return await InTransaction(async () =>
         {
+            if (await ValidateLoadingOrders(cargo, ct) is { } invalidOrder) return invalidOrder;
             var billResult = await RegisterBill(new(Guid.NewGuid(), input.BillNumber), ct);
             if (billResult is not OkObjectResult { Value: Bill bill }) return billResult;
-            if(await db.Database.SqlQuery<Guid>($"SELECT InvoiceId AS Value FROM dbo.YarnLoadingInvoices WHERE BillId={bill.Id}").AnyAsync(ct))
-                return Conflict(new {error="برای این بارنامه پیش‌نویس فاکتور صادر شده است."});
-            var number = await db.Database.SqlQuery<int?>($"SELECT Number AS Value FROM dbo.YarnLoadingDocuments WHERE BillId={bill.Id}").SingleOrDefaultAsync(ct);
-            if (number == null)
-            {
-                number = await NextJourneyNumber("L", ct);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT dbo.YarnLoadingDocuments VALUES ({bill.Id},{number})", ct);
-            }
+            var number = await EnsureLoadingNumber(bill.Id, ct);
             var equipment = await RegisterContainer(bill.Id, new(Guid.NewGuid(), input.ContainerNumber, type, payload, input.TransportMode), ct);
             if (equipment is not OkObjectResult { Value: Container container }) return equipment;
             var id = container.Id;
             if (await IsLoadingClosed(id, ct))
                 return Conflict(new { code = "CONTAINER_LOADING_CLOSED", error = "بارگیری این کانتینر بسته شده است." });
+            if (await FreightCosts().AnyAsync(cost => cost.BillId == bill.Id && cost.IsLocked &&
+                (cost.ContainerId == null || cost.ContainerId == id), ct) ||
+                await db.Database.SqlQuery<int>($"""
+                    SELECT 1 AS Value FROM dbo.YarnPurchaseContainerFreight WHERE ContainerId={id} AND BookedUsd IS NOT NULL
+                    """).AnyAsync(ct))
+                return Conflict(new { code = "FINAL_FREIGHT_COST_CARGO_LOCKED", error = "تسهیم هزینهٔ حمل قبلاً قطعی شده است." });
             var current = await Journeys().SingleOrDefaultAsync(x => x.Id == id, ct);
             if (current != null && (current.Stage != "loaded" || current.LoadedOn != null && (current.LoadedOn != input.Date ||
                 current.Origin != input.Origin.Trim() || current.Destination != input.Destination.Trim()))) return Conflict("مشخصات مسیر یا وضعیت کانتینر قابل تغییر نیست.");
             var gross = (current?.GrossKg ?? 0) + cargo.Sum(x => x.GrossKg);
             var cbm = (current?.Cbm ?? 0) + cargo.Sum(x => x.Cbm);
-            if (gross > payload || cbm >= volume * 1.1m || !input.AllowOverage && cbm > volume)
+            if (gross > Math.Min(payload, container.VerifiedPayloadKg ?? payload) || cbm >= volume * 1.1m || !input.AllowOverage && cbm > volume)
                 return Conflict("ظرفیت وزن یا حجم وسیله را بررسی کنید.");
+            if (input.FreightRate is { } rate)
+            {
+                try { await EnsureWaybillRate(bill.Id,type == "40HC" ? "40HQ" : type,rate,bill.BillNumber,ct); }
+                catch (ShipmentDraftFailure error) { return Conflict(new {error=error.Message}); }
+            }
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 IF NOT EXISTS (SELECT 1 FROM dbo.YarnShipmentJourney WHERE ContainerId={id})
                     INSERT dbo.YarnShipmentJourney (ContainerId,LoadedOn,Origin,Destination)
@@ -207,11 +226,16 @@ public sealed partial class YarnPurchasePhaseOneController
                 if (await db.Database.SqlQuery<Guid>($"SELECT Id AS Value FROM dbo.YarnLoadingContributions WHERE Id={line.Id}").AnyAsync(ct))
                     return Conflict("این ردیف بار قبلاً ثبت شده است.");
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT dbo.YarnLoadingContributions (Id,ContainerId,SupplierId,PurchaseKind,ContractVersionId,Description,Packaging,Packages,NetKg,GrossKg,Cbm,YarnItemId,YarnColorId,PackagingId)
+                    INSERT dbo.YarnLoadingContributions (Id,ContainerId,SupplierId,PurchaseKind,ContractVersionId,Description,Packaging,Packages,NetKg,GrossKg,Cbm,YarnItemId,YarnColorId,PackagingId,PurchaseOrderItemId)
                     VALUES ({line.Id},{id},{line.SupplierId},{line.PurchaseKind},{line.ContractVersionId},{line.Description},{line.Packaging},
-                        {line.Packages},{Money("net",line.NetKg)},{Money("gross",line.GrossKg)},{Money("cbm",line.Cbm)},{line.YarnItemId},{line.YarnColorId},{line.PackagingId})
+                        {line.Packages},{Money("net",line.NetKg)},{Money("gross",line.GrossKg)},{Money("cbm",line.Cbm)},{line.YarnItemId},{line.YarnColorId},{line.PackagingId},{line.PurchaseOrderItemId})
                     """, ct);
             }
+            if (input.LoadingDecision == "close" && ActorId is Guid actor)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT dbo.YarnPurchaseContainerLoadingClosures(ContainerId,ClosedBy,ClosedUtc)
+                    VALUES ({id},{actor},SYSUTCDATETIME())
+                    """,ct);
             return Ok(new { container.Id, container.ContainerNumber, number = "L" + number });
         }, ct);
     }

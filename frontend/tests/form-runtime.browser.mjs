@@ -252,6 +252,7 @@ try {
 
   await assertActionAppearance(['demo-save','reset-sample']);results.push('entry Save and Close retain their own designed appearance');await captureRuntimeFooter('entry')
   await check('create shows only Save and Close and activates sample inputs',`document.querySelector('[data-runtime-mode]').dataset.runtimeMode==='create'&&[...document.querySelectorAll('[data-runtime-action]')].map(e=>e.dataset.runtimeAction).sort().join(',')==='close,save'&&!(${field('personCode')}).querySelector('input').disabled`)
+  await check('record Save uses only the standard footer',`[...document.querySelectorAll('[data-save-action]')].length===1&&Boolean(document.querySelector('.laboratory-footer [data-save-action]'))`)
   await clickExpression(`document.querySelector('[data-runtime-action="save"]')`)
   await check('invalid save retains entry mode and identifies missing required fields',`document.querySelector('[data-runtime-mode]').dataset.runtimeMode==='create'&&document.querySelectorAll('.field-error').length>=1`)
   await inputValue(`(${field('personCode')}).querySelector('input')`,'PREVIEW-1')

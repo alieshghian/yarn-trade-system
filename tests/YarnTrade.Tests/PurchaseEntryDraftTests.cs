@@ -14,6 +14,41 @@ namespace YarnTrade.Tests;
 [Collection("Restored purchase database")]
 public sealed class PurchaseEntryDraftTests
 {
+    [Theory]
+    [InlineData("SEA", "ROAD", true)]
+    [InlineData("SEA", "RAIL", true)]
+    [InlineData("ROAD", "ROAD", false)]
+    [InlineData("SEA", "SEA", false)]
+    public async Task Reject_invoices_with_incompatible_transport_or_multiple_waybills(
+        string firstMode, string secondMode, bool mixed)
+    {
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlServer("Server=.;Database=unused;Trusted_Connection=True").Options);
+        var runtime = new YarnPurchaseRuntime(true, true);
+        var controller = new YarnPurchasePhaseOneController(db, new PostingService(db, null!, null!, runtime), runtime);
+        var yarn = Guid.NewGuid();
+        var invoice = new PurchaseDraft("TEST", null, null, new DateOnly(2026, 12, 8),
+            Guid.NewGuid(), null, Guid.NewGuid(), [new(yarn, 100, 110, 3), new(yarn, 100, 110, 3)], null, null);
+
+        ShipmentDraftContainer Equipment(string mode, int index) => new(Guid.NewGuid(), $"BILL-{index}",
+            mode == "ROAD" ? null : $"BOX-{index}", mode == "ROAD" ? "TRUCK" : "40HQ",
+            20_000, null, [new(index, "SACK", Guid.NewGuid(), 1)], mode,
+            mode == "ROAD" ? $"TRUCK-{index}" : null);
+
+        var result = await controller.CreateShipmentDraft(new(invoice, [Equipment(firstMode, 0), Equipment(secondMode, 1)]), default);
+        if (mixed)
+        {
+            var conflict = Assert.IsType<ConflictObjectResult>(result);
+            Assert.Equal("PURCHASE_MIXED_TRANSPORT", JsonSerializer.SerializeToElement(conflict.Value).GetProperty("code").GetString());
+        }
+        else
+        {
+            var rejected = Assert.IsType<BadRequestObjectResult>(result);
+            Assert.Contains(secondMode == "ROAD" ? "فاکتور جداگانه" : "فقط یک بارنامه",
+                JsonSerializer.SerializeToElement(rejected.Value).GetProperty("error").GetString());
+        }
+    }
+
     private sealed class VerifiedDraftDatabaseFactAttribute : FactAttribute
     {
         public VerifiedDraftDatabaseFactAttribute()
@@ -138,5 +173,30 @@ public sealed class PurchaseEntryDraftTests
         Assert.True(saved.GetProperty("loadingClosed").GetBoolean());
         Assert.Equal(2, saved.GetProperty("cargo").GetArrayLength());
         await ExpectConflict(Shipment("-CLOSED", volume * 2, "keepOpen"), "بسته شده");
+
+        var splitBill = tag + "-SPLIT";
+        var splitNumbers = new[] { tag + "-CNY1", tag + "-CNY2" };
+        var split = first with {
+            Invoice = first.Invoice with { InternalNumber = tag + "-SPLIT", Items = [first.Invoice.Items[0], first.Invoice.Items[0]] },
+            BillRosters = [new(splitBill, splitNumbers)],
+            Containers = splitNumbers.Select((equipment,index) => first.Containers[0] with {
+                Id = Guid.NewGuid(), BillNumber = splitBill, Number = equipment, Rate = null,
+                Lines = [first.Containers[0].Lines[0] with { Index = index }],
+                FreightAmount = index == 0 ? 140m : 160m, FreightCurrency = Currency.CNY, IndividualFreight = true, FreightGroupTotal = 300m
+            }).ToArray()
+        };
+        await rollback.CreateSavepointAsync("before_bad_total");
+        var invalidSplit = split with { Containers = split.Containers.Select(item => item with { FreightGroupTotal = 301m }).ToArray() };
+        var rejectedTotal = Assert.IsType<BadRequestObjectResult>(await controller.CreateShipmentDraft(invalidSplit, default));
+        Assert.Equal("FREIGHT_TOTAL_MISMATCH", JsonSerializer.SerializeToElement(rejectedTotal.Value).GetProperty("code").GetString());
+        await rollback.RollbackToSavepointAsync("before_bad_total");
+        db.ChangeTracker.Clear();
+        Assert.IsType<OkObjectResult>(await controller.CreateShipmentDraft(split, default));
+        var requested = splitNumbers.Select(equipment=>new FreightPreviewInput(Guid.NewGuid(),splitBill,equipment,"40HQ",supplier)).ToArray();
+        var splitPreview = Assert.IsType<OkObjectResult>(await controller.ShipmentFreightPreview(requested,default));
+        var byId = JsonSerializer.SerializeToElement(splitPreview.Value).EnumerateArray().ToDictionary(item=>item.GetProperty("id").GetGuid());
+        Assert.Equal(new[]{140m,160m},requested.Select(item=>decimal.Parse(byId[item.Id].GetProperty("existingAmount").GetString()!,
+            System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.All(byId.Values,item=>Assert.Equal((int)Currency.CNY,item.GetProperty("currency").GetInt32()));
     }
 }

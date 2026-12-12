@@ -280,7 +280,7 @@ async function runReceipt(mode) {
   console.log(`PASS ${mode}: real rendered form, 3 mixed lines, 5000 IRR, weighted ${30+offset}/${18+offset} days, row photos, draft and post (synthetic API).`)
 }
 
-try {
+verification: try {
   socket = await connectChromeDevTools(browser, profile, chrome)
   socket.addEventListener('message', ({data}) => {
     const msg = JSON.parse(data)
@@ -297,6 +297,43 @@ try {
   await send('Network.enable')
   await send('Network.setBlockedURLs',{urls:['*/api/*','*/health*']})
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`(${installFixtures.toString()})()`})
+  if (process.argv.includes('--amount-preview')) {
+    await send('Page.navigate',{url:origin+'/?form=finance'})
+    const receipt = "document.querySelector('.form-tab-pane.active [data-customer-receipt]')"
+    await click(button('دریافت جدید',receipt),'open a new receipt')
+    const payer = receipt + '.querySelector("[data-field=receipt-customer-code]:not(:disabled)")'
+    await until('!!'+payer,'editable payer lookup')
+    await evaluate(payer+'.focus()')
+    await send('Input.insertText',{text:'101'})
+    await until("Boolean(document.querySelector('[data-component-popup] [role=option]')) && !document.querySelector('[data-component-popup][aria-busy=true]')",'payer lookup result')
+    await key('Enter')
+    await until("document.activeElement.dataset.receiptAmount==='cash'",'payer selection completed')
+    const bank = receipt + '.querySelector("[data-receipt-amount=bank]:not(:disabled)")'
+    await until('!!'+bank,'editable bank amount')
+    await evaluate(bank+'.focus()')
+    await send('Input.insertText',{text:'3544443'})
+    await key('Enter')
+    const amount = 'document.querySelector("[data-receipt-details=bank] [data-receipt-cell=amount] input:not(:disabled)")'
+    await until('!!'+amount,'editable bank receipt row')
+    const preview = "document.querySelector('.rial-amount-preview:popover-open')"
+    const bounds = 'JSON.stringify('+amount+'.closest("td").getBoundingClientRect())'
+    const initialBounds = await evaluate(bounds)
+    for (const [value,heading,equivalent] of [
+      ['2','۲ ریال',null],['9','۹ ریال',null],['10','۱۰ ریال','یک تومان'],
+      ['12','۱۲ ریال','یک تومان و ۲ ریال'],
+      ['3544443','۳٬۵۴۴٬۴۴۳ ریال','سیصد و پنجاه و چهار هزار و چهارصد و چهل و چهار تومان و ۳ ریال'],
+    ]) {
+      await evaluate(amount+'.focus();'+amount+'.select()')
+      await send('Input.insertText',{text:value})
+      await until(preview+'?.querySelector("strong")?.innerText==='+JSON.stringify(heading),'preview for '+value+' rials')
+      assert.equal(await evaluate(preview+'.querySelector(":scope > div")?.innerText ?? null'),equivalent)
+      assert.equal(await evaluate(bounds),initialBounds,'amount preview must preserve row geometry')
+    }
+    await key('Tab')
+    await until('!'+preview,'preview closes when focus leaves the amount')
+    console.log('PASS bank receipt rows: exact previews for 2, 9, 10, 12 and 3544443 rials with stable geometry')
+    break verification
+  }
   for (const mode of ['finance','sales']) {
     receipt = mode==='sales' ? 'document.querySelector(\'[role=dialog][aria-label="دریافت وجه"] [data-customer-receipt]\')'
       : 'document.querySelector(".form-tab-pane.active [data-customer-receipt]")'

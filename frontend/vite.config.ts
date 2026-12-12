@@ -14,7 +14,7 @@ const samplerExecutable = resolve(samplerDirectory, 'bin/Debug/net10.0-windows/Y
 
 async function samplerIsListening(timeoutMs = 500) {
   try {
-    const response = await fetch('http://127.1.0.1:5174/health', { signal: AbortSignal.timeout(timeoutMs) })
+    const response = await fetch('http://127.0.0.1:5174/health', { signal: AbortSignal.timeout(timeoutMs) })
     if (!response.ok) return false
     const health = await response.json() as { service?: string }
     return health.service === 'yarn-trade-color-sampler'
@@ -113,7 +113,7 @@ export default defineConfig(({ mode }) => {
         // Overwrite client input with the real browser socket peer; LAN clients cannot inherit loopback trust.
         proxy.on('proxyReq', (request, incoming) => request.setHeader('X-YarnTrade-Development-Client', incoming.socket.remoteAddress ?? 'unknown'))
       } },
-      '/color-sampler': { target: 'ws://127.1.0.1:5174', ws: true },
+      '/color-sampler': { target: 'ws://127.0.0.1:5174', ws: true },
       '/health': proxyTarget
     } }
   }

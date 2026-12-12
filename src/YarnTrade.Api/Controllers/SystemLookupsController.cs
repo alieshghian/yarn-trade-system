@@ -65,6 +65,9 @@ public sealed class SystemLookupsController(AppDbContext db) : ControllerBase
     public Task<object> ReceiptBuyers(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
         Search(BuyerItems(), q, fields, page, ct);
 
+    [HttpGet("receipt-buyers/by-code"), RequirePermission("finance.view")]
+    public Task<IActionResult> ReceiptBuyerByCode(string code, CancellationToken ct) => MatchCode(BuyerItems(), code, ct);
+
     [HttpGet("receipt-buyers/{id:guid}"), RequirePermission("finance.view")]
     public async Task<IActionResult> ReceiptBuyer(Guid id, CancellationToken ct) =>
         await BuyerItems().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();

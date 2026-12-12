@@ -1,4 +1,4 @@
-export type InvoicePackagingProfile = { packagingId: string; packagingName: string; cbmPerTon: number; cbmPerTonBasis?: string;
+export type InvoicePackagingProfile = { packagingId: string; packagingName: string; isDefault?: boolean; cbmPerTon: number; cbmPerTonBasis?: string;
   vehicleLoads?: {vehicle:string;grossKg:number;occupiedCbm?:number}[] }
 type CargoWeight = { netWeight: string | number; grossWeight: string | number }
 

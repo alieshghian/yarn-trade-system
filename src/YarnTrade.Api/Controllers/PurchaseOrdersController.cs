@@ -14,6 +14,8 @@ public sealed class PurchaseOrdersController(AppDbContext db) : ControllerBase
     [RequirePermission("purchaseOrders.view")]
     [HttpGet]
     public async Task<object> List([FromQuery] PurchaseOrderStatus? status, [FromQuery] bool commerceCartable = false,
+        [FromQuery] PurchaseOrderKind? kind = null, [FromQuery] string? search = null,
+        [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 200, CancellationToken ct = default)
     {
         var query = db.PurchaseOrders.AsNoTracking();
@@ -21,14 +23,25 @@ public sealed class PurchaseOrdersController(AppDbContext db) : ControllerBase
             query = query.Where(x => x.Status == PurchaseOrderStatus.SubmittedToCommerce || x.Status == PurchaseOrderStatus.InCommerce || x.Status == PurchaseOrderStatus.Completed);
         else if (status.HasValue) query = query.Where(x => x.Status == status);
 
+        if (kind.HasValue) query = query.Where(x => x.Kind == kind);
+        if (from.HasValue) query = query.Where(x => x.OrderDate >= from);
+        if (to.HasValue) query = query.Where(x => x.OrderDate <= to);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(x => x.OrderNumber.Contains(term) ||
+                db.Persons.Any(person => person.Id == x.PreferredSupplierId && person.DisplayName.Contains(term)));
+        }
         var total = await query.CountAsync(ct);
         var take = Math.Clamp(pageSize, 1, 500);
-        var rows = await query.OrderByDescending(x => x.OrderDate).ThenByDescending(x => x.CreatedAtUtc)
+        var rows = await query.OrderByDescending(x => x.OrderDate).ThenByDescending(x => x.CreatedAtUtc).ThenBy(x => x.Id)
             .Skip((Math.Max(page, 1) - 1) * take).Take(take)
             .Select(x => new PurchaseOrderListView(
                 x.Id, x.OrderNumber, x.OrderDate, x.RequiredByDate, x.Priority, x.Currency, x.PreferredSupplierId,
                 x.Status, x.Items.Count, x.Items.Sum(i => i.Quantity),
-                x.Items.Sum(i => i.EstimatedAmount ?? 0), x.CreatedAtUtc, x.RowVersion))
+                x.Items.Sum(i => i.EstimatedAmount ?? 0), x.CreatedAtUtc, x.RowVersion,
+                x.Kind, x.PromisedDeliveryDate, x.ProformaNumber, x.ProformaDate,
+                db.Persons.Where(person => person.Id == x.PreferredSupplierId).Select(person => person.DisplayName).FirstOrDefault()))
             .ToListAsync(ct);
         return new { items = rows, total, page = Math.Max(page, 1), pageSize = take };
     }
@@ -53,6 +66,8 @@ public sealed class PurchaseOrdersController(AppDbContext db) : ControllerBase
     [HttpPost]
     public async Task<ActionResult<PurchaseOrderView>> Create(PurchaseOrderInput input, CancellationToken ct)
     {
+        if (input.Kind.HasValue)
+            input.OrderNumber = "POR-" + input.OrderDate.Year + "-" + Guid.NewGuid().ToString("N")[..16].ToUpperInvariant();
         var validation = await Validate(input, null, ct);
         if (validation is not null) return BadRequest(new { error = validation });
         var userId = CurrentUserId();
@@ -60,6 +75,7 @@ public sealed class PurchaseOrdersController(AppDbContext db) : ControllerBase
         var order = new PurchaseOrder
         {
             OrderNumber = input.OrderNumber.Trim(),
+            Kind = input.Kind,
             OrderDate = input.OrderDate,
             RequiredByDate = input.RequiredByDate,
             Priority = input.Priority,
@@ -85,6 +101,8 @@ public sealed class PurchaseOrdersController(AppDbContext db) : ControllerBase
         if (concurrency is not null) return concurrency;
         if (order.Status != PurchaseOrderStatus.Draft)
             return Conflict(new { error = "فقط سفارش پیش‌نویس قابل ویرایش است.", code = "ORDER_NOT_EDITABLE" });
+        input.Kind = order.Kind;
+        if (order.Kind.HasValue) input.OrderNumber = order.OrderNumber;
         var validation = await Validate(input, id, ct);
         if (validation is not null) return BadRequest(new { error = validation });
         order.OrderDate = input.OrderDate;
@@ -152,8 +170,86 @@ public sealed class PurchaseOrdersController(AppDbContext db) : ControllerBase
         return Ok(await BuildView(order, ct));
     }
 
+    [RequirePermission("purchaseOrders.view")]
+    [HttpGet("partner-supplier")]
+    public async Task<IActionResult> PartnerSupplier(CancellationToken ct)
+    {
+        var supplier = await ReadPartnerSupplier(ct);
+        if (supplier is null) return NotFound(new { error = "حساب تأمین‌کنندهٔ شریک هنوز تعریف نشده است." });
+        return Ok(new { supplier.Id, supplier.DisplayName });
+    }
+
+    private async Task<Person?> ReadPartnerSupplier(CancellationToken ct)
+    {
+        var link = await db.SystemSettings.AsNoTracking()
+            .Where(x => x.Key == "YarnPurchase.PartnerSupplierAccount" && x.ValidFrom == new DateOnly(2000, 1, 1))
+            .Select(x => x.Value).SingleOrDefaultAsync(ct);
+        var ids = link?.Split('/');
+        if (ids is not { Length: 2 } || !Guid.TryParse(ids[0], out var parentId) || !Guid.TryParse(ids[1], out var supplierId) ||
+            !await db.BusinessContractVersions.AnyAsync(x => x.PartnerPersonId == parentId, ct)) return null;
+        return await db.Persons.AsNoTracking().SingleOrDefaultAsync(x => x.Id == supplierId && x.IsActive &&
+            db.Brands.Any(brand => brand.Id == x.DefaultBrandId && brand.BrandCode == "888"), ct);
+    }
+
+    [RequirePermission("purchaseOrders.edit")]
+    [HttpPost("{id:guid}/follow-up")]
+    public async Task<ActionResult<PurchaseOrderView>> FollowUp(Guid id, PurchaseOrderFollowUpInput input, [FromQuery] string? rowVersion, CancellationToken ct)
+    {
+        var order = await db.PurchaseOrders.Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (order is null) return NotFound();
+        var concurrency = AggregateConcurrency.Apply(db, order, rowVersion);
+        if (concurrency is not null) return concurrency;
+        if (order.Status is PurchaseOrderStatus.Completed or PurchaseOrderStatus.Cancelled ||
+            await db.PurchaseInvoices.AnyAsync(x => x.PurchaseOrderId == id && x.Status != DocumentStatus.Draft, ct))
+            return Conflict(new { error = "سفارش تکمیل‌شده، لغوشده یا دارای خرید قطعی قابل تغییر نیست." });
+        if (input.Kind is { } kind && kind != order.Kind)
+        {
+            if (!Enum.IsDefined(kind)) return BadRequest(new { error = "نوع سفارش معتبر نیست." });
+            var before = new { order.Kind, order.PreferredSupplierId };
+            if (kind == PurchaseOrderKind.Partner)
+            {
+                var supplier = await ReadPartnerSupplier(ct);
+                if (supplier is null || (order.PreferredSupplierId != supplier.Id && !input.ConfirmPartnerSupplier))
+                    return BadRequest(new { error = "برای تبدیل، تأمین‌کنندهٔ شریک را تأیید کنید." });
+                order.PreferredSupplierId = supplier.Id;
+            }
+            order.Kind = kind;
+            db.AuditLogs.Add(new AuditLog
+            {
+                UserId = CurrentUserId(), EntityName = nameof(PurchaseOrder), EntityId = id.ToString(), Action = "PurchaseOrderKindChanged",
+                PreviousValueJson = System.Text.Json.JsonSerializer.Serialize(before),
+                NewValueJson = System.Text.Json.JsonSerializer.Serialize(new { order.Kind, order.PreferredSupplierId })
+            });
+        }
+        if (input.UpdateTerms)
+        {
+            if (input.PromisedDeliveryDate < order.OrderDate || input.ProformaDate < order.OrderDate || input.ProformaNumber?.Length > 80)
+                return BadRequest(new { error = "تاریخ یا شمارهٔ پروفرما/تحویل معتبر نیست." });
+            var prices = input.Prices ?? [];
+            if (prices.Any(x => x.Value < 0 || !order.Items.Any(item => item.Id == x.Key)))
+                return BadRequest(new { error = "قیمت یا ردیف سفارش معتبر نیست." });
+            order.PromisedDeliveryDate = input.PromisedDeliveryDate;
+            order.ProformaNumber = Clean(input.ProformaNumber);
+            order.ProformaDate = input.ProformaDate;
+            foreach (var item in order.Items.Where(item => prices.ContainsKey(item.Id)))
+            {
+                item.EstimatedUnitPrice = prices[item.Id];
+                item.EstimatedAmount = item.EstimatedUnitPrice * item.Quantity;
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        return Ok(await BuildView(order, ct));
+    }
+
     private async Task<string?> Validate(PurchaseOrderInput input, Guid? currentId, CancellationToken ct)
     {
+        if (input.Kind is { } kind)
+        {
+            if (!Enum.IsDefined(kind)) return "نوع سفارش معتبر نیست.";
+            if (!input.PreferredSupplierId.HasValue) return "انتخاب تأمین‌کننده الزامی است.";
+            if (kind == PurchaseOrderKind.Partner && (await ReadPartnerSupplier(ct))?.Id != input.PreferredSupplierId)
+                return "در سفارش به شریک، فقط تأمین‌کنندهٔ شریک مجاز است.";
+        }
         input.OrderNumber = input.OrderNumber.Trim();
         if (input.OrderNumber.Length is 0 or > 30) return "شماره سفارش الزامی و حداکثر ۳۰ کاراکتر است.";
         if (await db.PurchaseOrders.AnyAsync(x => x.OrderNumber == input.OrderNumber && x.Id != currentId, ct)) return "شماره سفارش تکراری است.";
@@ -210,6 +306,7 @@ public sealed class PurchaseOrdersController(AppDbContext db) : ControllerBase
 public sealed class PurchaseOrderInput
 {
     public string OrderNumber { get; set; } = string.Empty;
+    public PurchaseOrderKind? Kind { get; set; }
     public DateOnly OrderDate { get; set; }
     public DateOnly? RequiredByDate { get; set; }
     public PurchaseOrderPriority Priority { get; set; }
@@ -218,6 +315,9 @@ public sealed class PurchaseOrderInput
     public string? Notes { get; set; }
     public List<PurchaseOrderItemInput> Items { get; set; } = [];
 }
+
+public sealed record PurchaseOrderFollowUpInput(PurchaseOrderKind? Kind, bool ConfirmPartnerSupplier, bool UpdateTerms,
+    DateOnly? PromisedDeliveryDate, string? ProformaNumber, DateOnly? ProformaDate, Dictionary<Guid, decimal?>? Prices);
 
 public sealed class PurchaseOrderItemInput
 {
@@ -232,7 +332,8 @@ public sealed class PurchaseOrderItemInput
 
 public sealed record PurchaseOrderListView(Guid Id, string OrderNumber, DateOnly OrderDate, DateOnly? RequiredByDate,
     PurchaseOrderPriority Priority, Currency Currency, Guid? PreferredSupplierId, PurchaseOrderStatus Status,
-    int ItemCount, decimal TotalQuantity, decimal EstimatedTotal, DateTime CreatedAtUtc, byte[] RowVersion);
+    int ItemCount, decimal TotalQuantity, decimal EstimatedTotal, DateTime CreatedAtUtc, byte[] RowVersion,
+    PurchaseOrderKind? Kind, DateOnly? PromisedDeliveryDate, string? ProformaNumber, DateOnly? ProformaDate, string? SupplierName);
 
 public sealed record PurchaseOrderItemView(Guid Id, int LineNumber, Guid YarnItemId, string YarnCode,
     string DescriptionSnapshot, decimal Quantity, string Unit, decimal? EstimatedUnitPrice,
@@ -241,9 +342,11 @@ public sealed record PurchaseOrderItemView(Guid Id, int LineNumber, Guid YarnIte
 public sealed record PurchaseOrderView(Guid Id, string OrderNumber, DateOnly OrderDate, DateOnly? RequiredByDate,
     PurchaseOrderPriority Priority, Currency Currency, Guid? PreferredSupplierId, Guid RequestedByUserId,
     PurchaseOrderStatus Status, string? Notes, DateTime? SubmittedAtUtc, DateTime? CommerceStartedAtUtc,
-    DateTime? CompletedAtUtc, IReadOnlyList<PurchaseOrderItemView> Items, DateTime CreatedAtUtc, byte[] RowVersion)
+    DateTime? CompletedAtUtc, IReadOnlyList<PurchaseOrderItemView> Items, DateTime CreatedAtUtc, byte[] RowVersion,
+    PurchaseOrderKind? Kind, DateOnly? PromisedDeliveryDate, string? ProformaNumber, DateOnly? ProformaDate)
 {
     public static PurchaseOrderView From(PurchaseOrder x, IReadOnlyList<PurchaseOrderItemView> items) =>
         new(x.Id, x.OrderNumber, x.OrderDate, x.RequiredByDate, x.Priority, x.Currency, x.PreferredSupplierId,
-            x.RequestedByUserId, x.Status, x.Notes, x.SubmittedAtUtc, x.CommerceStartedAtUtc, x.CompletedAtUtc, items, x.CreatedAtUtc, x.RowVersion);
+            x.RequestedByUserId, x.Status, x.Notes, x.SubmittedAtUtc, x.CommerceStartedAtUtc, x.CompletedAtUtc, items, x.CreatedAtUtc, x.RowVersion,
+            x.Kind, x.PromisedDeliveryDate, x.ProformaNumber, x.ProformaDate);
 }

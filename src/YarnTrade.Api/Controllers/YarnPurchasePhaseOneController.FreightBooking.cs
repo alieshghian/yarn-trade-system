@@ -1,12 +1,13 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using YarnTrade.Api.Domain;
+using YarnTrade.Api.Services;
 
 namespace YarnTrade.Api.Controllers;
 
 public sealed partial class YarnPurchasePhaseOneController
 {
-    private sealed record FreightBooking(decimal TotalUsd, FreightValuation[] Legacy, Guid[] SharedContainers,
+    private sealed record FreightBooking(decimal TotalUsd, FreightValuation[] Legacy, FreightValuation[] SharedContainers,
         Dictionary<Guid, decimal> BookedShares, FreightCostBooking Extra);
 
     private async Task<IActionResult?> WriteInvoiceFreight(PurchaseInvoice invoice, DateOnly date, string? payer,
@@ -33,9 +34,10 @@ public sealed partial class YarnPurchasePhaseOneController
     private async Task<(FreightBooking? Booking, IActionResult? Error)> PrepareFreightBooking(
         Guid invoiceId, decimal recordedFreight, DateOnly date, CancellationToken ct)
     {
-        var freight = await ValueFreight(invoiceId, date, ct);
-        if (freight is null) return (null, Conflict(new { code = "FINAL_FREIGHT_RATE_REQUIRED" }));
         var shares = (await StoredFreightShares(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
+        var freight = await ValueFreight(invoiceId, date, shares.Select(group => group.Key).ToArray(), ct);
+        if (freight is null) return (null, Conflict(new { code = "FINAL_FREIGHT_RATE_REQUIRED" }));
+        var valued = freight.ToDictionary(entry => entry.ContainerId);
         var freightCargo = shares.Count == 0 ? null : (await FreightCargoRows(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
         var freightContainers = shares.Count == 0 ? null : await FreightRows(invoiceId).ToDictionaryAsync(row => row.ContainerId, ct);
         var bookedShares = new Dictionary<Guid, decimal>();
@@ -43,24 +45,36 @@ public sealed partial class YarnPurchasePhaseOneController
         {
             var saved = container.ToDictionary(row => row.AllocationId);
             var cargo = freightCargo![container.Key].ToArray();
-            if (!freightContainers!.TryGetValue(container.Key, out var master) || master.Currency != Currency.USD
+            if (!freightContainers!.TryGetValue(container.Key, out var master) || master.Currency is not (Currency.USD or Currency.CNY)
                 || master.Amount != saved.Values.Sum(row => row.OriginalAmount) || saved.Count != cargo.Length
                 || cargo.Any(row => !saved.TryGetValue(row.Id, out var share) || share.Cbm != row.Cbm || share.NetWeightKg != row.NetWeightKg))
                 return (null, Conflict(new { code = "FREIGHT_CARGO_CHANGED" }));
-            foreach (var share in saved.Values.Where(row => row.InvoiceId == invoiceId))
-                bookedShares.Add(share.AllocationId, share.OriginalAmount);
+            if (master.Currency == Currency.USD)
+            {
+                foreach (var share in saved.Values.Where(row => row.InvoiceId == invoiceId))
+                    bookedShares.Add(share.AllocationId, share.OriginalAmount);
+            }
+            else
+            {
+                var converted = YarnContainerFreightAllocation.Calculate(valued[container.Key].Usd,
+                    cargo.Select(row => new YarnContainerFreightAllocation.Cargo(row.Id, row.Cbm)).ToArray(),
+                    saved.ToDictionary(pair => pair.Key, pair => pair.Value.PercentOfFreight));
+                if (converted is null) return (null, Conflict(new { code = "FREIGHT_CARGO_CHANGED" }));
+                foreach (var share in converted.Where(row => saved[row.Id].InvoiceId == invoiceId))
+                    bookedShares.Add(share.Id, share.Amount);
+            }
         }
         var extraFreight = await BookableFreightCosts(invoiceId, ct);
         if (extraFreight is null || extraFreight.Amounts.Keys.Any(id => !bookedShares.ContainsKey(id)))
             return (null, Conflict(new { code = "FREIGHT_COST_CARGO_REQUIRED", error = "برای تسهیم هزینه، ابتدا سهم کرایهٔ بارهای مشمول را ثبت کنید." }));
         foreach (var (id, usd) in extraFreight.Amounts)
             bookedShares[id] += usd;
-        var legacyFreight = freight.Where(entry => !shares.Contains(entry.ContainerId)).ToArray();
+        var legacyFreight = freight.Where(entry => entry.InvoiceId == invoiceId && !shares.Contains(entry.ContainerId)).ToArray();
         var hasFreight = legacyFreight.Length > 0 || bookedShares.Count > 0;
         if (hasFreight && recordedFreight != 0)
             return (null, Conflict(new { code = "LEGACY_FREIGHT_ALREADY_RECORDED" }));
         var freightUsd = hasFreight ? legacyFreight.Sum(entry => entry.Usd) + bookedShares.Values.Sum() : recordedFreight;
-        return (new(freightUsd, legacyFreight, shares.Select(x => x.Key).ToArray(), bookedShares, extraFreight), null);
+        return (new(freightUsd, legacyFreight, shares.Select(x => valued[x.Key]).ToArray(), bookedShares, extraFreight), null);
     }
 
     private async Task PersistFreightBooking(Guid invoiceId, DateOnly date, FreightBooking booking, CancellationToken ct)
@@ -74,8 +88,10 @@ public sealed partial class YarnPurchasePhaseOneController
                 """, ct);
         foreach (var container in booking.SharedContainers)
             await db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE dbo.YarnPurchaseContainerFreight SET BookedUsd = Amount, RateDate = {date}, CurrencyPerUsd = 1
-                WHERE ContainerId = {container} AND BookedUsd IS NULL;
+                UPDATE dbo.YarnPurchaseContainerFreight SET BookedUsd = {Money("sharedUsd", container.Usd)}, RateDate = {date},
+                    RateSourceId = {container.Rate?.Id}, CurrencyPerUsd = {Money("sharedRate", container.Rate?.Rate ?? 1)},
+                    RateSource = {(container.Rate?.Source is { } name ? name[..Math.Min(name.Length, 256)] : null)}
+                WHERE ContainerId = {container.ContainerId} AND BookedUsd IS NULL;
                 """, ct);
         foreach (var (allocationId, bookedUsd) in booking.BookedShares)
             await db.Database.ExecuteSqlInterpolatedAsync($"""

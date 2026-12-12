@@ -12,7 +12,7 @@ public sealed partial class CustomerReceiptsController
     public sealed record ChequeAccountQuery(Guid CustomerId, string Bank, string? DrawerNationalCode);
 
     // Bank names are independent of receipt history. Source: https://cbi.ir/BanksInstitutions/BankInstitute.aspx
-    private static readonly string[] IranianChequeBanks =
+    internal static readonly string[] IranianChequeBanks =
     [
         "بانک اقتصادنوین", "بانک ایران زمین", "بانک پارسیان", "بانک پاسارگاد", "بانک تجارت",
         "بانک تجارتی ایران و اروپا", "بانک توسعه تعاون", "بانک توسعه صادرات ایران", "بانک خاورمیانه",
@@ -25,6 +25,14 @@ public sealed partial class CustomerReceiptsController
 
     private static bool ExactNationalCode(string? code) => code is { Length: 10 } && code.All(char.IsAsciiDigit);
 
+    [HttpGet("banks"), RequirePermission("finance.create")]
+    public IActionResult Banks(string? q)
+    {
+        var term = q?.Trim() ?? "";
+        if (term.Length > 250) return BadRequest();
+        return Ok(IranianChequeBanks.Where(name => name.Contains(term, StringComparison.OrdinalIgnoreCase)));
+    }
+
     [HttpGet("cheque-banks"), RequirePermission("finance.create"), RequirePermission("checks.create")]
     public async Task<IActionResult> ChequeBanks(string? q, CancellationToken ct)
     {
@@ -33,7 +41,7 @@ public sealed partial class CustomerReceiptsController
         var saved = await db.Checks.AsNoTracking().Where(row => row.BankName.Contains(term))
             .Select(row => row.BankName).Distinct().OrderBy(name => name).Take(40).ToListAsync(ct);
         return Ok(IranianChequeBanks.Where(name => name.Contains(term, StringComparison.OrdinalIgnoreCase))
-            .Concat(saved).Distinct(StringComparer.OrdinalIgnoreCase).Take(50));
+            .Concat(saved.Where(name => name.Any(char.IsLetter))).Distinct(StringComparer.OrdinalIgnoreCase).Take(50));
     }
 
     [HttpPost("cheque-accounts"), RequirePermission("finance.create"), RequirePermission("checks.create")]

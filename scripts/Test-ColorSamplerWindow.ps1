@@ -28,7 +28,7 @@ function Send-SamplerCommand([string]$json) {
 }
 function Check([bool]$ok,[string]$message) { if(!$ok){throw $message} }
 try {
- [void]$socket.ConnectAsync([Uri]'ws://127.1.0.1:5174/color-sampler',$token).GetAwaiter().GetResult()
+ [void]$socket.ConnectAsync([Uri]'ws://127.0.0.1:5174/color-sampler',$token).GetAwaiter().GetResult()
  $hostHandle = [SamplerWindowTest]::GetForegroundWindow()
  $before = [SamplerWindowTest+Rect]::new()
  [void][SamplerWindowTest]::GetWindowRect($hostHandle,[ref]$before)

@@ -1,3 +1,5 @@
+import {compareOperationalFieldLayout} from './components/base-form/operationalFieldLayout'
+import { DatePageScope } from './components/base-form/DatePageScope'
 import './components/base-form/centeredCheckboxPair.css'
 import { restoredPreview } from './restoredPreview'
 import { DualCalendarInput, DualCalendarRange } from './components/base-form/DualCalendarInput'
@@ -9,7 +11,7 @@ import { InvoiceContainerIndicator } from './components/base-form/InvoiceContain
 import { ContainerLoadPreview } from './components/base-form/ContainerLoadPreview'
 import { useInvoiceBlockPlan, type LoadingHistory } from './components/base-form/container-loading/InvoiceBlockPreview'
 import { defaultDemoContainer, type DemoContainer } from './components/base-form/container-loading/demoContainers'
-import { hasInvoiceCargo, invoiceShipmentIssue, invoiceShipmentTable, type ShipmentInvoice } from './components/base-form/invoiceShipments'
+import { hasInvoiceCargo, invoiceEquipmentType, invoiceShipmentIssue, invoiceShipmentTable, type ShipmentInvoice } from './components/base-form/invoiceShipments'
 import { containerKey, invoiceBillNumber, invoiceContainerNumber } from './components/base-form/invoiceItemGroups'
 import { invoiceTruckLoading, isTruckAllocation, planTruckCargo, readTruckCargo, truckIssueMessage } from './components/base-form/container-loading/invoiceTruckLoading'
 import { truckLimits } from './components/base-form/container-loading/truckLaboratory'
@@ -34,6 +36,7 @@ import {FormDocumentHeader} from './components/base-form/FormDocumentHeader'
 import { measureDesignerGeometry, commitMeasuredDesignerGeometry, type DesignerGeometryPolicy, type MeasuredDesignerGeometry } from './components/base-form/designerGeometry'
 import { captureDesignerVisualPointer, createDesignerGeometryPreview, createDesignerStylePreview, scheduleAfterDesignerGesture } from './components/base-form/designerGesturePreview'
 import { FormSettingsButton } from './components/base-form/FormSettingsButton'
+import type { OperationalSettingsControls } from './components/base-form/OperationalFormFrame'
 import { captureLaboratoryPreview } from './components/base-form/laboratoryLayoutPreview'
 import type { LaboratoryOperationalAdapter } from './components/base-form/laboratoryOperationalAdapter'
 import { layoutDesignerCanvasSelection, levelDesignerInputRow } from './components/base-form/designer'
@@ -64,6 +67,7 @@ import { anchorToolbarColumnWidth, moveToolbarPart, patchToolbarParts, toolbarHe
 import { editorViewport, fitAutomaticEditors } from './components/base-form/formEditorViewport'
 import { LaboratoryThemeEditor } from './components/base-form/ThemeDesignControls'
 import { GridToolbarControls } from './components/base-form/GridToolbarControls'
+import { OperationalMenuLayouts, type OperationalMenuForm } from './components/base-form/OperationalLayoutCanvas'
 import { FormCatalogList } from './components/base-form/FormCatalogList'
 import { integratedDesignDestination } from './components/base-form/formIntegrationRegistry'
 import { designRegistrationTimeoutMs, readRegisteredDesignRelease, recoverRegisteredDesign, writeServerDesignRegistration } from './components/base-form/formDesignServerReleases'
@@ -79,6 +83,7 @@ import React, { useCallback, useReducer, useEffect, useLayoutEffect, useMemo, us
 import { createPortal, flushSync } from 'react-dom'
 import {ownsFormShortcut} from './formInteraction'
 import { Field, Shortcut } from './DefinitionControls'
+import { SystemDocumentNumber } from './components/base-form/SystemDocumentNumber'
 import { DesignerActionMoveHandle } from './components/base-form/DesignerActionMoveHandle'
 import { NumberControl } from './components/base-form/NumberControl'
 import { CascadingTreePanels, cascadingTreeDesignParts } from './components/base-form/CascadingTreePanels'
@@ -373,7 +378,7 @@ function LaboratoryPreviewFooter({subscribe, getSnapshot, children}: {
   return children(useSyncExternalStore(subscribe, getSnapshot))
 }
 
-export default function FormLaboratoryPage({ language, authenticatedUserId, requestedDesign, registerCloseGuard, onOpenPublishedPurchase, operationalAdapter, isolatedTruckPreview=false, purchaseOrderRequired, purchasePackageLimits, onCreateModeChange }: { language: Language, authenticatedUserId?: string, requestedDesign?: { id: string; sequence: number }; registerCloseGuard?: (guard:(()=>Promise<boolean>)|null)=>void; onOpenPublishedPurchase?: () => void; operationalAdapter?: LaboratoryOperationalAdapter; isolatedTruckPreview?: boolean; purchaseOrderRequired?: boolean; purchasePackageLimits?: import("./components/base-form/purchasePackageWeights").PurchasePackageWeights; onCreateModeChange?: (creating:boolean)=>void }) {
+export default function FormLaboratoryPage({ language, authenticatedUserId, requestedDesign, registerCloseGuard, onOpenPublishedPurchase, operationalAdapter, appearanceSettings, isolatedTruckPreview=false, purchaseOrderRequired, purchasePackageLimits, onCreateModeChange, operationalMenuForms }: { language: Language, authenticatedUserId?: string, requestedDesign?: { id: string; sequence: number }; registerCloseGuard?: (guard:(()=>Promise<boolean>)|null)=>void; onOpenPublishedPurchase?: () => void; operationalAdapter?: LaboratoryOperationalAdapter; appearanceSettings?: OperationalSettingsControls; isolatedTruckPreview?: boolean; purchaseOrderRequired?: boolean; purchasePackageLimits?: import("./components/base-form/purchasePackageWeights").PurchasePackageWeights; onCreateModeChange?: (creating:boolean)=>void; operationalMenuForms?: OperationalMenuForm[] }) {
   const lookupSamples=useRef(new Map<string,SystemLookupSource>())
   const fa = language === 'fa'
   const gridWord = (faText: string, enText: string, zhText: string) => fa ? faText : language === 'zh' ? zhText : enText
@@ -460,6 +465,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const saveBlueprint = (blueprint: FieldBlueprint) => { const next = saveFieldBlueprint(browserFormStorage(), authenticatedUserId, blueprint); if (!next) return false; setFieldBlueprints(next); return true }
   const [componentLibraryOpen,setComponentLibraryOpen]=useState(false)
   const [managedFormsListOpen, setManagedFormsListOpen] = useState(false)
+  const [operationalLayout, setOperationalLayout] = useState<string>()
   const [designLifecycles, setDesignLifecycles] = useState(() => readDesignLifecycles(browserFormStorage(), authenticatedUserId) ?? {})
   const [lifecycleBusy, setLifecycleBusy] = useState(false)
   useEffect(() => {
@@ -2959,6 +2965,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const footerActions = activeActions.filter(action => !('hidden' in action && action.hidden) && designerActionVisible(visibleDraft, action))
   const renderInvoiceContainerField = (field:FormSchemaField) => {
     const binding=invoiceContainerBinding(field.settings?.containerIndicator,documentSchema.tables?.[0]?.id)
+    const showEquipmentCaption = Boolean(purchaseTransportHeader && (!designerOpen || formRuntimeTesting))
     if (truckPreviewEnabled && !truckLoading && !invoiceRows?.some(hasInvoiceCargo) &&
       binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber') {
       return <span data-invoice-loading-empty><InvoiceContainerIndicator load={null} language={language}/></span>
@@ -2967,6 +2974,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       return <InvoiceContainerIndicator language={language} truckLoading={truckLoading}
         load={{number:truckNumber,capacity:truckLimits.capacityCBM,volume:truckLoading.commercialCBM,groups:[],vehicle:'truck'}}
         onOpen={truckNumber ? ()=>openInvoiceLoading(truckNumber) : undefined}
+        showEquipmentCaption={showEquipmentCaption}
         designMode={designerOpen&&!componentTestMode&&!formRuntimeTesting}/>
     }
     if (unassignedContainerPreview && binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber' && loadingPresentation.result?.plan.status==='advisory') {
@@ -2977,7 +2985,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       (!focusedInvoiceRow || invoiceContainerNumber(focusedInvoiceRow)===loadingContainer?.number) &&
       loadingContainer?.type==='40HC' && binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber' && loadingPresentation.result?.plan.status==='advisory') {
       const load=invoiceContainerLoad(invoiceDemo.rows,loadingContainer.number,binding,loadingContainer.capacity??68)
-      return <InvoiceContainerIndicator load={load} language={language} plan={loadingPresentation.result.plan} invoiceId={invoiceLoading.invoiceId} onOpen={()=>openInvoiceLoading(loadingContainer.number)}
+      const row=invoiceRows?.find(row=>containerKey(invoiceContainerNumber(row))===containerKey(loadingContainer.number))
+      const type=invoiceEquipmentType(row,invoiceDemo.containers?.find(item=>containerKey(item.number)===containerKey(loadingContainer.number))?.type)
+      return <InvoiceContainerIndicator load={load && {...load,equipmentType:type}} language={language} plan={loadingPresentation.result.plan} invoiceId={invoiceLoading.invoiceId} onOpen={()=>openInvoiceLoading(loadingContainer.number)}
+        showEquipmentCaption={showEquipmentCaption}
         scale40HQ={purchaseTransportHeader}
         onCargoSelect={selectInvoiceCargo}
         designMode={designerOpen&&!componentTestMode&&!formRuntimeTesting}/>
@@ -2985,23 +2996,28 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     const load = loadForInvoiceField(field)
     if (load && invoiceLoading && invoiceDemo?.operational) return <InvoiceContainerIndicator load={load} language={language}
       onOpen={load.number ? ()=>openInvoiceLoading(load.number) : undefined}
+      showEquipmentCaption={showEquipmentCaption}
       onCargoSelect={selectInvoiceCargo}/>
     return <InvoiceContainerIndicator load={load} language={language}/>
   }
   const loadForInvoiceField = (field:FormSchemaField):InvoiceContainerLoad|null => {
     const binding=invoiceContainerBinding(field.settings?.containerIndicator,documentSchema.tables?.[0]?.id)
-    if (invoiceContainerFocus?.formId!==documentSchema.id || invoiceContainerFocus.tableId!==binding.tableId) return null
+    const focus=invoiceContainerFocus?.formId===documentSchema.id && invoiceContainerFocus.tableId===binding.tableId ? invoiceContainerFocus : null
+    const purchase = purchaseTransportHeader && binding.tableId==='demo.items' && binding.containerColumnId==='containerNumber'
+    if (!focus && !purchase) return null
     const table=activePresentationSchema.tables?.find(item=>item.id===binding.tableId)
-    const demo=table?.settings?.demoEntries as DemoGridSettings | undefined
-    const selected=demo?.rows.find(row=>row.id===invoiceContainerFocus.rowId)
+    const demo=purchase ? invoiceDemo : table?.settings?.demoEntries as DemoGridSettings | undefined
+    const selected=demo?.rows.find(row=>row.id===focus?.rowId)
+      ?? (purchase && loadingNumber ? demo?.rows.find(row=>containerKey(invoiceContainerNumber(row))===containerKey(loadingNumber)) : undefined)
     const number=String(selected?.[binding.containerColumnId]??'').trim()
     if (demo) {
-      const road = selected?.transportMode === 'ROAD'
+      const container = demo.containers?.find(item=>containerKey(item.number)===containerKey(number))
+      const equipmentType = invoiceEquipmentType(selected,container?.type)
+      const road = equipmentType === 'TRUCK'
       const vehicle = road ? 'truck' : 'container'
-      const container = demo.containers?.find(item=>item.number===number)
-      const equipmentType = String(selected?.equipmentType || container?.type || (road ? 'TRUCK' : '40HC'))
-      const capacity = road ? 80 : container?.capacity ?? (equipmentType === '20GP' ? 30 : equipmentType === '40GP' ? 60 : 68)
-      const standard40Hq = !road && ['40HC','40HQ'].includes(equipmentType)
+      const storedCapacity = invoiceEquipmentType(undefined,container?.type) === equipmentType ? container?.capacity : undefined
+      const capacity = road ? 80 : storedCapacity ?? (equipmentType === '20GP' ? 30 : equipmentType === '40GP' ? 60 : 68)
+      const standard40Hq = !road && (!equipmentType || equipmentType==='40HQ')
       const rows = demo.transportModes
         ? !number && selected ? [selected] : demo.rows.filter(row=>(row.transportMode==='ROAD')===road)
         : demo.rows
@@ -3020,7 +3036,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       }))
       return {...values,id:row.id}
     })
-    const container=rows.find(row=>row.id===invoiceContainerFocus.rowId)?.[binding.containerColumnId]
+    const container=rows.find(row=>row.id===focus?.rowId)?.[binding.containerColumnId]
     return invoiceContainerLoad(rows,String(container??'').trim(),binding,0)
   }
   const renderLaboratoryEditor = (readOnly = false, sourceDesignerDraft: DesignerDraft = visibleDraft, schema?: FormSchemaDraft, structureSelection?: { selectedFieldId: string | null; onSelect: (id: string, event: React.MouseEvent) => void }, designerSelectable = false, sectionId?: string) => {
@@ -3149,6 +3165,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       {renderEditorField('errorExample', 'lab-error', <input aria-label={fieldLabelFor('errorExample')} aria-invalid="true" disabled={readOnly} defaultValue="نمونه" />, fa ? 'دادهٔ آزمایشی نامعتبر است.' : 'Synthetic validation example.')}
       </>}
       {layoutSchema.fields.filter(field => formRuntimeTesting || Boolean(operationalSource(layoutSchema)) || !fieldIds.includes(field.id)).map(field => {
+        if (operationalAdapter?.hiddenFields?.includes(field.id)) return null
         const testKey=documentSchema.id+':'+field.id, storedSample=componentTestValues[testKey]??{value:String(field.settings?.demoValue??''),options:(field.settings?.demoOptions??[]) as string[]},runtimeRecord=formRuntimeTesting&&runtime.mode==='view'?runtime.records.find(row=>row.id===runtime.selectedId):undefined,sample=formRuntimeTesting?{...storedSample,...(runtime.mode==='view'&&['base-form.batch-values','base-form.packaging-volume'].includes(field.componentId)?{batchItems:runtimeRecord?.details?.[field.id]??[]}:{}),value:runtime.draft[field.id]??runtimeRecord?.values[field.id]??''}:storedSample
         const recordValues=formRuntimeTesting?runtime.draft:Object.fromEntries(layoutSchema.fields.map(item=>[item.id,componentTestValues[documentSchema.id+':'+item.id]?.value??'']))
         const derivedParts=field.componentId==='base-form.derived-display'?evaluateDerivedFieldParts(documentSchema.fields,recordValues,field.id,language):{parts:[],separator:' '}
@@ -3165,6 +3182,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         if(field.componentId==='base-form.cascading-tree-panels') {
           const treeSettings = cascadingTreeSettingsFromField(field.settings)
           return renderEditorField(field.id,'lab-custom-field',<CascadingTreePanels title={laboratoryContentTitle(documentSchema.title[language])} onEntryChange={active => setTreeEntry(current => current?.formId === documentSchema.id && current.active === active ? current : { formId: documentSchema.id, active })} settingsAction={<FormSettingsButton language={language} onClick={openFormSettings}/>} key={field.id + ':' + (treeSettings.nodes?.map(node => node.id).join('|') ?? 'default')} onNodesChange={nodes => setTreeReportRows(current => ({ ...current, [documentSchema.id + ':' + field.id]: productGroupReportRows(field.id, nodes) }))} selectionRequest={treeRowSelection?.formId === documentSchema.id && treeRowSelection.fieldId === field.id ? treeRowSelection : undefined} maxSubgroups={treeSettings.maxSubgroups} initialNodes={treeSettings.nodes} initialPath={treeSettings.initialPath} createRequest={treeCreateRequest?.formId === documentSchema.id && treeCreateRequest.fieldId === field.id ? treeCreateRequest.sequence : 0} columnTitles={treeSettings.columnTitles} renderColumnSelector={designerOpen && !componentTestMode && !formRuntimeTesting ? (depth, title) => { const id = field.id + '.tree.' + depth + '.column'; const selected = selection.some(key => key.split('::')[0] === id); return <button type="button" className="cascading-tree-panel-selector" aria-label={`${selected ? 'لغو انتخاب' : 'انتخاب'} پنل ${title}`} aria-pressed={selected} title="برای انتخاب یا لغو انتخاب کلیک کنید؛ پس از انتخاب، دستگیره‌های استاندارد جابه‌جایی و تغییر اندازه فعال می‌شوند" onPointerDown={event => { if(event.button===0){event.preventDefault();event.stopPropagation();event.currentTarget.focus({preventScroll:true})} }} onClick={event => { event.preventDefault(); event.stopPropagation(); selectField(id,{ctrlKey:selected||event.ctrlKey,metaKey:event.metaKey},'input') }}>{selected ? '✓' : '+'}</button> } : undefined} renderPart={(partId, partLabel, content) => renderField(field.id + '.tree.' + partId, 'lab-tree-part', content, undefined, { readOnly, designerSelectable, designerDraft, label: partLabel, geometry: { storage: 'flow', preserveSlot: ['back','all','path','status','limit'].includes(partId), ...(['header','body'].includes(partId) ? { move: 'none', resize: 'vertical' } as const : {}) } })} />)
+        }
+        if (operationalAdapter?.systemDocumentNumbers?.includes(field.id)) {
+          return renderEditorField(field.id, 'lab-custom-field', <SystemDocumentNumber
+            label={field.label[language]} value={sample.value} field={field.id} />)
         }
         const legacyAttachmentId=typeof field.settings?.legacyAttachmentFieldId==='string'?field.settings.legacyAttachmentFieldId:''
         if (field.componentId === reportDateRangeContract.componentId) {
@@ -3208,7 +3229,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           : ''
         const control = field.componentId===invoiceAttachmentsComponentId ? <InvoiceAttachments key={formRuntimeTesting?(runtime.selectedId??runtime.mode):documentSchema.id}
           fieldId={attachmentActionOwner(field.id)} title={field.label[language]} value={sample.value||legacyAttachments||''} onChange={setSample}
-          editable={formRuntimeTesting?runtime.mode!=='view'&&!field.readOnly&&!operationalBusy:testing} language={language} draft={sourceDesignerDraft}/> : field.componentId===invoiceContainerIndicatorId ? renderInvoiceContainerField(field) : field.kind==='custom'&&field.componentId==='base-form.custom-field' ? <div className="laboratory-composite-sample" aria-label={field.label[language]}><span>پیش‌نمایش بخش ترکیبی</span></div> : field.componentId==='base-form.packaging-volume' ? <PackagingVolumeControl componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} language={language} items={(sample.batchItems??[]) as PackagingVolumeItem[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} settings={field.settings?.packagingVolumeSettings} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)}/> : field.componentId==='base-form.batch-values' ? <BatchValueList componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} items={sample.batchItems??[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} fa={fa} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)} /> : (operationalAdapter?.fieldLookups?.[field.id] || field.componentId==='base-form.system-lookup') ? <SystemLookup field={field.id} label={field.label[language]} value={sample.value} onChange={value=>setSample(value)} language={language} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} settings={operationalAdapter?.fieldLookups?.[field.id] ?? field.settings?.lookupSettings} listSettings={normalizeListSettings(field.settings?.listSettings)} sourceOverride={operationalAdapter ? undefined : lookupSamples.current.get(lookupKey)} componentDefinitionId={operationalAdapter?.fieldLookups?.[field.id] ? 'base-form.system-lookup' : typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId}/> : field.componentId==='base-form.derived-display' ? <output aria-label={field.label[language]} aria-readonly="true" data-derived-field="true" dir={fa?'rtl':'ltr'} style={{userSelect:'none',WebkitUserSelect:'none'}}><span data-derived-text style={{display:'block',width:'100%',minWidth:0,whiteSpace:'pre-wrap',textAlign:'inherit'}}>{derivedParts.parts.map((part,index)=><React.Fragment key={index}>{index>0&&<bdi dir="auto">{derivedParts.separator}</bdi>}<bdi dir="auto">{part}</bdi></React.Fragment>)}</span></output> : field.componentId==='base-form.date-input' && field.settings?.dualCalendar===true ? <DualCalendarInput key={authenticatedUserId} userId={authenticatedUserId} language={language} value={sample.value} onChange={setSample} disabled={!testing} entryActive={formRuntimeTesting ? runtime.mode!=='view' : componentTestMode || (dataEntryActive&&!designerOpen)}/> : (field.componentId==='base-form.date-input'||field.kind==='date') ? <SystemDateInput value={sample.value} onChange={setSample} disabled={!testing} required={field.required} language={language} ariaLabel={field.label[language]} suggestToday={field.settings?.suggestToday===true}/> : field.componentId==='base-form.code-input'||field.componentId==='base-form.incremental-code' ? <div className="laboratory-code-control"><input {...common} {...codeInputProps(sample.value,fieldCodeSettings(field),changeCode)} onFocus={event=>{if(formRuntimeTesting&&suggestedCodeFields.current.has(field.id))event.currentTarget.select()}} required={effectiveFieldRules(field).required} aria-invalid={Boolean(codeError)||undefined}/></div> : (field.componentId === 'persons.title-control'||field.componentId === 'form-laboratory.titleId') ? <PersonTitleControl label={field.label[language]} field={field.id} componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} defaultValue={sample.defaultValue??sample.value} onCommit={async(primary,names)=>{setSample(primary,names,primary);return {options:names.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const})),defaultId:primary}}} value={sample.value} options={sample.options.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const}))} disabled={!testing} canCreate={testing} fa={fa} language={language} onChange={value=>setSample(value)} onCreate={async name=>{setSample(name,[...sample.options,name]);return {id:name,nameFa:name,nameEn:name,personType:'Individual'}}} /> : field.componentId === 'base-form.number-control' ? <NumberControl {...listProps} /> : field.kind === 'valueList' || isListComponentField(field)&&Boolean(field.settings?.listSettings) ? <FormValueList {...listProps} listPrimary={sample.defaultValue??sample.value} onSelectValue={value=>setSample(value)} multiline={field.settings?.multiline === true} /> : OperationalControl ? <OperationalControl field={field.id} label={field.label[language]} language={language} value={sample.value} disabled={!testing} onChange={setSample} /> : ['select','lookup','multiSelect'].includes(field.kind) ? <select aria-label={field.label[language]} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} value={sample.value} onChange={event=>setSample(event.target.value)}><option value="">{field.placeholder?.[language] ?? ''}</option>{!testing && sample.value && operationalOptions && !operationalOptions.includes(sample.value) && <option>{sample.value}</option>}{(operationalOptions ?? (operationalAdapter ? sample.options : ['نمونهٔ یک','نمونهٔ دو',...sample.options])).map(value=><option key={value}>{value}</option>)}</select> : field.kind === 'textarea' ? <textarea {...common} /> : field.kind==='number'||field.valueType==='number' ? <NumericFieldInput {...common} {...numericFieldInputProps(field)} onValueChange={setSample} options={[...sample.options,...runtime.records.map(row=>row.values[field.id]??'')]} /> : <input {...common} {...numericFieldInputProps(field)} type={field.kind === 'checkbox' ? 'checkbox' : field.kind === 'file' ? 'file' : 'text'} />
+          editable={formRuntimeTesting?runtime.mode!=='view'&&!field.readOnly&&!operationalBusy:testing} language={language} draft={sourceDesignerDraft}/> : field.componentId===invoiceContainerIndicatorId ? renderInvoiceContainerField(field) : field.kind==='custom'&&field.componentId==='base-form.custom-field' ? <div className="laboratory-composite-sample" aria-label={field.label[language]}><span>پیش‌نمایش بخش ترکیبی</span></div> : field.componentId==='base-form.packaging-volume' ? <PackagingVolumeControl componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} language={language} items={(sample.batchItems??[]) as PackagingVolumeItem[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} settings={field.settings?.packagingVolumeSettings} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)}/> : field.componentId==='base-form.batch-values' ? <BatchValueList componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} field={field.id} label={field.label[language]} items={sample.batchItems??[]} selectedId={sample.batchItems?.find(item=>item.value===sample.value)?.id??''} disabled={!testing&&!formRuntimeTesting} readOnly={!testing} fa={fa} onSelect={id=>{const value=sample.batchItems?.find(item=>item.id===id)?.value??'';if(formRuntimeTesting&&runtime.mode==='view'&&runtime.selectedId)dispatchRuntime({type:'select',id:runtime.selectedId,values:{...runtime.draft,[field.id]:value}});else setSample(value)}} onCommit={(items,id)=>setSample(items.find(item=>item.id===id)?.value??'',items.map(item=>item.value),undefined,items)} /> : OperationalControl ? <OperationalControl field={field.id} label={field.label[language]} language={language} value={sample.value} disabled={!testing} onChange={setSample} /> : (operationalAdapter?.fieldLookups?.[field.id] || field.componentId==='base-form.system-lookup') ? <SystemLookup field={field.id} label={field.label[language]} value={sample.value} onChange={value=>setSample(value)} language={language} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} settings={operationalAdapter?.fieldLookups?.[field.id] ?? field.settings?.lookupSettings} listSettings={normalizeListSettings(field.settings?.listSettings)} sourceOverride={operationalAdapter ? undefined : lookupSamples.current.get(lookupKey)} componentDefinitionId={operationalAdapter?.fieldLookups?.[field.id] ? 'base-form.system-lookup' : typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId}/> : field.componentId==='base-form.derived-display' ? <output aria-label={field.label[language]} aria-readonly="true" data-derived-field="true" dir={fa?'rtl':'ltr'} style={{userSelect:'none',WebkitUserSelect:'none'}}><span data-derived-text style={{display:'block',width:'100%',minWidth:0,whiteSpace:'pre-wrap',textAlign:'inherit'}}>{derivedParts.parts.map((part,index)=><React.Fragment key={index}>{index>0&&<bdi dir="auto">{derivedParts.separator}</bdi>}<bdi dir="auto">{part}</bdi></React.Fragment>)}</span></output> : field.componentId==='base-form.date-input' && field.settings?.dualCalendar===true ? <DualCalendarInput key={authenticatedUserId} userId={authenticatedUserId} language={language} value={sample.value} onChange={setSample} disabled={!testing} entryActive={formRuntimeTesting ? runtime.mode!=='view' : componentTestMode || (dataEntryActive&&!designerOpen)}/> : (field.componentId==='base-form.date-input'||field.kind==='date') ? <SystemDateInput value={sample.value} onChange={setSample} disabled={!testing} required={field.required} language={language} ariaLabel={field.label[language]} suggestToday={field.settings?.suggestToday===true}/> : field.componentId==='base-form.code-input'||field.componentId==='base-form.incremental-code' ? <div className="laboratory-code-control"><input {...common} {...codeInputProps(sample.value,fieldCodeSettings(field),changeCode)} onFocus={event=>{if(formRuntimeTesting&&suggestedCodeFields.current.has(field.id))event.currentTarget.select()}} required={effectiveFieldRules(field).required} aria-invalid={Boolean(codeError)||undefined}/></div> : (field.componentId === 'persons.title-control'||field.componentId === 'form-laboratory.titleId') ? <PersonTitleControl label={field.label[language]} field={field.id} componentDefinitionId={typeof field.settings?.componentDefinitionId==='string'?field.settings.componentDefinitionId:field.componentId} defaultValue={sample.defaultValue??sample.value} onCommit={async(primary,names)=>{setSample(primary,names,primary);return {options:names.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const})),defaultId:primary}}} value={sample.value} options={sample.options.map(name=>({id:name,nameFa:name,nameEn:name,personType:'Individual' as const}))} disabled={!testing} canCreate={testing} fa={fa} language={language} onChange={value=>setSample(value)} onCreate={async name=>{setSample(name,[...sample.options,name]);return {id:name,nameFa:name,nameEn:name,personType:'Individual'}}} /> : field.componentId === 'base-form.number-control' ? <NumberControl {...listProps} /> : field.kind === 'valueList' || isListComponentField(field)&&Boolean(field.settings?.listSettings) ? <FormValueList {...listProps} listPrimary={sample.defaultValue??sample.value} onSelectValue={value=>setSample(value)} multiline={field.settings?.multiline === true} /> : ['select','lookup','multiSelect'].includes(field.kind) ? <select aria-label={field.label[language]} disabled={!testing} required={effectiveFieldRules(field).required || operationalAdapter?.requiredFields?.includes(field.id)} value={sample.value} onChange={event=>setSample(event.target.value)}><option value="">{field.placeholder?.[language] ?? ''}</option>{!testing && sample.value && operationalOptions && !operationalOptions.includes(sample.value) && <option>{sample.value}</option>}{(operationalOptions ?? (operationalAdapter ? sample.options : ['نمونهٔ یک','نمونهٔ دو',...sample.options])).map(value=><option key={value}>{value}</option>)}</select> : field.kind === 'textarea' ? <textarea {...common} /> : field.kind==='number'||field.valueType==='number' ? <NumericFieldInput {...common} {...numericFieldInputProps(field)} onValueChange={setSample} options={[...sample.options,...runtime.records.map(row=>row.values[field.id]??'')]} /> : <input {...common} {...numericFieldInputProps(field)} type={field.kind === 'checkbox' ? 'checkbox' : field.kind === 'file' ? 'file' : 'text'} />
 
         return renderEditorField(field.id, 'lab-custom-field', control,runtimeErrors[field.id]||(testing?codeError:undefined))
       })}
@@ -3601,7 +3622,12 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     if(columnLinkDefaults.requireMismatchResolution&&pendingLabels){setManagedFormStatus('پیش از ثبت طراحی نهایی، ارتباط عنوان‌های قرمز را همگام یا مستقل تأیید کنید.');setStructureDialog({kind:'table',tableId:pendingLabels.id});return}
       const releaseId=crypto.randomUUID()
       const handoffSnapshot={...snapshot,form,structureHistory:{...snapshot.structureHistory,present:form.schema},designerHistory:{...snapshot.designerHistory,...(snapshot.designerHistory.document?{document:{...snapshot.designerHistory.document,present:form.schema}}:{})}}
-      const output={...createFormDesignExport(handoffSnapshot,readFormBehaviors(browserFormStorage()),laboratoryOperationalBehavior,formDirectAddress.href),integrationHandoff:{releaseId,permissionsConfirmedAt:approval.confirmedAt,status:'awaiting-integration',operationalTitle:{fa:laboratoryContentTitle(form.schema.title.fa),en:laboratoryContentTitle(form.schema.title.en),zh:laboratoryContentTitle(form.schema.title.zh)},registrationFile:'frontend/src/components/base-form/formIntegrationRegistry.ts'}}
+      const original=operationalSource(form.schema)
+      const baselineDesigner=original?.baseline.settings?.shared?.designer ?? form.schema.settings?.shared?.designer
+      const layoutChanges=original&&baselineDesigner?compareOperationalFieldLayout(
+        original.baseline,baselineDesigner,form.schema,handoffSnapshot.designerHistory.present):undefined
+      const layoutBaselineDigest=original&&baselineDesigner?await designDigest({schema:original.baseline,designer:baselineDesigner}):undefined
+      const output={...createFormDesignExport(handoffSnapshot,readFormBehaviors(browserFormStorage()),laboratoryOperationalBehavior,formDirectAddress.href),integrationHandoff:{releaseId,layoutBaselineDigest,layoutChanges,permissionsConfirmedAt:approval.confirmedAt,status:'awaiting-integration',operationalTitle:{fa:laboratoryContentTitle(form.schema.title.fa),en:laboratoryContentTitle(form.schema.title.en),zh:laboratoryContentTitle(form.schema.title.zh)},registrationFile:'frontend/src/components/base-form/formIntegrationRegistry.ts'}}
       if(output.diagnostics.length){const issue=output.diagnostics[0],table=form.schema.tables?.find(item=>item.id===issue.id);const message='تحویل متوقف شد؛ '+(table?'جدول «'+(table.title?.fa??table.id)+'»: ':'')+formDesignDiagnosticMessage(issue.code);setManagedFormStatus(message);setManagedSaveDialogOpen(false);setStructureDialog({kind:table?'table':'relationships',tableId:table?.id,issueMessage:message});return}
       const digest=await designDigest(output)
       const result=await apiRequest<{id:string}>('/api/form-design-backups',{method:'POST',body:JSON.stringify({formId:form.id,reason:'integration-handoff',releaseId,digest,snapshot:output})})
@@ -3844,6 +3870,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     prepareManagedFormDesigner(); setManagedFormEditorOpen(true)
     } finally {designOpening.current=false}
   }
+  const openPurchaseOrderDesign = () => {
+    const contract = operationalFormCatalog.find(item => item.route === 'purchaseOrders')
+    if (contract) void beginOperationalRedesign(contract)
+  }
   const finalizeActiveDesign = async () => {
     if(handoffInProgress.current)return
     handoffInProgress.current=true
@@ -3903,7 +3933,10 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     if (operationalAdapter || !requestedDesign) return
     if (requestedDesign.id === laboratoryDefinition.id) {
       if (activeManagedForm) closeManagedFormEditor(true)
-    } else openManagedForm(requestedDesign.id)
+    } else if (requestedDesign.id === 'operational.purchaseOrders') {
+      openPurchaseOrderDesign()
+    }
+    else openManagedForm(requestedDesign.id)
   }, [requestedDesign?.sequence])
   const formDirectAddress = new URL(window.location.href)
   formDirectAddress.searchParams.set('formDesign', activeManagedForm?.id ?? laboratoryDefinition.id)
@@ -4041,7 +4074,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     }catch(error){if(!request.signal.aborted)setOperationalError(String(error))}
     finally{if(operationalOperation.current===request){operationalOperation.current=null;setOperationalBusy(false)}}
   }
-  const runRuntimeAction=async(action:'create'|'copyLast'|'copySelected'|'save'|'close'|'edit'|'delete'|'first'|'last'|'previous'|'next', reviewFreight = false)=>{
+  const runRuntimeAction=async(action:'create'|'copyLast'|'copySelected'|'save'|'close'|'edit'|'delete'|'first'|'last'|'previous'|'next')=>{
     if (operationalAdapter?.viewOnly && !['close','first','last','previous','next'].includes(action)) return
     const stepping=Boolean(operationalAdapter?.neighbor && runtime.mode==='view' && ['first','last','previous','next'].includes(action))
     if(stepping && browseSteps.current){
@@ -4182,8 +4215,15 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       setRuntimeErrors(errors);focusRuntimeEntry();return
     }
     if(action==='save'){
-      if (runtime.mode === 'view') return
-      if (reportInvalidDateInput(formFrameRef.current)) return
+      if (runtime.mode === 'view') {
+        if (operationalAdapter?.invoiceFreightReview) setOperationalError(fa ? 'برای ذخیره، ابتدا فاکتور را در حالت ورود یا ویرایش باز کنید.' : 'Open the invoice for entry or editing before saving.')
+        return
+      }
+      setOperationalError('')
+      if (reportInvalidDateInput(formFrameRef.current)) {
+        if (operationalAdapter?.invoiceFreightReview) setOperationalError(fa ? 'تاریخ فاکتور را بررسی کنید.' : 'Check the invoice date.')
+        return
+      }
       const draft=evaluateDerivedFields(documentSchema.fields,{...runtime.draft},language);for(const field of documentSchema.fields)if(effectiveFieldRules(field).code)draft[field.id]=formatComponentCode(draft[field.id]??'')
       const details:BatchValueDetails=Object.fromEntries(documentSchema.fields.filter(field=>['base-form.batch-values','base-form.packaging-volume'].includes(field.componentId)).map(field=>[field.id,componentTestValues[documentSchema.id+':'+field.id]?.batchItems??[]]));
       const errors=validateTestRecord(documentSchema,draft,runtime.records,runtime.mode==='edit'?runtime.selectedId:null,details)
@@ -4226,7 +4266,18 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
         if (excludedInvoiceRows.length) draft[shipmentKey] = JSON.stringify(grid)
       }
       setRuntimeErrors(errors)
-      if(Object.keys(errors).length){const field=formFrameRef.current?.querySelector<HTMLElement>('[data-field-id="'+Object.keys(errors)[0]+'"]');field?.scrollIntoView({block:'nearest',inline:'nearest'});field?.querySelector<HTMLElement>('input,textarea,select')?.focus({preventScroll:true});return}
+      const invalidFields = Object.entries(errors)
+      if (invalidFields.length) {
+        const [first] = invalidFields[0]
+        if (operationalAdapter?.invoiceFreightReview) {
+          const messages = invalidFields.map(([id,message]) => (documentSchema.fields.find(field=>field.id===id)?.label[language] ?? id) + ' — ' + message)
+          setOperationalError(messages.join(' • '))
+        }
+        const field = formFrameRef.current?.querySelector<HTMLElement>(`[data-field-id="${CSS.escape(first)}"]`)
+        field?.scrollIntoView({block:'nearest',inline:'nearest'})
+        field?.querySelector<HTMLElement>('input,textarea,select')?.focus({preventScroll:true})
+        return
+      }
       if (excludedInvoiceRows.length) {
         const numbers = excludedInvoiceRows.map(problem=>problem.line.toLocaleString(fa?'fa-IR':'en-US')).join(fa?'، ':', ')
         const message = fa
@@ -4240,7 +4291,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           const retainDraft = draftStorage?.retain
             ? () => draftStorage.retain!({mode, recordId:runtime.selectedId, values:runtime.draft})
             : undefined
-          const record = await operationalAdapter.save({mode, recordId:runtime.selectedId, values:draft, reviewFreight, retainDraft}, signal)
+          const record = await operationalAdapter.save({mode, recordId:runtime.selectedId, values:draft, retainDraft}, signal)
           if (signal.aborted) return
           const records = runtime.records.some(item => item.id === record.id)
             ? runtime.records.map(item => item.id === record.id ? record : item) : [record, ...runtime.records]
@@ -4338,22 +4389,42 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     return demo && localTruckEditing ? {...demo,transportModes:true} : demo
   },[invoiceSnapshot,previewDemo,operationalAdapter?.emptyInvoiceGrid,localTruckEditing])
   const invoicePackaging = operationalAdapter?.invoicePackaging
-  const [invoiceProfiles,setInvoiceProfiles] = useState<{ source?: typeof invoicePackaging; byYarn:Record<string,InvoicePackagingProfile[]> }>({byYarn:{}})
+  const [invoiceProfiles,setInvoiceProfiles] = useState<{ source?: typeof invoicePackaging; defaultsFor?:string; byYarn:Record<string,InvoicePackagingProfile[]> }>({byYarn:{}})
+  const pendingPackaging = JSON.stringify((invoiceDemoSource?.rows ?? []).filter(row=>row.packagingDefaultPending)
+    .map(row=>[row.id,String(row.yarnItemId)] as const))
   const invoiceYarnIds = invoicePackaging && (runtime.mode !== 'view' || !!invoiceSnapshot)
     ? [...new Set((invoiceDemoSource?.rows ?? []).map(row=>String(row.yarnItemId ?? '')).filter(Boolean))].sort().join(',')
     : ''
   useEffect(()=>{
     if (!invoicePackaging || !invoiceYarnIds) return
     const request = new AbortController()
-    const ids = invoiceYarnIds.split(',').filter(id=>invoiceProfiles.source!==invoicePackaging || !Object.hasOwn(invoiceProfiles.byYarn,id))
+    const pendingYarns = new Set((JSON.parse(pendingPackaging) as [string | number,string][]).map(([,id])=>id))
+    const ids = invoiceYarnIds.split(',').filter(id=>pendingYarns.has(id) || invoiceProfiles.source!==invoicePackaging || !Object.hasOwn(invoiceProfiles.byYarn,id))
     if (!ids.length) return
     void Promise.allSettled(ids.map(async id => [id,await invoicePackaging(id,request.signal)] as const)).then(results=>{
       if (request.signal.aborted) return
       const resolved = results.flatMap(result=>result.status==='fulfilled'?[result.value]:[])
-      if (resolved.length) setInvoiceProfiles(previous=>({source:invoicePackaging,byYarn:{...(previous.source===invoicePackaging?previous.byYarn:{}),...Object.fromEntries(resolved)}}))
+      if (resolved.length) setInvoiceProfiles(previous=>{
+        const byYarn={...(previous.source===invoicePackaging?previous.byYarn:{}),...Object.fromEntries(resolved)}
+        for (const id of pendingYarns) if (!resolved.some(([yarnId])=>yarnId===id)) delete byYarn[id]
+        return {source:invoicePackaging,defaultsFor:pendingPackaging,byYarn}
+      })
     })
     return ()=>request.abort()
-  },[invoicePackaging,invoiceYarnIds])
+  },[invoicePackaging,invoiceYarnIds,pendingPackaging])
+  useLayoutEffect(()=>{
+    if (!editableInvoiceItems || !invoiceDemoSource || !invoicePackaging || invoiceProfiles.source!==invoicePackaging ||
+        invoiceProfiles.defaultsFor!==pendingPackaging || pendingPackaging==='[]') return
+    let updated = false
+    const rows=invoiceDemoSource.rows.map(row=>{
+      if (!row.packagingDefaultPending) return row
+      const profiles=invoiceProfiles.byYarn[String(row.yarnItemId)]
+      if (!profiles) return row
+      updated = true
+      return {...row,packaging:profiles.find(profile=>profile.isDefault)?.packagingName ?? '',packagingDefaultPending:0}
+    })
+    if (updated) onInvoiceItemsChange(invoiceShipmentTable,{...invoiceDemoSource,rows})
+  },[editableInvoiceItems,invoiceDemoSource,invoicePackaging,invoiceProfiles,pendingPackaging])
   const invoiceDemo = useMemo(()=>{
     if (!invoiceDemoSource || !invoicePackaging) return invoiceDemoSource
     return {...invoiceDemoSource,rows:invoiceDemoSource.rows.map(row=>{
@@ -4389,6 +4460,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     orderRequired: purchaseOrderRequired === true && runtime.mode === 'create',
     supplierId: invoiceValues?.supplierId ?? '',
     invoiceDate: invoiceValues?.invoiceDate ?? '', packageLimits:purchasePackageLimits, priceSuggestion:operationalAdapter?.invoicePriceSuggestion,
+    packagingDefaults: Boolean(invoicePackaging),
   } : undefined
   const invoicePrintFields=invoiceLoading ? documentSchema.fields.flatMap(field=>{
     if((field.componentId===invoiceContainerIndicatorId||field.componentId===invoiceAttachmentsComponentId)||field.kind==='button'||field.kind==='hidden'||field.kind==='file')return []
@@ -4412,12 +4484,13 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     || (invoiceRows?.map(invoiceContainerNumber).find(Boolean)??'')
   const loadingContainer=useMemo<DemoContainer|undefined>(()=>{
     if (!loadingNumber) return
-    const saved = invoiceDemo?.containers?.find(container=>container.number===loadingNumber)
-    if (saved) return saved
-    const row = invoiceRows?.find(row=>invoiceContainerNumber(row)===loadingNumber)
-    if (row?.transportMode==='ROAD'||(truckPreviewEnabled&&row&&isTruckAllocation(row))) return {number:loadingNumber,type:'TRUCK',capacity:truckLimits.capacityCBM}
-    if (row?.equipmentType==='40GP') return {number:loadingNumber,type:'40GP',capacity:60}
-    if (row?.equipmentType==='20GP') return {number:loadingNumber,type:'20GP',capacity:30}
+    const saved = invoiceDemo?.containers?.find(container=>containerKey(container.number)===containerKey(loadingNumber))
+    const row = invoiceRows?.find(row=>containerKey(invoiceContainerNumber(row))===containerKey(loadingNumber))
+    const type = invoiceEquipmentType(row,saved?.type)
+    if (saved && invoiceEquipmentType(undefined,saved.type)===type) return saved
+    if (type==='TRUCK'||(truckPreviewEnabled&&row&&isTruckAllocation(row))) return {number:loadingNumber,type:'TRUCK',capacity:truckLimits.capacityCBM}
+    if (type==='40GP') return {number:loadingNumber,type:'40GP',capacity:60}
+    if (type==='20GP') return {number:loadingNumber,type:'20GP',capacity:30}
     return defaultDemoContainer(loadingNumber)
   },[loadingNumber,invoiceDemo?.containers,invoiceRows,truckPreviewEnabled])
   const focusedTruck = Boolean(focusedInvoiceRow && isTruckAllocation(focusedInvoiceRow,
@@ -4706,9 +4779,14 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     for (const button of frame.querySelectorAll<HTMLButtonElement>('.invoice-compact-40hq[data-compact-design], .invoice-transport-open[data-compact-design], [data-attachment-design] [data-attachment-action="open"]')) button.tabIndex=operationalPreviewRef.current?0:-1
     if(toggle){toggle.setAttribute('aria-pressed',String(operationalPreviewRef.current));toggle.textContent=operationalPreviewRef.current?'بازگشت به طراحی':'نمای عملیاتی'}
   }
-  return <div className="form-laboratory-page" data-operational-preview={Boolean(operationalAdapter) || operationalPreviewRef.current || undefined} data-operational-entry={Boolean(operationalAdapter && !operationalAdapter.previewOnly) || undefined} dir={fa ? 'rtl' : 'ltr'} data-form-laboratory data-form-design-mode={activeManagedForm ? 'independent' : 'laboratory'} data-synthetic-only={operationalAdapter ? undefined : "true"} data-test-actor-role={testActorRole} data-managed-form-id={activeManagedForm?.id} data-form-behavior-id={effectiveBehaviorId} data-form-policy={previewPolicy(effectiveBehaviorId)} data-runtime-mode={formRuntimeTesting?runtime.mode:undefined} data-entry-active={(formRuntimeTesting?runtime.mode!=='view':dataEntryActive) || undefined} data-designer-active={designerOpen&&!componentTestMode&&!formRuntimeTesting || undefined} data-button-press-effect={history.present.buttonPressEffect !== false ? "true" : "false"} onPointerMoveCapture={()=>{hoveredInputResize.current=null}} onPointerLeave={()=>{hoveredInputResize.current=null}} onKeyDown={handleDesignerKey} onContextMenu={openContextMenu}>
+  if (operationalLayout !== undefined) return <OperationalMenuLayouts forms={operationalMenuForms ?? []} language={language} active={operationalLayout} onActive={route=>{
+    setOperationalLayout(route)
+    if(route===undefined)setManagedFormsListOpen(true)
+  }}/>
+  return <DatePageScope pageId={documentSchema.id} userId={authenticatedUserId}><div className="form-laboratory-page" data-operational-preview={Boolean(operationalAdapter) || operationalPreviewRef.current || undefined} data-operational-entry={Boolean(operationalAdapter && !operationalAdapter.previewOnly) || undefined} dir={fa ? 'rtl' : 'ltr'} data-form-laboratory data-form-design-mode={activeManagedForm ? 'independent' : 'laboratory'} data-synthetic-only={operationalAdapter ? undefined : "true"} data-test-actor-role={testActorRole} data-managed-form-id={activeManagedForm?.id} data-form-behavior-id={effectiveBehaviorId} data-form-policy={previewPolicy(effectiveBehaviorId)} data-runtime-mode={formRuntimeTesting?runtime.mode:undefined} data-entry-active={(formRuntimeTesting?runtime.mode!=='view':dataEntryActive) || undefined} data-designer-active={designerOpen&&!componentTestMode&&!formRuntimeTesting || undefined} data-button-press-effect={history.present.buttonPressEffect !== false ? "true" : "false"} onPointerMoveCapture={()=>{hoveredInputResize.current=null}} onPointerLeave={()=>{hoveredInputResize.current=null}} onKeyDown={handleDesignerKey} onContextMenu={openContextMenu}>
+
     {!operationalAdapter && <button type="button" className="laboratory-operational-preview-toggle" aria-pressed={operationalPreviewRef.current} onClick={toggleOperationalPreview}>{operationalPreviewRef.current ? 'بازگشت به طراحی' : 'نمای عملیاتی'}</button>}
-    {operationalAdapter && operationalError && <p role="alert">{operationalError}</p>}
+    {operationalAdapter && operationalError && <p role="alert" className={operationalAdapter.invoiceFreightReview ? "purchase-save-alert" : undefined}>{operationalError}</p>}
     {draftStorageError && !draftClose && <p role="alert">{fa ? 'ذخیرهٔ پیش‌نویس در این مرورگر انجام نشد. فرم را باز نگه دارید.' : 'The draft could not be stored in this browser. Keep the form open.'}</p>}
     {draftClose && <FormDocumentDialog key={draftClose} language={language} title={fa ? 'بستن فاکتور خرید' : 'Close purchase invoice'} onClose={()=>{if(!operationalBusy)setDraftClose(null)}}>
       <p>{draftClose==='discard'
@@ -4725,13 +4803,13 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     </FormDocumentDialog>}
     {!operationalAdapter&&formRuntimeTesting&&<section className="form-runtime-banner" role="status"><strong>آزمایش عملکرد فرم — دادهٔ موقت؛ {runtime.mode==='view'?'نمایش':runtime.mode==='create'?'ایجاد':'ویرایش'}</strong><button type="button" onClick={()=>{if(runtime.mode!=='view'){runRuntimeAction('close');return}setFormRuntimeTesting(false);setComponentTestMode(false);setRuntimeBehaviorPreview(null)}}>پایان آزمایش عملکرد</button><span role="alert" className="form-runtime-validation">{Object.entries(runtimeErrors).map(([id,message])=><span key={id}>«{documentSchema.fields.find(field=>field.id===id)?.label[language]??id}»: {message} </span>)}</span><details><summary>گزارش رفتار همین آزمایش</summary><ol>{runtime.log.map((item,index)=><li key={index}>{item}</li>)}</ol></details></section>}
     {recoveryStatus && <p role="alert" className="laboratory-document-notice">{recoveryStatus}</p>}
-    {import.meta.env.DEV && !activeManagedForm && <div className="laboratory-form-management"><button type="button" onClick={() => setManagedFormsListOpen(true)}>{fa ? 'مدیریت فرم‌ها' : language === 'zh' ? '表单管理' : 'Form management'}</button></div>}
+    {import.meta.env.DEV && !activeManagedForm && <div className="laboratory-form-management"><button type="button" data-open-form-management onClick={() => setManagedFormsListOpen(true)}>{fa ? 'مدیریت فرم‌ها' : language === 'zh' ? '表单管理' : 'Form management'}</button></div>}
     {import.meta.env.DEV && formsManagerOpen && <FormBuilderSandbox language={language} onClose={() => setFormsManagerOpen(false)} />}
     <div className={activeManagedForm ? "laboratory-independent-environment" + (managedSidebarCollapsed ? " managed-form-sidebar-collapsed" : "") : "laboratory-environment"}>
     {activeManagedForm && !operationalAdapter && <div ref={setExternalSidebarHost} className="laboratory-external-sidebar" />}
     <div ref={formFrameAreaRef} className="laboratory-form-frame-area" dir={fa ? 'rtl' : 'ltr'} role="region" aria-label={activeManagedForm ? (fa ? 'فضای طراحی فرم مستقل' : 'Independent form design workspace') : (fa ? 'فضای فرم؛ برای تغییر اندازه موس را به لبه‌های بیرونی ببرید و برای جابه‌جایی نوار عنوان را بکشید.' : 'Form workspace. Move the pointer to an outer edge to resize; drag the title bar to move.')} tabIndex={0} onPointerMove={handlePreviewPointerMove} onPointerLeave={event => { if (!previewInteractionRef.current) event.currentTarget.style.cursor = '' }} onPointerDown={beginPreviewPointer} onKeyDown={handlePreviewKeyDown}>
     <div ref={formFrameRef} className="laboratory-form-frame" data-invoice-visual={documentSchema.settings?.invoiceVisual===true||undefined} data-preview-device={activePreviewFrame.device} data-preview-width={activePreviewFrame.width} data-preview-fit={activePreviewFrame.device === "desktop" && activePreviewFrame.fitToPage || undefined} dir={fa ? 'rtl' : 'ltr'} style={activeManagedForm ? { width: activePreviewFrame.fitToPage && activePreviewFrame.device === 'desktop' ? '100%' : activePreviewFrame.width, minWidth: activePreviewFrame.fitToPage && activePreviewFrame.device === 'desktop' ? 0 : activePreviewFrame.width, height: activePreviewFrame.height ?? undefined, minHeight: activePreviewFrame.height ?? undefined, left: activePreviewOffset.x, top: activePreviewOffset.y } : { width: previewFitToPage && previewDevice === 'desktop' ? '100%' : previewWidth, height: previewHeight ?? undefined, minHeight: previewHeight ?? undefined, left: previewOffset.x, top: previewOffset.y }}>
-    <header ref={formBannerRef} className="form-laboratory-banner" data-document-mode={activeManagedForm ? "independent" : "laboratory"}><div className="laboratory-banner-title"><strong>{activeManagedForm?.schema.title[language] ?? motherSchema?.title[language] ?? title}</strong><span className="laboratory-document-mode" title={activeManagedForm?.id}>{activeManagedForm ? (fa ? 'ساخت/ویرایش فرم مستقل' : 'Independent form design') : (fa ? 'ویرایش قالب اصلی آزمایشگاه' : 'Original Laboratory template')}</span></div><div className="laboratory-banner-actions"><div className="laboratory-banner-variable-controls">{activeManagedForm&&<button type="button" aria-label="آزمایش کامپوننت‌ها" aria-pressed={componentTestMode} onClick={()=>{setComponentTestMode(value=>!value);setSelection([]);setToolbarSelection(null)}}>{componentTestMode?'بازگشت به طراحی':'آزمایش کامپوننت‌ها'}</button>}<div className="laboratory-device-toolbar" role="group" aria-label={fa ? 'پیش‌نمایش دستگاه' : 'Device preview'}>{(Object.keys(previewWidths) as PreviewDevice[]).map(device => <button key={device} type="button" aria-label={activeManagedForm ? (fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]) : undefined} aria-pressed={activePreviewFrame.device === device} onClick={() => { updateActivePreviewFrame({ device, fitToPage: device === 'desktop', width: previewWidths[device], height: null }); setActivePreviewOffset({ x: 0, y: 0 }) }} title={previewWidths[device] + 'px'}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">{device === 'desktop' ? <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10" /></> : <><rect x={device === 'tablet' ? 5 : 7} y="2" width={device === 'tablet' ? 14 : 10} height="20" rx="2" /><path d="M11 19h2" /></>}</svg><span className="laboratory-device-label">{fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]}</span></button>)}{activePreviewFrame.device === 'mobile' && <select aria-label={fa ? 'عرض موبایل' : 'Mobile width'} value={activePreviewFrame.width === 320 || activePreviewFrame.width === 390 ? activePreviewFrame.width : 'custom'} onChange={event => { const width = Number(event.target.value); if (width) { updateActivePreviewFrame({ fitToPage: false, width }); setActivePreviewOffset(current => ({ ...current, x: 0 })) } }}><option value="custom">{fa ? 'اندازهٔ دلخواه' : 'Custom width'}</option><option value="390">390px</option><option value="320">320px</option></select>}</div>{!activeManagedForm && <label>{fa ? 'اندازهٔ داده' : language === 'zh' ? '数据量' : 'Dataset size'}<select value={datasetSize} onChange={event => setDatasetSize(Number(event.target.value) as typeof datasetSize)}>{laboratoryDatasetSizes.map(size => <option key={size} value={size}>{size.toLocaleString()}</option>)}</select></label>}<button type="button" className="laboratory-history-button" aria-label={fa ? 'واگرد' : 'Undo'} title="Ctrl+Z" disabled={!history.past.length} onClick={undo}>↶</button><button type="button" className="laboratory-history-button" aria-label={fa ? 'ازنو' : 'Redo'} title="Ctrl+Y" disabled={!history.future.length} onClick={redo}>↷</button>{renderRecycleBin()}</div>{activeManagedForm && <><button type="button" className="laboratory-history-button laboratory-managed-save" disabled={saveDesignDisabled} aria-label={fa ? 'ذخیرهٔ فرم' : 'Save form'} onClick={() => setManagedSaveDialogOpen(true)}><span className="laboratory-toolbar-icon" aria-hidden="true">✓</span><span className="laboratory-toolbar-label">{fa ? 'ذخیرهٔ فرم' : 'Save form'}</span></button><button type="button" className="laboratory-history-button laboratory-managed-close" aria-label={fa ? 'بستن فرم' : 'Close form'} onClick={() => closeManagedFormEditor()}><span className="laboratory-toolbar-icon" aria-hidden="true">×</span><span className="laboratory-toolbar-label">{fa ? 'بستن فرم' : 'Close form'}</span></button></>}{import.meta.env.DEV && !activeManagedForm && <button type="button" className="laboratory-history-button" aria-label={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} title={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} style={{ width: 'auto', paddingInline: 10, fontSize: 12, whiteSpace: 'nowrap' }} disabled={designerOpen} onClick={() => setSharedTemplatePreviewOpen(true)}>{fa ? 'پیش‌نمایش قالب مشترک' : language === 'zh' ? '共享模板预览' : 'Shared template preview'}</button>}{import.meta.env.DEV && !activeManagedForm && <><button type="button" onClick={createManagedFormFromLaboratory}>{fa ? 'ایجاد فرم از قالب آزمایشگاه' : language === 'zh' ? '从实验室模板创建表单' : 'Create form from Laboratory template'}</button><button type="button" onClick={() => setManagedFormsListOpen(true)}>{fa ? 'فرم‌های مستقل' : language === 'zh' ? '独立表单' : 'Independent forms'}</button></>}{!activeManagedForm && !documentSchema.fields.some(field => field.componentId === 'base-form.cascading-tree-panels') && <FormSettingsButton language={language} label={activeManagedForm ? (fa ? "تنظیمات فرم" : "Form settings") : settingsLabel} expanded={designerOpen} className="laboratory-designer-toggle" onClick={openFormSettings} />}</div></header>
+    <header ref={formBannerRef} className="form-laboratory-banner" data-document-mode={activeManagedForm ? "independent" : "laboratory"}><div className="laboratory-banner-title"><strong>{activeManagedForm?.schema.title[language] ?? motherSchema?.title[language] ?? title}</strong><span className="laboratory-document-mode" title={activeManagedForm?.id}>{activeManagedForm ? (fa ? 'ساخت/ویرایش فرم مستقل' : 'Independent form design') : (fa ? 'ویرایش قالب اصلی آزمایشگاه' : 'Original Laboratory template')}</span></div><div className="laboratory-banner-actions"><div className="laboratory-banner-variable-controls">{activeManagedForm&&<button type="button" aria-label="آزمایش کامپوننت‌ها" aria-pressed={componentTestMode} onClick={()=>{setComponentTestMode(value=>!value);setSelection([]);setToolbarSelection(null)}}>{componentTestMode?'بازگشت به طراحی':'آزمایش کامپوننت‌ها'}</button>}<div className="laboratory-device-toolbar" role="group" aria-label={fa ? 'پیش‌نمایش دستگاه' : 'Device preview'}>{(Object.keys(previewWidths) as PreviewDevice[]).map(device => <button key={device} type="button" aria-label={activeManagedForm ? (fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]) : undefined} aria-pressed={activePreviewFrame.device === device} onClick={() => { updateActivePreviewFrame({ device, fitToPage: device === 'desktop', width: previewWidths[device], height: null }); setActivePreviewOffset({ x: 0, y: 0 }) }} title={previewWidths[device] + 'px'}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">{device === 'desktop' ? <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10" /></> : <><rect x={device === 'tablet' ? 5 : 7} y="2" width={device === 'tablet' ? 14 : 10} height="20" rx="2" /><path d="M11 19h2" /></>}</svg><span className="laboratory-device-label">{fa ? ({ desktop: 'دسکتاپ', tablet: 'تبلت', mobile: 'موبایل' })[device] : ({ desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' })[device]}</span></button>)}{activePreviewFrame.device === 'mobile' && <select aria-label={fa ? 'عرض موبایل' : 'Mobile width'} value={activePreviewFrame.width === 320 || activePreviewFrame.width === 390 ? activePreviewFrame.width : 'custom'} onChange={event => { const width = Number(event.target.value); if (width) { updateActivePreviewFrame({ fitToPage: false, width }); setActivePreviewOffset(current => ({ ...current, x: 0 })) } }}><option value="custom">{fa ? 'اندازهٔ دلخواه' : 'Custom width'}</option><option value="390">390px</option><option value="320">320px</option></select>}</div>{!activeManagedForm && <label>{fa ? 'اندازهٔ داده' : language === 'zh' ? '数据量' : 'Dataset size'}<select value={datasetSize} onChange={event => setDatasetSize(Number(event.target.value) as typeof datasetSize)}>{laboratoryDatasetSizes.map(size => <option key={size} value={size}>{size.toLocaleString()}</option>)}</select></label>}<button type="button" className="laboratory-history-button" aria-label={fa ? 'واگرد' : 'Undo'} title="Ctrl+Z" disabled={!history.past.length} onClick={undo}>↶</button><button type="button" className="laboratory-history-button" aria-label={fa ? 'ازنو' : 'Redo'} title="Ctrl+Y" disabled={!history.future.length} onClick={redo}>↷</button>{renderRecycleBin()}</div>{activeManagedForm && <><button type="button" className="laboratory-history-button laboratory-managed-save" disabled={saveDesignDisabled} aria-label={fa ? 'ذخیرهٔ فرم' : 'Save form'} onClick={() => setManagedSaveDialogOpen(true)}><span className="laboratory-toolbar-icon" aria-hidden="true">✓</span><span className="laboratory-toolbar-label">{fa ? 'ذخیرهٔ فرم' : 'Save form'}</span></button><button type="button" className="laboratory-history-button laboratory-managed-close" aria-label={fa ? 'بستن فرم' : 'Close form'} onClick={() => closeManagedFormEditor()}><span className="laboratory-toolbar-icon" aria-hidden="true">×</span><span className="laboratory-toolbar-label">{fa ? 'بستن فرم' : 'Close form'}</span></button></>}{import.meta.env.DEV && !activeManagedForm && <button type="button" className="laboratory-history-button" aria-label={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} title={fa ? 'پیش‌نمایش قالب مشترک' : 'Shared template preview'} style={{ width: 'auto', paddingInline: 10, fontSize: 12, whiteSpace: 'nowrap' }} disabled={designerOpen} onClick={() => setSharedTemplatePreviewOpen(true)}>{fa ? 'پیش‌نمایش قالب مشترک' : language === 'zh' ? '共享模板预览' : 'Shared template preview'}</button>}{import.meta.env.DEV && !activeManagedForm && <><button type="button" onClick={createManagedFormFromLaboratory}>{fa ? 'ایجاد فرم از قالب آزمایشگاه' : language === 'zh' ? '从实验室模板创建表单' : 'Create form from Laboratory template'}</button><button type="button" data-open-form-management onClick={() => setManagedFormsListOpen(true)}>{fa ? (operationalMenuForms ? 'پیش‌نویس‌های مستقل' : 'فرم‌های مستقل') : language === 'zh' ? '独立表单' : 'Independent forms'}</button></>}{!activeManagedForm && !documentSchema.fields.some(field => field.componentId === 'base-form.cascading-tree-panels') && <FormSettingsButton language={language} label={activeManagedForm ? (fa ? "تنظیمات فرم" : "Form settings") : settingsLabel} expanded={designerOpen} className="laboratory-designer-toggle" onClick={openFormSettings} />}</div></header>
     <section className="laboratory-form-access" aria-label={fa ? 'دسترسی مستقیم و آزمایش فرم' : 'Form access and testing'} onPointerDown={event=>event.stopPropagation()} style={{display:'flex',flexWrap:'wrap',gap:8,padding:10,alignItems:'center',borderBottom:'1px solid #cbdad7'}}>
       <button type="button" disabled={formRuntimeTesting} onClick={startFullFormTest}>{fa?'ورود اطلاعات آزمایشی':'Test data entry'}</button>
       {(componentTestMode||formRuntimeTesting)&&<label data-laboratory-test-role style={{display:'inline-flex',alignItems:'center',gap:6}}>{fa?'نقش آزمایش':'Test role'}<select aria-label={fa?'نقش ورود آزمایشی':'Test entry role'} value={testActorRole} onChange={event=>setTestActorRole(event.target.value as 'admin'|'user')}><option value="admin">{fa?'مدیر':'Administrator'}</option><option value="user">{fa?'کاربر عادی':'Regular user'}</option></select></label>}
@@ -4742,13 +4820,12 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       <span>{fa?'آزمایش با دادهٔ موقت؛ نشانی مربوط به همین مرورگر و حساب است.':'Temporary test data; address uses this browser and account.'}</span>
     </section>
     {import.meta.env.DEV && layoutWarningMessages.length > 0 && <div role="alert" className="form-document-layout-warning">{fa ? 'هشدار چیدمان فرم — داده‌های ذخیره‌شده تغییر نکرده‌اند.' : 'Form layout warning — saved data was not changed.'}{layoutWarningMessages.map(message => <div key={message} dir="ltr">{message}</div>)}</div>}
-    {activeManagedForm && !documentSchema.fields.some(field=>field.componentId==='base-form.cascading-tree-panels') && <FormDocumentHeader title={laboratoryContentTitle(documentSchema.title[language])} style={{ ...designerAppearanceStyle(visibleDraft), ...(operationalSource(documentSchema)?.route === 'stockMovement' ? { backgroundColor: visibleDraft.appearance?.tableTitleBackground ?? stockMovementPresentation.colors.title } : {}) } as CSSProperties} actions={<>
-      {operationalAdapter?.invoiceFreightReview && formRuntimeTesting && runtime.mode !== 'view' &&
-        <button type="button" onClick={()=>void runRuntimeAction('save',true)}>{fa?'ذخیره با بررسی کرایه':'Save with freight review'}</button>}
+    {activeManagedForm && !documentSchema.fields.some(field=>field.componentId==='base-form.cascading-tree-panels') && <FormDocumentHeader title={operationalAdapter?.title ?? laboratoryContentTitle(documentSchema.title[language])} style={{ ...designerAppearanceStyle(visibleDraft), ...appearanceSettings?.headerStyle, ...(operationalSource(documentSchema)?.route === 'stockMovement' ? { backgroundColor: visibleDraft.appearance?.tableTitleBackground ?? stockMovementPresentation.colors.title } : {}) } as CSSProperties} actions={<>
       {legacyLedgerRange && !operationalAdapter && !componentTestMode && !formRuntimeTesting &&
         <button type="button" onClick={splitLegacyLedgerRange}>{fa ? 'جداکردن تاریخ‌های این طرح' : language === 'zh' ? '拆分此设计的日期字段' : 'Split this design’s date fields'}</button>}
-      <FormSettingsButton language={language} expanded={designerOpen} onClick={openFormSettings}/>
+      {appearanceSettings?.actions ?? <FormSettingsButton language={language} expanded={designerOpen} onClick={openFormSettings}/>}
     </>} />}
+    {appearanceSettings?.tools}
     <div className={"laboratory-workspace" + (activeManagedForm ? " has-external-sidebar" + (designerOpen ? " has-designer" : "") : designerOpen ? " has-designer" : "") + (activeManagedForm || designerOpen ? " managed-form-workspace" : "") + ((activeManagedForm || designerOpen) && managedSidebarCollapsed ? " managed-form-sidebar-collapsed" : "")}>
       {activeManagedForm ? externalSidebarHost && createPortal(sharedSidebar, externalSidebarHost) : sharedSidebar}
 
@@ -4819,6 +4896,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           else void createConfiguredLaboratoryForm(purchaseInvoiceLaboratorySchema(), activePreviewFrame, false, true)
         }}>{fa ? 'فاکتور خرید نخ — طرح مستقل' : 'Purchase invoice — independent design'}</button>
         <button type="button" onClick={()=>{const existing=managedForms.forms.find(form=>form.id===yarnPurchasePrototypeId);if(onOpenPublishedPurchase||existing)void openManagedForm(yarnPurchasePrototypeId);else void createConfiguredLaboratoryForm(yarnPurchasePrototype(),{...activePreviewFrame,width:1390,fitToPage:true,height:null},false,true)}}>{onOpenPublishedPurchase ? 'مشاهدهٔ نسخهٔ عملیاتی ثبت خرید نخ' : 'ثبت خرید نخ — دموی جدید'}</button>
+        {operationalMenuForms?.length ? <button type="button" data-open-operational-layouts onClick={()=>{setManagedFormsListOpen(false);setOperationalLayout("")}}>{fa?'مشاهده و آزمایش نسخهٔ عملیاتی':'View and test operational forms'}</button> : null}
         <button type="button" className="laboratory-select-master" aria-pressed={!activeManagedForm} onClick={switchToLaboratory}>{fa ? 'کار روی قالب اصلی آزمایشگاه' : 'Edit original Laboratory template'}</button>
         <ManagedDesignList
           forms={Array.from(new Map([...managedForms.forms, ...Object.values(recoveryCollection?.documents ?? {}).map(document => document.current.form), ...(activeManagedForm ? [{ ...activeManagedForm, schema: documentSchema }] : [])].map(form => [form.id, form])).values())}
@@ -4966,5 +5044,5 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
       <footer><button type="button" onClick={cancelGridFormatDialog}>{fa ? 'لغو' : 'Cancel'}</button><button type="button" className="primary" onClick={applyGridFormatDialog}>{fa ? 'تأیید' : 'OK'}</button></footer>
     </section></div>, document.body)}
     {designerOpen && gridFormatDialog?.mode === 'color' && <div className="designer-grid-color-picker-host" aria-hidden="true"><ExcelColorPicker key={`${gridFormatDialog.scope}-${gridFormatDialog.targetIds?.join(',')}-${gridFormatDialog.colorProperty}`} language={language} label={gridWord('انتخاب رنگ', 'Choose color', '选择颜色')} value={gridFormatDialog.color} autoOpen onPreview={previewGridFormatColor} onCommit={handleGridFormatColorCommit} onCancel={cancelGridFormatDialog} /></div>}
-  </div>
+  </div></DatePageScope>
 }

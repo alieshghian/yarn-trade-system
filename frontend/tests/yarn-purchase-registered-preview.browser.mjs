@@ -1,3 +1,4 @@
+import { reportToolbarIssues, verifyCalendarLockBadge, verifyReportToolbarDrag } from './report-toolbar.scenarios.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -226,6 +227,283 @@ try {
   if (method === 'POST' && path === '/api/yarn-purchase-phase1/drafts')
    savedDraft = JSON.parse(event.params.request.postData)
  })
+   const purchaseVisualDir = process.env.FORM_TEST_PURCHASE_VISUAL_DIR
+   const capturePurchaseVisual = async name => {
+     if (!purchaseVisualDir) return
+     await mkdir(purchaseVisualDir,{recursive:true})
+     const {data}=await send('Page.captureScreenshot',{format:'png'})
+     await writeFile(join(purchaseVisualDir,name+'.png'),Buffer.from(data,'base64'))
+   }
+
+ async function verifyPurchaseEntryKinds() {
+   const reserveKinds = {partnership:'K9000011',partner:'KP9000011',free:'KF9000011'}
+   const purchaseKindReservation = async ({data}) => {
+    const event=JSON.parse(data)
+    if(event.method!=='Fetch.requestPaused')return
+    const {request,requestId}=event.params
+    const url=new URL(request.url)
+    if(url.pathname==='/api/navigation' && request.method==='GET'){
+     return send('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],
+      body:Buffer.from(JSON.stringify({nodes:[{id:'commerce',parentId:null,routeId:'commerce',icon:'commerce',label:'',enabled:true}],
+       preferences:{order:[],hidden:[],collapsed:[],pinned:[]},rowVersion:''})).toString('base64')})
+    }
+    const kind=url.searchParams.get('kind')
+    if(!reserveKinds[kind]) return send('Fetch.continueRequest',{requestId})
+    const reservation={number:reserveKinds[kind],...(kind==='partner' ? {
+     supplierId:'99999999-9999-9999-9999-999999999888',supplierCode:'888',supplierName:'QA Brand',
+    } : {})}
+    await send('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],
+     body:Buffer.from(JSON.stringify(reservation)).toString('base64')})
+   }
+   socket.addEventListener('message',purchaseKindReservation)
+   try {
+    await send('Fetch.enable',{patterns:[{urlPattern:'*/api/navigation'},{urlPattern:'*/api/yarn-purchase-phase1/reserve-invoice-number?kind=*'}]})
+    await send('Page.navigate',{url:'about:blank'})
+    await until('location.href==="about:blank"','the disposable page releases its invoice draft')
+    await send('Storage.clearDataForOrigin',{origin:base,storageTypes:'indexeddb'})
+    await send('Page.navigate',{url:base+'/?form=commerce'})
+    const goodsGroup=`Array.from(document.querySelectorAll('.sidebar .navigation-node > button[aria-expanded]')).find(button=>button.querySelector('b')?.textContent==='عملیات کالا')?.parentElement`
+    await until('Boolean('+goodsGroup+')','goods operations is available')
+    await evaluate(goodsGroup+".querySelector(':scope > button[aria-expanded=false]')?.click()")
+    const menuOptions=goodsGroup+`.querySelectorAll(':scope > .navigation-node > [data-purchase-entry]')`
+    await until(menuOptions+'.length===3','the three purchases are direct children of goods operations')
+    assert.deepEqual(await evaluate(`Array.from(${menuOptions}, button=>[button.querySelector('b').textContent, button.hasAttribute('aria-expanded')])`),
+      [['خرید شراکتی',false],['خرید از شریک',false],['خرید آزاد',false]])
+    const settings='document.querySelector('+JSON.stringify('.navigation-tools button[aria-label="مدیریت منو"]')+')'
+    await until('Boolean('+settings+')','global navigation settings are available')
+    await evaluate(settings+'.click()')
+    const editor='document.querySelector(".navigation-editor")'
+    const editorPurchases=editor+`?.querySelectorAll('[data-editor-purchase-entry]')`
+    await until(editorPurchases+'?.length===3','global navigation settings list all purchase entries')
+    assert.deepEqual(await evaluate(`Array.from(${editorPurchases}, row=>row.querySelector('button').textContent.trim().slice(2))`),
+      ['خرید شراکتی','خرید از شریک','خرید آزاد'])
+    assert.ok(await evaluate(`Array.from(${editor}.querySelectorAll('[data-editor-nav-group] > button')).some(button=>
+      button.textContent.trim()==='عملیات کالا' && Number(getComputedStyle(button).fontWeight)>=700)`))
+    assert.equal(await evaluate(`Array.from(${editor}.querySelectorAll('.navigation-editor-row button')).some(button=>
+      button.textContent.trim().slice(2)==='خرید نخ')`),false)
+    await evaluate(editor+'.querySelector("header button").click()')
+    for (const [kind,title] of [['partnership','ثبت خرید شراکتی'],['partner','ثبت خرید از شریک'],['free','ثبت خرید آزاد']]) {
+     const option=`document.querySelector('[data-purchase-entry="${kind}"]')`
+     await until(option,'the purchase menu exposes '+kind)
+     assert.equal(await evaluate('document.querySelectorAll("[data-purchase-entry]").length'),3)
+     await evaluate(option+'.click()')
+     const variant=`document.querySelector('[data-purchase-entry-kind="${kind}"]')`
+     await until(variant+'?.querySelector("[data-runtime-action=create]:not(:disabled)")','the selected form opens')
+     assert.match(await evaluate(variant+'.querySelector("[data-form-document-header]").textContent'),new RegExp(title))
+     assert.ok(await evaluate(`(() => {const slot=(${variant}).querySelector('[data-field-id=invoiceDate] [data-calendar-kind=gregorian]');const label=slot.querySelector('.laboratory-calendar-label'), field=slot.querySelector('.system-date-field');const text=document.createRange();text.selectNodeContents(label);return label.textContent==='Date'&&Math.abs(text.getBoundingClientRect().left-field.getBoundingClientRect().left)<1&&label.getBoundingClientRect().bottom<=field.getBoundingClientRect().top})()`),kind+' Gregorian caption is above its field and aligned with the left edge')
+     const gear=variant+'.querySelector(".form-document-header .form-settings-button")'
+     const appearance=variant+'.querySelector("[data-form-settings-option=appearance]")'
+     const operations=variant+'.querySelector("[data-form-settings-option=operational]")'
+     await evaluate(gear+'.click()')
+     await until(appearance+' && '+operations,'the same gear exposes appearance and operations')
+     assert.equal(await evaluate(appearance+'===document.activeElement'),true)
+     assert.equal(await evaluate('Boolean(document.querySelector("[role=dialog]"))'),false)
+     await evaluate(appearance+'.click()')
+     await until(variant+'.querySelector("[data-personal-edit=true] .operational-settings-tools")','panel appearance uses the shared editor')
+     if (kind==='partnership') {
+      const title=variant+'.querySelector(".form-document-header .laboratory-banner-title strong")'
+      const point=await evaluate(`(() => {const r=(${title}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+      for (const type of ['mousePressed','mouseReleased'])
+       await send('Input.dispatchMouseEvent',{ type,button:'right',clickCount:1,...point })
+      const textMenu='document.querySelector(".designer-context-menu [data-grid-submenu=text]")'
+      await until(textMenu+' && document.querySelector(".designer-context-menu [data-grid-submenu=appearance]")','the header supports font and colors')
+      await evaluate(textMenu+'.click()')
+      const font='document.querySelector("[data-context-group=text] button")'
+      await until(font,'the shared font command is available')
+      await evaluate(font+'.click()')
+      await until('document.querySelector(".operational-font-dialog")','the standard font panel opens')
+      await evaluate('[...document.querySelectorAll(".operational-font-dialog footer button")][0].click()')
+     }
+     await evaluate(`[...(${variant}).querySelectorAll(".operational-settings-header-actions button")].find(button=>button.textContent==="خروج بدون ذخیره").click()`)
+     await until(gear,'leaving appearance restores the settings gear')
+     await evaluate(gear+'.click()')
+     await evaluate(operations+'.click()')
+     await until('document.querySelector("[role=dialog]")?.textContent.includes("حداقل گونی")','operational settings open their own dialog')
+     assert.equal(await evaluate('Boolean('+variant+'.querySelector("[data-personal-edit=true]"))'),false)
+     await evaluate('[...document.querySelectorAll("[role=dialog] button")].find(button=>button.textContent==="انصراف").click()')
+     await until('!document.querySelector("[role=dialog]")','operational settings close without editing appearance')
+     await evaluate(variant+'.querySelector("[data-runtime-action=create]").click()')
+     await until(variant+'.querySelector("[data-system-document-number]")?.value==='+JSON.stringify(reserveKinds[kind]),'the allocated document sequence is visible')
+     assert.equal(await evaluate('Boolean('+variant+'.querySelector(\'[data-field-id="payer"]\'))'),kind==='partnership')
+     if (kind==='partner') {
+      const seller=variant+'.querySelector(\'input[data-field="supplierId"]\')'
+      assert.equal(await evaluate(seller+'.readOnly'),true)
+      assert.match(await evaluate(seller+'.value'),/888.*QA Brand/)
+     }
+     const reference=variant+'.querySelector("[data-field-id=externalInvoiceNumber] input:not([type=hidden])")'
+     await evaluate(reference+'.focus()')
+     await send('Input.insertText',{text:reserveKinds[kind]})
+     await until(reference+'?.value==='+JSON.stringify(reserveKinds[kind]),'each tab accepts its own supplier invoice reference')
+     await capturePurchaseVisual('purchase-entry-'+kind)
+    }
+    for (const kind of Object.keys(reserveKinds)) {
+     const tab='document.querySelector('+JSON.stringify('.form-tabs [data-workspace-route="commerce:'+kind+'"]')+')'
+     const entry='document.querySelector('+JSON.stringify('.form-tab-pane.active [data-purchase-entry-kind="'+kind+'"]')+')'
+     await evaluate(tab+'.click()')
+     await until(entry+'?.querySelector("[data-system-document-number]")?.value==='+JSON.stringify(reserveKinds[kind]),'switching tabs restores the mounted '+kind+' entry')
+     assert.equal(await evaluate(entry+'.querySelector("[data-field-id=externalInvoiceNumber] input:not([type=hidden])").value'),reserveKinds[kind])
+     assert.equal(await evaluate(entry+'.querySelector("[data-field-id=externalInvoiceNumber] input:not([type=hidden])")===document.activeElement'),true)
+    }
+    const first='document.querySelector('+JSON.stringify('.form-tabs [data-workspace-route="commerce:partnership"]')+')'
+    await evaluate(first+'.querySelector("[aria-label=close]").click()')
+    await until('!('+first+')','closing a background purchase removes only that tab')
+    assert.equal(await evaluate('Boolean(document.querySelector(".form-tab-pane.active [data-purchase-entry-kind=free]"))'),true)
+    assert.equal(await evaluate('Boolean(document.querySelector(".form-tabs [data-workspace-route=\\"commerce:partner\\"]"))'),true)
+   } finally {
+    await send('Fetch.disable')
+    socket.removeEventListener('message',purchaseKindReservation)
+   }
+   console.log('PASS the three purchase tabs preserve independent pending edits, focus, document series, payer and supplier rules')
+ }
+ async function verifyLocalizedSearchPlacement() {
+   for (const [language, side] of [['fa','left'],['en','right'],['zh','right']]) {
+     await send('Page.navigate',{url:base+'/tests/form-designer.html?language='+language})
+     const panel='document.querySelector(".grid-search-panel")'
+     await until(panel+'?.querySelector(".grid-search-reverse")','Laboratory search appears in '+language)
+     const placement=await evaluate(`(() => {const panel=${panel},field=panel.querySelector('input[type=search]'),button=panel.querySelector('.grid-search-reverse'),input=field.getBoundingClientRect(),reverse=button.getBoundingClientRect();return {placeholder:field.placeholder,side:reverse.width&&input.width?(reverse.right<=input.left+.1?'left':reverse.left>=input.right-.1?'right':'overlap'):'hidden'}})()`)
+     assert.equal(placement.placeholder,{fa:'جست‌وجو… (F1)',en:'Search… (F1)',zh:'搜索… (F1)'}[language])
+     assert.equal(placement.side,side,language+' reverse-search button position')
+   }
+   console.log('PASS reverse-search button sits left in Persian and right in English and Chinese')
+ }
+ async function verifyReportRoutes() {
+   await send('Page.navigate',{url:'about:blank'})
+   await until('location.href==="about:blank"','a fresh document starts the report navigation')
+   const sessionResponse = await fetch(base+'/api/auth/development-session',{headers:{Origin:base}})
+   assert.ok(sessionResponse.ok,'restored development session is available')
+   const {accessToken}=await sessionResponse.json()
+   const {identifier}=await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+     if(location.origin===${JSON.stringify(base)}){
+       sessionStorage.setItem('accessToken',${JSON.stringify(accessToken)});
+       sessionStorage.setItem('global-trade-workspace-v1',JSON.stringify({active:'dashboard',openTabs:['dashboard']}));
+     }
+   `})
+   let interrupted = false
+   const interruptReport = async ({data}) => {
+     const event = JSON.parse(data)
+     if (event.method !== 'Fetch.requestPaused') return
+     const {request, requestId} = event.params
+     if (!interrupted && !new URL(request.url).searchParams.has('retry')) {
+       interrupted = true
+       await send('Fetch.failRequest',{requestId,errorReason:'ConnectionFailed'})
+     } else await send('Fetch.continueRequest',{requestId})
+   }
+   socket.addEventListener('message',interruptReport)
+   try {
+     await send('Fetch.enable',{patterns:[{urlPattern:'*/src/forms/TradeBalances.tsx*'}]})
+     await send('Page.navigate',{url:base+'/'})
+     const reportsGroup = "[...document.querySelectorAll('.sidebar .navigation-node > button[aria-expanded]')].find(button => button.querySelector('b')?.textContent?.replace(/[\\s\\u200c]+/g,'') === 'گزارشها')"
+     const openMenu = async route => {
+       const menu = 'document.querySelector('+JSON.stringify('[data-nav-route="'+route+'"]')+')'
+       await until('(() => { if ('+menu+') return true; const group = '+reportsGroup+'; if (group?.getAttribute("aria-expanded")==="false") group.click(); return false })()', 'report navigation '+route)
+       await evaluate(menu+'.click()')
+     }
+     await openMenu('inventory')
+     const error = 'document.querySelector(".form-tab-pane.active .workspace-page-error")'
+     await until(error+'?.querySelector("pre")?.textContent.includes("TradeBalances")','the interrupted report exposes the loading error')
+     assert.equal(interrupted,true)
+     await evaluate(error+'.querySelector("button").click()')
+     for (const [route,id] of [['inventory','trade-warehouse-stock'],['reports','trade-stock'],['partners','trade-partner-balances']]) {
+       if (route !== 'inventory') await openMenu(route)
+       const grid = 'document.querySelector('+JSON.stringify('.form-tab-pane.active [data-grid-id="'+id+'"]')+')'
+       await until(grid+'?.querySelector(".grid-search-reverse")','the active report renders '+id)
+       const placement = await evaluate(`(() => {const panel=(${grid}).querySelector('.grid-search-panel'), input=panel.querySelector('input[type=search]'), button=panel.querySelector('.grid-search-reverse');const field=input.getBoundingClientRect(), reverse=button.getBoundingClientRect();return {fieldLeft:field.left,fieldWidth:field.width,reverseRight:reverse.right,reverseWidth:reverse.width,direction:getComputedStyle(panel).direction,areas:getComputedStyle(panel).gridTemplateAreas}})()`)
+       assert.ok(placement.reverseWidth>0&&placement.fieldWidth>0&&placement.reverseRight<=placement.fieldLeft+0.1,id+' reverse-results button is left of the search field '+JSON.stringify(placement))
+     }
+     await capturePurchaseVisual('report-search-after')
+     await openMenu('reports')
+     const rowLink='document.querySelector(".form-tab-pane.active [data-grid-id=trade-stock] tbody .invoice-number-link")'
+     const dialog='document.querySelector("[data-workspace-dialog] .stock-movement-dialog")'
+     const tab=route=>'document.querySelector('+JSON.stringify('.form-tabs [data-workspace-route="'+route+'"]')+')'
+     const menu='document.querySelector(".sidebar [data-nav-route=partners]")'
+     const clickVisible=async expression=>{
+       const target='(() => { const button='+expression+'; if (!button) return null; const r=button.getBoundingClientRect(); const x=r.left+r.width/2,y=r.top+r.height/2; return button.contains(document.elementFromPoint(x,y)) ? {x,y} : null })()'
+       const settledPoint=async()=>{
+         const deadline=Date.now()+5000
+         let previous
+         while(Date.now()<deadline){
+           const point=await evaluate(target)
+           if(point && previous && Math.abs(point.x-previous.x)<.5 && Math.abs(point.y-previous.y)<.5) return point
+           previous=point
+           await pause(40)
+         }
+         assert.fail('No stable visible pointer target: '+expression)
+       }
+       await evaluate('('+expression+')?.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"})')
+       await send('Input.dispatchMouseEvent',{type:'mouseMoved',...await settledPoint()})
+       const settled=await settledPoint()
+       for(const type of ['mousePressed','mouseReleased']) await send('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...settled})
+     }
+     const isVisible=dialog+'?.getClientRects().length'
+     await openMenu('inventory')
+     const picker='document.querySelector(".form-tab-pane.active [data-grid-id=trade-warehouse-activity] tbody input[type=checkbox]")'
+     const openLedger='document.querySelector(".form-tab-pane.active [data-open-warehouse-ledger]")'
+     const ledgerWarehouseColumn=dialog+'?.querySelector("th[data-column=warehouse]")'
+     const closeLedger=async()=>{
+       await clickVisible(dialog+'?.querySelector(".form-document-dialog-close")')
+       await until('!('+isVisible+')','warehouse movement closes')
+     }
+     await until('Boolean('+picker+')','a real warehouse can be selected')
+     const toggleWarehouse=async()=>{
+       await evaluate(picker+'.focus({preventScroll:true})')
+       assert.ok(await evaluate('document.activeElement==='+picker),'the warehouse checkbox is keyboard-accessible')
+       for(const type of ['keyDown','keyUp'])
+         await send('Input.dispatchKeyEvent',{type,key:' ',code:'Space',windowsVirtualKeyCode:32})
+     }
+     await toggleWarehouse()
+     assert.ok(await evaluate(picker+'.checked'))
+     await clickVisible(openLedger)
+     await until(isVisible+' && Boolean('+dialog+'?.querySelector("th[data-column=code]"))','the single warehouse ledger opens')
+     assert.ok(await evaluate('!('+ledgerWarehouseColumn+')'),'a warehouse already named in the title is omitted from the table')
+     await closeLedger()
+     await toggleWarehouse()
+     await clickVisible(openLedger)
+     await until(isVisible+' && Boolean('+ledgerWarehouseColumn+')','the all-warehouse ledger keeps the warehouse column')
+     await closeLedger()
+     await openMenu('reports')
+     await until(rowLink,'the stock overview shows a product with a movement report')
+     await clickVisible(rowLink)
+     await until(isVisible,'the movement report opens from the visible stock grid')
+     const toolbarIssues=`(${reportToolbarIssues.toString()})(${dialog})`
+     const footerFits=toolbarIssues+'.length===0'
+     const verifyFooter=async label=>{
+       await until(footerFits,label).catch(async error=>{
+         throw new Error((await evaluate(toolbarIssues)).join('; '),{cause:error})
+       })
+     }
+     await verifyFooter('approved report toolbar geometry')
+     await verifyReportToolbarDrag(evaluate,send,dialog)
+     await verifyCalendarLockBadge(evaluate,send,until,dialog+'.querySelectorAll(".laboratory-date-conversion")')
+     await capturePurchaseVisual('workspace-report')
+     const confined=`(()=>{const panel=(${dialog})?.closest('[data-workspace-dialog]');const header=document.querySelector('main>.workspace-header');const content=document.querySelector('.tabbed-content');if(!panel||!header||!content)return false;const r=panel.getBoundingClientRect(),d=(${dialog}).getBoundingClientRect(),h=header.getBoundingClientRect(),c=content.getBoundingClientRect();return r.top>=h.bottom-.1&&r.left>=c.left-.1&&r.right<=c.right+.1&&d.top>=r.top-.1&&d.bottom<=r.bottom+.1&&d.left>=r.left-.1&&d.right<=r.right+.1})()`
+     assert.ok(await evaluate(confined),'the report and its backdrop fit below the tabs and beside the menu')
+     await send('Emulation.setDeviceMetricsOverride',{width:1080,height:740,deviceScaleFactor:1,mobile:false})
+     try {
+       await until(confined,'the report stays inside the resized workspace')
+       await verifyFooter('the narrow report keeps the entire footer visible')
+       const viewport=dialog+'.querySelector(".base-grid-table-wrap")'
+       await evaluate(`(()=>{const grid=${viewport};grid.scrollLeft=getComputedStyle(grid).direction==='rtl'?-grid.scrollWidth:grid.scrollWidth})()`)
+       await until(footerFits+' && Boolean('+dialog+'?.querySelector("[data-stock-total]:not([hidden]) [data-total=filtered]"))',
+         'stock totals remain fully visible when their columns scroll into view')
+       await clickVisible(tab('inventory'))
+       await until(tab('inventory')+'.classList.contains("active")&&!('+isVisible+')','a physical tab click hides the background report')
+       await clickVisible(tab('reports'))
+       await until(isVisible,'the existing movement report returns with its tab')
+       await clickVisible('document.querySelector(".sidebar .collapse-sidebar")')
+       await until('document.querySelector(".app-shell").classList.contains("sidebar-collapsed") && '+confined,'collapsing the sidebar preserves workspace bounds')
+       await clickVisible(menu)
+       await until(tab('partners')+'.classList.contains("active")&&!('+isVisible+')','a physical sidebar click works while the report is open')
+     } finally {
+       await send('Emulation.clearDeviceMetricsOverride')
+     }
+     console.log('PASS open workspace report leaves the top tabs and sidebar clickable')
+   } finally {
+     await send('Fetch.disable')
+     socket.removeEventListener('message',interruptReport)
+     await send('Page.removeScriptToEvaluateOnNewDocument',{identifier})
+   }
+   console.log('PASS interrupted report loads on retry and all three reports place reverse results left of the search input')
+ }
  const saleEntryTest=process.env.FORM_TEST_SALE_ENTRY==='1'
  if(shipmentReportsTest || releaseAcceptance || releaseRouteSmoke){
   const origin=new URL(base).origin
@@ -413,6 +691,13 @@ try {
      console.log(JSON.stringify(sample))
      assert.ok(sample.id,'saved document opens in '+route)
    }
+ }else if(process.env.FORM_TEST_SEARCH_LAYOUT_ONLY==='1'){
+   await verifyLocalizedSearchPlacement()
+ }else if(process.env.FORM_TEST_REPORT_ROUTES==='1'){
+   await verifyReportRoutes()
+ }else if(process.env.FORM_TEST_PURCHASE_TYPES==='1'){
+   await until(scope+'?.querySelector("[data-runtime-action=create]")','the development sign-in and purchase form are ready')
+   await verifyPurchaseEntryKinds()
  }else if(process.env.FORM_TEST_INVOICE_LAYOUT==='1'){
    const invoice=scope+"?.querySelector('[data-field-id=internalNumber] input')"
    await until(scope+"?.querySelector('[data-operational-entry=true] [data-runtime-action=previous]:not(:disabled)') && "+invoice+"?.value",'latest saved purchase')
@@ -431,14 +716,21 @@ try {
    const paymentWidths=await evaluate(`[...(${scope}).querySelectorAll('[data-invoice-loading-peer=paymentTerms] .designer-input-part,[data-invoice-loading-peer=payer] .designer-input-part,[data-field-id="field.8625c812-66b0-4d45-9252-bd3f7ccab843"] .designer-input-part')].map(e=>e.getBoundingClientRect().width).sort((a,b)=>a-b)`)
    assert.equal(paymentWidths.length,3)
    assert.ok(paymentWidths.every((width,index)=>Math.abs(width-[99,114,147][index])<1),'purchase leaves room for loading preview: '+JSON.stringify(paymentWidths))
-   const initial=await evaluate(invoice+'.value')
-   const purchaseVisualDir = process.env.FORM_TEST_PURCHASE_VISUAL_DIR
-   const capturePurchaseVisual = async name => {
-     if (!purchaseVisualDir) return
-     await mkdir(purchaseVisualDir,{recursive:true})
-     const {data}=await send('Page.captureScreenshot',{format:'png'})
-     await writeFile(join(purchaseVisualDir,name+'.png'),Buffer.from(data,'base64'))
+   const assertDocumentNumber = async selector => {
+     const field=await evaluate(`(() => {
+       const root=document.querySelector(${JSON.stringify(selector)})
+       const number=root?.querySelector('[data-system-document-number]')
+       const label=root?.querySelector('[data-document-number-label]')
+       if (!number || !label) return null
+       const n=number.getBoundingClientRect(), l=label.getBoundingClientRect(), style=getComputedStyle(number)
+       return { colon:label.textContent.endsWith(':'), align:style.textAlign, dir:number.dir,
+         sameRow:Math.abs((n.top+n.bottom-l.top-l.bottom)/2)<3,
+         labelOnRight:l.left>=n.right-.5, readOnly:number.readOnly }
+     })()`)
+     assert.deepEqual(field,{colon:true,align:'right',dir:'ltr',sameRow:true,labelOnRight:true,readOnly:true},selector)
    }
+   await assertDocumentNumber('[data-registered-yarn-purchase-preview] [data-field-id=internalNumber]')
+   const initial=await evaluate(invoice+'.value')
    await capturePurchaseVisual('after-purchase-browse')
    const walk=Number(process.env.FORM_TEST_PURCHASE_HISTORY_COUNT||0)
    if(walk>1){
@@ -483,11 +775,19 @@ try {
    await until(scope+"?.querySelector('[data-runtime-mode=create] [data-field-id=internalNumber] input')?.offsetWidth",'purchase entry input geometry')
    const captureHeader=scopeSelector=>evaluate(`Object.fromEntries(['invoiceDate','internalNumber','supplierId','externalInvoiceNumber'].map(id=>{
      const slot=document.querySelector(${JSON.stringify(scopeSelector)}+' [data-field-id="'+id+'"]')
-     const el=slot.querySelector('.laboratory-dual-date,.system-lookup,.laboratory-code-control')??slot.querySelector('input')
+     const el=slot.querySelector('.laboratory-dual-date,.system-lookup,.laboratory-code-control,.system-document-number')??slot.querySelector('input')
      const r=el.getBoundingClientRect(), l=slot.querySelector('.designer-label-part,.invoice-header-field>span:first-child')?.getBoundingClientRect()
      return [id,{x:r.x,y:r.y,w:r.width,h:r.height,label:l&&{x:l.x-r.x,y:l.y-r.y,w:l.width,h:l.height}}]
    }))`)
    const purchase=await captureHeader('[data-registered-yarn-purchase-preview]')
+   const saveButton=scope+'?.querySelector(".laboratory-footer [data-runtime-action=save]")'
+   await until(saveButton+' && !'+saveButton+'.disabled','the purchase save button is ready during entry')
+   await evaluate(saveButton+'.click()')
+   const saveAlert=scope+'?.querySelector(".purchase-save-alert[role=alert]")'
+   await until(saveAlert+'?.textContent.includes("تأمین")','saving an incomplete purchase names the missing header field')
+   assert.ok(await evaluate(`(() => {const r=(${saveAlert}).getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0&&r.height>0})()`),
+     'the validation reason can be seen next to the save bar')
+   console.log('PASS purchase save reports validation errors in view')
    await capturePurchaseVisual('after-purchase-entry')
    const captureAppearance=(selector,isPurchase)=>evaluate(`(() => {
      const root=document.querySelector(${JSON.stringify(selector)}), reference=${isPurchase}
@@ -536,6 +836,490 @@ try {
    await evaluate(supplierResult+'.closest("[role=option]").click()')
    await until(scope+'?.querySelector("[data-field-id=supplierId] textarea[aria-expanded=false]")?.value.includes("XINSLI")','the filtered supplier is selected in the invoice')
    console.log('PASS purchase supplier combobox receives focus, searches and selects the matching supplier')
+   const attachment = scope+'.querySelector(\'[data-field-id="field.7bcd04d0-5ee2-41e6-a9ae-0ee4224decdc"] button[data-enter-control]\')'
+   await evaluate(attachment+'.focus()')
+   await press('Enter','Enter',13)
+   const yarnCode = scope+'?.querySelector("td[data-column=yarnCode] textarea")'
+   const colorCode = scope+'?.querySelector("td[data-column=yarnColorCode] textarea")'
+   const packaging = scope+'?.querySelector("select[data-invoice-row-editor=packaging]")'
+   const popup = 'document.querySelector("[data-component-popup]")'
+   await until(yarnCode+' === document.activeElement','invoice enters the yarn code cell')
+   await send('Input.insertText',{text:'1010'})
+   await until(popup,'typing the yarn code opens its search list')
+   await press('Enter','Enter',13)
+   await until(colorCode+' === document.activeElement','exact yarn code advances to its color')
+   assert.equal(await evaluate('Boolean('+popup+')'),false,'confirmed yarn search vanishes on entering the color cell')
+   const {yarnId,defaultPackaging} = await evaluate(`(async () => {
+     const {apiRequest}=await import('/src/api.ts')
+     const yarn=await apiRequest('/api/system-lookups/yarns/by-code?code=1010')
+     const record=await apiRequest('/api/yarns/'+(yarn.recordId??yarn.id))
+     return {yarnId:yarn.recordId??yarn.id,defaultPackaging:record.definition.packaging.find(option=>option.isDefault)?.packagingName}
+   })()`)
+   assert.ok(defaultPackaging,'item 1010 has an approved default in its definition')
+   await until(packaging+'?.value === '+JSON.stringify(defaultPackaging),'item 1010 inherits its own saved packaging default')
+   await press('Enter','Enter',13)
+   const colorSearch = 'document.querySelector("[data-component-popup] .component-choice-search")'
+   await until(colorSearch+' === document.activeElement','color chooser opens with its search focused')
+   await send('Input.insertText',{text:'1400'})
+   const colorResult = '[...document.querySelectorAll("[data-component-popup] [role=option]")].find(option=>/[۱1][۴4][۰0][۰0]$/.test(option.textContent.trim()))'
+   await until(colorResult,'color 1400 appears for the selected yarn')
+   await evaluate(colorResult+'.click()')
+   await until(packaging+' === document.activeElement && !'+popup,'choosing the color closes the popup and advances to packaging')
+   assert.equal(await evaluate(packaging+'.value'),defaultPackaging,'choosing a color preserves the default packaging')
+   const manualPackaging = await evaluate(`(() => {
+     const control=${packaging}
+     const other=Array.from(control.options).find(option=>option.value&&option.value!==control.value)
+     control.value=other.value
+     control.dispatchEvent(new Event("change",{bubbles:true}))
+     return other.value
+   })()`)
+   await until(packaging+'?.value === '+JSON.stringify(manualPackaging),'the operator can override the default for this row')
+   await evaluate(yarnCode+'.focus();'+yarnCode+'.select()')
+   await send('Input.insertText',{text:'101'})
+   await until(popup+' && '+yarnCode+' === document.activeElement','typing reopens the invoice yarn search')
+   await evaluate(packaging+'.focus()')
+   await until('!'+popup+' && '+packaging+' === document.activeElement','focus outside the inline picker closes it without pulling focus back')
+   assert.equal(await evaluate(packaging+'.value'),manualPackaging,'closing an unrelated lookup preserves the manual packaging')
+   console.log('PASS invoice yarn and color popups close on confirmation and outside focus')
+
+   // Supply an isolated draft in the browser so no invoice or cargo is written to the API.
+   const containerNumber='QACONT901', waybill='QA-WAYBILL-901'
+   const cargo={yarnItemId:yarnId,yarnCode:'1010',yarn:'QA yarn',yarnColorCode:'1400',packaging:defaultPackaging,
+     packageCount:30,netWeight:1000,grossWeight:1100,unitPriceCNY:20,cbm:3.56}
+   const draft={mode:'create',recordId:null,values:{internalNumber:'K9990901',invoiceDate:'2026-12-01',
+     '__invoiceItems:demo.items':JSON.stringify({rows:[
+       {...cargo,id:'qa-original',transportMode:'SEA',equipmentType:'40HQ',containerNumber,billOfLading:waybill},
+       {...cargo,id:'qa-truck',transportMode:'ROAD',equipmentType:'TRUCK',containerNumber:'QATRUCK901',billOfLading:'QA-ROAD-901'},
+       {...cargo,id:'qa-continuing',transportMode:'SEA',netWeight:1020,grossWeight:1130,inlineNew:1},
+     ],shipment:{rosters:[{number:waybill,containers:[containerNumber]}]},editors:{containerNumber:{type:'text'}},invoiceSummary:true,operational:true,transportModes:true})}}
+   let freightPreview
+   let previewSucceeds = false
+   let presetFreight = false
+   let submittedShipment
+   let settingsForSave
+   const interceptDraft=async({data})=>{
+     const event=JSON.parse(data)
+     if(event.method!=='Fetch.requestPaused')return
+     const {requestId,request}=event.params
+     if(request.url.endsWith('/shipment-drafts')){
+       submittedShipment=JSON.parse(request.postData)
+       return send('Fetch.fulfillRequest',{requestId,responseCode:409,
+         responseHeaders:[{name:'Content-Type',value:'application/json'}],
+         body:Buffer.from(JSON.stringify({error:'QA shipment captured'})).toString('base64')})
+     }
+     if(request.url.endsWith('/shipment-freight-preview')){
+       freightPreview=JSON.parse(request.postData)
+       const response=previewSucceeds ? freightPreview.map(({id})=>({
+         id,baseUsd:presetFreight?'300':null,extraUsd:null,existingAmount:presetFreight?'300':null,
+         cargo:presetFreight?[{id:'previous-cargo',goods:'Previous cargo',invoiceNumber:'PREVIOUS',cbm:'68',weight:'100',gross:'120'}]:[],
+       })) : {error:'QA: خطای ثبت کرایه'}
+       return send('Fetch.fulfillRequest',{requestId,responseCode:previewSucceeds?200:409,
+         responseHeaders:[{name:'Content-Type',value:'application/json'}],
+         body:Buffer.from(JSON.stringify(response)).toString('base64')})
+     }
+     if(request.url.endsWith('/form-settings')&&!settingsForSave)return send('Fetch.continueRequest',{requestId})
+     if(request.method!=='GET')return send('Fetch.continueRequest',{requestId})
+     const result=request.url.endsWith('/form-settings') ? settingsForSave : {draft,version:'c2VlZA=='}
+     await send('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],
+       body:Buffer.from(JSON.stringify(result)).toString('base64')})
+   }
+   socket.addEventListener('message',interceptDraft)
+   await send('Fetch.enable',{patterns:[{urlPattern:'*/api/yarn-purchase-phase1/entry-draft'}]})
+   await reload()
+   const item = id => scope+'?.querySelector('+JSON.stringify('tr[data-record-id="'+id+'"]')+')'
+   const continued=item('qa-continuing')
+   await until(item('qa-original')+'?.nextElementSibling==='+item('qa-truck')+' && '+item('qa-truck')+'?.nextElementSibling==='+continued+' && Boolean('+continued+')',
+     'the isolated draft starts with the truck between the existing cargo and the pending continuation')
+   await capturePurchaseVisual('before-continuation')
+   await evaluate(continued+'.querySelector("td[data-column=yarnCode]").click()')
+   const equipmentEditor=continued+'?.querySelector("button[data-invoice-row-editor=containerNumber]")'
+   await until(equipmentEditor,'the pending row can be assigned')
+   await evaluate(equipmentEditor+'.click()')
+   const numberEntry='document.querySelector(".invoice-equipment-fields input")'
+   const confirmEquipment='document.querySelector(".invoice-shipment-form button[type=submit]")'
+   await until(numberEntry+'?.value==='+JSON.stringify(containerNumber)+' && document.activeElement==='+confirmEquipment,
+     'the only eligible previously loaded container is prefilled and ready to confirm')
+   await press('Enter','Enter',13)
+   const original=item('qa-original'), truck=item('qa-truck')
+   await until('!'+confirmEquipment+' && '+original+'?.nextElementSibling==='+continued+' && '+continued+'?.nextElementSibling==='+truck+
+     ' && '+original+'?.querySelector("td[data-column=containerNumber]")?.rowSpan===2'+
+     ' && '+original+'?.querySelector("td[data-column=billOfLading]")?.rowSpan===2',
+     'one confirmation groups nonadjacent cargo and merges the container and bill cells around the separate truck')
+   assert.equal(await evaluate(continued+'.querySelector("td[data-column=netWeight]").textContent.trim()'),'1,020','the continued cargo retains its own values')
+   await capturePurchaseVisual('after-continuation')
+   const smallContainer='QACONT920'
+   const sea={...cargo,transportMode:'SEA',equipmentType:'40HQ',containerNumber,billOfLading:waybill}
+   const snapshot=JSON.parse(draft.values['__invoiceItems:demo.items'])
+   snapshot.rows=[
+     {...sea,id:'qa-a1'},
+     {...sea,id:'qa-a2'},
+     {...cargo,id:'qa-road',transportMode:'ROAD',equipmentType:'TRUCK',containerNumber:'QATRUCK901',billOfLading:'QA-ROAD-901'},
+     {...sea,id:'qa-a3'},
+     {...sea,id:'qa-small',equipmentType:'20GP',containerNumber:smallContainer},
+     {...sea,id:'qa-a4'},
+     {...cargo,id:'qa-pending-1',transportMode:'SEA',netWeight:1020,grossWeight:1130,inlineNew:1},
+     {...cargo,id:'qa-pending-2',transportMode:'SEA',netWeight:1030,grossWeight:1140,inlineNew:1},
+   ]
+   snapshot.shipment.rosters[0].containers.push(smallContainer)
+   draft.values['__invoiceItems:demo.items']=JSON.stringify(snapshot)
+   await reload()
+   const body=scope+'?.querySelector("tbody")'
+   const ids=body+' && Array.from(('+body+').querySelectorAll("tr[data-record-id]"),row=>row.dataset.recordId)'
+   const expectOrder=(expected)=>'JSON.stringify('+ids+')==='+JSON.stringify(JSON.stringify(expected))
+   const groupSpan=(id,column,count)=>item(id)+'?.querySelector("td[data-column='+column+']")?.rowSpan==='+count
+   const loaded=['qa-a1','qa-a2','qa-a3','qa-a4']
+   await until(expectOrder([...loaded,'qa-small','qa-road','qa-pending-1','qa-pending-2'])+' && '+
+     groupSpan('qa-a1','containerNumber',4)+' && '+groupSpan('qa-a1','billOfLading',5),
+     'a legacy draft immediately consolidates four scattered lines, keeps the 20-foot container separate and puts the truck last')
+   await capturePurchaseVisual('restored-scattered-containers')
+   const chooseContinuation=async id=>{
+     const row=item(id)
+     await evaluate(row+'.querySelector("td[data-column=yarnCode]").click()')
+     const button=row+'?.querySelector("button[data-invoice-row-editor=containerNumber]")'
+     await until(button,'the next line can choose its container')
+     await evaluate(button+'.click()')
+     const choice='[...document.querySelectorAll("[data-equipment-candidate]:not(:disabled)")].find(button=>button.querySelector("bdi")?.textContent==='+JSON.stringify(containerNumber)+')'
+     await until(choice,'the partially loaded container remains eligible')
+     await evaluate(choice+'.click()')
+     await until('document.activeElement==='+confirmEquipment,'confirmation is focused for the selected container')
+     await press('Enter','Enter',13)
+   }
+   await chooseContinuation('qa-pending-1')
+   loaded.push('qa-pending-1')
+   await until(expectOrder([...loaded,'qa-small','qa-road','qa-pending-2'])+' && '+
+     groupSpan('qa-a1','containerNumber',5)+' && '+groupSpan('qa-a1','billOfLading',6)+
+     ' && document.activeElement.closest("tr")?.dataset.recordId==="qa-pending-2"',
+     'the first confirmation finishes grouping before the next outstanding line receives focus')
+   await chooseContinuation('qa-pending-2')
+   loaded.push('qa-pending-2')
+   const expectedPrefix=[...loaded,'qa-small','qa-road']
+   await until('('+ids+')?.length===9 && JSON.stringify(('+ids+').slice(0,8))==='+JSON.stringify(JSON.stringify(expectedPrefix))+
+     ' && '+groupSpan('qa-a1','containerNumber',6)+' && '+groupSpan('qa-a1','billOfLading',7)+
+     ' && document.activeElement.closest("tr")?.dataset.recordId===('+ids+').at(-1)',
+     'the second confirmation expands both merged cells before opening a fresh line')
+   assert.equal(await evaluate(item('qa-pending-2')+'.querySelector("td[data-column=netWeight]").textContent.trim()'),'1,030')
+   assert.equal(await evaluate(item('qa-small')+'.querySelector("td[data-column=containerNumber]").rowSpan'),1)
+   assert.equal(await evaluate(item('qa-road')+'.querySelector("td[data-column=billOfLading]").rowSpan'),1)
+   await capturePurchaseVisual('after-repeated-continuation')
+   console.log('PASS restored and repeatedly completed purchase rows remain grouped by shipment')
+   snapshot.rows=[
+     {...sea,id:'qa-full',netWeight:22000,grossWeight:24000,packageCount:600,cbm:72},
+     {...cargo,id:'qa-new-equipment',transportMode:'SEA',inlineNew:1},
+   ]
+   snapshot.shipment.rosters[0].containers=[containerNumber]
+   draft.values['__invoiceItems:demo.items']=JSON.stringify(snapshot)
+   await reload()
+   const newItem=item('qa-new-equipment')
+   await until(newItem,'the draft has a full container and one pending allocation')
+   const fixedHeader=scope+'?.querySelector("[data-field-id=internalNumber]")?.getBoundingClientRect().toJSON()'
+   const previousHeader=await evaluate(fixedHeader)
+   await evaluate(newItem+'.querySelector("td[data-column=yarnCode]").click()')
+   const newEquipment=newItem+'?.querySelector("button[data-invoice-row-editor=containerNumber]")'
+   await until(newEquipment,'the pending allocation can open equipment selection')
+   await evaluate(newEquipment+'.click()')
+   const typeField='document.querySelector("[data-equipment-type] input")'
+   await until(numberEntry+'===document.activeElement && '+typeField+'?.value==="40HQ"',
+     'after a full container the new number and High Cube default are available immediately')
+   const dialogRoot='document.querySelector(".invoice-shipment-form")'
+   assert.equal(await evaluate(numberEntry+'.closest("label").textContent.trim()'),'شماره کانتینر جدید')
+   assert.equal(await evaluate(dialogRoot+'.querySelectorAll("[data-equipment-candidate]:disabled").length'),1)
+   assert.deepEqual(await evaluate(fixedHeader),previousHeader,'the dialog preserves invoice header coordinates')
+   await evaluate('void (window.qaNewEquipmentForm='+dialogRoot+')')
+   await send('Input.insertText',{text:'QANEW40NUMBER'})
+   await capturePurchaseVisual('full-container-inline-type')
+   await press('Enter','Enter',13)
+   await until(typeField+'===document.activeElement','number Enter moves directly to the visible type selector')
+   await press('Enter','Enter',13)
+   const typeList='document.querySelector('+JSON.stringify('[data-component-popup][data-component-definition="base-form.value-list"]')+')'
+   await until(typeList,'type Enter opens the shared list')
+   const options=typeList+'.querySelectorAll(".person-number-row .number-row-value")'
+   assert.deepEqual(new Set(await evaluate('[...('+options+')].map(option=>option.textContent)')),new Set(['20GP','40GP','40HQ']))
+   await evaluate(typeList+'.querySelector(".person-primary").focus()')
+   for(let step=0;step<3;step++){
+     if(await evaluate('document.activeElement.closest(".person-number-row")?.querySelector(".number-row-value")?.textContent==="20GP"'))break
+     await press('ArrowDown','ArrowDown',40)
+   }
+   assert.equal(await evaluate('document.activeElement.closest(".person-number-row")?.querySelector(".number-row-value")?.textContent'),'20GP')
+   await press('Enter','Enter',13)
+   await until(confirmEquipment+'===document.activeElement && '+typeField+'?.value==="20GP"','type Enter accepts 20 feet and focuses confirmation')
+   assert.equal(await evaluate(dialogRoot+'===window.qaNewEquipmentForm && '+numberEntry+'.value==="QANEW40NUMBER"'),true,'number and type stay together in the original dialog')
+   await press('Enter','Enter',13)
+   const seaBillDialog='document.querySelector('+JSON.stringify('[role=dialog][aria-label="کانتینرهای بارنامه"]')+')'
+   await until(seaBillDialog+' && '+newItem+'?.querySelector("[data-invoice-container=QANEW40NUMBER]") && '+
+     seaBillDialog+'.querySelector("input[type=number]")===document.activeElement',
+     'equipment confirmation directly opens the linked waybill and focuses its editable container count')
+   assert.equal(await evaluate(seaBillDialog+'.querySelector("input").value'),waybill,'the existing sea waybill number is retained')
+   assert.deepEqual(await evaluate('[...('+seaBillDialog+').querySelectorAll(".invoice-shipment-slots input")].map(field=>field.value)'),
+     [containerNumber, 'QANEW40NUMBER'],'the new equipment is already in its own slot under the same waybill')
+   assert.equal(await evaluate(seaBillDialog+'.querySelector("input[type=number]").value'),'2')
+   await capturePurchaseVisual('auto-waybill')
+   await evaluate(seaBillDialog+'.querySelector("button[type=submit]").click()')
+   await until('!'+seaBillDialog+' && '+groupSpan('qa-full','billOfLading',2),'saving the same waybill includes the new container')
+   const activeCode='document.activeElement'
+   await until(`${activeCode}.matches('td[data-column=yarnCode] textarea') &&
+     ${activeCode}.closest('tr').dataset.recordId!==${JSON.stringify('qa-new-equipment')} &&
+     ${activeCode}.closest('tr').dataset.recordId!==${JSON.stringify('qa-full')}`,
+     'confirming the expanded waybill focuses the actual code input of the newly created line')
+   const blankColumns=['yarnCode','yarn','yarnColorCode','packaging','packageCount','netWeight','grossWeight',
+     'unitPriceCNY','lineAmount','transportMode','containerNumber','billOfLading']
+   const rowFields=await evaluate(`(() => {
+     const row=document.activeElement.closest('tr')
+     return Object.fromEntries(${JSON.stringify(blankColumns)}.map(column=>{
+       const cell=row.querySelector('td[data-column='+column+']')
+       return [column,cell?.querySelector('textarea,input,select')?.value ?? cell?.textContent.trim()]
+     }))
+   })()`)
+   assert.deepEqual(rowFields,Object.fromEntries(blankColumns.map(column=>[column,''])),
+     'every data cell is empty before starting the next row, including calculated amount and transport')
+   await send('Input.insertText',{text:'101'})
+   assert.equal(await evaluate('document.activeElement.value'),'101','typing immediately goes into the new product code')
+   await press('Escape','Escape',27)
+   await capturePurchaseVisual('blank-invoice-next-row')
+   console.log('PASS expanded waybill opens a blank next line with typing focus on the product code')
+   await evaluate(newItem+'.querySelector("td[data-column=yarnCode]").click()')
+   const transport=newItem+'?.querySelector("[data-invoice-row-editor=transportMode]")'
+   await until(transport,'the assigned sea row stays editable')
+   assert.deepEqual(await evaluate('[...('+transport+').options].filter(option=>!option.disabled).map(option=>option.value)'),['SEA'],
+     'an invoice with sea cargo excludes road and rail')
+   snapshot.rows=[{...cargo,id:'qa-road-first',transportMode:'ROAD',inlineNew:1}]
+   snapshot.shipment.rosters=[]
+   draft.values['__invoiceItems:demo.items']=JSON.stringify(snapshot)
+   await reload()
+   const roadItem=item('qa-road-first')
+   await until(roadItem,'a separate road draft starts without a sea waybill')
+   await evaluate(roadItem+'.querySelector("td[data-column=yarnCode]").click()')
+   const roadEquipment=roadItem+'?.querySelector("button[data-invoice-row-editor=containerNumber]")'
+   await until(roadEquipment,'the road row can choose a truck')
+   await evaluate(roadEquipment+'.click()')
+   await until(dialogRoot+'?.querySelector("input")===document.activeElement','road equipment entry is focused')
+   await send('Input.insertText',{text:'QANEWTRUCK'})
+   await press('Enter','Enter',13)
+   const truckBillDialog='document.querySelector('+JSON.stringify('[role=dialog][aria-label="بارنامهٔ تراک"]')+')'
+   const truckBillNumber=truckBillDialog+'?.querySelector("input")'
+   await until(truckBillNumber+'===document.activeElement','truck confirmation immediately opens the focused waybill number input')
+   assert.equal(await evaluate(truckBillNumber+'.value'),'')
+   await send('Input.insertText',{text:'QA-WAYBILL-TRUCK-NEW'})
+   assert.equal(await evaluate(truckBillNumber+'.value'),'QA-WAYBILL-TRUCK-NEW','typing reaches the waybill without an extra Enter')
+   await press('Escape','Escape',27)
+   await until('!'+truckBillDialog,'close the isolated truck waybill editor')
+   console.log('PASS equipment confirmation opens the waybill editor and focuses its first editable field without another Enter')
+   console.log('PASS a full container offers a same-dialog number and type with 40HQ default and Enter selection')
+   const purchaseApi="(await import('/src/api.ts')).apiRequest"
+   settingsForSave={...await evaluate(`(async()=> (${purchaseApi})('/api/yarn-purchase-phase1/form-settings'))()`),requireOrder:false}
+   const supplier=await evaluate(`(async()=>{
+     const {getSystemLookupSource}=await import('/src/components/base-form/systemLookupSources.tsx')
+     const result=await getSystemLookupSource('purchase-suppliers').search('XINSLI',1,[],new AbortController().signal)
+     return result.items.find(item=>!item.disabled)?.id
+   })()`)
+   assert.ok(supplier,'a real supplier is available for the isolated save')
+   Object.assign(draft.values,{supplierId:supplier,payer:'شریک چینی',paymentTerms:'120'})
+   snapshot.rows=[{...sea,id:'qa-save'},{id:'qa-old-empty',inlineNew:1,transportMode:'SEA',packageCount:0,unitPriceCNY:0}]
+   snapshot.shipment.rosters=[{number:waybill,containers:[containerNumber]}]
+   draft.values['__invoiceItems:demo.items']=JSON.stringify(snapshot)
+   await send('Fetch.enable',{patterns:['entry-draft','form-settings','shipment-freight-preview'].map(endpoint=>({urlPattern:'*/api/yarn-purchase-phase1/'+endpoint}))})
+   await reload()
+   await until(item('qa-save'),'the isolated purchase with a legacy placeholder is ready to save')
+   await evaluate('document.querySelector(".form-tab-pane.active [data-runtime-action=save]").click()')
+   await until('document.querySelector(".purchase-save-alert")?.textContent.includes("خطای ثبت کرایه")',
+     'the freight API error is visible after clicking Save')
+   assert.deepEqual(freightPreview.map(({number,billNumber})=>({number,billNumber})),[{number:containerNumber,billNumber:waybill}],
+     'legacy transport defaults on the blank row do not block the real cargo from reaching save')
+   console.log('PASS legacy blank row does not block purchase save and the API failure is visible')
+   previewSucceeds=true
+   const equipmentRows=Array.from({length:7},(_,index)=>({...sea,id:'qa-cost-'+index,
+     containerNumber:'QAFOB'+index,equipmentType:index<5?'40HQ':'20GP'}))
+   const deletedTruck={...cargo,id:'qa-delete-truck',transportMode:'ROAD',equipmentType:'TRUCK',
+     containerNumber:'QADROPPED',billOfLading:'QA-REMOVED-BILL'}
+   snapshot.rows=[...equipmentRows,deletedTruck,{...equipmentRows[0],id:'qa-delete-shared'}]
+   snapshot.shipment.rosters=[{number:waybill,containers:[...equipmentRows.map(row=>row.containerNumber),'QA-FUTURE']},
+     {number:deletedTruck.billOfLading,containers:[deletedTruck.containerNumber]}]
+   snapshot.shipment.billAttachments={[deletedTruck.billOfLading]:'not an active attachment'}
+   draft.values['__invoiceItems:demo.items']=JSON.stringify(snapshot)
+   await send('Fetch.enable',{patterns:['entry-draft','form-settings','shipment-freight-preview','shipment-drafts'].map(endpoint=>({urlPattern:'*/api/yarn-purchase-phase1/'+endpoint}))})
+   await reload()
+   const deleteSelected=scope+' && [...('+scope+').querySelectorAll("button")].find(b=>b.textContent.trim()==="حذف ردیف انتخاب‌شده")'
+   for(const id of ['qa-delete-truck','qa-delete-shared']){
+     await until(item(id),'row to delete is present')
+     await evaluate(item(id)+'.querySelector("td[data-column=yarnCode]").click()')
+     await until('('+deleteSelected+')?.disabled===false','the selected invoice row is deletable')
+     await evaluate('('+deleteSelected+').click()')
+     await until('!'+item(id),'the selected invoice row has been deleted')
+   }
+   await evaluate('document.querySelector(".form-tab-pane.active [data-runtime-action=save]").click()')
+   const freightForm='document.querySelector(".yarn-freight-dialog form")'
+   await until(freightForm,'freight opens for the remaining cargo')
+   assert.deepEqual(freightPreview.map(input=>input.number),equipmentRows.map(row=>row.containerNumber))
+   const fields=await evaluate(`(() => {
+     const form=${freightForm}
+     return [...form.querySelectorAll('[data-freight-cost-scope]')].map(field=>({
+       scope:field.dataset.freightCostScope,type:field.dataset.equipmentType,amount:field.querySelectorAll('input[data-freight-cost]').length,
+       selects:field.querySelectorAll('select').length
+     }))
+   })()`)
+   assert.deepEqual(fields,[{scope:'container',type:'40HQ',amount:2,selects:2},{scope:'container',type:'20GP',amount:2,selects:2}],
+     'each active type shows total and uniform amounts with one currency and payer')
+   assert.equal(await evaluate(freightForm+'.textContent.includes("تراک")'),false,'sea-only freight contains no truck label')
+   assert.equal(await evaluate(freightForm+'.querySelectorAll("[data-freight-partial=keepOpen]").length'),7)
+   assert.equal(await evaluate(freightForm+'.querySelectorAll("[data-freight-needed]").length'),2)
+   assert.equal(await evaluate(freightForm+'.querySelectorAll("[data-freight-mode]").length'),0)
+   const typeGroup=type=>`${freightForm}.querySelector('[data-freight-cost-scope=container][data-equipment-type="${type}"]')`
+   const amountField=(group,mode)=>group+`.querySelector('[data-equipment-amount="${mode}"]')`
+   const focused=control=>until(control+'===document.activeElement','Enter moves focus to '+control)
+   const enter=()=>press('Enter','Enter',13)
+   const enterAmount=async (control,amount)=>{
+     await evaluate(control+'.focus();'+control+'.select()')
+     await send('Input.insertText',{text:amount})
+   }
+   for(const [type,count] of [['40HQ',5],['20GP',2]]){
+     const group=typeGroup(type)
+     assert.match(await evaluate(group+'.querySelector("legend").textContent'),new RegExp(' · '+count+'$'))
+     assert.equal(await evaluate(group+'.querySelectorAll("button").length'),0,'the main save applies the cost')
+   }
+   await evaluate(amountField(typeGroup('40HQ'),'total')+'.focus()')
+   await enter()
+   await focused(amountField(typeGroup('40HQ'),'per'))
+   await send('Input.insertText',{text:'3000'})
+   assert.match(await evaluate(typeGroup('40HQ')+'.querySelector("output").textContent'),/15000 CNY/)
+   await enterAmount(amountField(typeGroup('20GP'),'total'),'444')
+   await enter()
+   await focused(typeGroup('20GP')+'.querySelector("select")')
+   assert.deepEqual(await evaluate('[...'+typeGroup('20GP')+'.querySelectorAll("[data-fob-vehicle-share]")].map(input=>input.value)'),['222','222'])
+   const fobCurrency=typeGroup('40HQ')+'.querySelector("select")'
+   const fobWidths=typeGroup('40HQ')+'.querySelectorAll(".yarn-freight-fields input:not([type=checkbox]),.yarn-freight-fields select")'
+   const fieldWidths=()=>evaluate('[...'+fobWidths+'].map(e=>e.getBoundingClientRect().width)')
+   assert.equal(await evaluate(fobCurrency+'.value'),'CNY','FOB defaults to CNY')
+   const cnyWidths=await fieldWidths()
+   const setSelect=async (select,value)=>evaluate(`(()=>{const control=${select};control.value=${JSON.stringify(value)};control.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+   await setSelect(fobCurrency,'USD')
+   assert.deepEqual(await fieldWidths(),cnyWidths,'the FOB tax option does not change the field widths')
+   assert.match(await evaluate(typeGroup('40HQ')+'.querySelector("output").textContent'),/15000 USD/)
+   await setSelect(fobCurrency,'CNY')
+   await evaluate(freightForm+'.querySelectorAll("[data-freight-partial=keepOpen]").forEach(input=>input.click())')
+   assert.ok(await evaluate(freightForm+'.querySelector("button[type=submit]").disabled'),'FOB cannot replace compulsory freight rates')
+   const rateGroup=index=>freightForm+`.querySelectorAll(".yarn-freight-rate")[${index}]`
+   const rateInput=index=>rateGroup(index)+'.querySelector("[data-freight-needed]")'
+   const freightCurrency=rateGroup(0)+'.querySelector("[data-freight-currency]")'
+   await evaluate(rateInput(0)+'.focus()')
+   await send('Input.insertText',{text:'300'})
+   await press('Enter','Enter',13)
+   await focused(freightCurrency)
+   assert.equal(await evaluate(freightCurrency+'.value'),'USD')
+   await enter()
+   await focused(rateGroup(0)+'.querySelector("[data-freight-vehicle-share]")')
+   await setSelect(freightCurrency,'CNY')
+   const shareInputs=rateGroup(0)+'.querySelectorAll("[data-freight-vehicle-share]")'
+   const shareValues=()=>evaluate('[...'+shareInputs+'].map(input=>input.value)')
+   assert.deepEqual(await shareValues(),['60','60','60','60','60'])
+   const enterShare=async amount=>{
+     await evaluate(shareInputs+'[0].focus();'+shareInputs+'[0].select()')
+     await send('Input.insertText',{text:amount})
+   }
+   await evaluate(rateInput(1)+'.focus()')
+   await enter()
+   await focused(amountField(rateGroup(1),'per'))
+   await send('Input.insertText',{text:'300'})
+   assert.match(await evaluate(rateGroup(1)+'.querySelector("output").textContent'),/600 USD/)
+   await enterShare('310')
+   assert.ok(await evaluate(freightForm+'.querySelector("button[type=submit]").disabled'),'a mismatched total blocks the final save')
+   await enterShare('100')
+   assert.deepEqual(await shareValues(),['100','60','60','60','20'],'the last share compensates a manual change')
+   await capturePurchaseVisual('freight-active-equipment-batches')
+   await until('!'+freightForm+'.querySelector("button[type=submit]").disabled','rates and all active loading decisions enable Save')
+   await evaluate(freightForm+'.querySelector("button[type=submit]").click()')
+   await until('document.querySelector(".purchase-save-alert")?.textContent.includes("QA shipment captured")','the isolated final API request was captured')
+   assert.equal(submittedShipment.invoice.items.length,7,'removed rows are absent from the final invoice')
+   assert.deepEqual(submittedShipment.billRosters.map(roster=>roster.number),[waybill])
+   assert.ok(submittedShipment.billRosters[0].containers.includes('QA-FUTURE'),'an unallocated number stays in the planning roster')
+   assert.deepEqual(submittedShipment.containers.map(vehicle=>[vehicle.number,vehicle.costs?.map(cost=>[cost.scope,cost.amount,cost.currency,cost.payer]),vehicle.loadingDecision]),
+     equipmentRows.map(({containerNumber},index)=>[containerNumber,[['container',index<5?'3000':'222','CNY','شریک چینی']],'keepOpen']))
+   assert.deepEqual(submittedShipment.containers.map(vehicle=>[vehicle.freightAmount ?? vehicle.freightUsd,vehicle.freightCurrency ?? 'USD',vehicle.freightGroupTotal]),
+     ['100','60','60','60','20'].map(amount=>[amount,'CNY','300']).concat([['300','USD',undefined],['300','USD',undefined]]))
+   await evaluate('document.querySelector(".form-tab-pane.active [data-runtime-action=save]").click()')
+   await until(freightForm,'freight can be reopened after the captured rejection')
+   await enterAmount(amountField(rateGroup(1),'per'),'300')
+   await evaluate(freightForm+'.querySelectorAll("[data-freight-partial=keepOpen]").forEach(input=>input.click())')
+   for (const [group, selector, amounts] of [
+     [rateGroup(0),'data-freight-vehicle-share',['31','32','33','34','35']],
+     [typeGroup('40HQ'),'data-fob-vehicle-share',['0','101','203','307','409']],
+   ]) {
+     await evaluate(amountField(group,'total')+'.focus()')
+     await enter()
+     await focused(amountField(group,'per'))
+     await enter()
+     const shares=group+`.querySelectorAll('[${selector}]')`
+     await focused(shares+'[0]')
+     assert.deepEqual(await evaluate('[...'+shares+'].map(input=>input.value)'),Array(5).fill(''))
+     for(const [index,amount] of amounts.entries()){
+       await focused(shares+`[${index}]`)
+       await send('Input.insertText',{text:amount})
+       if (index < amounts.length-1) await enter()
+     }
+     assert.deepEqual(await evaluate('[...'+shares+'].map(input=>input.value)'),amounts)
+     assert.match(await evaluate(group+'.querySelector("output").textContent'),selector.includes('fob') ? /1020 CNY/ : /165 USD/)
+   }
+   await capturePurchaseVisual('freight-individual-amounts')
+   submittedShipment=null
+   await evaluate(freightForm+'.querySelector("button[type=submit]").click()')
+   for(let attempts=0; !submittedShipment && attempts<100; attempts++) await pause(50)
+   assert.ok(submittedShipment,'the second isolated save submits the individual amounts')
+   assert.deepEqual(submittedShipment.containers.slice(0,5).map(vehicle=>[
+     vehicle.freightAmount,vehicle.freightCurrency,vehicle.freightGroupTotal,vehicle.costs?.[0]?.amount,
+   ]),['31','32','33','34','35'].map((amount,index)=>[amount,'USD',undefined,['0','101','203','307','409'][index]]))
+   snapshot.rows=equipmentRows.slice(0,2)
+   draft.values['__invoiceItems:demo.items']=JSON.stringify(snapshot)
+   presetFreight=true
+   await reload()
+   await until(item('qa-cost-1'),'two same-size containers reload')
+   assert.deepEqual(await evaluate(`[...(${scope}).querySelectorAll('button')].filter(
+     button=>button.matches('[data-save-action]') || (button.closest('[data-form-document-header]') && /ذخیره/.test(button.textContent))
+   ).map(button=>Boolean(button.closest('.laboratory-footer')))`),[true],'purchase record Save exists only in the standard footer')
+   await press('F3','F3',114)
+   await until(freightForm,'freight opens for two same-size containers')
+   assert.equal(await evaluate(freightForm+'.querySelectorAll("[data-freight-needed],[data-freight-partial]").length'),0,
+     'F3 still offers FOB review when the freight rate is already fixed and the containers are full')
+   assert.equal(await evaluate(freightForm+'.querySelectorAll("[data-freight-cost]").length'),2,
+     'two same-size containers show one set of FOB entry fields')
+   assert.match(await evaluate(typeGroup('40HQ')+'.querySelector("legend").textContent'),/ · 2$/)
+   await press('Escape','Escape',27)
+   await until('!'+freightForm,'cancelling the freight dialog returns to the invoice')
+   console.log('PASS freight excludes deleted cargo and scopes FOB amounts to active containers of the same type')
+   const assertEquipmentCaption = async (id,type,text) => {
+     const gauge=item(id)+'?.querySelector("[data-invoice-container]")'
+     const caption=scope+`?.querySelector('[data-invoice-equipment-caption="${type}"][data-aligned]')`
+     await until(gauge,'equipment number is present for '+type)
+     await evaluate(gauge+'.focus()')
+     await until(`(() => {
+       const label=${caption}
+       if(!label)return false
+       const art=label.parentElement.querySelector('svg[role=img]')
+       const frame=art.querySelector('[data-standard-container-frame],[data-compact-container-frame],[data-simple-container-frame]')??art
+       const box=label.getBoundingClientRect(), edge=frame.getBoundingClientRect()
+       return getComputedStyle(label).visibility==='visible' && Math.abs(box.right-edge.right)<1 &&
+         box.bottom<=edge.top && edge.top-box.bottom<8
+     })()`,'the '+type+' caption follows the right edge of the rendered equipment')
+     assert.equal(await evaluate(caption+'.textContent'),text)
+     assert.match(await evaluate(gauge+'.querySelector("[data-invoice-equipment-number]").textContent'),new RegExp(type==='TRUCK'?'تراک':type))
+     await capturePurchaseVisual('equipment-caption-'+type)
+   }
+   await assertEquipmentCaption('qa-cost-0','40HQ','کانتینر ۴۰ فوت های‌کیوب')
+   assert.equal(await evaluate(`(${scope}).querySelectorAll('[data-invoice-equipment-number="20GP"]').length`),0,
+     'an invoice with only 40HQ has no 20GP label')
+   snapshot.rows=[
+     {...equipmentRows[0],equipmentType:'40HC'},
+     {...equipmentRows[1],equipmentType:'40GP'},
+     equipmentRows[5],
+     deletedTruck,
+   ]
+   draft.values['__invoiceItems:demo.items']=JSON.stringify(snapshot)
+   await reload()
+   await assertEquipmentCaption('qa-cost-0','40HQ','کانتینر ۴۰ فوت های‌کیوب')
+   await assertEquipmentCaption('qa-cost-1','40GP','کانتینر ۴۰ فوت استاندارد')
+   await assertEquipmentCaption('qa-cost-5','20GP','کانتینر ۲۰ فوت')
+   await assertEquipmentCaption('qa-delete-truck','TRUCK','تراک')
+   console.log('PASS equipment number and artwork caption show the actual type at the right edge for all four equipment types')
+   await send('Fetch.disable')
+   socket.removeEventListener('message',interceptDraft)
+   console.log('PASS single continuation prefill, one-step confirmation and immediate container and waybill grouping')
    await send('Page.navigate',{url:base+'/?form=sales'})
    await until("document.querySelector('.invoice-sale-surface .shortcut-bar button.primary')",'sales opens')
    await evaluate("document.querySelector('.invoice-sale-surface .shortcut-bar button.primary').click()")
@@ -550,11 +1334,11 @@ try {
            axis === 'x' && id === 'internalNumber' ? 'externalInvoiceNumber' : 'invoiceDate'
          assert.ok(Math.abs((rects[id][axis]-rects[anchor][axis])-(purchase[id][axis]-purchase[anchor][axis]))<=0.1,form+' '+id+' offset '+axis)
        }
-       if(id!=='invoiceDate')for(const axis of ['x','y','w','h'])assert.ok(Math.abs(rects[id].label[axis]-purchase[id].label[axis])<=0.1,form+' '+id+' label '+axis)
+       if(id!=='invoiceDate' && id!=='internalNumber' && id!=='externalInvoiceNumber')for(const axis of ['x','y','w','h'])assert.ok(Math.abs(rects[id].label[axis]-purchase[id].label[axis])<=0.1,form+' '+id+' label '+axis)
      }
      for(const name of Object.keys(purchaseStyle)) {
-       // Dispatch uses that slot for a system-assigned warehouse release number.
-       const reference = form === 'dispatch' && name === 'reference' ? 'number' : name
+       // Sales and dispatch use that slot for a system-assigned warehouse release number.
+       const reference = name === 'reference' ? 'number' : name
        assert.deepEqual(styles[name],purchaseStyle[reference],form+' '+name)
      }
    }
@@ -569,10 +1353,16 @@ try {
    await press('ArrowDown','ArrowDown',40)
    assert.ok((await tracks()).every((height,index)=>Math.abs(height-startTracks[index])<=.1),'splitter reverses without growing the form')
    const dragSplitter=async dy=>{
+     const beforeDrag=await tracks()
      const point=await evaluate(`(() => {const r=document.querySelector(${splitter}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
      await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point})
      await send('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,x:point.x,y:point.y+dy})
-     await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y+dy})
+     try {
+       await until(`Math.abs(document.querySelector(${splitter}).previousElementSibling.getBoundingClientRect().height-${beforeDrag[0]+dy})<=.1`,
+         'both pointer drags produce their requested movement before release')
+     } finally {
+       await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y+dy})
+     }
    }
    await dragSplitter(-12)
    const dragged=await tracks()
@@ -582,6 +1372,8 @@ try {
    assert.ok(restoredTracks.every((height,index)=>Math.abs(height-startTracks[index])<=.1),'pointer restores both tracks: '+JSON.stringify({startTracks,dragged,restoredTracks}))
    console.log(JSON.stringify({purchase,sale,purchaseStyle,saleStyle}))
    verifyReference('sale',sale,saleStyle)
+   await assertDocumentNumber(saleRoot+' [data-field-id=internalNumber]')
+   await assertDocumentNumber(saleRoot+' [data-field-id=externalInvoiceNumber]')
    await send('Page.navigate',{url:base+'/?form=dispatchOrders'})
    await until("document.querySelector('.form-tabs [data-workspace-route=dispatchOrders].active') && document.querySelector('.form-tab-pane.active .invoice-sale-surface .shortcut-bar button.primary')",'dispatch form opens')
    await evaluate("document.querySelector('.form-tab-pane.active .invoice-sale-surface .shortcut-bar button.primary').click()")
@@ -590,6 +1382,8 @@ try {
    const dispatchStyle=await captureAppearance(saleRoot,false)
    console.log(JSON.stringify({dispatch,dispatchStyle}))
    verifyReference('dispatch',dispatch,dispatchStyle)
+   await assertDocumentNumber(saleRoot+' [data-field-id=internalNumber]')
+   await assertDocumentNumber(saleRoot+' [data-field-id=externalInvoiceNumber]')
    await send('Emulation.setDeviceMetricsOverride',{width:820,height:900,deviceScaleFactor:1,mobile:false})
    const headerViewport=`document.querySelector(${JSON.stringify(saleRoot+' .invoice-header-viewport')})`
    await until(`${headerViewport}.scrollWidth>${headerViewport}.clientWidth`,'narrow dispatch header owns horizontal scrolling')
@@ -603,6 +1397,18 @@ try {
    assert.ok(scrolled,'header scrolling leaves the grid and footer in place')
    await send('Emulation.clearDeviceMetricsOverride')
    console.log('PASS purchase, sale and dispatch header geometry, appearance, splitter and invoice browsing')
+   await send('Emulation.clearDeviceMetricsOverride')
+   for(const route of ['payments','finance']){
+     await send('Page.navigate',{url:base+'/?form='+route})
+     const renderedNumber='.form-tab-pane.active [data-system-document-number-field]'
+     await until('document.querySelector('+JSON.stringify(renderedNumber)+')',route+' renders its document number')
+     await assertDocumentNumber(renderedNumber)
+   }
+   console.log('PASS one right-aligned inline system number format in purchase, sale, release, receipt and payment')
+   await verifyPurchaseEntryKinds()
+   await verifyReportRoutes()
+   await verifyLocalizedSearchPlacement()
+
  }else if (saleEntryTest) {
   const button="document.querySelector('.invoice-sale-surface .shortcut-bar button.primary')"
   await until("document.querySelector('.invoice-sale-header input[readonly]')?.value",'latest saved sale')
@@ -735,6 +1541,8 @@ try {
     'shared tariff shows every supplier')
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.yarn-freight-dialog tbody tr'),row=>row.lastElementChild.textContent.trim())"),['90','30'])
   const costInput='[data-freight-cost][aria-label="FOB تأمین‌کننده"]'
+  await evaluate('document.querySelector(".yarn-freight-costs > details > summary").click()')
+  await until(`document.querySelector(${JSON.stringify(costInput)})`,'other costs reveal supplier FOB on demand')
   await evaluate(`document.querySelector(${JSON.stringify(costInput)}).focus()`)
   await send('Input.insertText',{text:'14'})
   await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(costInput)}).closest('fieldset').querySelector('select');el.value='CNY';el.dispatchEvent(new Event('change',{bubbles:true}))})()`)
@@ -1199,6 +2007,11 @@ try {
   const bill = scope+'.querySelector("[data-invoice-row-editor=billOfLading]")'
   const form = 'document.querySelector("[role=dialog] .invoice-shipment-form")'
   const textBox = form+'?.querySelector("input")'
+  const autoWaybill = kind => {
+   const dialog='document.querySelector('+JSON.stringify('[role=dialog][aria-label="'+kind+'"]')+')'
+   return until(dialog+'?.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement',
+     'equipment confirmation opens '+kind+' with input focus')
+  }
   const openCell = async (selector, initialFocus = textBox) => {
    await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))')
    await evaluate(selector+'.focus()')
@@ -1217,7 +2030,10 @@ try {
   await openCell(equipment)
   await type('TRUCK-'+suffix)
   await press('Enter','Enter',13)
-  await until('!'+form+'&&'+equipment+'.textContent.includes("TRUCK-")','Enter confirms and closes the truck editor')
+  await autoWaybill('بارنامهٔ تراک')
+  assert.ok(await evaluate(equipment+'.textContent.includes("TRUCK-")'),'the truck identifier is retained')
+  await press('Escape','Escape',27)
+  await until('!'+form,'return to edit the confirmed truck')
   await openCell(equipment)
   assert.equal(await evaluate(textBox+'.value'),'','reopening truck entry does not prefill a selected identifier')
   await press('Escape','Escape',27)
@@ -1271,7 +2087,9 @@ try {
   await press('Enter','Enter',13)
   await until('document.activeElement==='+form+'.querySelector("button[type=submit]")','type Enter advances to Confirm')
   await press('Enter','Enter',13)
-  await until('!'+form,'Enter confirms the sea container')
+  await autoWaybill('کانتینرهای بارنامه')
+  await press('Escape','Escape',27)
+  await until('!'+form,'return to the invoice with the confirmed sea container')
   assert.equal(await evaluate('Boolean('+scope+'.querySelector("[data-invoice-row-editor=orderReference]"))'),false,'disabled order column is skipped')
   const product = scope+'.querySelector("[data-invoice-row-editor=yarnCode] textarea")'
   await evaluate(product+'.focus()')
@@ -1359,9 +2177,8 @@ try {
   await until(scope+'.querySelector("[data-cargo-placement]")','saved packaging supports volume calculation')
   await openCell(equipment)
   await press('Enter','Enter',13)
-  await until('!'+form,'the selected type confirms without manual payload')
-  await until(scope+'.querySelector("[data-invoice-container]")','the in-progress container gauge appears without a waybill')
-  await openCell(bill)
+  await autoWaybill('کانتینرهای بارنامه')
+  await until(scope+'.querySelector("[data-invoice-container]")','the in-progress container gauge appears without a completed waybill')
   await type('BILL-'+suffix)
   await press('Enter','Enter',13)
   const count = form+'?.querySelector("input[type=number]")'
@@ -1660,13 +2477,15 @@ try {
    assert.equal(await evaluate('document.activeElement==='+textBox+' && !'+textBox+'.value'),true)
    await type('UNLISTED'+suffix)
    await press('Enter','Enter',13)
-   await until('document.activeElement==='+railTypes,'a genuinely new number opens the registration step')
+   await until('document.activeElement==='+railTypes,'Enter moves from a new number to its inline type')
    await press('Enter','Enter',13)
    await until(typeChoices+'?.length','the type choice opens in the shared list')
    await evaluate(typePopup+'.querySelector(".person-primary").focus()')
    await press('Enter','Enter',13)
    await press('Enter','Enter',13)
-   await until('!'+form+'&&document.activeElement.dataset.invoiceRowEditor==="billOfLading"','typing a number outside the roster returns to the waybill cell')
+   await autoWaybill('کانتینرهای بارنامه')
+   await press('Escape','Escape',27)
+   await until('!'+form,'return to revise the row before completing its waybill')
    await evaluate(packaging+'.value="پالت";'+packaging+'.dispatchEvent(new Event("change",{bubbles:true}))')
    await enterNumber('packageCount','20')
    await enterNumber('netWeight','20000')
@@ -1682,8 +2501,7 @@ try {
    assert.match(await evaluate(approveTruck+'.textContent'),/مجاز/)
    await type('FALLBACKTRUCK'+suffix)
    await press('Enter','Enter',13)
-   await until('!'+form+'&&document.activeElement.dataset.invoiceRowEditor==="billOfLading"','one confirmation accepts the shown truck overage and opens independent waybill entry')
-   await openCell(bill)
+   await autoWaybill('بارنامهٔ تراک')
    assert.equal(await evaluate(textBox+'.value'),'')
    assert.equal(await evaluate(textBox+'.readOnly'),false)
    await type('BILL-'+suffix)
@@ -1709,8 +2527,7 @@ try {
    await openCell(equipment)
    await type('FALLBACKTRUCK'+suffix)
    await press('Enter','Enter',13)
-   await until('!'+form+'&&document.activeElement.dataset.invoiceRowEditor==="billOfLading"','using a known truck on a new row still requires a waybill')
-   await openCell(bill)
+   await autoWaybill('بارنامهٔ تراک')
    assert.equal(await evaluate(textBox+'.value'),'','a known truck does not prefill a new row’s waybill')
    await press('Escape','Escape',27)
    await until('!'+form,'return to the invoice after checking the blank waybill')
@@ -1748,7 +2565,7 @@ try {
    assert.ok(await evaluate(partialConsent+'.length >= 2 && '+freightDialog+'.querySelector("button[type=submit]").disabled'),'each partially loaded container requires a separate decision')
    await evaluate(partialConsent+'[0].click()')
    assert.ok(await evaluate(freightDialog+'.querySelector("button[type=submit]").disabled'),'partial confirmation still requires a freight rate')
-   const rateInputs = freightDialog+'.querySelectorAll("input[required]")'
+   const rateInputs = freightDialog+'.querySelectorAll("input[data-freight-needed]")'
    assert.equal(await evaluate(rateInputs+'.length'),2,'two sea containers of the same type share one rate, and the truck has its own rate')
    for (let index=0; index<2; index++) {
     await evaluate(rateInputs+'['+index+'].focus()')
@@ -1859,7 +2676,8 @@ try {
    await until('document.activeElement==='+colorInput,'code 1010 advances to color')
    const allowance = scope+'.querySelector("[data-loading-allowance]")'
    const pack = scope+'.querySelector("select[data-invoice-row-editor=packaging]")'
-   await until(allowance+'?.textContent.includes("21,000 kg")','empty 40HQ shows the carton gross allowance before entering any weight')
+   await evaluate(pack+'.value="کارتن";'+pack+'.dispatchEvent(new Event("change",{bubbles:true}))')
+   await until(allowance+'?.textContent.includes("21,000 kg")','empty 40HQ shows the selected carton gross allowance before entering any weight')
    await evaluate(pack+'.value="پالت";'+pack+'.dispatchEvent(new Event("change",{bubbles:true}))')
    await until(allowance+'?.textContent.includes("17,000 kg")','switching to pallet immediately shows its own allowance')
    await evaluate(pack+'.value="کارتن";'+pack+'.dispatchEvent(new Event("change",{bubbles:true}))')

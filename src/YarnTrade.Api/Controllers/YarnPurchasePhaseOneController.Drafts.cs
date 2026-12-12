@@ -22,6 +22,13 @@ public sealed partial class YarnPurchasePhaseOneController
     {
         if (!Enabled) return NotFound();
         var number = Normalize(request.InternalNumber);
+        var prefix = EntryNumberPrefix(request.Kind);
+        var independent = request.Kind is "partner" or "free";
+        if (prefix is null || request.Kind is not null && (!runtime.Restored ||
+            !number.StartsWith(prefix, StringComparison.Ordinal) || number.Length <= prefix.Length ||
+            !number[prefix.Length..].All(char.IsAsciiDigit)) ||
+            independent != IsIndependentEntryNumber(number) || independent && request.ContractId.HasValue)
+            return BadRequest(new { error = "شماره و نوع فاکتور خرید با هم مطابقت ندارند." });
         if (number.Length is 0 or > 40 || request.ExternalInvoiceNumber?.Length > 120 || request.PaymentTerms?.Length > 250
             || !ValidHeader(request.SupplierDispatchReference, request.Payer) || request.InvoiceDate == default
             || request.InvoiceDate > DateOnly.FromDateTime(DateTime.Today) || request.Items is not { Count: > 0 and <= 200 }
@@ -55,9 +62,16 @@ public sealed partial class YarnPurchasePhaseOneController
             if (await db.PurchaseInvoices.AnyAsync(x => x.InternalNumber == number
                 || (request.PurchaseOrderId != null && x.PurchaseOrderId == request.PurchaseOrderId), ct))
                 return Conflict(new { error = "سفارش یا شمارهٔ فاکتور قبلاً ثبت شده است." });
-            if (!await db.BusinessContractVersions.AnyAsync(x => x.Id == request.ContractId && x.PartnerPersonId.HasValue
+            if (!independent && !await db.BusinessContractVersions.AnyAsync(x => x.Id == request.ContractId && x.PartnerPersonId.HasValue
                 && x.EffectiveFrom <= request.InvoiceDate, ct))
                 return BadRequest(new { error = "نسخهٔ قرارداد برای تاریخ فاکتور معتبر نیست." });
+            var account = request.Kind is not null ? await ReadPartnerPurchaseAccount(ct) : null;
+            if (request.Kind == "partner" && (account is null || account.Value.Supplier.Id != request.SupplierId))
+                return BadRequest(new { error = "فروشندهٔ این نوع خرید باید حساب تعریف‌شدهٔ خرید از شریک باشد." });
+            if (request.Kind is "partnership" or "free" &&
+                ((account is { } purchaseAccount && purchaseAccount.Supplier.Id == request.SupplierId) ||
+                 await db.BusinessContractVersions.AnyAsync(x => x.PartnerPersonId == request.SupplierId, ct)))
+                return BadRequest(new { error = "برای خرید از شریک، مسیر ثبت خرید از شریک را انتخاب کنید." });
             var requestedYarns = request.Items.Select(x => x.YarnItemId).Distinct().ToArray();
             var yarns = await db.YarnItems.AsNoTracking().Where(x => x.IsActive && requestedYarns.Contains(x.Id))
                 .ToDictionaryAsync(x => x.Id, x => x.ComprehensiveName ?? x.NameFa ?? x.Code, ct);
@@ -78,6 +92,7 @@ public sealed partial class YarnPurchasePhaseOneController
                 InternalNumber = number, InvoiceDate = request.InvoiceDate, SupplierId = request.SupplierId,
                 ExternalInvoiceNumber = request.ExternalInvoiceNumber?.Trim(), PaymentTerms = request.PaymentTerms?.Trim(),
                 Currency = Currency.CNY, Status = DocumentStatus.Draft, BusinessContractVersionId = request.ContractId,
+                BrandId = request.Kind == "partner" ? account?.Brand.Id : null,
                 PurchaseOrderId = order?.Id, OrderNumber = order?.OrderNumber, TotalNetWeight = totalNet,
                 TotalGrossWeight = totalGross, TotalPackages = (int)totalPackages,
                 Items = request.Items.Select((x, index) => new PurchaseInvoiceItem
@@ -92,13 +107,14 @@ public sealed partial class YarnPurchasePhaseOneController
             await db.SaveChangesAsync(ct);
             foreach (var item in invoice.Items.OrderBy(item => item.LineNumber))
                 if (request.Items[item.LineNumber - 1].UnitPriceCny is decimal price) await WriteDraftPrice(item.Id, price, ct);
-            await WriteHeader(invoice.Id, request.SupplierDispatchReference, request.Payer, ct);
+            await WriteHeader(invoice.Id, request.SupplierDispatchReference, independent ? BuyerFreightPayer : request.Payer, ct);
             return Ok(new CreatedDraft(invoice.Id));
         }, ct);
     }
 
     public sealed record PurchaseDraft(string InternalNumber, string? ExternalInvoiceNumber, string? PaymentTerms, DateOnly InvoiceDate, Guid SupplierId,
-        Guid? PurchaseOrderId, Guid ContractId, IReadOnlyList<DraftPurchaseLine> Items, string? SupplierDispatchReference, string? Payer);
+        Guid? PurchaseOrderId, Guid? ContractId, IReadOnlyList<DraftPurchaseLine> Items, string? SupplierDispatchReference, string? Payer,
+        string? Kind = null);
     public sealed record DraftPurchaseLine(Guid YarnItemId, decimal NetWeight, decimal GrossWeight, int PackageCount, decimal? UnitPriceCny = null, Guid? YarnColorId = null, string? Packaging = null);
     private sealed record CreatedDraft(Guid Id);
 }

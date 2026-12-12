@@ -23,7 +23,17 @@ public sealed record CustomerReceiptLine(string Method, decimal AmountIRR, strin
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? DrawerNationalCode = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    Guid? DepositRecipientId = null)
+    Guid? DepositRecipientId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? VoucherNumber = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? TrackingNumber = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? TreasuryAccountId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ExternalDepositRecipientName = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ExternalDepositRecipientNationalCode = null)
 {
     internal bool IsCheque => Method is "Check" or "ThirdPartyCheck";
 }
@@ -34,11 +44,27 @@ public sealed record CustomerReceiptInput(Guid RequestId, Guid CustomerId, DateO
 [ApiController, Route("api/finance/customer-receipts"), Authorize]
 public sealed partial class CustomerReceiptsController(AppDbContext db, PermissionService permissions) : ControllerBase
 {
+    private static string FormatReceiptNumber(long sequence) => FormattableString.Invariant($"D{sequence}");
+
+    [HttpGet("next-number"), RequirePermission("finance.view"), RequirePermission("finance.create"), RequirePermission("finance.post")]
+    public async Task<IActionResult> NextNumber(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        var next = await db.Database.SqlQueryRaw<long>("""
+            SELECT COALESCE(CONVERT(bigint, last_used_value) + 1, CONVERT(bigint, start_value)) AS [Value]
+            FROM sys.sequences WHERE object_id = OBJECT_ID(N'dbo.ReceiptDocumentNumbers', N'SO')
+            """).SingleAsync(ct);
+        return Ok(new { Number = FormatReceiptNumber(next) });
+    }
+
     private sealed class Header
     {
         public Guid Id { get; init; }
         public required string DocumentNumber { get; init; }
         public DateOnly DocumentDate { get; init; }
+        public DateTime? PostedAtUtc { get; init; }
+        public required string Status { get; init; }
+        public byte[] RowVersion { get; init; } = [];
         public Guid CustomerId { get; init; }
         public required string CustomerName { get; init; }
         public Guid? SaleId { get; init; }
@@ -54,8 +80,8 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
         join p in db.Persons on d.PersonId equals p.Id
         join sale in db.Sales on d.ReceiptSaleId equals sale.Id into sales
         from sale in sales.DefaultIfEmpty()
-        where d.ReceiptRequestId != null && d.DocumentType == MoneyDocumentType.Receipt && d.Status == DocumentStatus.Posted
-        select new Header { Id = d.Id, DocumentNumber = d.DocumentNumber, DocumentDate = d.DocumentDate,
+        where d.ReceiptRequestId != null && d.DocumentType == MoneyDocumentType.Receipt && d.Status != DocumentStatus.Draft
+        select new Header { Id = d.Id, DocumentNumber = d.DocumentNumber, DocumentDate = d.DocumentDate, PostedAtUtc = d.PostedAtUtc, Status = d.Status == DocumentStatus.Posted ? "Posted" : "Reversed", RowVersion = d.RowVersion,
             CustomerId = p.Id, CustomerName = p.DisplayName, SaleId = d.ReceiptSaleId,
             SaleNumber = sale == null ? null : sale.SaleNumber, TotalIRR = d.TotalIRR,
             BaseDate = d.ReceiptBaseDate ?? d.DocumentDate, Description = d.Description };
@@ -73,6 +99,16 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
         return await ListPage.ReadAsync(query.OrderByDescending(x => x.DocumentDate).ThenByDescending(x => x.Id), page, pageSize, ct);
     }
 
+    [HttpGet("latest"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Latest(Guid? saleId, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        var id = await Headers().Where(doc => doc.Status == "Posted" && (!saleId.HasValue || doc.SaleId == saleId))
+            .OrderByDescending(doc => doc.PostedAtUtc).ThenByDescending(doc => doc.Id)
+            .Select(doc => (Guid?)doc.Id).FirstOrDefaultAsync(ct);
+        return id.HasValue ? await Get(id.Value, ct) : NoContent();
+    }
+
     [HttpGet("{id:guid}"), RequirePermission("finance.view")]
     public async Task<IActionResult> Get(Guid id, CancellationToken ct)
     {
@@ -86,17 +122,17 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
             where line.MoneyDocumentId == id
             orderby line.LineNumber, line.Id
             select new { line.Id, line.LineNumber, line.PaymentMethod, line.AmountIRR, line.CashOrBankAccount,
-                line.Description, line.CheckId, line.DueDate, CheckNumber = ch == null ? null : ch.CheckNumber,
+                line.Description, line.CheckId, line.DueDate, line.TreasuryAccountId, line.ExternalDepositRecipientNationalCode, line.ReceiptVoucherNumber, line.ReceiptTrackingNumber, CheckNumber = ch == null ? null : ch.CheckNumber,
                 SayadNumber = ch == null ? null : ch.SayadNumber, OwnerName = ch == null ? null : ch.OwnerName,
-                BankName = ch == null ? null : ch.BankName, BranchName = ch == null ? null : ch.BranchName,
+                BankName = ch == null ? line.ReceiptBankName : ch.BankName, BranchName = ch == null ? line.ReceiptBankBranch : ch.BranchName,
                 BranchCode = ch == null ? null : ch.BranchCode,
                 AccountNumber = ch == null ? null : ch.AccountNumber,
                 DepositRecipientId = destination == null ? (Guid?)null : destination.RecipientId,
-                DepositRecipientName = destination == null ? null : destination.RecipientName }).ToListAsync(ct);
+                DepositRecipientName = destination == null ? line.ExternalDepositRecipientName : destination.RecipientName }).ToListAsync(ct);
         var lines = rows.Select(r => new { r.Id, r.LineNumber,
-            Method = r.DepositRecipientId.HasValue ? "ThirdPartyBankTransfer" : r.PaymentMethod.ToString(), r.AmountIRR,
-            r.CashOrBankAccount, r.CheckId, r.CheckNumber, r.SayadNumber, r.OwnerName, r.BankName, r.BranchName,
-            r.AccountNumber, r.BranchCode, r.DueDate, r.Description, r.DepositRecipientId, r.DepositRecipientName,
+            Method = r.DepositRecipientId.HasValue || r.DepositRecipientName != null ? "ThirdPartyBankTransfer" : r.PaymentMethod.ToString(), r.AmountIRR,
+            r.CashOrBankAccount, VoucherNumber = r.ReceiptVoucherNumber, TrackingNumber = r.ReceiptTrackingNumber, r.CheckId, r.CheckNumber, r.SayadNumber, r.OwnerName, r.BankName, r.BranchName,
+            r.AccountNumber, r.BranchCode, r.DueDate, r.Description, r.DepositRecipientId, r.DepositRecipientName, r.TreasuryAccountId, DepositRecipientNationalCode = r.ExternalDepositRecipientNationalCode,
             AmountIRRExact = r.AmountIRR.ToString("0", CultureInfo.InvariantCulture) }).ToArray();
         var cheques = lines.Where(x => x.CheckId != null).ToArray();
         decimal? checkDays = cheques.Length == 0 ? null : BusinessCalculations.CalculateWeightedDueDays(
@@ -104,11 +140,11 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
         var days = BusinessCalculations.CalculateWeightedDueDays(lines.Select(x =>
             (x.AmountIRR, (x.DueDate ?? doc.DocumentDate).DayNumber - doc.BaseDate.DayNumber)));
         var cashIRR = lines.Where(x => x.Method == "Cash").Sum(x => x.AmountIRR);
-        var thirdPartyBankIRR = lines.Where(x => x.DepositRecipientId.HasValue).Sum(x => x.AmountIRR);
+        var thirdPartyBankIRR = lines.Where(x => x.Method == "ThirdPartyBankTransfer").Sum(x => x.AmountIRR);
         var bankIRR = thirdPartyBankIRR + lines.Where(x => x.Method == "BankTransfer").Sum(x => x.AmountIRR);
         var checkIRR = cheques.Sum(x => x.AmountIRR);
         return Ok(new { doc.Id, doc.DocumentNumber, doc.DocumentDate, doc.CustomerId, doc.CustomerName,
-            doc.SaleId, doc.SaleNumber, doc.Description, doc.BaseDate, doc.TotalIRR, doc.TotalIRRExact,
+            doc.SaleId, doc.SaleNumber, doc.Status, doc.RowVersion, doc.Description, doc.BaseDate, doc.TotalIRR, doc.TotalIRRExact,
             cashIRR, CashIRRExact = cashIRR.ToString("0", CultureInfo.InvariantCulture),
             bankIRR, BankIRRExact = bankIRR.ToString("0", CultureInfo.InvariantCulture),
             thirdPartyBankIRR, ThirdPartyBankIRRExact = thirdPartyBankIRR.ToString("0", CultureInfo.InvariantCulture),
@@ -116,6 +152,16 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
             CheckCount = cheques.Length, CheckWeightedDays = checkDays,
             CheckWeightedDate = checkDays.HasValue ? BusinessCalculations.CalculateWeightedDueDate(doc.BaseDate, checkDays.Value) : (DateOnly?)null,
             WeightedDays = days, WeightedDate = BusinessCalculations.CalculateWeightedDueDate(doc.BaseDate, days), lines });
+    }
+
+    [HttpGet("customer-position"), RequirePermission("finance.view")]
+    public async Task<IActionResult> CustomerPosition(Guid customerId, DateOnly documentDate, CancellationToken ct)
+    {
+        if (!await db.Persons.AsNoTracking().AnyAsync(person => person.Id == customerId && person.IsActive &&
+            (person.Job!.Code == "CUSTOMER" || person.Roles.Any(role => role.Role == "Customer")), ct)) return NotFound();
+        Response.Headers.CacheControl = "private, no-store";
+        var balance = await new PersonAccountService(db).GetBalanceAsync(customerId, documentDate, ct);
+        return Ok(new { BalanceIRR = balance.ToString("0", CultureInfo.InvariantCulture) });
     }
 
     [HttpPost, RequirePermission("finance.create"), RequirePermission("finance.post"), RequirePermission("finance.view")]
@@ -179,6 +225,22 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
                 .ToDictionaryAsync(person => person.Id, person => person.DisplayName, ct);
             if (recipients.Count != recipientIds.Length || recipients.Values.Any(name => name.Length > 250))
                 return BadRequest(new { code = "INVALID_DEPOSIT_RECIPIENT", error = "برای واریز به حساب شخص ثالث، شخص فعال دیگری را انتخاب کنید." });
+            var treasury = new TreasuryAccounts(db);
+            var defaults = await treasury.Defaults("IRR", ct);
+            var destinations = await treasury.Find(input.Lines.Select(line => line.TreasuryAccountId)
+                .Concat([defaults.Cash, defaults.Cheque, defaults.Bank]), ct);
+            var selectedAccounts = new List<TreasuryAccount?>();
+            foreach (var row in input.Lines)
+            {
+                var isCashbox = row.Method == "Cash" || row.IsCheque;
+                var id = row.TreasuryAccountId ?? (row.IsCheque ? defaults.Cheque : row.Method == "Cash" ? defaults.Cash :
+                    row.Method == "BankTransfer" && string.IsNullOrWhiteSpace(row.CashOrBankAccount) ? defaults.Bank : null);
+                var selected = TreasuryAccounts.Match(destinations, id, isCashbox ? "Cashbox" : "Bank", "IRR");
+                if (selected == null && (id.HasValue || isCashbox || row.Method == "BankTransfer" && string.IsNullOrWhiteSpace(row.CashOrBankAccount)))
+                    return BadRequest(new { code = "INVALID_TREASURY_ACCOUNT", error = "یک حساب نقد یا بانک ریالی معتبر انتخاب کنید." });
+                selectedAccounts.Add(selected);
+            }
+
             var baseDate = input.DocumentDate;
             if (input.SaleId is Guid saleId)
             {
@@ -193,21 +255,29 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
             var contract = await new BusinessContractService(db).FindForDateAsync(input.DocumentDate, ct);
             if (contract == null)
                 return Conflict(new { code = "RECEIPT_CONTRACT_REQUIRED", error = "برای تاریخ دریافت قرارداد کسب‌وکار تعریف نشده است." });
-            var sequence = (await db.Database.SqlQueryRaw<long>("SELECT NEXT VALUE FOR dbo.CustomerReceiptNumbers AS Value")
+            var sequence = (await db.Database.SqlQueryRaw<long>("SELECT NEXT VALUE FOR dbo.ReceiptDocumentNumbers AS Value")
                 .ToListAsync(ct)).Single();
-            var doc = new MoneyDocument { DocumentNumber = FormattableString.Invariant($"CR-{sequence:D7}"),
+            var doc = new MoneyDocument { DocumentNumber = FormatReceiptNumber(sequence),
                 DocumentType = MoneyDocumentType.Receipt, DocumentDate = input.DocumentDate, PersonId = input.CustomerId,
                 ReceiptRequestId = input.RequestId, ReceiptRequestHash = fingerprint, ReceiptBaseDate = baseDate,
                 ReceiptSaleId = input.SaleId, TotalIRR = total, Description = input.Description?.Trim(), CreatedBy = actor,
                 Status = DocumentStatus.Posted, PostedAtUtc = DateTime.UtcNow,
                 BusinessContractVersionId = contract.Id };
             db.MoneyDocuments.Add(doc);
-            foreach (var row in input.Lines)
+            for (var index = 0; index < input.Lines.Count; index++)
             {
+                var row = input.Lines[index];
+                var treasuryAccount = selectedAccounts[index];
                 var line = new MoneyDocumentLine { MoneyDocumentId = doc.Id, LineNumber = doc.Lines.Count + 1,
                     SaleId = input.SaleId, AmountIRR = row.AmountIRR,
-                    PaymentMethod = row.DepositRecipientId.HasValue ? PaymentMethod.BankTransfer : Enum.Parse<PaymentMethod>(row.Method),
-                    CashOrBankAccount = row.CashOrBankAccount?.Trim(), DueDate = row.DueDate, Description = row.Description?.Trim() };
+                    PaymentMethod = row.Method == "ThirdPartyBankTransfer" ? PaymentMethod.BankTransfer : Enum.Parse<PaymentMethod>(row.Method),
+                    ReceiptVoucherNumber = row.VoucherNumber?.Trim(), ReceiptTrackingNumber = row.TrackingNumber?.Trim(),
+                    TreasuryAccountId = treasuryAccount?.Id,
+                    ExternalDepositRecipientName = row.ExternalDepositRecipientName?.Trim(),
+                    ExternalDepositRecipientNationalCode = AppDbContext.CheckKey(row.ExternalDepositRecipientNationalCode),
+                    ReceiptBankName = row.IsCheque ? null : treasuryAccount?.BankName ?? row.BankName?.Trim(),
+                    ReceiptBankBranch = row.IsCheque ? null : treasuryAccount?.BranchName ?? row.BranchName?.Trim(),
+                    CashOrBankAccount = treasuryAccount?.AccountNumber ?? row.CashOrBankAccount?.Trim(), DueDate = row.DueDate, Description = row.Description?.Trim() };
                 doc.Lines.Add(line);
                 if (row.DepositRecipientId is Guid recipient)
                     db.ReceiptThirdPartyDeposits.Add(new ReceiptThirdPartyDeposit
@@ -218,7 +288,7 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
                     RelatedSaleId = input.SaleId, BankName = row.BankName!.Trim(), BranchName = row.BranchName?.Trim(),
                     BranchCode = AppDbContext.CheckKey(row.BranchCode), DrawerNationalCode = row.Method == "ThirdPartyCheck" ? AppDbContext.CheckKey(row.DrawerNationalCode) : null,
                     AccountNumber = row.AccountNumber?.Trim(), DueDate = row.DueDate!.Value, ReceivedDate = input.DocumentDate,
-                    AmountIRR = row.AmountIRR, CurrentStatus = CheckStatus.Received };
+                    AmountIRR = row.AmountIRR, TreasuryCashboxId = treasuryAccount?.Id, CurrentStatus = CheckStatus.Received };
                 db.Checks.Add(cheque);
                 line.CheckId = cheque.Id;
                 db.CheckOperations.Add(new CheckOperation { CheckId = cheque.Id, CreatedBy = actor, OperationType = "Received",
@@ -254,21 +324,34 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
     private static bool ValidLine(CustomerReceiptLine line)
     {
         var thirdPartyBank = line.Method == "ThirdPartyBankTransfer";
-        if (thirdPartyBank ? line.DepositRecipientId is null || line.DepositRecipientId == Guid.Empty : line.DepositRecipientId.HasValue)
-            return false;
+        var bank = thirdPartyBank || line.Method == "BankTransfer";
+        if (line.VoucherNumber?.Length > 120 || line.TrackingNumber?.Length > 120 ||
+            !bank && (!string.IsNullOrWhiteSpace(line.VoucherNumber) || !string.IsNullOrWhiteSpace(line.TrackingNumber))) return false;
+        if (thirdPartyBank)
+        {
+            if (line.TreasuryAccountId.HasValue || line.DepositRecipientId == Guid.Empty ||
+                line.DepositRecipientId.HasValue == !string.IsNullOrWhiteSpace(line.ExternalDepositRecipientName) ||
+                line.ExternalDepositRecipientName?.Trim().Length > 250 ||
+                !string.IsNullOrWhiteSpace(line.ExternalDepositRecipientNationalCode) &&
+                    !ExactNationalCode(AppDbContext.CheckKey(line.ExternalDepositRecipientNationalCode))) return false;
+        }
+        else if (line.DepositRecipientId.HasValue || !string.IsNullOrWhiteSpace(line.ExternalDepositRecipientName) ||
+            !string.IsNullOrWhiteSpace(line.ExternalDepositRecipientNationalCode)) return false;
         if (line.AmountIRR <= 0 || line.AmountIRR >= 1_000_000_000_000_000_000m ||
             decimal.Truncate(line.AmountIRR) != line.AmountIRR || line.Description?.Length > 2000 ||
             line.CashOrBankAccount?.Length > 250 || line.BranchCode?.Trim().Length > 30 ||
             new[] { line.CheckNumber, line.SayadNumber, line.OwnerName, line.BankName, line.BranchName, line.AccountNumber }
                 .Any(s => s?.Length > 250)) return false;
+        if (!string.IsNullOrWhiteSpace(line.BankName) && !line.BankName.Any(char.IsLetter)) return false;
         if (line.IsCheque)
             return !string.IsNullOrWhiteSpace(line.CheckNumber) && !string.IsNullOrWhiteSpace(line.BankName) &&
                 line.DueDate.HasValue && line.DueDate.Value != default &&
                 (line.Method != "ThirdPartyCheck" || !string.IsNullOrWhiteSpace(line.OwnerName)) &&
                 (string.IsNullOrWhiteSpace(line.DrawerNationalCode) ||
                     line.Method == "ThirdPartyCheck" && ExactNationalCode(AppDbContext.CheckKey(line.DrawerNationalCode)));
-        return (line.Method == "Cash" || (line.Method == "BankTransfer" || thirdPartyBank) && !string.IsNullOrWhiteSpace(line.CashOrBankAccount)) &&
-            line.DueDate == null && new[] { line.CheckNumber, line.SayadNumber, line.OwnerName, line.BankName, line.BranchName,
+        return (line.Method == "Cash" || line.Method == "BankTransfer" || thirdPartyBank && !string.IsNullOrWhiteSpace(line.CashOrBankAccount)) &&
+            line.DueDate == null && (bank || string.IsNullOrWhiteSpace(line.BankName) && string.IsNullOrWhiteSpace(line.BranchName)) &&
+            new[] { line.CheckNumber, line.SayadNumber, line.OwnerName,
                 line.AccountNumber, line.BranchCode, line.DrawerNationalCode }.All(string.IsNullOrWhiteSpace);
     }
 }

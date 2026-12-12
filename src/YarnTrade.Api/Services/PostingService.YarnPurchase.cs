@@ -29,6 +29,7 @@ public sealed partial class PostingService
                 WHERE Id = {containerId}
                 """).SingleOrDefaultAsync(ct);
             if (container is null) return "CONTAINER_NOT_FOUND";
+            if (await HasDomesticWaybill(containerId,ct)) return "RECEIVE_DOMESTIC_WAYBILL";
             var prior = await db.Database.SqlQuery<Guid>($"""
                 SELECT WarehouseId AS Value FROM dbo.YarnPurchaseContainerReceipts WHERE ContainerId = {containerId}
                 """).SingleOrDefaultAsync(ct);
@@ -85,7 +86,7 @@ public sealed partial class PostingService
             var itemIds = lines.Select(line => line.PurchaseInvoiceItemId).Distinct().ToArray();
             var previousReceipts = await db.InventoryMovements
                 .Where(m => m.PurchaseInvoiceItemId.HasValue && itemIds.Contains(m.PurchaseInvoiceItemId.Value)
-                    && m.MovementType == MovementType.PurchaseReceipt)
+                    && (m.MovementType == MovementType.PurchaseReceipt || m.SourceDocumentType == DomesticReversalSource))
                 .GroupBy(m => m.PurchaseInvoiceItemId!.Value)
                 .Select(group => new { ItemId = group.Key, Quantity = group.Sum(m => m.Quantity) })
                 .ToDictionaryAsync(row => row.ItemId, row => row.Quantity, ct);
@@ -178,7 +179,7 @@ public sealed partial class PostingService
             var item = invoice.Items.Single(x => x.Id == details.ItemId);
             if (item.YarnItemId is null || item.NetWeight <= 0 || item.UnitPriceUSD < 0) return "INVALID_SOURCE_LINE";
             var alreadyReceived = await db.InventoryMovements.Where(x => x.PurchaseInvoiceItemId == item.Id
-                && x.MovementType == MovementType.PurchaseReceipt).SumAsync(x => x.Quantity, ct);
+                && (x.MovementType == MovementType.PurchaseReceipt || x.SourceDocumentType == DomesticReversalSource)).SumAsync(x => x.Quantity, ct);
             if (details.RemainingNetKg + alreadyReceived > item.NetWeight) return "RECEIPT_EXCEEDS_INVOICE";
 
             var id = Guid.NewGuid();
@@ -239,6 +240,13 @@ public sealed partial class PostingService
         var items = invoice.Items.ToDictionary(item => item.Id);
         foreach (var row in pending.Where(row => row.Quantity > 0))
             await AddPurchaseInventory(invoice, items[row.PurchaseInvoiceItemId], row.WarehouseId, row.Quantity, CargoSource, row.Id, row.Id, row.ReceivedAtUtc, ct);
+        if (await DomesticReceiptSchema(ct))
+        {
+            var domestic = await PendingDomesticStock().Where(x=>x.InvoiceId==invoiceId).Select(x=>
+                new DomesticStock(x.Id,x.AllocationId,x.InvoiceId,x.ItemId,x.WarehouseId,x.ReceivedOn,x.NetKg,x.InvoiceLineReceiptKg)).ToListAsync(ct);
+            if (await PostDomesticStock(domestic,ct) is { } failure)
+                throw new InvalidOperationException("Domestic receipt cannot post: " + failure);
+        }
         if (pending.Count == 0) return;
         await db.SaveChangesAsync(ct);
         await CompleteReceivedOrdersAsync([invoice], DateTime.UtcNow, ct);
@@ -280,7 +288,8 @@ public sealed partial class PostingService
                 join item in db.PurchaseInvoiceItems on movement.PurchaseInvoiceItemId equals item.Id
                 join invoice in db.PurchaseInvoices on item.PurchaseInvoiceId equals invoice.Id
                 where invoice.PurchaseOrderId == order.Id && invoice.SupplierId == order.PreferredSupplierId
-                    && invoice.Status != DocumentStatus.Reversed && movement.MovementType == MovementType.PurchaseReceipt
+                    && invoice.Status != DocumentStatus.Reversed && (movement.MovementType == MovementType.PurchaseReceipt
+                        || movement.SourceDocumentType == DomesticReversalSource)
                 group movement by movement.YarnItemId into product
                 select new { Product = product.Key, Quantity = product.Sum(x => x.Quantity) }
             ).ToDictionaryAsync(x => x.Product, x => x.Quantity, ct);
@@ -292,7 +301,7 @@ public sealed partial class PostingService
     }
 
     private async Task AddPurchaseInventory(PurchaseInvoice invoice, PurchaseInvoiceItem item, Guid warehouseId,
-        decimal quantity, string sourceType, Guid sourceId, Guid allocationId, DateTime receivedAt, CancellationToken ct)
+        decimal quantity, string sourceType, Guid sourceId, Guid allocationId, DateTime receivedAt, CancellationToken ct, Guid? layerId = null)
     {
         var freight = await db.Database.SqlQuery<ReceiptFreight>($"""
             SELECT COALESCE(SUM(s.BookedUsd), 0) AS DistributedUsd,
@@ -305,11 +314,11 @@ public sealed partial class PostingService
             """).SingleAsync(ct);
         var freightPerKg = (invoice.InternationalFreight - freight.DistributedUsd) / invoice.TotalNetWeight
             + freight.LineUsd / freight.LineWeight;
-        AddPurchaseInventory(invoice, item, warehouseId, quantity, sourceType, sourceId, receivedAt, freightPerKg);
+        AddPurchaseInventory(invoice, item, warehouseId, quantity, sourceType, sourceId, receivedAt, freightPerKg, layerId);
     }
 
     private void AddPurchaseInventory(PurchaseInvoice invoice, PurchaseInvoiceItem item, Guid warehouseId,
-        decimal quantity, string sourceType, Guid sourceId, DateTime receivedAt, decimal? allocatedFreightPerKg = null)
+        decimal quantity, string sourceType, Guid sourceId, DateTime receivedAt, decimal? allocatedFreightPerKg = null, Guid? layerId = null)
     {
         var freightPerKg = allocatedFreightPerKg ?? invoice.InternationalFreight / invoice.TotalNetWeight;
         var iranianCostUsd = invoice.Costs.Where(x => x.IsReasonableImportCost && x.ResponsiblePartner == PartnerKind.Iranian
@@ -318,6 +327,7 @@ public sealed partial class PostingService
         var unitIranianCost = iranianCostUsd / item.NetWeight;
         db.InventoryLayers.Add(new InventoryLayer
         {
+            Id = layerId ?? Guid.NewGuid(),
             WarehouseId = warehouseId, YarnItemId = item.YarnItemId!.Value, PurchaseInvoiceItemId = item.Id,
             YarnColorId = item.YarnColorId,
             ReceivedAtUtc = receivedAt, OriginalQuantity = quantity, RemainingQuantity = quantity,

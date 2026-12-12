@@ -101,13 +101,21 @@ public sealed partial class YarnPurchasePhaseOneController
         if (request.Invoice?.Items is not { Count: > 0 and <= 200 } || request.Containers is not { Count: > 0 and <= 200 }
             || request.Containers.Any(x => x is null || x.Id == Guid.Empty || x.Lines is not { Count: > 0 }
                 || !ValidEquipment(x) || Normalize(x.BillNumber).Length == 0
+                || x.FreightCurrency is not (null or Currency.USD or Currency.CNY)
+                || x.IndividualFreight && (x.FreightAmount is not > 0 || x.Rate is not null || !FitsPrecision(x.FreightAmount.Value))
+                || !x.IndividualFreight && (x.FreightCurrency is Currency.CNY || x.FreightAmount is not null)
+                || x.FreightGroupTotal.HasValue && !x.IndividualFreight
                 || x.LoadingDecision is not (null or "keepOpen" or "close")
                 || x.LoadingDecision is not null && (!runtime.Restored || Normalize(x.Type) == "TRUCK"))
             || request.Containers.Select(x => x.Id).Distinct().Count() != request.Containers.Count
             || request.Containers.Select(x => (Normalize(x.BillNumber), EquipmentNumber(x))).Distinct().Count() != request.Containers.Count)
             return BadRequest(new { error = "روش حمل، شمارهٔ کانتینر یا تراک، بارنامه و ردیف‌های هر وسیله را بررسی کنید." });
-        if (request.Containers.Select(x => Normalize(x.TransportMode)).Distinct().Skip(1).Any() && !await AllowMixedTransport(ct))
-            return MixedTransportConflict();
+        if (request.Containers.Select(x => Normalize(x.TransportMode)).Distinct().Skip(1).Any())
+            return InvoiceTransportConflict();
+        var freightGroups = request.Containers.GroupBy(item => (Normalize(item.BillNumber), Normalize(item.Type) == "40HC" ? "40HQ" : Normalize(item.Type)));
+        if (freightGroups.Any(group => group.Any(item => item.FreightGroupTotal.HasValue) && !ValidFreightGroupTotal(
+            group.Select(item => (item.IndividualFreight, item.FreightGroupTotal, item.FreightAmount, item.FreightCurrency ?? Currency.USD)))))
+            return InvalidFreightTotal();
         var assignments = request.Containers.SelectMany(x => x.Lines).ToArray();
         if (assignments.Length > request.Invoice.Items.Count
             || assignments.Any(x => x is null || x.Index < 0 || x.Index >= request.Invoice.Items.Count)
@@ -116,6 +124,8 @@ public sealed partial class YarnPurchasePhaseOneController
         var rosters = request.BillRosters ?? [];
         var bills = request.Containers.GroupBy(x => Normalize(x.BillNumber)).ToDictionary(group => group.Key, group => group.ToArray());
         var roadBills = bills.Where(bill => bill.Value.Any(x => Normalize(x.TransportMode) == "ROAD")).ToArray();
+        if (roadBills.Length > 1)
+            return BadRequest(new { error = "برای هر تراک فاکتور جداگانه ثبت کنید." });
         if (roadBills.Any(bill => bill.Value.Any(item => SameTruckAndBillNumber(EquipmentNumber(item), bill.Key))))
             return BadRequest(new { code = "BILL_NUMBER_CONFLICT", error = "شمارهٔ بارنامه باید با شمارهٔ تراک متفاوت باشد." });
         if (roadBills.Any(bill => bill.Value.Length != 1 ||
@@ -218,10 +228,10 @@ public sealed partial class YarnPurchasePhaseOneController
                             """, ct);
                     }
                     var quote = await FreightRows(created.Id).SingleAsync(x => x.ContainerId == container.Id, ct);
-                    if (runtime.Restored && quote.Currency is not (null or Currency.USD))
+                    if (runtime.Restored && quote.Currency is not (null or Currency.USD or Currency.CNY))
                         throw new ShipmentDraftFailure(caption, "کرایهٔ تاریخی این وسیله با ارز دیگری ثبت شده و تخصیص تازه به آن ممکن نیست.");
                     WaybillRate? storedRate = null;
-                    if (runtime.Restored && (quote.Currency is null or Currency.USD))
+                    if (runtime.Restored && !equipment.IndividualFreight && quote.Currency is not Currency.CNY)
                     {
                         storedRate = await ReadWaybillRate(bill.Id, vehicle, ct);
                         var rate = equipment.Rate ?? storedRate;
@@ -235,15 +245,22 @@ public sealed partial class YarnPurchasePhaseOneController
                             await EnsureWaybillRate(bill.Id, vehicle, rate, caption, ct);
                         storedRate = rate;
                     }
-                    var amount = storedRate is null ? equipment.FreightUsd ?? quote.Amount : storedRate.BaseUsd + storedRate.ExtraUsd;
-                    if (amount.HasValue && (quote.Currency is null or Currency.USD))
+                    var amount = equipment.IndividualFreight ? equipment.FreightAmount
+                        : storedRate is null ? equipment.FreightUsd ?? quote.Amount : storedRate.BaseUsd + storedRate.ExtraUsd;
+                    var currency = equipment.FreightCurrency ?? quote.Currency ?? Currency.USD;
+                    if (runtime.Restored && (!amount.HasValue || quote.Currency == Currency.CNY && !equipment.IndividualFreight))
+                        throw new ShipmentDraftFailure(caption, "مبلغ و ارز کرایهٔ این وسیله را مشخص کنید.");
+                    if (amount.HasValue)
                     {
                         var cargo = await FreightCargoRows(created.Id).Where(x => x.ContainerId == container.Id).ToListAsync(ct);
                         if (!equipment.PriorCbm.HasValue && cargo.Any(row => row.InvoiceId != created.Id))
                             throw new ShipmentDraftFailure(caption, "این وسیله بار فاکتور دیگری هم دارد. کرایهٔ مشترک را پس از بازخوانی هر دو فاکتور تأیید کنید.");
-                        freight.Add(new(container.Id, amount, Currency.USD, quote.RowVersion, cargo.Select(x => new FreightCargoShareInput(x.Id, x.RowVersion, null)).ToArray()));
+                        freight.Add(new(container.Id, amount, currency, quote.RowVersion,
+                            cargo.Select(x => new FreightCargoShareInput(x.Id, x.RowVersion, null)).ToArray(),
+                            Individual: equipment.IndividualFreight, GroupTotal: equipment.FreightGroupTotal));
                     }
-                    await WriteFreightCosts(bill.Id, container.Id, request.Invoice.SupplierId, request.Invoice.InvoiceDate, request.Invoice.Payer, equipment.Costs, ct);
+                    await WriteFreightCosts(bill.Id, container.Id, request.Invoice.SupplierId, request.Invoice.InvoiceDate,
+                        request.Invoice.Kind is "partner" or "free" ? BuyerFreightPayer : request.Invoice.Payer, equipment.Costs, ct);
                 }
                 foreach (var roster in rosters.OrderBy(x => Normalize(x.Number)))
                     await SaveEquipmentRoster(roster, ct);
@@ -307,6 +324,10 @@ public sealed partial class YarnPurchasePhaseOneController
         return NumberKey(truck) == NumberKey(bill);
     }
 
+    private ConflictObjectResult InvoiceTransportConflict() => Conflict(new {
+        code = "PURCHASE_MIXED_TRANSPORT", error = "هر فاکتور فقط یک روش حمل دارد."
+    });
+
     private static bool ValidEquipment(ShipmentDraftContainer equipment)
     {
         var mode = Normalize(equipment.TransportMode);
@@ -362,6 +383,7 @@ public sealed partial class YarnPurchasePhaseOneController
     public sealed record ShipmentDraftContainer(Guid Id, string BillNumber, string? Number, string Type, decimal VerifiedPayloadKg,
         decimal? FreightUsd, IReadOnlyList<ShipmentDraftLine> Lines, string TransportMode, string? TruckNumber, bool ConfirmOverage = false,
         WaybillRate? Rate = null, decimal? PriorCbm = null, bool ConfirmPartial = false, IReadOnlyList<FreightCostEdit>? Costs = null,
-        string? LoadingDecision = null);
+        string? LoadingDecision = null, decimal? FreightAmount = null, Currency? FreightCurrency = null, bool IndividualFreight = false,
+        decimal? FreightGroupTotal = null);
     public sealed record ShipmentDraftLine(int Index, string Packaging, Guid PackagingId, decimal Cbm);
 }

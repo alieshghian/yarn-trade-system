@@ -85,7 +85,9 @@ export function SystemLookup({field,label,value,onChange,language,disabled=false
      setCodeError('')
      try {
        const item = await source.byCode!(code,request.signal)
-       if (!request.signal.aborted) choose(item, Boolean(entryFocus) && config.selectedDisplay === 'colorCode')
+       if (request.signal.aborted) return
+       choose(item, Boolean(entryFocus) && config.selectedDisplay === 'colorCode')
+       return true
      } catch (reason) {
        if (!request.signal.aborted) setCodeError(reason instanceof Error && 'status' in reason && reason.status===404
          ? (config.selectedDisplay==='colorCode' ? (fa?`رنگ ${code} برای این کالا یافت نشد.`:`Color ${code} was not found for this product.`) : (fa?`کد واردشده در «${label}» پیدا نشد.`:`No exact match for ${label}.`))

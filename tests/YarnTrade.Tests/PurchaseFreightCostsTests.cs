@@ -24,7 +24,12 @@ public sealed class PurchaseFreightCostsTests
     }
 
     [VerifiedPurchaseRestoreFact]
-    public async Task Costs_keep_their_scope_historical_rate_and_payer_through_booking()
+    public Task Costs_keep_their_scope_historical_rate_and_payer_through_booking() => BookFreightWithCosts(Currency.USD);
+
+    [VerifiedPurchaseRestoreFact]
+    public Task Cny_freight_shares_are_converted_at_the_final_booking_rate() => BookFreightWithCosts(Currency.CNY);
+
+    private static async Task BookFreightWithCosts(Currency currency)
     {
         const string connection = "Server=.;Database=YarnTrade_LocalPurchaseRestore_ac221c709d;Trusted_Connection=True;TrustServerCertificate=True";
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(connection).Options);
@@ -95,10 +100,10 @@ public sealed class PurchaseFreightCostsTests
         }
 
         var quote = Json(Assert.IsType<OkObjectResult>(await controller.FreightShares(invoices[0].Id, default)))[0];
-        var shares = new FreightSharesInput(container, 1_000, Currency.USD, null,
+        var shares = new FreightSharesInput(container, currency == Currency.CNY ? 8_000 : 1_000, currency, null,
             quote.GetProperty("Items").EnumerateArray().Select(x =>
                 new FreightCargoShareInput(x.GetProperty("Id").GetGuid(), x.GetProperty("RowVersion").GetBytesFromBase64(), null)).ToArray(),
-            new(1_000, 0));
+            currency == Currency.USD ? new(1_000, 0) : null, Individual: currency == Currency.CNY);
         var fobCny = decimal.Round(originalRate * 100, 6);
         var expenses = new FreightCostEdit[]
         {
@@ -146,6 +151,13 @@ public sealed class PurchaseFreightCostsTests
             SELECT SUM(BookedUsd) AS Value FROM dbo.YarnPurchaseContainerFreightShares WHERE ContainerId={container}
             """).SingleAsync();
         Assert.Equal(1500m, booked);
+        if (currency == Currency.CNY)
+        {
+            var recordedRate = await db.Database.SqlQuery<decimal>($"""
+                SELECT CurrencyPerUsd AS Value FROM dbo.YarnPurchaseContainerFreight WHERE ContainerId={container}
+                """).SingleAsync();
+            Assert.Equal(8m, recordedRate);
+        }
         await transaction.RollbackAsync();
     }
 

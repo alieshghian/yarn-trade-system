@@ -15,6 +15,7 @@ public enum PaymentMethod { Cash, BankTransfer, Check, ThirdPartyCheck, USD, Mix
 public enum CheckStatus { Received, InCashbox, Deposited, Collected, Bounced, TransferredToThirdParty, Returned, Replaced, Cancelled }
 public enum PartnerResultType { CashProfit, CashLoss, CreditIncrease, CreditAdjustment }
 public enum ParameterType { Job, Title, Nationality }
+public enum PurchaseOrderKind { Partnership = 1, Partner, Free }
 public enum PurchaseOrderStatus { Draft, SubmittedToCommerce, InCommerce, Completed, Cancelled }
 public enum PurchaseOrderPriority { Normal, Urgent }
 public enum BusinessStructure { SoleOwnership, Partnership }
@@ -260,6 +261,10 @@ public sealed class PurchaseInvoice : AuditedEntity
 public sealed class PurchaseOrder : AuditedEntity
 {
     public required string OrderNumber { get; set; }
+    public PurchaseOrderKind? Kind { get; set; }
+    public DateOnly? PromisedDeliveryDate { get; set; }
+    public string? ProformaNumber { get; set; }
+    public DateOnly? ProformaDate { get; set; }
     public DateOnly OrderDate { get; set; }
     public DateOnly? RequiredByDate { get; set; }
     public PurchaseOrderPriority Priority { get; set; }
@@ -547,6 +552,13 @@ public sealed class MoneyDocumentLine : Entity
     public decimal AmountUSD { get; set; }
     public decimal ExchangeRate { get; set; }
     public string? CashOrBankAccount { get; set; }
+    public string? ReceiptVoucherNumber { get; set; }
+    public string? ReceiptTrackingNumber { get; set; }
+    public string? ReceiptBankName { get; set; }
+    public string? ReceiptBankBranch { get; set; }
+    public Guid? TreasuryAccountId { get; set; }
+    public string? ExternalDepositRecipientName { get; set; }
+    public string? ExternalDepositRecipientNationalCode { get; set; }
     public Guid? CheckId { get; set; }
     public DateOnly? DueDate { get; set; }
     public Guid? SaleId { get; set; }
@@ -572,6 +584,7 @@ public sealed class Check : AuditedEntity
     public Guid CustomerId { get; set; }
     public Guid? RelatedSaleId { get; set; }
     public CheckStatus CurrentStatus { get; set; }
+    public Guid? TreasuryCashboxId { get; set; }
     public string? Notes { get; set; }
     public Guid? FrontImageAttachmentId { get; set; }
     public Guid? BackImageAttachmentId { get; set; }

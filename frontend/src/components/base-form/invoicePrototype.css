@@ -20,9 +20,6 @@
 .laboratory-form-frame[data-invoice-visual] [data-field-id="internalNumber"] input {background:#fff3d2;font-weight:700;color:#151e18}
 .laboratory-form-frame[data-invoice-visual] [data-field-id="payer"] select {background:#fff1c4}
 .laboratory-form-frame[data-invoice-visual] .laboratory-entry-invoice {display:flex;flex-direction:column;gap:6px;min-height:0}
-.laboratory-entry-invoice .base-grid-boundary[data-toolbar-layout="laboratory"]>.grid-toolbar-panels>.grid-toolbar[data-toolbar-direction="rtl"] .grid-search-panel {
-  grid-template-columns:max-content minmax(0,1fr);grid-template-areas:"reverse search" "options options";
-}
 .laboratory-form-frame[data-invoice-visual] .base-grid-table th {background:#e1f0e7;color:#143728;height:34px}
 .laboratory-form-frame[data-invoice-visual] .base-grid-table td {height:32px;padding:3px 5px;border-color:#c2d2cc}
 .laboratory-form-frame[data-invoice-visual] .base-grid-table input,.laboratory-form-frame[data-invoice-visual] .base-grid-table select {min-height:26px;height:26px;font-size:13px;border-color:transparent;background:transparent}

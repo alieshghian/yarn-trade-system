@@ -1,28 +1,41 @@
+import { DatePageContext } from './DatePageScope'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import SystemDateInput from '../../SystemDateInput'
 import { dualCalendarContract } from './dualCalendarContract'
 import { OpposingArrowsIcon } from './ReverseDirectionIcon'
 import './dualCalendarInput.css'
 
+type CalendarOrder = 'fa' | 'en'
+type OrderPreference = { scope?: string; order: CalendarOrder; locked: boolean }
+
+function loadOrder(scope?: string): OrderPreference {
+  try {
+    const saved = scope ? localStorage.getItem(scope) : null
+    if (saved === 'fa' || saved === 'en') return { scope, order: saved, locked: true }
+  } catch {}
+  return { scope, order: 'fa', locked: false }
+}
+
 function useDualCalendarOrder(userId?: string) {
-  const storageKey = 'yarn-trade:dual-calendar-order:v1:' + encodeURIComponent(userId ?? 'developer-local')
-  const [lockedOrder, setLockedOrder] = useState<'fa' | 'en' | null>(() => {
-    try {
-      const saved = localStorage.getItem(storageKey)
-      return saved === 'fa' || saved === 'en' ? saved : null
-    } catch { return null }
-  })
-  const [order, setOrder] = useState<'fa' | 'en'>(lockedOrder ?? 'fa')
+  const page = useContext(DatePageContext)
+  const scope = page && 'yarn-trade:dual-calendar-order:v2:' +
+    encodeURIComponent(userId ?? page.userId ?? 'developer-local') + ':' + encodeURIComponent(page.pageId)
+  let [preference, setPreference] = useState(() => loadOrder(scope || undefined))
+  if (preference.scope !== (scope || undefined)) {
+    preference = loadOrder(scope || undefined)
+    setPreference(preference)
+  }
+  const { order, locked } = preference
   const toggleLock = () => {
-    const next = lockedOrder ? null : order
-    setLockedOrder(next)
+    setPreference({ ...preference, locked: !locked })
+    if (!scope) return
     try {
-      if (next) localStorage.setItem(storageKey, next)
-      else localStorage.removeItem(storageKey)
+      if (locked) localStorage.removeItem(scope)
+      else localStorage.setItem(scope, order)
     } catch {}
   }
-  const swapOrder = () => setOrder(current => current === 'fa' ? 'en' : 'fa')
-  return { order, lockedOrder, toggleLock, swapOrder }
+  const swapOrder = () => setPreference(current => ({ ...current, order: current.order === 'fa' ? 'en' : 'fa' }))
+  return { order, lockedOrder: locked ? order : null, toggleLock, swapOrder }
 }
 
 const DualCalendarRangeOrder = createContext<ReturnType<typeof useDualCalendarOrder> | null>(null)
@@ -83,8 +96,8 @@ export function DualCalendarInput({ value, onChange, disabled, language, userId,
     onPointerDown={active ? undefined : event => { event.preventDefault(); event.stopPropagation() }}
     onContextMenu={active ? undefined : event => { event.preventDefault(); event.stopPropagation() }}>
     {showCaptions && <span className="laboratory-calendar-label"
-      dir={reportCaptions && locale === 'en' ? 'ltr' : language === 'fa' ? 'rtl' : 'ltr'}
-      style={reportCaptions && locale === 'en' ? { ...captionStyle, textAlign: 'left' } : captionStyle}
+      dir={locale === 'en' ? 'ltr' : language === 'fa' ? 'rtl' : 'ltr'}
+      style={locale === 'en' ? { ...captionStyle, textAlign: dualCalendarContract.gregorianCaptionAlignment } : captionStyle}
       aria-hidden="true">{reportCaptions && locale === 'fa' && language === 'fa' ? labels.group : labels[locale]}</span>}
     <SystemDateInput key={active ? 'editor' : 'equivalent'} value={value} onChange={onChange}
       disabled={disabled || !active} equivalentOnly={!active} language={locale} calendar={locale === 'fa' ? 'persian' : 'gregorian'}
@@ -116,7 +129,7 @@ export function DualCalendarInput({ value, onChange, disabled, language, userId,
         held.current = false
       }}>
       <OpposingArrowsIcon/>
-      {lockedOrder && <svg aria-hidden="true" className="laboratory-date-order-lock" viewBox="0 0 12 12">
+      {lockedOrder && <svg aria-hidden="true" focusable="false" className="laboratory-date-order-lock" viewBox="0 0 12 12">
         <path d="M3.5 5V3.5a2.5 2.5 0 0 1 5 0V5" fill="none" stroke="currentColor" strokeWidth="1.4"/>
         <rect x="2" y="5" width="8" height="6" rx="1.4" fill="currentColor"/>
       </svg>}

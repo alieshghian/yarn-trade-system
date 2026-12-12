@@ -21,7 +21,6 @@ export type OperationalRecordSave = {
   mode: 'create' | 'edit'
   recordId: string | null
   values: Readonly<Record<string, string>>
-  reviewFreight?: boolean
   retainDraft?: () => Promise<void>
 }
 
@@ -31,12 +30,15 @@ export type LaboratoryOperationalAdapter = {
   previewOnly?: boolean
   viewOnly?: boolean
   preserveApprovedCanvas?: boolean
+  title?: string
+  hiddenFields?: readonly string[]
   read: (signal: AbortSignal) => Promise<readonly FormTestRecord[]>
   neighbor?: (direction:'first'|'last'|'previous'|'next',id:string|null,signal:AbortSignal)=>Promise<FormTestRecord|null>
   directory?: ComponentType<{choose:(id:string)=>void;close:()=>void}>
   readDetail?: (id: string, signal: AbortSignal) => Promise<FormTestRecord>
   fieldOptions?: Readonly<Record<string, string[]>>
   requiredFields?: readonly string[]
+  systemDocumentNumbers?: readonly string[]
   fieldControls?: Readonly<Record<string, ComponentType<OperationalFieldControlProps>>>
   fieldDisplay?: Readonly<Record<string, (value: string) => string>>
   fieldLookups?: Readonly<Record<string, SystemLookupSettings>>

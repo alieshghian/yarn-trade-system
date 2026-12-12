@@ -65,7 +65,7 @@ export function YarnPurchaseFormSettings({ language, onClose, onSaved }: { langu
       <label><input type="checkbox" checked={fobWithTax} disabled={required === undefined || saving}
         onChange={event => setFobWithTax(event.target.checked)}/> {fa ? 'هزینهٔ یوانی FOB به‌طور پیش‌فرض با مالیات محاسبه شود' : 'Apply tax by default to CNY FOB'}</label>
       <label><input type="checkbox" checked={mixedTransport} disabled={required === undefined || saving}
-        onChange={event => setMixedTransport(event.target.checked)}/> {fa ? 'ترکیب روش‌های حمل در بارنامه و فاکتور مجاز باشد' : 'Allow mixed transport modes on waybills and invoices'}</label>
+        onChange={event => setMixedTransport(event.target.checked)}/> {fa ? 'ترکیب روش‌های حمل در عملیات مستقل بارنامه مجاز باشد' : 'Allow mixed transport modes in standalone waybill operations'}</label>
       {error && <p role="alert">{error}</p>}
       <div className="form-document-settings-buttons">
         <button type="submit" disabled={required === undefined || saving}>{fa ? 'ذخیره تنظیمات' : 'Save settings'}</button>

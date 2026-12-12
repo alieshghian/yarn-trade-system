@@ -1,7 +1,47 @@
 {
   "contractId": "yarn-trade.form-laboratory.operational-behavior",
-  "version": 103,
+  "version": 112,
+  "purchaseOrderWorkspace": {
+    "variants": ["partnership", "partner", "free"],
+    "presentation": "one-shared-form-with-identical-geometry-and-distinct-header-colors",
+    "partnerSupplier": "configured-partner-only",
+    "number": "system-assigned-and-stable-on-conversion",
+    "directoryAndReport": "shared-report-grid-with-independent-column-settings",
+    "appearance": "shared-settings-per-user-and-entry-kind",
+    "layoutDraft": "independent-laboratory-redesign-until-approved"
+  },
+  "switchableDateLockIndicator": {
+    "component": "DualCalendarInput",
+    "placement": "above-upper-left-corner-of-switch",
+    "sizePx": 12,
+    "topOffsetPx": -4,
+    "lockScope": "user-and-page-in-current-browser",
+    "color": "#ca8a04",
+    "visibility": "locked-only",
+    "changesSwitchSize": false
+  },
+  "warehouseLedger": { "singleWarehouseColumn": "omit", "multipleOrAllWarehousesColumn": "show", "rowsAndTotals": "use-server-side-warehouse-scope" },
+  "reportToolbarFooter": {
+    "component": "BaseFormGridBoundary",
+    "searchAndFormControls": "bottom-of-panel",
+    "totalRows": ["all", "filtered"],
+    "alignTotalsWithResizableTableColumns": true,
+    "labels": { "anchor": "adjacent-to-visible-total-fields", "columnEdgeGapPx": 6, "verticalAlignment": "center-of-own-total-row" },
+    "widePersianReports": { "minToolbarWidthPx": 1200, "dates": "heading-band", "height": "fit-content-unless-personal-height-saved" },
+    "search": { "modes": "below-input", "reverse": "adjacent-to-and-centered-on-input", "reverseGapPx": 2, "sharedBottomAlignment": "search-modes-with-filtered-total", "movementControlGapPx": 20 },
+    "allowStaticTextSelection": false,
+    "retainEditableTextSelection": true,
+    "browserGateSuite": "shared.invoice-operational-route",
+    "resizeFloor": "fully-visible-controls-and-both-total-rows",
+    "verifyInBrowser": ["wide", "narrow", "saved-height", "pointer-resize", "keyboard-resize"]
+  },
   "source": "Form Laboratory",
+  "workspaceReportWindow": {
+    "component": "FormDocumentDialog",
+    "panelAndBackdropBounds": "workspace-content-below-tabs-and-beside-sidebar",
+    "keepTabsAndSidebarInteractive": true,
+    "hideOnInactiveTabAndRestoreOnReturn": true
+  },
   "futureFormPolicy": {
     "scope": "all-forms-created-or-redesigned-through-the-form-laboratory",
     "requiredSharedComponents": [
@@ -372,6 +412,7 @@
     "radioMustMatchEmphasis": true,
     "rightClickDoesNotChangeMode": true,
     "reverseResultsToolbarPart": "searchReverse",
+    "reverseResultsPlacement": { "fa": "left", "en": "right", "zh": "right" },
     "reverseResultsToggle": {
       "enabled": true,
       "operation": "show-nonmatching-instead-of-matching-results",
@@ -500,9 +541,9 @@
       },
       {
         "id": "form-editor",
-        "selector": ".person-editor",
-        "backgroundSelector": ".person-editor, .person-editor .person-form-grid",
-        "borderSelector": ".person-editor",
+        "selector": ".person-editor, [data-operational-editor], [data-operational-editor] label",
+        "backgroundSelector": ".person-editor, .person-editor .person-form-grid, [data-operational-editor]",
+        "borderSelector": ".person-editor, [data-operational-editor]",
         "label": {
           "fa": "زمینهٔ پنل فرم",
           "en": "Form panel background"

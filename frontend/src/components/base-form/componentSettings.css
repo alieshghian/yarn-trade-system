@@ -1,6 +1,32 @@
 .system-lookup{min-width:0;width:100%}
 .system-lookup>.person-number-wrap{width:100%;margin:0}
 .system-lookup>.person-number-wrap>.person-number-control{width:100%;min-width:0}
+#root .form-lookup-field .system-lookup .person-number-control{height:34px;min-height:0;gap:0;direction:rtl}
+#root .form-lookup-field .system-lookup .person-number-control>textarea{height:100%!important;min-height:0;box-sizing:border-box}
+#root [data-record-mode="entry"] .form-lookup-field .system-lookup .person-number-control:has(textarea:enabled){background:var(--lab-entry-field-bg,#d8d8d8)!important}
+#root [data-record-mode="entry"] .form-lookup-field .system-lookup .person-number-control:has(textarea:enabled):focus-within{background:var(--form-entry-focus-background,#ffffe0)!important}
+.person-number-control[data-field-actions-hidden] > :is(.number-chevron,.component-inline-add),
+:is([data-field-presentation="view"],[data-field-presentation="empty"],[data-record-mode="browse"],[data-record-mode="view"])
+  .person-number-control > :is(.number-chevron,.component-inline-add){visibility:hidden}
+#root .person-number-control>.component-inline-add{font-size:16px;font-weight:400}
+#root .person-number-control>.lookup-inline-add{flex-basis:25px;min-width:25px;width:25px;height:27px;align-self:center}
+#root .person-number-control>.number-chevron{
+  position:relative;flex-basis:28px;width:28px;min-width:28px;color:#566864;
+  border-inline-start:0;background:transparent;font-size:0
+}
+#root .person-number-control:has(>.component-inline-add)>.number-chevron{flex-basis:25px;width:25px;min-width:25px}
+#root .person-number-control>.number-chevron::after{
+  content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-25%);
+  inline-size:0;block-size:0;border-inline:4px solid transparent;border-top:5px solid currentColor
+}
+:is(.person-editor,[data-record-mode],[data-field-presentation]) select{
+  appearance:none;padding-inline-end:28px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath fill='%23566864' d='M0 0h8L4 5z'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;background-position:right 10px center!important;background-size:8px 5px!important
+}
+:is(.person-editor,[data-record-mode],[data-field-presentation]) select:dir(rtl){background-position:left 10px center!important}
+:is(.person-editor,[data-record-mode],[data-field-presentation]) select:disabled,
+:is([data-field-presentation="view"],[data-field-presentation="empty"],[data-record-mode="browse"],[data-record-mode="view"]) select{background-image:none!important}
 #root .person-number-wrap .lookup-add-action{flex:0 0 auto!important;width:auto!important;min-width:100px!important;white-space:nowrap;padding-inline:8px!important}
 .component-clear-choice{flex:0 0 auto;text-align:start}
 .component-inline-add{flex:0 0 28px;min-width:28px;border:0;border-inline-end:1px solid var(--line);background:transparent;color:inherit}

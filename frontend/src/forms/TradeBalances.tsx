@@ -46,8 +46,9 @@ export default function TradeBalances({ kind, language, alternate, showPrices = 
   const [allPipeline, setAllPipeline] = useState(false)
   const [partner, setPartner] = useState<Row>()
   const [selected, setSelected] = useState<Row | null>(null)
-  const [warehouses, setWarehouses] = useState<string[]>([])
-  const [activity, setActivity] = useState<Row>()
+  const [warehouses, setWarehouses] = useState<Row[]>([])
+  const [activity, setMovement] = useState<{ row: Row; warehouseIds?: string[] }>()
+  const setActivity = (row: Row) => setMovement({ row })
   const canWarehouse = hasPermission('inventory.view')
   const dateFilter = useStockDateRange(kind !== 'partners' && canWarehouse ? '' : null)
   const goodsOverview = kind === 'reports' && canWarehouse
@@ -96,15 +97,15 @@ export default function TradeBalances({ kind, language, alternate, showPrices = 
   const warehouseActivity = kind === 'inventory' &&
     <div className="stock-overview-main">
       <TradeReportTable id="trade-warehouse-activity" title="ورود، خروج و ماندهٔ انبارها" path={dateFilter.valid ? 'warehouse-activity/query?' + dates : undefined}
-        language={language} columns={warehouseColumns} open={setActivity}
+        language={language} columns={warehouseColumns} open={setActivity} totalsAboveColumns
         render={(row, key) => key === 'warehouse' ? <label>
-          <input type="checkbox" checked={warehouses.includes(row.id)} aria-label={'انتخاب انبار ' + row.warehouse}
-            onChange={() => setWarehouses(ids => ids.includes(row.id) ? ids.filter(id => id !== row.id) : [...ids, row.id])} /> {row.warehouse}
+          <input type="checkbox" checked={warehouses.some(warehouse => warehouse.id === row.id)} aria-label={'انتخاب انبار ' + row.warehouse}
+            onChange={() => setWarehouses(rows => rows.some(warehouse => warehouse.id === row.id) ? rows.filter(warehouse => warehouse.id !== row.id) : [...rows, row])} /> {row.warehouse}
         </label> : undefined} />
     </div>
   const fallbackGrid = showTransactions ? alternate : <TradeReportTable title={kind === 'inventory' ? 'موجودی امروز کالاهای انبارهای انتخاب‌شده' : title}
         id={'trade-' + path} preferencesId={path} language={language} columns={columns}
-        path={reportPath + '/query?' + new URLSearchParams(warehouses.map(id => ['warehouses', id]))}
+        path={reportPath + '/query?' + new URLSearchParams(warehouses.map(warehouse => ['warehouses', warehouse.id]))}
         select={setSelected} open={kind === 'partners' ? setPartner : canWarehouse ? setActivity : undefined}
         render={(row, column) => {
           if (kind === 'partners' && column === 'partner')
@@ -124,6 +125,10 @@ export default function TradeBalances({ kind, language, alternate, showPrices = 
           onClick={() => setAllPipeline(current => !current)}>سفارش و حمل همهٔ کالاها</button>}
         {kind === 'inventory' && <button type="button" aria-pressed={!warehouses.length}
           onClick={() => setWarehouses([])}>همهٔ انبارها{warehouses.length ? ' · ' + warehouses.length + ' انتخاب‌شده' : ''}</button>}
+        {kind === 'inventory' && canWarehouse && <button type="button" data-open-warehouse-ledger
+          onClick={() => setMovement({ row: warehouses[0] ?? { id: '' }, warehouseIds: warehouses.map(warehouse => warehouse.id) })}>
+          {warehouses.length ? 'ریز گردش انبارهای انتخاب‌شده' : 'ریز گردش همهٔ انبارها'}
+        </button>}
         {alternate && <button type="button" aria-pressed={showTransactions} onClick={() => setShowTransactions(current => !current)}>
           {['گردش نخ شرکا', 'Partner yarn transactions', '合伙人纱线交易'][languageIndex]}
         </button>}
@@ -157,7 +162,7 @@ export default function TradeBalances({ kind, language, alternate, showPrices = 
             language={language} path="stock/pipeline/query"
             columns={pipelineColumns} />
         </TradeReportDialog>}
-      {activity && <StockMovementDialog activity={activity} language={language} userId={userId} onClose={() => setActivity(undefined)} />}
+      {activity && <StockMovementDialog activity={activity.row} warehouseIds={activity.warehouseIds} language={language} userId={userId} onClose={() => setMovement(undefined)} />}
       {partner && <PartnerEntries partner={partner} language={language} languageIndex={languageIndex} onClose={() => setPartner(undefined)} />}
     </section>}
   </OperationalFormFrame>

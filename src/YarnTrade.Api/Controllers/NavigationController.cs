@@ -23,21 +23,24 @@ public static class NavigationRules
 {
     public static readonly NavigationRoute[] Routes = [
         new("dashboard", "dashboard", "dashboard.view"), new("persons", "persons", "persons.view"),
-        new("warehouses", "warehouses", "warehouses.view"), new("brands", "brands", "brands.view"), new("productGroups", "productGroups", "productGroups.view"), new("formLaboratory", "formLaboratory", "formLaboratory.view"),
+        new("treasury", "treasury", "finance.view"), new("warehouses", "warehouses", "warehouses.view"), new("brands", "brands", "brands.view"), new("productGroups", "productGroups", "productGroups.view"), new("formLaboratory", "formLaboratory", "formLaboratory.view"),
         new("yarns", "yarns", "yarns.view"), new("purchaseOrders", "purchaseOrders", "purchaseOrders.view"),
         new("commerce", "commerce", "commerce.view"), new("purchases", "purchases", "purchases.view"),
         new("inventory", "inventory", "inventory.view"), new("sales", "sales", "sales.view"),
         new("dispatchOrders", "dispatchOrders", "inventory.view"),
+        new("shipmentLoading", "shipmentLoading", "commerce.view"), new("shipmentClearance", "shipmentClearance", "inventory.view"),
+        new("containerReport", "containerReport", "commerce.view"),
         new("finance", "finance", "finance.view"), new("payments", "payments", "finance.view"), new("checks", "checks", "checks.view"),
         new("partners", "partners", "partners.view"), new("reports", "reports", "reports.view"),
         new("users", "users", "users.view"), new("dataBackup", "dataBackup", "dataBackup.view"),
         new("businessContract", "businessContract", "settings.view"), new("settings", "settings", null)
     ];
     public static List<NavigationNode> Defaults() => Routes.Select(x => new NavigationNode(x.Id,
-        x.Id is "businessContract" or "settings" or "brands" or "warehouses" or "productGroups" or "formLaboratory" ? "definitions" :
-        x.Id == "dispatchOrders" ? "goodsOperations" : null, x.Id, "", x.Icon, true))
+        x.Id is "businessContract" or "settings" or "brands" or "warehouses" or "treasury" or "productGroups" or "formLaboratory" ? "definitions" :
+        x.Id == "dispatchOrders" ? "goodsOperations" : x.Id is "shipmentLoading" or "shipmentClearance" or "containerReport" ? "shipping" : null, x.Id, "", x.Icon, true))
         .Append(new NavigationNode("definitions", null, null, "تعاریف و تنظیمات", "settings", true))
-        .Append(new NavigationNode("goodsOperations", null, null, "عملیات کالا", "inventory", true)).ToList();
+        .Append(new NavigationNode("goodsOperations", null, null, "عملیات کالا", "inventory", true))
+        .Append(new NavigationNode("shipping", "goodsOperations", null, "حمل و ترخیص", "inventory", true)).ToList();
 
     public static string? Validate(List<NavigationNode>? nodes)
     {
@@ -105,6 +108,10 @@ public sealed class NavigationController(AppDbContext db, PermissionService perm
             if(!nodes.Any(x=>x.Id=="definitions")) nodes.Add(new("definitions",null,null,"تعاریف و تنظیمات","settings",true));
             nodes.Add(new("productGroups","definitions","productGroups","","productGroups",true));
         }
+        if (!nodes.Any(x=>x.RouteId=="treasury")) {
+            if(!nodes.Any(x=>x.Id=="definitions")) nodes.Add(new("definitions",null,null,"تعاریف و تنظیمات","settings",true));
+            nodes.Add(new(nodes.Any(x=>x.Id=="treasury") ? "treasury-system" : "treasury","definitions","treasury","","treasury",true));
+        }
         if (!nodes.Any(x=>x.RouteId=="warehouses")) {
             if(!nodes.Any(x=>x.Id=="definitions")) nodes.Add(new("definitions",null,null,"تعاریف و تنظیمات","settings",true));
             nodes.Add(new("warehouses","definitions","warehouses","","warehouses",true));
@@ -127,7 +134,32 @@ public sealed class NavigationController(AppDbContext db, PermissionService perm
             while (nodes.Any(node => node.Id == id)) id += "-new";
             nodes.Add(new(id, nodes.Find(node => node.RouteId == "finance")?.ParentId, "payments", "", "payments", true));
         }
+        var shippingRoutes = NavigationRules.Routes.Where(route => route.Id is "shipmentLoading" or "shipmentClearance" or "containerReport")
+            .Where(route => !nodes.Any(node => node.RouteId == route.Id)).ToArray();
+        if (shippingRoutes.Length > 0)
+        {
+            var goods = nodes.FirstOrDefault(x => x.RouteId is null && (x.Id == "goodsOperations" || x.Label.Trim() == "عملیات کالا"));
+            if (goods is null)
+            {
+                goods = new NavigationNode(AvailableId("goodsOperations"), null, null, "عملیات کالا", "inventory", true);
+                nodes.Add(goods);
+            }
+            var shipping = nodes.FirstOrDefault(x => x.RouteId is null && x.ParentId == goods.Id && (x.Id == "shipping" || x.Label.Trim() == "حمل و ترخیص"));
+            if (shipping is null)
+            {
+                shipping = new NavigationNode(AvailableId("shipping"), goods.Id, null, "حمل و ترخیص", "inventory", true);
+                nodes.Add(shipping);
+            }
+            foreach (var route in shippingRoutes)
+                nodes.Add(new NavigationNode(AvailableId(route.Id), shipping.Id, route.Id, "", route.Icon, true));
+        }
         return nodes;
+
+        string AvailableId(string id)
+        {
+            while (nodes.Any(x => x.Id == id)) id += "-new";
+            return id;
+        }
     }
     private async Task<Guid?> OwnUser(CancellationToken ct) => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
         && await db.Users.AnyAsync(x => x.Id == id && x.IsActive, ct) ? id : null;

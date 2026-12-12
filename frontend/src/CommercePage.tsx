@@ -1,3 +1,4 @@
+import { SystemDocumentNumber } from './components/base-form/SystemDocumentNumber'
 import { GroupedNumberInput } from './components/base-form/GroupedNumberInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, apiRequest, downloadAttachment, hasPermission, isConcurrencyConflict, withRowVersion } from './api'
@@ -204,7 +205,7 @@ export default function CommercePage({ language, initialOrderId, actionRequest, 
       {displayedInvoice ? <div className="commerce-scroll" data-record-mode={editable ? 'entry' : 'browse'}>
         {orderPreview && <div className="form-message success-message">{fa ? 'اطلاعات زیر، سربرگ و اقلام سفارش خرید است. پس از ایجاد یا استخراج فاکتور، همین بخش برای تطبیق و اصلاح فعال می‌شود.' : 'This preview shows the purchase-order header and lines. Create or import the invoice to reconcile and edit it.'}</div>}
         <div className="person-form-grid commerce-header-grid">
-          <label><span>{fa ? 'شماره داخلی' : 'Internal no.'}</span><input disabled value={displayedInvoice.internalNumber} /></label>
+          <SystemDocumentNumber label={fa ? 'شماره داخلی' : 'Internal no.'} value={displayedInvoice.internalNumber}/>
           <label><span>{fa ? 'شماره فاکتور خارجی' : 'Invoice no.'}</span><input disabled={!editable} value={displayedInvoice.externalInvoiceNumber ?? ''} onChange={e => setInvoiceField('externalInvoiceNumber', e.target.value)} /></label>
           <label><span>{orderPreview ? (fa ? 'تاریخ سفارش' : 'Order date') : (fa ? 'تاریخ فاکتور' : 'Invoice date')}</span><SystemDateInput calendar="persian" disabled={!editable} value={displayedInvoice.invoiceDate} onChange={value => setInvoiceField('invoiceDate', value)} language={language} /></label>
           <label><span>{fa ? 'تأمین‌کننده' : 'Supplier'}</span><select disabled={!editable} value={displayedInvoice.supplierId} onChange={e => setInvoiceField('supplierId', e.target.value)}><option value="">{fa ? 'تعیین نشده' : 'Not specified'}</option>{people.map(x => <option key={x.id} value={x.id}>{x.displayName}</option>)}</select></label>

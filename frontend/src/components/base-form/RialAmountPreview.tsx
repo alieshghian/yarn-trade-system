@@ -17,24 +17,20 @@ function tomanGroups(tomans: bigint) {
     const words = [hundreds[Math.floor(group / 100)], tail].filter(Boolean).join(' و ')
     groups.unshift([words, scale].filter(Boolean).join(' '))
   }
-  return groups.length ? groups : ['صفر']
+  return groups
 }
 
-/** The Exora amount preview stays above the field and outside the form's layout. */
-export function RialAmountPreview({amount,anchor,viewport}:{amount:string;anchor:HTMLInputElement;viewport?:HTMLElement|null}) {
+export function useAnchoredFieldPreview(anchor: HTMLElement, viewport?: HTMLElement | null, topLayer = true) {
   const surface = useRef<HTMLDivElement>(null)
-  const rials = BigInt(amount)
-  const [leading, ...rest] = tomanGroups(rials / 10n)
-  const remainder = rials % 10n
 
   useLayoutEffect(() => {
     const popup = surface.current
     if (!popup) return
-    popup.showPopover()
+    if (topLayer) popup.showPopover()
     const place = () => {
       const field = anchor.getBoundingClientRect()
       const grid = viewport?.getBoundingClientRect()
-      popup.style.visibility = grid && (field.bottom <= grid.top || field.top >= grid.bottom) ? 'hidden' : 'visible'
+      popup.style.visibility = grid && (field.bottom <= grid.top || field.top >= grid.bottom || field.right <= grid.left || field.left >= grid.right) ? 'hidden' : 'visible'
       const x = Math.max(8, Math.min(field.right - popup.offsetWidth, innerWidth - popup.offsetWidth - 8))
       const above = field.top - popup.offsetHeight - 8
       popup.style.left = `${x}px`
@@ -50,13 +46,24 @@ export function RialAmountPreview({amount,anchor,viewport}:{amount:string;anchor
       observer.disconnect()
       window.removeEventListener('resize',place)
       window.removeEventListener('scroll',place,true)
-      if (popup.matches(':popover-open')) popup.hidePopover()
+      if (topLayer && popup.matches(':popover-open')) popup.hidePopover()
     }
-  },[anchor,viewport])
+  },[anchor,viewport,topLayer])
+
+  return surface
+}
+
+/** The Exora amount preview stays above the field and outside the form's layout. */
+export function RialAmountPreview({amount,anchor,viewport}:{amount:string;anchor:HTMLInputElement;viewport?:HTMLElement|null}) {
+  const surface = useAnchoredFieldPreview(anchor,viewport)
+  const rials = BigInt(amount)
+  const tomans = rials / 10n
+  const [leading, ...rest] = tomanGroups(tomans)
+  const remainder = rials % 10n
 
   return <div ref={surface} className="rial-amount-preview" popover="manual" dir="rtl" aria-hidden="true">
-    <strong><bdi>{digits.format(rials)}</bdi> ریال</strong>
-    <div><b>{leading}</b>{rest.length > 0 && ' و ' + rest.join(' و ')} تومان
-      {remainder > 0n && ' و ' + digits.format(remainder) + ' ریال'}</div>
+    <strong><bdi dir="ltr">{digits.format(rials)}</bdi> ریال</strong>
+    {tomans > 0n && <div><b>{leading}</b>{rest.length > 0 && ' و ' + rest.join(' و ')} تومان
+      {remainder > 0n && ' و ' + digits.format(remainder) + ' ریال'}</div>}
   </div>
 }

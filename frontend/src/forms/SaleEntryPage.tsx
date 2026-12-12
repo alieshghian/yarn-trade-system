@@ -1,3 +1,4 @@
+import { SystemDocumentNumber } from '../components/base-form/SystemDocumentNumber'
 import {GroupedNumberInput} from '../components/base-form/GroupedNumberInput'
 import {InvoiceNumberEditor} from '../components/base-form/InvoiceNumberEditor'
 import {ungroupNumber} from '../components/base-form/groupedNumber'
@@ -247,10 +248,10 @@ export default function SaleEntryPage({language,onCreateModeChange,onClose,onDis
       <form noValidate ref={form} onSubmit={save} className="invoice-sale-form">
         <FormCompositionSplitter language={language} editor={<InvoiceHeaderCanvas editing={editing} slots={[
           {source:'invoiceDate',content:<DualCalendarInput language={language} value={editing?date:view?.saleDate??''} disabled={!editing} onChange={setDate}/>},
-          {source:'internalNumber',content:<Field className="invoice-header-field" label="شماره فاکتور"><input data-form-field-surface="single" readOnly value={editing?number:view?.saleNumber??''}/></Field>},
+          {source:'internalNumber',content:<Field className="invoice-header-field system-document-number-host" label="شماره فاکتور"><SystemDocumentNumber label="شماره فاکتور" value={editing?number:view?.saleNumber??''}/></Field>},
           {source:'supplierId',content:<Field className="invoice-header-field" label="مشتری" container="div"><SystemLookup field="buyer" label="مشتری" required disabled={!editing} language={language} value={editing?buyer:view?.customerId??''} onChange={setBuyer} sourceOverride={buyers}
             onSelected={()=>form.current?.querySelector<HTMLElement>('[data-sale-next] :is(input,textarea):not(:disabled)')?.focus()}/></Field>},
-          {source:'externalInvoiceNumber',content:<Field className="invoice-header-field" label="شماره حواله"><span className="sale-release-choice"><input data-form-field-surface="single" readOnly placeholder={editing?'هم‌زمان با ثبت فاکتور':''} value={editing?'':dispatch?.releaseNumber??(stage?view?.saleNumber??'':'')}/>
+          {source:'externalInvoiceNumber',content:<Field className="invoice-header-field system-document-number-host" label="شماره حواله"><span className="sale-release-choice"><SystemDocumentNumber label="شماره حواله" placeholder={editing?'هم‌زمان با ثبت فاکتور':''} value={editing?'':dispatch?.releaseNumber??(stage?view?.saleNumber??'':'')}/>
             {editing&&<button type="button" onClick={()=>setReleasePicker(true)}>انتخاب حواله</button>}</span></Field>},
           {source:'payer',content:editing&&chooseSeller&&<div data-sale-next><Field className="invoice-header-field" container="div" label="مسئول فروش"><SystemLookup field="seller" label="مسئول فروش" required language={language} value={seller} onChange={setSeller} sourceOverride={sellers}
             onSelected={()=>form.current?.querySelector<HTMLElement>('[data-sale-warehouse] :is(input,textarea)')?.focus()}/></Field></div>},

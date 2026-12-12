@@ -2,30 +2,43 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { frontend } from './approved-contract-integrity.mjs'
 
-const origin = 'http://127.1.0.1:5175'
+const origin = 'http://127.0.0.1:5175'
 const restoredDatabase = '477634b1-6254-44ce-9656-0a9ce6d36c86'
-const queryPaths = new Set(['/api/yarn-purchase-phase1/directory', '/api/sales/query', '/api/dispatch-orders/query'])
+const queryPaths = new Set([
+  '/api/yarn-purchase-phase1/directory',
+  '/api/yarn-purchase-phase1/shipment-roster/check',
+  '/api/sales/query',
+  '/api/dispatch-orders/query',
+  '/api/reports/stock/overview/query',
+  '/api/reports/warehouse-activity/query',
+  '/api/reports/stock/activity/query',
+])
 const reservations = new Map([
   ['/api/yarn-purchase-phase1/reserve-invoice-number', { number: 'K9000001' }],
   ['/api/sales/reserve-number', { number: 'S9000001', sellerId: '00000000-0000-4000-8000-000000000001' }],
 ])
 
-export async function withApprovedOperationalRuntime(identity, run) {
-  const configured = process.env.APPROVED_OPERATIONAL_API_URL
+async function get(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000) })
+  assert.ok(response.ok, 'Operational verification could not read ' + new URL(url).pathname)
+  return response
+}
+
+export async function verifyApprovedOperationalTarget(identity, { development = false } = {}) {
+  const configured = process.env.APPROVED_OPERATIONAL_API_URL ?? (development ? 'http://127.0.0.1:5224' : undefined)
   assert.ok(configured, 'Set APPROVED_OPERATIONAL_API_URL to the source-stamped, isolated restored API')
   const target = new URL(configured)
   assert.ok(target.protocol === 'http:' && target.hostname === '127.0.0.1' &&
     configured.replace(/\/$/, '') === target.origin, 'Operational verification requires a loopback API origin')
   const stamp = [identity.commit, identity.checkout, identity.source].join('.')
-  async function get(url) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000) })
-    assert.ok(response.ok, 'Operational verification could not read ' + new URL(url).pathname)
-    return response
-  }
   assert.equal(await (await get(target.origin + '/health/source')).text(), stamp, 'API source stamp mismatch')
   const health = await (await get(target.origin + '/health/yarn-purchase-restore')).json()
   assert.equal(health.databaseGuid?.toLowerCase(), restoredDatabase, 'Operational verification database is not isolated')
+  return { target, stamp }
+}
 
+export async function withApprovedOperationalRuntime(identity, run, options) {
+  const { target, stamp } = await verifyApprovedOperationalTarget(identity, options)
   const root = fileURLToPath(frontend)
   const { createServer } = await import('vite')
   const prior = { proxy: process.env.VITE_API_PROXY_TARGET, stamp: process.env.YARN_TRADE_SOURCE_ID }
@@ -35,6 +48,7 @@ export async function withApprovedOperationalRuntime(identity, run) {
     process.env.YARN_TRADE_SOURCE_ID = stamp
     server = await createServer({
       root,
+      define: { 'import.meta.env.VITE_APPROVED_OPERATIONAL_FIXTURE': JSON.stringify('1') },
       plugins: [{
         name: 'approved-operational-read-only',
         enforce: 'pre',
@@ -55,7 +69,7 @@ export async function withApprovedOperationalRuntime(identity, run) {
           })
         },
       }],
-      server: { host: '127.1.0.1', port: 5175, strictPort: true },
+      server: { host: '127.0.0.1', port: 5175, strictPort: true },
     })
     await server.listen()
     for (const endpoint of ['/__yarntrade/source', '/health/source']) {

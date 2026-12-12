@@ -1,3 +1,4 @@
+import { laboratoryPreview } from '../laboratoryPreview'
 import { restoredPreview } from '../restoredPreview'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import FormLaboratoryPage from '../FormLaboratoryPage'
@@ -9,16 +10,19 @@ import delivery from './yarn-purchase-phase1-delivery.json'
 import { apiRequest } from '../api'
 import {InvoiceOpeningFrame} from './InvoiceOpeningFrame'
 import { readLatestPurchase,YarnPurchaseApprovedPage } from './YarnPurchaseApprovedPage'
+import { purchaseEntryTitle, type PurchaseEntryKind } from './purchaseEntryKind'
 import './yarnPurchaseEntryWorkspace.css'
 const ShipmentJourneyWorkspace = lazy(() => import('./ShipmentJourneyWorkspace'))
 
 export async function prepareInvoiceDesign(signal:AbortSignal){
   const source=delivery.source
-  await recoverRegisteredDesign(source.formId,{expected:source,signal})
+  return recoverRegisteredDesign(source.formId,{expected:source,signal})
 }
 
-export function YarnPurchaseRegisteredPreview({ language, userId, onClose, onCreateModeChange, viewOnly = false, operational = false }: {
+export function YarnPurchaseRegisteredPreview({ language, userId, onClose, onCreateModeChange, viewOnly = false, operational = false, entryKind, initialInvoiceId }: {
   viewOnly?: boolean; operational?: boolean
+  entryKind?: PurchaseEntryKind
+  initialInvoiceId?: string
   language: Language; userId: string; onClose: () => void; onCreateModeChange?: (creating: boolean) => void
 }) {
   const [approved, setApproved] = useState<RecoverableForm>()
@@ -45,12 +49,12 @@ export function YarnPurchaseRegisteredPreview({ language, userId, onClose, onCre
         .then(status => {
           if(signal.aborted)return
           const enabled=status.enabled && status.restored
-          if(enabled)openingRead.current=readLatestPurchase(controller.signal).catch(()=>undefined)
+          if(enabled && !entryKind)openingRead.current=readLatestPurchase(controller.signal).catch(()=>undefined)
           setRestored(enabled)
         }).catch(()=>{if(!controller.signal.aborted)setFailed(true)})
     }
     return () => controller.abort()
-  }, [userId])
+  }, [userId, entryKind])
 
   const adapter = useMemo<LaboratoryOperationalAdapter | undefined>(() => {
     if (!approved) return
@@ -80,16 +84,17 @@ export function YarnPurchaseRegisteredPreview({ language, userId, onClose, onCre
   </p>
 
   return <div data-registered-yarn-purchase-preview={delivery.source.releaseId} data-purchase-operational-view={viewOnly || undefined}
+    data-purchase-entry-kind={entryKind}
     data-purchase-entry-workspace={import.meta.env.DEV && restored && restoredPreview || undefined} dir={fa?'rtl':'ltr'}>
     <p role="status" className="form-runtime-banner">{restored
       ? (viewOnly ? (fa ? 'ثبت خرید نخ · مشاهدهٔ عملیاتی' : 'Yarn purchases · Operational view')
-        : operational ? (fa ? 'ثبت خرید نخ · عملیاتی در پایگاه آزمایشی' : 'Yarn purchases · Operational on the test database')
+        : operational ? (entryKind ? purchaseEntryTitle(entryKind, language) : fa ? 'ثبت خرید نخ · عملیاتی در پایگاه آزمایشی' : 'Yarn purchases · Operational on the test database')
         : (fa ? 'نسخهٔ مصوب · ثبت در پایگاه آزمایشی توسعه' : 'Approved form · Saves to the Development test database'))
       : (fa ? 'نسخهٔ مصوب · دادهٔ نمونه · ثبت واقعی غیرفعال' : 'Approved form · Sample data · Live saving disabled')}</p>
-    {viewOnly && <button type="button" onClick={closeForm}>{fa ? 'بازگشت به آزمایشگاه' : 'Back to the Laboratory'}</button>}
+    {viewOnly && !initialInvoiceId && <button type="button" onClick={closeForm}>{fa ? 'بازگشت به آزمایشگاه' : 'Back to the Laboratory'}</button>}
     {restored && !viewOnly && <button type="button" onClick={()=>setJourneys(true)}>{fa?'بارگیری و پیگیری حمل':language==='zh'?'装载和运输跟踪':'Loading and transport'}</button>}
     {journeys && <Suspense fallback={null}><ShipmentJourneyWorkspace language={language} onClose={()=>setJourneys(false)}/></Suspense>}
-    {restored && approved ? <YarnPurchaseApprovedPage approved={approved} openingRead={openingRead} language={language} userId={userId} onClose={closeForm}
+    {restored && approved ? <YarnPurchaseApprovedPage approved={approved} openingRead={openingRead} entryKind={entryKind} initialInvoiceId={initialInvoiceId} language={language} userId={userId} onClose={closeForm}
       viewOnly={viewOnly} preserveApprovedCanvas={operational} onCreateModeChange={!viewOnly && import.meta.env.DEV && restoredPreview ? onCreateModeChange : undefined}/>
       : <FormLaboratoryPage language={language} authenticatedUserId={userId} operationalAdapter={adapter}/>}
   </div>

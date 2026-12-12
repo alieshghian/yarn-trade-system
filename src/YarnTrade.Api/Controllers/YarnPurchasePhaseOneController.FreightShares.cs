@@ -50,7 +50,8 @@ public sealed partial class YarnPurchasePhaseOneController
                 container.ContainerId, container.ContainerNumber, container.RowVersion,
                 Bill = runtime.Restored ? container.BillNumber : null,
                 Costs = FreightCostOptions(costs, container.BillId, container.ContainerId, invoice.SupplierId),
-                Tariff = runtime.Restored && container.Currency is null or Currency.USD ? new {
+                EquipmentType = container.EquipmentType,
+                Tariff = runtime.Restored && container.Currency is null or Currency.USD or Currency.CNY ? new {
                     Bill = container.BillNumber, Type = container.EquipmentType,
                     Base = Exact(rates[(container.BillId, container.EquipmentType)]?.BaseUsd),
                     Extra = Exact(rates[(container.BillId, container.EquipmentType)]?.ExtraUsd),
@@ -102,15 +103,21 @@ public sealed partial class YarnPurchasePhaseOneController
         if (inputs.Any(input => input is null || input.Rows is null || input.Amount is null)
             || inputs.Select(input => input.ContainerId).Distinct().Count() != inputs.Count)
             return BadRequest(new { code = "INVALID_FREIGHT_SHARES" });
-        if (inputs.Any(input => input.Currency != Currency.USD))
-            return BadRequest(new { code = "FREIGHT_CURRENCY_USD_REQUIRED" });
+        if (inputs.Any(input => input.Currency != Currency.USD && (input.Currency != Currency.CNY || !input.Individual)
+            || input.Individual && (input.Rate is not null || input.Rows.Any(row => row?.Percent.HasValue == true))))
+            return BadRequest(new { code = "INVALID_FREIGHT_CURRENCY_OR_RATE" });
         var containers = await FreightRows(invoiceId).ToDictionaryAsync(row => row.ContainerId, ct);
+        if (inputs.Any(input=>!containers.ContainsKey(input.ContainerId))) return NotFound();
+        var totals = inputs.GroupBy(input => (containers[input.ContainerId].BillId, containers[input.ContainerId].EquipmentType));
+        if (totals.Any(group => group.Any(line => line.GroupTotal.HasValue) && !ValidFreightGroupTotal(
+            group.Select(line => (line.Individual, line.GroupTotal, line.Amount, line.Currency!.Value)))))
+            return InvalidFreightTotal();
         var rows = (await FreightCargoRows(invoiceId).ToListAsync(ct)).ToLookup(row => row.ContainerId);
         var accepted = new List<(FreightSharesInput Input, FreightCargo[] Cargo, IReadOnlyList<YarnContainerFreightAllocation.Share> Shares)>();
         foreach (var input in inputs)
         {
             if (!containers.TryGetValue(input.ContainerId, out var container)) return NotFound();
-            if (container.Currency is not null and not Currency.USD)
+            if (container.Currency is not (null or Currency.USD or Currency.CNY))
                 return Conflict(new { code = "HISTORICAL_FREIGHT_CURRENCY_LOCKED" });
             var cargo = rows[input.ContainerId].ToArray();
             if (container.BookedUsd.HasValue || cargo.Any(row => row.InvoiceStatus != (int)DocumentStatus.Draft))
@@ -124,7 +131,7 @@ public sealed partial class YarnPurchasePhaseOneController
             if (cargo.Length != submitted.Count || cargo.Any(row => !submitted.TryGetValue(row.Id, out var edit)
                     || !row.RowVersion.SequenceEqual(edit.RowVersion)))
                 return Conflict(new { code = "FREIGHT_CARGO_CHANGED" });
-            if (runtime.Restored)
+            if (runtime.Restored && !input.Individual)
             {
                 if (input.Rate is {} rate)
                 {
@@ -164,11 +171,24 @@ public sealed partial class YarnPurchasePhaseOneController
         return null;
     }
 
-    public sealed record FreightSharesInput(Guid ContainerId, decimal? Amount, Currency? Currency, byte[]? RowVersion, IReadOnlyList<FreightCargoShareInput> Rows, WaybillRate? Rate = null);
+    private IActionResult InvalidFreightTotal() =>
+        BadRequest(new { code = "FREIGHT_TOTAL_MISMATCH", error = "جمع کرایهٔ وسیله‌ها باید با مبلغ کل و ارز انتخاب‌شده یکسان باشد." });
+
+    private static bool ValidFreightGroupTotal(IEnumerable<(bool Individual, decimal? GroupTotal, decimal? Amount, Currency Currency)> group)
+    {
+        var entries = group.ToArray();
+        var first = entries[0];
+        return first.GroupTotal is > 0 && FitsPrecision(first.GroupTotal.Value)
+            && entries.All(line => line.Individual && line.GroupTotal == first.GroupTotal && line.Currency == first.Currency
+                && line.Amount is > 0 && FitsPrecision(line.Amount.Value))
+            && entries.Sum(line => line.Amount) == first.GroupTotal;
+    }
+
+    public sealed record FreightSharesInput(Guid ContainerId, decimal? Amount, Currency? Currency, byte[]? RowVersion, IReadOnlyList<FreightCargoShareInput> Rows, WaybillRate? Rate = null, bool Individual = false, decimal? GroupTotal = null);
     public sealed record FreightCargoShareInput(Guid Id, byte[] RowVersion, decimal? Percent);
 
     private IQueryable<StoredFreightShare> StoredFreightShares(Guid invoiceId) => db.Database.SqlQuery<StoredFreightShare>($"""
-        SELECT s.ContainerId, s.AllocationId, i.PurchaseInvoiceId AS InvoiceId, s.Cbm, s.NetWeightKg, s.OriginalAmount
+        SELECT s.ContainerId, s.AllocationId, i.PurchaseInvoiceId AS InvoiceId, s.Cbm, s.NetWeightKg, s.OriginalAmount, s.PercentOfFreight
         FROM dbo.YarnPurchaseContainerFreightShares s
         JOIN dbo.YarnPurchaseCargoAllocations a ON a.Id = s.AllocationId
         JOIN dbo.PurchaseInvoiceItems i ON i.Id = a.PurchaseInvoiceItemId
@@ -185,6 +205,7 @@ public sealed partial class YarnPurchasePhaseOneController
         public decimal Cbm { get; set; }
         public decimal NetWeightKg { get; set; }
         public decimal OriginalAmount { get; set; }
+        public decimal PercentOfFreight { get; set; }
     }
 
     private sealed class FreightCargo

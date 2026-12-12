@@ -22,12 +22,12 @@ export function BillRosterEditor({ initialNumber, container, invoices, language,
     ? (sameTruckAndBillNumber(container,initialNumber) ? '' : initialNumber)
     : initialNumber || lockedBill || '')
   const getRoster = (value: string) => value.trim() ? shipmentRoster(value, invoices).containers : []
-  const [slots, setSlots] = useState<string[] | null>(() => {
-    if (!initialNumber && !lockedBill) return null
-    const roster = getRoster(initialNumber || lockedBill || '')
-    return roster.length ? roster : container ? [container] : []
-  })
-  const [count, setCount] = useState(() => String(getRoster(initialNumber || lockedBill || '').length || 1))
+  const includeCurrentContainer = (roster: string[]) =>
+    container && !roster.some(value => containerKey(value) === containerKey(container))
+      ? [...roster, container] : roster
+  const [slots, setSlots] = useState<string[] | null>(() =>
+    initialNumber || lockedBill ? includeCurrentContainer(getRoster(initialNumber || lockedBill || '')) : null)
+  const [count, setCount] = useState(() => String(slots?.length || 1))
   const [error, setError] = useState('')
   const [billInvalid, setBillInvalid] = useState(false)
   const [missingSlot, setMissingSlot] = useState<number | null>(null)
@@ -97,8 +97,9 @@ export function BillRosterEditor({ initialNumber, container, invoices, language,
       return
     }
     if (!slots) {
-      setSlots(saved.length ? saved : container ? [container] : [])
-      setCount(String(saved.length || 1))
+      const roster = includeCurrentContainer(saved)
+      setSlots(roster)
+      setCount(String(roster.length || 1))
       requestAnimationFrame(() => { countInput.current?.focus(); countInput.current?.select() })
       return
     }
@@ -123,7 +124,7 @@ export function BillRosterEditor({ initialNumber, container, invoices, language,
     if (container && !selected.includes(containerKey(container))) {
       const empty = values.indexOf('')
       if (empty < 0) {
-        setError(fa ? 'کانتینر این ردیف باید در فهرست بارنامه قرار بگیرد.' : 'The row container must be included in the roster.')
+        setError(fa ? `کانتینر این ردیف (${container}) باید در فهرست بارنامه قرار بگیرد.` : `The row container (${container}) must be included in the roster.`)
         return
       }
       values[empty] = container

@@ -43,6 +43,11 @@
 .operational-settings-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 12px;flex:none;background:#eef6f3}
 .operational-settings-header-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .operational-settings-header-actions button{min-height:32px}
+.form-settings-menu{position:relative;flex:none}
+#root .form-document-header>.form-settings-menu>.form-settings-button{box-sizing:border-box;width:36px;height:36px;padding:0;display:grid;place-items:center}
+.form-document-header:has(.form-settings-options){position:relative;z-index:32;overflow:visible}
+.form-settings-options{position:absolute;inset-block-start:calc(100% + 4px);inset-inline-end:0;z-index:1;display:grid;min-width:max-content;padding:4px;border:1px solid var(--line,#c3d2ce);border-radius:8px;background:var(--surface,#fff);box-shadow:0 6px 18px #102a2a26}
+.form-settings-options button{padding:7px 12px;text-align:start}
 .operational-form-frame .grid-search-options label.is-active-search-mode{font-weight:700}
 .operational-form-frame .grid-search-options label[data-search-active="true"]{font-weight:700!important}
 .operational-form-frame .grid-search-options label[data-search-active="false"]{font-weight:400!important}
@@ -70,3 +75,5 @@
 .operational-form-frame > .operational-frame-edge:is(.designer-edge-top,.designer-edge-top-left,.designer-edge-top-right) { top: 0; }
 .operational-form-frame > .operational-frame-edge:is(.designer-edge-bottom,.designer-edge-bottom-left,.designer-edge-bottom-right) { bottom: 0; }
 .operational-form-frame > .operational-frame-edge:is(.designer-edge-left,.designer-edge-right) { top: 35%; }
+
+:is(.operational-form-frame,.operational-personal-host)[data-personal-edit=true] [data-report-toolbar-footer]>.operational-region-resize-handle.is-bottom[data-resize-kind=toolbarHeight]{bottom:1px}

@@ -1,3 +1,4 @@
+import { DatePageScope } from '../components/base-form/DatePageScope'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Language } from '../i18n'
 import { ReportDateRange } from '../components/base-form/ReportDateRange'
@@ -25,7 +26,7 @@ const warehouseColumns = [
 const approvedColumns = approved.table.columns.map(column => ({ ...columns.find(item => item.id === column.id)!, width: column.width }))
 const approvedWarehouseColumns = [...approvedColumns.slice(0, 4), ...warehouseColumns.slice(4, 6), ...approvedColumns.slice(4)]
 const approvedToolbar = {
-  toolbar: { ...approved.toolbar, header: { ...approved.toolbar.header, height: 208 } } as GridToolbarSettings,
+  toolbar: { ...approved.toolbar, header: { ...approved.toolbar.header, height: 262 } } as GridToolbarSettings,
   rowHeight: approved.table.rowHeight, headerHeight: approved.table.headerHeight, columnStyles: approved.table.columnStyles,
 }
 const appearancePermissions = { colors: true, typography: true, formSize: true, tablePresentation: true }
@@ -35,8 +36,9 @@ const dateStyle = {
   '--stock-date-caption-height': dateGeometry.label.height + 'px',
 } as CSSProperties
 
-export function StockMovementDialog({ activity, language, onClose, userId, approvedPresentation = stockMovementDeploymentEnabled() }: {
+export function StockMovementDialog({ activity, warehouseIds, language, onClose, userId, approvedPresentation = stockMovementDeploymentEnabled() }: {
   activity: ReportRow
+  warehouseIds?: readonly string[]
   language: Language
   onClose: () => void
   userId?: string
@@ -49,7 +51,7 @@ export function StockMovementDialog({ activity, language, onClose, userId, appro
           event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return
       if (event.target instanceof Element && event.target.closest('input[type="search"]')) return
 
-      const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')]
+      const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]:is([aria-modal="true"],[data-workspace-dialog])')]
         .filter(dialog => dialog.getClientRects().length > 0)
       if (!frame.current || !dialogs.at(-1)?.contains(frame.current)) return
 
@@ -70,16 +72,27 @@ export function StockMovementDialog({ activity, language, onClose, userId, appro
   if (activity.code) scope.set('code', String(activity.code))
   if (activity.productId) scope.set('productId', String(activity.productId))
   if (activity.colorId) scope.set('colorId', String(activity.colorId))
-  if (activity.warehouseId) scope.set('warehouses', String(activity.warehouseId))
-  else if (!activity.code) scope.set('warehouses', activity.id)
+  const selectedWarehouses = warehouseIds ?? (activity.warehouseId ? [String(activity.warehouseId)] :
+    !activity.code && activity.id ? [activity.id] : [])
+  for (const id of selectedWarehouses) scope.append('warehouses', id)
+  const singleWarehouse = selectedWarehouses.length === 1
+  const movementColumns = approvedPresentation ? (activity.code ? approvedColumns : approvedWarehouseColumns) :
+    activity.code ? columns : warehouseColumns
   const { range, setRange, dates, valid: rangeValid, ready: firstDateReady, failed: firstDateError } = useStockDateRange(scope.toString())
   for (const [part, date] of dates) scope.set(part, date)
   if (!incoming || !outgoing) scope.set('movement', incoming ? 'incoming' : outgoing ? 'outgoing' : 'none')
 
+  const movementLabels = language === 'zh' ? ['入库', '出库', '出入库类型'] : language === 'en' ? ['Incoming', 'Outgoing', 'Movement type'] : ['ورود', 'خروج', 'نوع گردش']
+  const movementControls = <div className="stock-movement-types" role="group" aria-label={movementLabels[2]} dir={language === 'fa' ? 'rtl' : 'ltr'}>
+    <label className="centered-checkbox-pair" data-field-id="incoming"><input type="checkbox" checked={incoming} onChange={event => setIncoming(event.target.checked)} /><span className="designer-label-part">{movementLabels[0]}</span></label>
+    <label className="centered-checkbox-pair" data-field-id="outgoing"><input type="checkbox" checked={outgoing} onChange={event => setOutgoing(event.target.checked)} /><span className="designer-label-part">{movementLabels[1]}</span></label>
+  </div>
   const title = activity.code
-    ? 'ریز گردش · کد کالا ' + activity.code + (activity.yarn ? ' · ' + activity.yarn : '')
-    : 'ریز گردش · انبار ' + activity.warehouse
-  return <FormDocumentDialog title={title} language={language} onClose={onClose} panelClassName={approvedPresentation ? "stock-movement-dialog stock-movement-approved" : "stock-movement-dialog"}
+    ? 'ریز گردش · کد کالا ' + activity.code + (activity.yarn ? ' · ' + activity.yarn : '') +
+      (singleWarehouse && activity.warehouse ? ' · انبار ' + activity.warehouse : '')
+    : singleWarehouse ? 'ریز گردش · انبار ' + activity.warehouse
+      : selectedWarehouses.length ? 'ریز گردش · انبارهای انتخاب‌شده (' + selectedWarehouses.length + ')' : 'ریز گردش · همهٔ انبارها'
+  return <DatePageScope pageId={activity.code ? 'stock-item-ledger' : 'stock-warehouse-ledger'} userId={userId}><FormDocumentDialog workspace title={title} language={language} onClose={onClose} panelClassName={approvedPresentation ? "stock-movement-dialog stock-movement-approved" : "stock-movement-dialog"}
     renderBody={header => <OperationalFormFrame formId="stock-movement-dialog" title={title} language={language}
       userId={userId} permissions={approvedPresentation ? approved.customization : appearancePermissions}
       behaviorContract={approvedPresentation ? approved.behaviorContract : undefined} nativeLayout gridBodyActionsFirst>
@@ -89,19 +102,16 @@ export function StockMovementDialog({ activity, language, onClose, userId, appro
         <div className="stock-movement-table person-grid-panel">
           <TradeReportTable id={stockMovementPresentation.tableId} title={stockMovementPresentation.title} language={language}
             preferencesId={activity.code ? 'stock-item-ledger' : 'trade-stock-movements'}
-            columns={approvedPresentation ? (activity.code ? approvedColumns : approvedWarehouseColumns) : activity.code ? columns : warehouseColumns}
+            columns={singleWarehouse ? movementColumns.filter(column => column.id !== 'warehouse') : movementColumns}
             presentation={approvedPresentation ? approvedToolbar : undefined}
+            toolbarBottomControls={approvedPresentation ? movementControls : undefined}
             toolbarFilters={approvedPresentation ? <>
-              <StockMovementApprovedFilters language={language} userId={userId} range={range} setRange={setRange} ready={firstDateReady}
-                incoming={incoming} setIncoming={setIncoming} outgoing={outgoing} setOutgoing={setOutgoing}/>
+              <StockMovementApprovedFilters language={language} userId={userId} range={range} setRange={setRange} ready={firstDateReady}/>
               {firstDateError && <small role="status">تاریخ اولین گردش دریافت نشد. می‌توانید تاریخ آغاز را وارد کنید.</small>}
               {!rangeValid && <small role="alert">تاریخ آغاز باید قبل از تاریخ پایان یا برابر با آن باشد.</small>}
             </> : <div className="stock-ledger-filters" style={dateStyle} dir={language === 'fa' ? 'rtl' : 'ltr'}>
               <ReportDateRange value={range} onChange={setRange} language={language} userId={userId} disabled={!firstDateReady} />
-              <div className="stock-movement-types" role="group" aria-label="نوع گردش">
-                <label className="centered-checkbox-pair"><input type="checkbox" checked={incoming} onChange={event => setIncoming(event.target.checked)} />ورود</label>
-                <label className="centered-checkbox-pair"><input type="checkbox" checked={outgoing} onChange={event => setOutgoing(event.target.checked)} />خروج</label>
-              </div>
+              {movementControls}
               {firstDateError && <small role="status">تاریخ اولین گردش دریافت نشد. می‌توانید تاریخ آغاز را وارد کنید.</small>}
               {!rangeValid && <small role="alert">تاریخ آغاز باید قبل از تاریخ پایان یا برابر با آن باشد.</small>}
             </div>}
@@ -110,5 +120,5 @@ export function StockMovementDialog({ activity, language, onClose, userId, appro
         </div>
         <ReportRegionResize reportId="stock-movement" enabled={controls.editing} defaultSize={approvedPresentation ? approved.frame : undefined} />
       </div>}
-    </OperationalFormFrame>} />
+    </OperationalFormFrame>} /></DatePageScope>
 }

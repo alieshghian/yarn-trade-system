@@ -1,6 +1,7 @@
+import { laboratoryPreview, laboratoryRequest } from './laboratoryPreview'
 const baseUrl = import.meta.env.VITE_API_URL ?? ''
-let token = globalThis.sessionStorage?.getItem('accessToken') ?? null
-let permissions = new Set<string>(JSON.parse(globalThis.sessionStorage?.getItem('permissions') ?? '[]') as string[])
+let token = laboratoryPreview ? null : globalThis.sessionStorage?.getItem('accessToken') ?? null
+let permissions = new Set<string>(JSON.parse(laboratoryPreview ? JSON.stringify(laboratoryPreview.permissions) : globalThis.sessionStorage?.getItem('permissions') ?? '[]') as string[])
 
 export type EmailChallenge = { requiresVerification: true, challenge: string, resendAfterSeconds: number }
 type Session = { accessToken: string; refreshToken?:string }
@@ -22,6 +23,7 @@ function startSession(result: Session, email: string) {
 }
 
 export async function authenticationRequest<T>(action: string, body?: unknown): Promise<T> {
+  if (laboratoryPreview) throw new Error('Authentication is disabled in the Laboratory preview.')
   const controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),15_000)
   try{
   const response = await fetch(`${baseUrl}/api/auth/${action}`, { method: body === undefined ? 'GET' : 'POST', credentials: 'include', signal:controller.signal, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -62,6 +64,7 @@ async function refreshSession(session: RequestSession, rejectedToken: string | n
   return session.refreshing
 }
 async function authenticatedFetch(path: string, init: RequestInit = {}) {
+  if (laboratoryPreview) return laboratoryRequest(path, init)
   const session = activeSession
   let requestToken = token
   const request = () => {

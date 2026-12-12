@@ -577,12 +577,19 @@ public sealed partial class SecurityBaselineTests
         return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
     }
 
-    private static async Task<TestApp> CreateApp(Dictionary<string, string?>? changes = null, string remoteIp = "127.0.0.1", string environment = "Production", string? sqlConnection = null, Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? sqlInterceptor = null, bool sqlRetries = false, IAttachmentScanner? attachmentScanner = null)
+    private static async Task<TestApp> CreateApp(Dictionary<string, string?>? changes = null, string remoteIp = "127.0.0.1", string environment = "Production", string? sqlConnection = null, Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? sqlInterceptor = null, bool sqlRetries = false, IAttachmentScanner? attachmentScanner = null, bool logisticsBrowser = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddConfiguration(Configuration(changes));
-        builder.WebHost.UseTestServer();
+        if (logisticsBrowser)
+        {
+            Assert.Equal("Development",environment);
+            Assert.Matches("^YarnTrade_A4_Test_[0-9a-f]{32}$",new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(sqlConnection).InitialCatalog);
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Services.AddSingleton(new YarnPurchaseRuntime(true,true));
+        }
+        else builder.WebHost.UseTestServer();
         var logs = new SafeLogCapture();
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(logs);
@@ -608,7 +615,7 @@ public sealed partial class SecurityBaselineTests
         if (attachmentScanner is not null) builder.Services.AddSingleton<IAttachmentScanner>(attachmentScanner);
         builder.Services.AddControllers(options => options.Filters.Add<ConcurrencyExceptionFilter>()).AddApplicationPart(typeof(PresenceController).Assembly);
         var app = builder.Build();
-        app.Use((context, next) =>
+        if (!logisticsBrowser) app.Use((context, next) =>
         {
             context.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp);
             // Use the installed runtime's stream writer when net8 TestHost is run with major roll-forward.
@@ -633,6 +640,9 @@ public sealed partial class SecurityBaselineTests
         app.MapPost("/test/reports", () => Results.Ok()).RequireAuthenticatedAccess("Test rate-limit partition for an authenticated session.").WithMetadata(new TestEndpointMarker()).RequireRateLimiting(InternetSecurity.Reports);
         app.MapPost("/test/backups", () => Results.Ok()).RequireAuthenticatedAccess("Test rate-limit partition for an authenticated session.").WithMetadata(new TestEndpointMarker()).RequireRateLimiting(InternetSecurity.Backups);
         app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
+        if (logisticsBrowser) app.MapGet("/health/shipping-test-db",async (AppDbContext db,CancellationToken ct) =>
+            Results.Ok(await db.Database.SqlQuery<Guid>($"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync(ct)))
+            .AllowAnonymous();
         MapAuthorizationProbes(app);
         await app.StartAsync();
         using (var scope = app.Services.CreateScope()) {
@@ -640,8 +650,8 @@ public sealed partial class SecurityBaselineTests
             foreach (var name in new[] { "Administrator", "Manager", "Customer", "Partner" })
                 if (!await roles.RoleExistsAsync(name)) Assert.True((await roles.CreateAsync(new IdentityRole<Guid>(name))).Succeeded);
         }
-        var client = app.GetTestClient();
-        client.BaseAddress = new Uri(environment == "Development" ? "http://localhost" : "https://api.example.test");
+        var client = logisticsBrowser?new HttpClient():app.GetTestClient();
+        client.BaseAddress = new Uri(logisticsBrowser?app.Urls.Single():environment == "Development" ? "http://localhost" : "https://api.example.test");
         return new TestApp(app, client, logs, mail, clock);
     }
 

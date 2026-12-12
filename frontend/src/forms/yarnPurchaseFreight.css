@@ -12,18 +12,44 @@
 
 .yarn-freight-dialog .yarn-freight-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
   gap: 10px;
 }
+.yarn-freight-tax {grid-column:1/-1}
+.yarn-freight-dialog .yarn-freight-batch .yarn-freight-fields {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 600px) {
+  .yarn-freight-dialog .yarn-freight-batch .yarn-freight-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.yarn-freight-rate-fields,.yarn-freight-split {
+  display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;
+}
+.yarn-freight-rate-fields label,.yarn-freight-split label {min-width:0;max-width:100%}
+.yarn-freight-rate-fields input,.yarn-freight-split input {width:10rem}
+.yarn-freight-rate-fields select[data-freight-currency] {width:5rem}
+.yarn-freight-split {margin-block-start:8px}
+.yarn-freight-dialog label:has(> input[type=radio]) {display:flex;align-items:center;gap:8px}
+
+.yarn-freight-costs details {
+  border: 1px solid var(--line, #b3c1bd);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.yarn-freight-costs details > summary { cursor: pointer; }
+.yarn-freight-costs details[open] > :not(summary) { margin-block-start: 8px; }
 
 .yarn-freight-dialog .yarn-freight-fields label:not(.yarn-freight-tax),
-.yarn-freight-dialog .yarn-freight-rate label {
+.yarn-freight-dialog .yarn-freight-rate label,
+.yarn-freight-dialog .yarn-freight-split label {
   display: grid;
   gap: 4px;
 }
 
-.yarn-freight-dialog :is(input:not([type=checkbox]), select) {
+.yarn-freight-dialog :is(input:not([type=checkbox],[type=radio]), select) {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
@@ -35,7 +61,7 @@
   background-color: #d8d8d8;
 }
 
-.yarn-freight-dialog :is(input:not([type=checkbox]), select):focus {
+.yarn-freight-dialog :is(input:not([type=checkbox],[type=radio]), select):focus {
   background-color: #ffffe0;
 }
 

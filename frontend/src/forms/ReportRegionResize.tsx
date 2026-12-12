@@ -14,18 +14,19 @@ const write = (element: HTMLElement, property: Property, value: unknown) => {
 
 function beginResize(dialog: HTMLElement, edge: DesignerResizeHandle) {
   const initial = dialog.getBoundingClientRect()
+  const bounds = dialog.closest('[data-workspace-dialog]')?.getBoundingClientRect()
   const x = read(dialog, 'x'), y = read(dialog, 'y')
   return (dx: number, dy: number) => {
     if (edge.includes('left') || edge.includes('right')) {
       const side = edge.includes('left') ? 'left' : 'right'
-      const maximum = side === 'left' ? initial.right - 16 : innerWidth - 16 - initial.left
+      const maximum = side === 'left' ? initial.right - (bounds?.left ?? 0) - 16 : (bounds?.right ?? innerWidth) - 16 - initial.left
       const result = resizeDesignerEdge(initial.width, dx, side, Math.min(480, maximum), maximum)
       write(dialog, 'width', result.size)
       write(dialog, 'x', x + result.positionDelta + (result.size - initial.width) / 2)
     }
     if (edge.includes('top') || edge.includes('bottom')) {
       const side = edge.includes('top') ? 'top' : 'bottom'
-      const maximum = side === 'top' ? initial.bottom - 16 : innerHeight - 16 - initial.top
+      const maximum = Math.max(0, side === 'top' ? initial.bottom - (bounds?.top ?? 0) - 16 : (bounds?.bottom ?? innerHeight) - 16 - initial.top)
       const result = resizeDesignerEdge(initial.height, dy, side, Math.min(440, maximum), maximum)
       write(dialog, 'height', result.size)
       write(dialog, 'y', y + result.positionDelta + (result.size - initial.height) / 2)

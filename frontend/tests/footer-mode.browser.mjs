@@ -57,7 +57,7 @@ try {
     throw new Error('Timed out: ' + label + '\n' + await evaluate('document.body.innerText.slice(0,1500)'))
   }
   const clickTab = async label => {
-    const expression = `Array.from(document.querySelectorAll('.form-tabs > button')).find(button => Array.from(button.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim() === ${JSON.stringify(label)}))`
+    const expression = `Array.from(document.querySelectorAll('.form-tabs > button')).find(button => button.title === ${JSON.stringify(label)})`
     await until(`!!(${expression})`, label + ' tab')
     await evaluate(`(${expression}).click()`)
   }

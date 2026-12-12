@@ -203,6 +203,8 @@ test('the Laboratory exports the shared dual calendar rules for forms that enabl
  assert.equal(manifest.dualCalendarContract.numberingSystem,'arabext')
  assert.equal(manifest.dualCalendarContract.alternateNumberingSystem,'latn')
  assert.equal(manifest.dualCalendarContract.pickerSide,'left')
+ assert.equal(manifest.dualCalendarContract.gregorianCaptionAlignment,'left')
+ assert.equal(manifest.dualCalendarContract.labels.fa.en,'Date')
  assert.equal(manifest.dualCalendarContract.designerFontSize,'separate-label-and-input-overrides')
  assert.equal(manifest.dualCalendarContract.activeLabel,'bold-black-during-entry-only')
  assert.deepEqual(manifest.dualCalendarContract.gregorianTypography,{labelWeight:400,entryWeight:700,equivalentWeight:400,viewWeight:400})

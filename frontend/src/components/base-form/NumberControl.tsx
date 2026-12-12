@@ -64,7 +64,7 @@ function updateFormattedPhoneInput(
   })
 }
 
-export function NumberControl({ field, label, primary, numbers, disabled, fa, onChange, suggestedCode = '', multiline = false, className = '', listPrimary, required = false, minListWidth = 0, getItemKey, addLabel, listLabel, protectedMode = false, designerMode = false, keyboardPrimarySelection = false, onSelectValue, canRemove, canEdit, canAdd: suppliedCanAdd=true,componentDefinitionId,behaviorPreview,listSettings,actorRole,formatValue,formatSelectedValue,selectedValueOverlay,getSearchValues,onSearchChange,onPopupChange,onCreateRequested,searchFooter,searchPending=false,emptyChoiceLabel,suggestNextEntry,normalizeEntry,browseOnly=false,readOnlySummary=false,entryInputMode,removeButtonClassName,fitResults=false,pairEntry,isOptionDisabled,entryFocus,codeEntry,inlineLookup=false,onAdvance }: {inlineLookup?:boolean;onAdvance?:()=>void;entryFocus?:boolean;codeEntry?:{draft:string|null;error:string;change:(text:string)=>void;commit:(code:string)=>void;reset:()=>void};isOptionDisabled?:(value:string)=>boolean;pairEntry?:PairEntryAdapter;entryInputMode?: "numeric" | "decimal";removeButtonClassName?:string;fitResults?:boolean;browseOnly?:boolean;readOnlySummary?:boolean; suggestNextEntry?:(values:readonly string[])=>string;normalizeEntry?:(value:string)=>string; emptyChoiceLabel?:string;listSettings?:ListSettingsPatch;actorRole?:'admin'|'user';formatValue?:(value:string)=>string;formatSelectedValue?:(value:string)=>string;selectedValueOverlay?:React.ReactNode;getSearchValues?:(value:string,fields:readonly string[])=>string[];onSearchChange?:(query:string)=>void;onPopupChange?:(open:boolean)=>void;onCreateRequested?:()=>void;searchFooter?:React.ReactNode;searchPending?:boolean;componentDefinitionId?:string;behaviorPreview?:ListCapabilities;canAdd?:boolean;field: string, label: string, primary: string, numbers: string[], disabled: boolean, fa: boolean, suggestedCode?: string, multiline?: boolean, className?: string, listPrimary?: string, required?: boolean, minListWidth?: number, addLabel?: string, listLabel?: string, getItemKey?: (original: string) => string, protectedMode?: boolean, designerMode?: boolean, keyboardPrimarySelection?: boolean, onSelectValue?: (value: string) => void, canRemove?: (original: string) => boolean, canEdit?: (original: string) => boolean, onChange: (primary: string, numbers: string[], origins: ReadonlyMap<string, string>) => boolean | void | Promise<boolean|void> }) {
+export function NumberControl({ field, label, primary, numbers, disabled, fa, onChange, suggestedCode = '', multiline = false, className = '', listPrimary, required = false, minListWidth = 0, getItemKey, addLabel, listLabel, protectedMode = false, designerMode = false, keyboardPrimarySelection = false, onSelectValue, canRemove, canEdit, canAdd: suppliedCanAdd=true,componentDefinitionId,behaviorPreview,listSettings,actorRole,formatValue,formatSelectedValue,selectedValueOverlay,getSearchValues,onSearchChange,onPopupChange,onCreateRequested,searchFooter,searchPending=false,emptyChoiceLabel,suggestNextEntry,normalizeEntry,browseOnly=false,readOnlySummary=false,entryInputMode,removeButtonClassName,fitResults=false,pairEntry,isOptionDisabled,entryFocus,codeEntry,inlineLookup=false,onAdvance }: {inlineLookup?:boolean;onAdvance?:()=>void;entryFocus?:boolean;codeEntry?:{draft:string|null;error:string;change:(text:string)=>void;commit:(code:string)=>Promise<true|undefined>;reset:()=>void};isOptionDisabled?:(value:string)=>boolean;pairEntry?:PairEntryAdapter;entryInputMode?: "numeric" | "decimal";removeButtonClassName?:string;fitResults?:boolean;browseOnly?:boolean;readOnlySummary?:boolean; suggestNextEntry?:(values:readonly string[])=>string;normalizeEntry?:(value:string)=>string; emptyChoiceLabel?:string;listSettings?:ListSettingsPatch;actorRole?:'admin'|'user';formatValue?:(value:string)=>string;formatSelectedValue?:(value:string)=>string;selectedValueOverlay?:React.ReactNode;getSearchValues?:(value:string,fields:readonly string[])=>string[];onSearchChange?:(query:string)=>void;onPopupChange?:(open:boolean)=>void;onCreateRequested?:()=>void;searchFooter?:React.ReactNode;searchPending?:boolean;componentDefinitionId?:string;behaviorPreview?:ListCapabilities;canAdd?:boolean;field: string, label: string, primary: string, numbers: string[], disabled: boolean, fa: boolean, suggestedCode?: string, multiline?: boolean, className?: string, listPrimary?: string, required?: boolean, minListWidth?: number, addLabel?: string, listLabel?: string, getItemKey?: (original: string) => string, protectedMode?: boolean, designerMode?: boolean, keyboardPrimarySelection?: boolean, onSelectValue?: (value: string) => void, canRemove?: (original: string) => boolean, canEdit?: (original: string) => boolean, onChange: (primary: string, numbers: string[], origins: ReadonlyMap<string, string>) => boolean | void | Promise<boolean|void> }) {
   const context=useComponentListContext()
   const behavior=useComponentBehavior(componentDefinitionId??'base-form.value-list',behaviorPreview,context.behaviorOverrides)
   const settings=resolveListSettings({searchEnabled:behavior.searchChoices},behavior.listSettings,context.settings,listSettings)
@@ -401,8 +401,19 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     document.addEventListener('click', dismissOutside)
     return () => document.removeEventListener('click', dismissOutside)
   })
+  useEffect(() => {
+    if (!open || !inlineLookup) return
+    const dismissOnFocus = (event: FocusEvent) => {
+      if (event.target instanceof Element && !recoveryActive() && !ownsTarget(event.target)) cancel(false)
+    }
+    document.addEventListener('focusin', dismissOnFocus)
+    return () => document.removeEventListener('focusin', dismissOnFocus)
+  })
   useLayoutEffect(() => {
     if (!protectedMode || designerMode) return
+    const commitCode = async (code: string) => {
+      if (await codeEntry?.commit(code)) cancel(false)
+    }
     const browseKey = (event: KeyboardEvent) => {
       if (!(event.target instanceof Element) || !ownsTarget(event.target) || event.ctrlKey || event.altKey || event.metaKey) return
       if ((event.key === 'Insert' || event.key === 'Ins' || event.code === 'Insert' || event.keyCode === 45) && !event.shiftKey && onCreateRequested && !disabled) {
@@ -435,10 +446,10 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
         if (event.isComposing || disabled) return
         const choices = settings.allowEmpty && !choiceSearch.trim() ? ['', ...selectableNumbers] : selectableNumbers
         if(event.key==='Enter'&&inlineLookup&&codeEntry?.draft?.trim()&&!resultNavigated.current&&/^[0-9۰-۹٠-٩]+$/.test(codeEntry.draft.trim())){
-          if(!event.repeat)codeEntry.commit(codeEntry.draft.trim())
+          if(!event.repeat)void commitCode(codeEntry.draft.trim())
           return
         }
-        if (!choices.length) { if (event.key === 'Enter' && codeEntry?.draft?.trim() && !searchPending) codeEntry.commit(codeEntry.draft.trim()); return }
+        if (!choices.length) { if (event.key === 'Enter' && codeEntry?.draft?.trim() && !searchPending) void commitCode(codeEntry.draft.trim()); return }
         const index = choices.indexOf(activeNumber)
         if (event.key === 'Enter') {
           if(searchPending)return
@@ -463,7 +474,7 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
       }
       if (display && event.key === 'Enter' && event.target.matches('[data-field]')) {
         event.preventDefault(); event.stopImmediatePropagation()
-        if (!open && !disabled && codeEntry?.draft?.trim()) { if (!event.isComposing && !event.repeat) codeEntry.commit(codeEntry.draft.trim()); return }
+        if (!open && !disabled && codeEntry?.draft?.trim()) { if (!event.isComposing && !event.repeat) void commitCode(codeEntry.draft.trim()); return }
         if(inlineLookup&&primary&&!open&&!disabled){if(onAdvance)onAdvance();else focusNextControl();return}
         if(!open&&!disabled&&(numbers.length>1||onSearchChange)){showList(undefined,false);return}
         if(!open&&!disabled&&numbers.length===1&&!primary.trim()&&!isOptionDisabled?.(numbers[0])){onSelectValue?.(numbers[0]);focusNextControl();return}
@@ -618,13 +629,13 @@ export function NumberControl({ field, label, primary, numbers, disabled, fa, on
     </>}
     </div>:null
   return <div className={`person-number-wrap${className ? ` ${className}` : ''}`} data-component-definition={componentDefinitionId??'base-form.value-list'} data-typing-owner-id={lookupListId} data-protected-list={protectedMode || undefined} data-standard-list={keyboardPrimarySelection || undefined} data-designer-mode={designerMode || undefined} inert={designerMode || undefined} ref={wrapper} onInput={event => { if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) event.target.setCustomValidity('') }}>
-    <div className={`person-number-control ${multiline ? 'address-control' : ''}`}>
+    <div className={`person-number-control ${multiline ? 'address-control' : ''}`} data-field-actions-hidden={!designerMode&&(disabled||browseOnly)||undefined}>
       {canAdd&&(!onCreateRequested&&settings.addPlacement==='beside'||settings.addPlacement==='inside')&&<button ref={addButton} type="button" className={onCreateRequested?"component-inline-add lookup-inline-add":"number-add-button component-inline-add"} disabled={disabled||(onCreateRequested?!canAdd:!managementAllowed)} aria-label={addLabel ?? `${fa ? 'افزودن شماره' : 'Add number'} ${label}`} aria-expanded={open && adding} onClick={event => disabled ? undefined : showList(event, true)}>+</button>}
       {multiline ? <textarea data-field={field} data-enter-control={entryFocus||undefined} aria-label={label} disabled={disabled} role={inlineLookup?"combobox":undefined} aria-expanded={inlineLookup?open:undefined} aria-controls={inlineLookup&&open?lookupListId:undefined} aria-activedescendant={inlineLookup&&open&&visibleNumbers.includes(activeNumber)?`${lookupListId}-${visibleNumbers.indexOf(activeNumber)}`:undefined} value={inlineLookup&&open?choiceSearch:codeEntry?.draft??selectedText} dir={inlineLookup?'auto':undefined} title={codeEntry?.error||(selectedValueOverlay ? selectedText : undefined)} aria-invalid={Boolean(codeEntry?.error)||undefined} readOnly={!codeEntry&&!inlineLookup} rows={1} onFocus={codeEntry||inlineLookup?event=>event.currentTarget.select():openEmptyControl} onBlur={codeEntry?.reset} onChange={codeEntry||inlineLookup?event=>{const value=event.target.value;codeEntry?.change(value);if(inlineLookup){if(!open)showList(undefined,false,value);else{setChoiceSearch(value);onSearchChange?.(value)}}}:undefined} onClick={codeEntry||inlineLookup?event=>event.stopPropagation():clickDisplay} /> : <input data-field={field} data-enter-control={entryFocus||undefined} className="ltr-input number-display" aria-label={label} disabled={disabled} value={formatSelectedValue?.(primary)??(formatValue?displayValue(primary):formatInternationalNumber(primary))} readOnly dir="ltr" onFocus={openEmptyControl} onClick={clickDisplay} />}
       {selectedValueOverlay}
       <button type="button" className="number-chevron" aria-label={listLabel ?? (fa ? (multiline ? 'نمایش نشانی‌ها' : 'نمایش شماره‌ها') : 'Show list')} aria-expanded={open} onClick={event => open ? setOpen(false) : showList(event)} />
     </div>
-    {popup&&createPortal(<><div data-component-backdrop style={{position:'fixed',inset:0,zIndex:2147482999,background:'transparent'}}/><div className="person-number-wrap component-popup-host" data-standard-list={keyboardPrimarySelection||undefined}>{popup}</div></>,document.getElementById('root')??document.body)}
+    {popup&&createPortal(<>{!inlineLookup&&<div data-component-backdrop style={{position:'fixed',inset:0,zIndex:2147482999,background:'transparent'}}/>}<div className="person-number-wrap component-popup-host" data-standard-list={keyboardPrimarySelection||undefined}>{popup}</div></>,document.getElementById('root')??document.body)}
     {designPopupPosition && <DropdownWidthEditor position={designPopupPosition} fa={fa} label={label} items={visibleNumbers.map(displayValue)} onClose={() => setDesignPopupPosition(null)} onChange={width => window.dispatchEvent(new CustomEvent('component-popup-width-change', { detail: { fieldId: field, anchor: wrapper.current, width } }))} />}
   </div>
 }

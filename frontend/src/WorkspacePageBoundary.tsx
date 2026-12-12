@@ -2,10 +2,10 @@ import { Component, createElement, lazy, type ComponentType, type ComponentProps
 import type { Language } from './i18n'
 
 // React.lazy remembers rejected imports. A retry must also replace that cache.
-export function retryablePage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+export function retryablePage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>, reload?: () => Promise<{ default: T }>) {
   let page = lazy(load)
   const Page = (props: ComponentProps<T>) => createElement(page, props)
-  Page.retry = () => { page = lazy(load) }
+  Page.retry = () => { page = lazy(reload ?? load) }
   return Page
 }
 

@@ -1,3 +1,4 @@
+import { SystemDocumentNumber } from '../components/base-form/SystemDocumentNumber'
 import {useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent} from 'react'
 import {apiRequest, currentUserKey, hasPermission} from '../api'
 import {Field, Shortcut} from '../DefinitionControls'
@@ -13,12 +14,14 @@ import {ungroupNumber} from '../components/base-form/groupedNumber'
 import {OperationalFormFrame} from '../components/base-form/OperationalFormFrame'
 import {RialAmountPreview} from '../components/base-form/RialAmountPreview'
 import {SystemLookup} from '../components/base-form/SystemLookup'
+import {TreasuryAccountLookup} from './TreasuryAccountLookup'
+import {treasuryDefaults} from './TreasuryAccountModel'
 import './invoiceWorkspace.css'
 
 const endpoint = '/api/finance/payments'
 type CashboxCheck = {id:string; number:string; sayadNumber?:string; owner:string; bank:string; amount:number; dueDate:string; rowVersion:string}
 type Row = {id:string; method:string; amount:string|number; amountUSD?:number; exchangeRate?:number;
-  account?:string; description?:string; checkId?:string; check?:CashboxCheck}
+  account?:string; treasuryAccountId?:string; description?:string; checkId?:string; check?:CashboxCheck}
 type Payment = {id:string; number:string; date:string; person:string; total:number}
 type Detail = {header:Payment; lines:Row[]}
 const newRow = ():Row => ({id:crypto.randomUUID(), method:'Cash', amount:''})
@@ -70,6 +73,14 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
     apiRequest<GridPage<Payment>>(endpoint+'/query',{method:'POST',body:JSON.stringify(request),signal}),[])
   const queryChecks=useCallback((request:GridQuery,signal?:AbortSignal)=>
     apiRequest<GridPage<CashboxCheck>>(endpoint+'/cashbox-checks/query',{method:'POST',body:JSON.stringify(request),signal}),[])
+  useEffect(()=>{
+    if(!entering)return
+    const abort=new AbortController()
+    treasuryDefaults('IRR',abort.signal).then(defaults=>{
+      if(!abort.signal.aborted&&defaults.cash)setRows(current=>current.map(row=>row.method==='Cash'&&!row.treasuryAccountId?{...row,treasuryAccountId:defaults.cash!}:row))
+    }).catch(()=>{})
+    return ()=>abort.abort()
+  },[entering])
   function reset(){
     key.current=crypto.randomUUID();setDetail(undefined);setPostedNumber('');setDate(localTodayIso())
     setPerson('');setDescription('');setRows([newRow()]);setError('');focusDate()
@@ -89,8 +100,8 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
     if(!date||!person||rows.some(row=>{
       if(row.method==='ThirdPartyCheck')return !row.check
       if(row.method==='USD')return !/^\d{1,9}(\.\d{1,2})?$/.test(ungroupNumber(String(row.amount)))
-        ||amountOf(row)<=0||!row.account?.trim()
-      return !Number.isSafeInteger(amountOf(row))||amountOf(row)<=0||row.method==='BankTransfer'&&!row.account?.trim()
+        ||amountOf(row)<=0||!row.treasuryAccountId
+      return !Number.isSafeInteger(amountOf(row))||amountOf(row)<=0||row.method==='BankTransfer'&&!row.treasuryAccountId
     })){
       setError('گیرنده، تاریخ، مبلغ و اطلاعات لازم هر روش پرداخت را مشخص کنید.');return
     }
@@ -100,7 +111,7 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
         body:JSON.stringify({requestId:key.current,personId:person,date,description,lines:rows.map(row=>({
           method:row.method,amountIRR:row.method==='USD'||row.method==='ThirdPartyCheck'?0:amountOf(row),
           amountUSD:row.method==='USD'?amountOf(row):undefined,checkId:row.check?.id,checkVersion:row.check?.rowVersion,
-          account:row.account,description:row.description
+          account:row.account,treasuryAccountId:row.treasuryAccountId,description:row.description
         }))})})
       setPostedNumber(saved.documentNumber)
       await open(saved.id)
@@ -126,7 +137,7 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
           <div data-field-id="payment-date" data-enter-target="payment-person">
             <DualCalendarInput language={language} value={detail?.header.date??date} onChange={setDate} disabled={!entering||busy}/>
           </div>
-          <Field label="شماره سند"><input readOnly value={detail?.header.number??postedNumber}/></Field>
+          <Field className="system-document-number-host" label="شماره سند"><SystemDocumentNumber label="شماره سند" value={detail?.header.number??postedNumber}/></Field>
           <div data-field-id="payment-person"><Field label="گیرنده" container="div">{entering?<SystemLookup field="payment-person" label="گیرنده" language={language}
             settings={{sourceId:'persons'}} required value={person} onChange={setPerson} disabled={busy}
             onSelected={()=>form.current?.querySelector<HTMLInputElement>('[name=payment-description]')?.focus()}/>:<input readOnly value={detail?.header.person??''}/>}</Field></div>
@@ -141,7 +152,7 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
                 :columns.find(col=>col.id===column)?.value(row)?.toString()
               return <div data-payment-row={row.id}>
                 {column==='method'?<select aria-label="روش پرداخت" value={row.method} disabled={busy}
-                  onChange={event=>patch(row.id,{method:event.target.value,amount:'',account:undefined,check:undefined})}>
+                  onChange={event=>patch(row.id,{method:event.target.value,amount:'',account:undefined,treasuryAccountId:undefined,check:undefined})}>
                   <option value="Cash">نقدی</option><option value="BankTransfer">واریز بانکی</option><option value="USD">دلار</option>
                   {canTransferCheck&&<option value="ThirdPartyCheck">چک شخص ثالث از صندوق</option>}</select>
                 :column==='amount'&&row.method==='ThirdPartyCheck'?<output>{row.check?format.format(row.check.amount)+' ریال':'—'}</output>
@@ -153,6 +164,9 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
                     setPreview(row.method!=='USD'&&/^\d{1,15}$/.test(value)?{field,value}:undefined)}}/>
                 :column==='account'&&row.method==='ThirdPartyCheck'?<button type="button" disabled={busy}
                   onClick={()=>setCheckTarget(row.id)}>{row.check?.number??'انتخاب چک از صندوق'}</button>
+                :column==='account'?<TreasuryAccountLookup kind={row.method==='BankTransfer'?'Bank':'Cashbox'} currency={row.method==='USD'?'USD':'IRR'}
+                  field={'payment-treasury-'+row.id} label="حساب پرداخت" language={language} disabled={busy}
+                  value={row.treasuryAccountId??''} onChange={treasuryAccountId=>patch(row.id,{treasuryAccountId:treasuryAccountId||undefined})}/>
                 :<input aria-label={column==='account'?'حساب / مرجع واریز':'شرح ردیف'} disabled={busy}
                   maxLength={column==='account'?120:500} value={column==='account'?row.account??'':row.description??''}
                   onChange={event=>patch(row.id,column==='account'?{account:event.target.value}:{description:event.target.value})}/>}
