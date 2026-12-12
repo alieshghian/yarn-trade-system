@@ -18,7 +18,7 @@ public sealed class PersonIdentityReviewTests
     {
         public IdentityRestoreFactAttribute()
         {
-            if (Environment.GetEnvironmentVariable("YARN_PERSON_IDENTITY_SQL_TEST") != "1")
+            if (!SecurityBaselineTests.IsolatedPurchaseTests && Environment.GetEnvironmentVariable("YARN_PERSON_IDENTITY_SQL_TEST") != "1")
                 Skip = "Requires the isolated purchase restore.";
         }
     }
@@ -26,8 +26,9 @@ public sealed class PersonIdentityReviewTests
     [IdentityRestoreFact]
     public async Task Admin_review_prioritizes_identity_evidence_without_linking_records()
     {
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(Connection).Options);
-        Assert.Equal(Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
+        await using var fixture = await SecurityBaselineTests.PurchaseFixtureAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(fixture?.Connection ?? Connection).Options);
+        Assert.Equal(fixture?.Id ?? Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
             $"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync());
         await using var rollback = await db.Database.BeginTransactionAsync();
         var marker = Guid.NewGuid().ToString("N")[..12];
@@ -64,8 +65,9 @@ public sealed class PersonIdentityReviewTests
     [IdentityRestoreFact]
     public async Task Official_branch_search_combines_with_bounded_SQL_history()
     {
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(Connection).Options);
-        Assert.Equal(Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
+        await using var fixture = await SecurityBaselineTests.PurchaseFixtureAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(fixture?.Connection ?? Connection).Options);
+        Assert.Equal(fixture?.Id ?? Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
             $"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync());
         var api = new CustomerReceiptsController(db, null!);
         var result = Assert.IsType<OkObjectResult>(await api.ChequeBranches("بانک صنعت و معدن", "۱۱۰۰۱۰۱", default));

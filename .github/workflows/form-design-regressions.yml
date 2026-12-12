@@ -117,6 +117,14 @@ jobs:
             }
             throw 'Laboratory validation failed'
           }
+      - name: Verify operational release contracts
+        run: |
+          export FORM_TEST_BROWSER="$(command -v google-chrome)"
+          test -n "$FORM_TEST_BROWSER"
+          npm run test:operational-contract > "$RUNNER_TEMP/contract.log" 2>&1 || {
+            grep -Eo 'tests/[a-z0-9.-]+\.browser\.mjs:[0-9]+|[A-Za-z]+Error|error TS[0-9]+' "$RUNNER_TEMP/contract.log" | tail -8
+            exit 1
+          }
       - name: Remove private reference before archiving results
         if: always()
         working-directory: .
@@ -127,11 +135,6 @@ jobs:
         with:
           name: laboratory-acceptance
           path: artifacts/shared-laboratory-validation/result.json
-      - name: Verify operational release contracts
-        run: |
-          export FORM_TEST_BROWSER="$(command -v google-chrome)"
-          test -n "$FORM_TEST_BROWSER"
-          npm run test:operational-contract
   theme-security:
     needs: quality-integrity
     runs-on: ubuntu-latest
@@ -240,6 +243,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Install dependencies for the real shipment browser test
+        run: npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
       - name: Start disposable SQL Server on loopback
         run: |
           password="Gt!$(openssl rand -hex 24)"
@@ -256,4 +261,15 @@ jobs:
           done
           exit 1
       - name: Run integration suite against disposable databases
-        run: node frontend/tools/approved-form-gate.mjs integration
+        env:
+          YARN_ISOLATED_PURCHASE_TESTS: '1'
+          YARN_SQL_FIXTURE_DIR: /var/opt/mssql/data/
+          YARN_VOLUME_TEST: '1'
+          YARN_SHIPPING_BROWSER_TEST: '1'
+          YARN_LOGISTICS_FRONTEND: ${{ github.workspace }}/frontend
+          YARN_LOGISTICS_TEST_SCRIPTS: ${{ github.workspace }}/scripts/yarn-purchase-phase1
+          FORM_TEST_LOGISTICS_ARTIFACTS: ${{ runner.temp }}
+        run: |
+          export FORM_TEST_BROWSER="$(command -v google-chrome)"
+          test -n "$FORM_TEST_BROWSER"
+          node frontend/tools/approved-form-gate.mjs integration

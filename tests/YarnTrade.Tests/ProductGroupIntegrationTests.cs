@@ -221,7 +221,13 @@ public sealed partial class SecurityBaselineTests
         var differ = db.GetService<IMigrationsModelDiffer>();
         var snapshot = db.GetService<IModelRuntimeInitializer>().Initialize(migrations.ModelSnapshot!.Model);
         var differences = differ.GetDifferences(snapshot.GetRelationalModel(), db.GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>().Model.GetRelationalModel());
-        Assert.True(differences.Count == 0, string.Join("; ", differences.Select(op => op.GetType().Name + ":" + System.Text.Json.JsonSerializer.Serialize(op, op.GetType()))));
+        Assert.True(differences.Count == 0, string.Join("; ", differences.Select(op => op switch
+        {
+            Microsoft.EntityFrameworkCore.Migrations.Operations.AlterColumnOperation col =>
+                $"{col.Table}.{col.Name}: {col.OldColumn.ColumnType}/{col.OldColumn.IsNullable}/{col.OldColumn.DefaultValue} -> {col.ColumnType}/{col.IsNullable}/{col.DefaultValue}",
+            Microsoft.EntityFrameworkCore.Migrations.Operations.TableOperation table => $"{op.GetType().Name} {table.Name}",
+            _ => op.GetType().Name
+        })));
     }
     [Fact]
     public async Task ProductGroup_SQL_concurrent_duplicate_codes_and_stale_write()

@@ -196,6 +196,9 @@ try {
   await key('ArrowUp');
   await key('Enter');
   await until(lookup+".querySelector('[data-field]').value.includes('995')",'Code and name selection');
+  // Enter commits selection before the scheduled focus handoff. Reopen only after both.
+  await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
+  await until(lookup+".querySelector('.number-chevron').getAttribute('aria-expanded')==='false' && !document.querySelector('.lookup-create-actions')",'Enter closes the lookup before reopening');
   await evaluate(lookup+".querySelector('.number-chevron').click()");
   await until("!!document.querySelector('.lookup-create-actions button')",'Visible Insert button');
   assert.ok(await evaluate("(()=>{const b=document.querySelector('.lookup-create-actions button');const r=b.getBoundingClientRect();return r.height>0&&r.bottom<=window.innerHeight&&getComputedStyle(b).display!=='none'})()"));

@@ -35,9 +35,9 @@ public sealed partial class SecurityBaselineTests
         await using var host = await CreateApp();
         var endpoints = ProductionEndpoints(host);
         PermissionAuthorization.ValidateEndpointDecisions(endpoints);
-        Assert.Equal(193, endpoints.Count);
-        Assert.Equal(169, endpoints.Count(x => x.Metadata.GetOrderedMetadata<RequirePermissionAttribute>().Count > 0));
-        Assert.Equal(13, endpoints.Count(x => x.Metadata.GetMetadata<AuthenticatedOnlyAttribute>() is not null));
+        Assert.Equal(373, endpoints.Count);
+        Assert.Equal(345, endpoints.Count(x => x.Metadata.GetOrderedMetadata<RequirePermissionAttribute>().Count > 0));
+        Assert.Equal(17, endpoints.Count(x => x.Metadata.GetMetadata<AuthenticatedOnlyAttribute>() is not null));
         string[] anonymous = ["/health", "/api/auth/csrf", "/api/auth/login", "/api/auth/verify-email", "/api/auth/resend-code",
             "/api/auth/refresh", "/api/auth/activate", "/api/auth/forgotPassword", "/api/auth/resetPassword",
             "/api/auth/development-session", "/api/auth/development-profile-session"];

@@ -1002,6 +1002,13 @@
       "file": "frontend/tests/product-group-grid-query.browser.mjs",
       "revision": 1,
       "sha256": "d5a9e18aaeec388dbd715361433025813f07267d18134225f47d8cefc8682c76"
+    },
+    {
+      "file": "frontend/tests/person-brand-lookup.browser.mjs",
+      "revision": 4,
+      "sha256": "f76bbbff5ad5084dd6068a40bdde48be6af0fef38cf3cd991e128561368296c5",
+      "previousSha256": "ca13f9da606c85b447bef9c9209f478047f2cdc5f2fb3821b7a4efe55acc51ef",
+      "change": "Require the selection popup to close after deferred Enter focus before checking Insert visibility and the create dialog."
     }
   ]
 }

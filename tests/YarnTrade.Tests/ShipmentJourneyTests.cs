@@ -18,7 +18,7 @@ public sealed class ShipmentJourneyTests
     {
         public LocalJourneyFactAttribute()
         {
-            if (Environment.GetEnvironmentVariable("YARN_JOURNEY_SQL_TEST") != "1")
+            if (!SecurityBaselineTests.IsolatedPurchaseTests && Environment.GetEnvironmentVariable("YARN_JOURNEY_SQL_TEST") != "1")
                 Skip = "Requires the isolated purchase restore and shipment schema.";
         }
     }
@@ -27,8 +27,9 @@ public sealed class ShipmentJourneyTests
     public async Task Two_waybills_ten_containers_one_arrival_and_individual_clearance()
     {
         const string connection = "Server=.;Database=YarnTrade_LocalPurchaseRestore_ac221c709d;Trusted_Connection=True;TrustServerCertificate=True";
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(connection).Options);
-        Assert.Equal(Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
+        await using var fixture = await SecurityBaselineTests.PurchaseFixtureAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(fixture?.Connection ?? connection).Options);
+        Assert.Equal(fixture?.Id ?? Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
             $"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync());
         await using var rollback = await db.Database.BeginTransactionAsync();
         var runtime = new YarnPurchaseRuntime(true, true);
@@ -48,9 +49,18 @@ public sealed class ShipmentJourneyTests
         Assert.IsType<OkObjectResult>(await controller.SaveFormSettings(savedSettings with { AllowMixedTransport = false }, default));
         Assert.IsType<OkObjectResult>(await controller.RegisterContainer(transportBillId,rail,default));
         var directSupplier = new Person { PersonCode = prefix + "D", DisplayName = "Direct supplier " + prefix };
-        var partnerSupplier = new Person { PersonCode = prefix + "P", DisplayName = "Partner supplier " + prefix };
+        // Partner sales require the account registered through the existing administrative setup.
+        var setup = new YarnPurchasePhaseOneController(db, new PostingService(db, null!, null!, runtime), runtime)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext {
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role,"Administrator")],"fixture"))
+            } }
+        };
+        var registered = Assert.IsType<OkObjectResult>(await setup.DefinePartnerPurchaseAccount(new("888"), default));
+        var accountId = JsonSerializer.SerializeToElement(registered.Value).GetProperty("Id").GetGuid();
+        var partnerSupplier = await db.Persons.SingleAsync(x => x.Id == accountId && x.PersonCode == "888");
         var contract = await db.BusinessContractVersions.Select(version => version.Id).FirstAsync();
-        db.Persons.AddRange(directSupplier, partnerSupplier);
+        db.Persons.Add(directSupplier);
         await db.SaveChangesAsync();
         var ids = new List<Guid>();
         var bills = new HashSet<Guid>();

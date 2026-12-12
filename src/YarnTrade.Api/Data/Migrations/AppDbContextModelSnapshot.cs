@@ -3050,12 +3050,31 @@ namespace YarnTrade.Api.Data.Migrations
                     b.ToTable("SalePaymentSchedules");
                 });
 
+            modelBuilder.Entity("YarnTrade.Api.Domain.ReceiptThirdPartyDeposit", b =>
+                {
+                    b.Property<Guid>("MoneyDocumentLineId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("RecipientId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("RecipientName").IsRequired().HasMaxLength(250).HasColumnType("nvarchar(250)");
+                    b.HasKey("MoneyDocumentLineId");
+                    b.HasIndex("RecipientId");
+                    b.ToTable("ReceiptThirdPartyDeposits");
+                });
+
+            modelBuilder.Entity("YarnTrade.Api.Domain.ReceiptThirdPartyDeposit", b =>
+                {
+                    b.HasOne("YarnTrade.Api.Domain.MoneyDocumentLine", null).WithOne()
+                        .HasForeignKey("YarnTrade.Api.Domain.ReceiptThirdPartyDeposit", "MoneyDocumentLineId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                    b.HasOne("YarnTrade.Api.Domain.Person", null).WithMany()
+                        .HasForeignKey("RecipientId").OnDelete(DeleteBehavior.NoAction).IsRequired();
+                });
+
             modelBuilder.Entity("YarnTrade.Api.Domain.TreasuryAccount", b =>
                 {
                     b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
                     b.Property<DateTime>("CreatedAtUtc").HasColumnType("datetime2");
                     b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("datetime2");
-                    b.Property<byte[]>("RowVersion").IsConcurrencyToken().ValueGeneratedOnAddOrUpdate().HasColumnType("rowversion");
+                    b.Property<byte[]>("RowVersion").IsConcurrencyToken().IsRequired().ValueGeneratedOnAddOrUpdate().HasColumnType("rowversion");
                     b.Property<string>("Code").IsRequired().HasMaxLength(20).HasColumnType("nvarchar(20)");
                     b.Property<string>("Name").IsRequired().HasMaxLength(160).HasColumnType("nvarchar(160)");
                     b.Property<string>("Kind").IsRequired().HasMaxLength(16).HasColumnType("nvarchar(16)");

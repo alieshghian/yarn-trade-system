@@ -34,7 +34,7 @@ public sealed partial class SecurityBaselineTests
     {
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer().Options);
         var audited = db.Model.GetEntityTypes().Where(x => typeof(AuditedEntity).IsAssignableFrom(x.ClrType)).ToArray();
-        Type[] expected = [typeof(Person), typeof(Brand), typeof(ParameterValue), typeof(YarnType), typeof(YarnItem),
+        Type[] expected = [typeof(TreasuryAccount), typeof(Person), typeof(Brand), typeof(ParameterValue), typeof(YarnType), typeof(YarnItem),
             typeof(Warehouse), typeof(ExchangeRate), typeof(PurchaseInvoice), typeof(PurchaseOrder), typeof(PurchaseCost),
             typeof(PriceList), typeof(CreditRateRule), typeof(Sale), typeof(MoneyDocument), typeof(Check), typeof(PartnerShareRule),
             typeof(PartnerSettlement), typeof(Investor), typeof(BusinessContractVersion), typeof(ProductGroup),
@@ -69,7 +69,7 @@ public sealed partial class SecurityBaselineTests
             Assert.Equal(seededIds, await db.Persons.OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync());
             Assert.Equal(0L, await db.Database.SqlQuery<long>($"SELECT DATALENGTH(RowVersion) AS [Value] FROM Persons WHERE Id = {id}").SingleAsync());
             await db.Database.MigrateAsync();
-            var tables = db.Model.GetEntityTypes().Where(x => typeof(AuditedEntity).IsAssignableFrom(x.ClrType)).Select(x => x.GetTableName()!).Order().ToArray();
+            var tables = db.Model.GetEntityTypes().Where(x => typeof(AuditedEntity).IsAssignableFrom(x.ClrType)).Select(x => x.GetTableName()!).Append("DispatchOrders").Order().ToArray();
             await using var connection = new SqlConnection(sql.Connection);
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
@@ -335,22 +335,69 @@ public sealed partial class SecurityBaselineTests
             name = "YarnTrade_A4_Test_" + Guid.NewGuid().ToString("N");
             builder.InitialCatalog = name; Connection = builder.ConnectionString;
         }
-        public static async Task<A4SqlDatabase> Create()
+        private static A4SqlDatabase NewDatabase()
         {
             var connection = Environment.GetEnvironmentVariable("YARN_TRADE_SQL_TEST_CONNECTION");
             if (string.IsNullOrWhiteSpace(connection)) throw new InvalidOperationException("Set protected YARN_TRADE_SQL_TEST_CONNECTION to run the required real SQL Server tests. No tests are skipped.");
-            var sql = new A4SqlDatabase(connection);
+            return new A4SqlDatabase(connection);
+        }
+        public static async Task<A4SqlDatabase> Create()
+        {
+            var sql = NewDatabase();
             var timer = System.Diagnostics.Stopwatch.StartNew();
             await sql.ExecuteMaster($"CREATE DATABASE [{sql.name}]");
             sql.createdMs = timer.ElapsedMilliseconds;
             sql.readyAt = Environment.TickCount64;
             return sql;
         }
+        // Only a test-host-local, unseeded image on the disposable SQL server.
+        // Tests that exercise migrations directly still call Create().
+        private static readonly SemaphoreSlim ImageLock = new(1,1);
+        private static string? imageSource;
+        private static async Task<A4SqlDatabase> LatestSchema()
+        {
+            var directory = Environment.GetEnvironmentVariable("YARN_SQL_FIXTURE_DIR");
+            if (directory != null && (directory.Contains("..") || !Regex.IsMatch(directory, @"^(?:[A-Za-z]:)?/[A-Za-z0-9_./-]+/$")))
+                throw new InvalidOperationException("Invalid disposable SQL directory");
+            if (directory?.Contains(':') == true) directory = directory.Replace('/', '\\');
+            await ImageLock.WaitAsync();
+            try
+            {
+                A4SqlDatabase sql;
+                if (directory != null && imageSource != null)
+                {
+                    sql = NewDatabase();
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    if (sql.master != imageMaster) throw new InvalidOperationException("SQL test host changed");
+                    await sql.ExecuteMaster($"RESTORE DATABASE [{sql.name}] FROM DISK=N'{directory}{imageSource}.bak' WITH CHECKSUM, MOVE N'{imageSource}' TO N'{directory}{sql.name}.mdf', MOVE N'{imageSource}_log' TO N'{directory}{sql.name}.ldf'");
+                    sql.createdMs = timer.ElapsedMilliseconds;
+                    sql.readyAt = Environment.TickCount64;
+                    return sql;
+                }
+                sql = await Create();
+                try
+                {
+                    await using var db = sql.Context();
+                    await db.Database.MigrateAsync();
+                    if (directory != null)
+                    {
+                        await sql.ExecuteMaster($"BACKUP DATABASE [{sql.name}] TO DISK=N'{directory}{sql.name}.bak' WITH COPY_ONLY,CHECKSUM");
+                        imageMaster = sql.master;
+                        imageSource = sql.name;
+                    }
+                    return sql;
+                }
+                catch { await sql.DisposeAsync(); throw; }
+            }
+            finally { ImageLock.Release(); }
+        }
+        private static string? imageMaster;
         public static async Task<A4SqlDatabase> CreateLatest(bool operationalContract = true)
         {
-            var sql = await Create();
-            try {
-                await using var db = sql.Context(); await db.Database.MigrateAsync();
+            var sql = await LatestSchema();
+            try
+            {
+                await using var db = sql.Context();
                 if (operationalContract)
                 {
                     // Legacy operational tests now need the explicit contract required before posting.

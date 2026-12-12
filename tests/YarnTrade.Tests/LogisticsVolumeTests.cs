@@ -11,6 +11,54 @@ namespace YarnTrade.Tests;
 
 public sealed partial class SecurityBaselineTests
 {
+    // A CI runner has no access to the owner's restore. Run the same assertions on
+    // a fresh catalog, pinned by independent name and GUID checks against master.
+    internal static bool IsolatedPurchaseTests => Environment.GetEnvironmentVariable("YARN_ISOLATED_PURCHASE_TESTS") == "1";
+
+    internal sealed record PurchaseFixture(IAsyncDisposable Owner, string Connection, Guid Id) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Owner.DisposeAsync();
+    }
+
+    internal static async Task<PurchaseFixture?> PurchaseFixtureAsync()
+    {
+        if (!IsolatedPurchaseTests) return null;
+        var sql = await A4SqlDatabase.CreateLatest();
+        try
+        {
+            var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(sql.Connection);
+            var name = builder.InitialCatalog;
+            Assert.Matches("^YarnTrade_A4_Test_[0-9a-f]{32}$",name);
+            builder.InitialCatalog = "master";
+            await using var master = new Microsoft.Data.SqlClient.SqlConnection(builder.ConnectionString);
+            await master.OpenAsync();
+            await using var lookup = master.CreateCommand();
+            lookup.CommandText = "SELECT database_guid FROM sys.database_recovery_status WHERE database_id=DB_ID(@name)";
+            lookup.Parameters.AddWithValue("@name", name);
+            var id = Assert.IsType<Guid>(await lookup.ExecuteScalarAsync());
+            Assert.NotEqual(Guid.Empty,id);
+            await using var db = sql.Context();
+            Assert.Equal(id,await db.Database.SqlQuery<Guid>($"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync());
+            await LoadLogisticsSchema(db);
+            var supplier = new Person { PersonCode="CI-SUP", DisplayName="CI supplier" };
+            var partner = new Person { PersonCode="CI-PARTNER", DisplayName="CI partner" };
+            var yarn = new YarnItem { Code="CI-YARN",NameFa="نخ",NameEn="CI yarn",
+                YarnType = new YarnType { Code="CI",NameFa="نخ",NameEn="CI" } };
+            var pack = new YarnDefinitionReference { FieldId="packaging", Name="گونی", NormalizedName="گونی" };
+            var actor = new AppUser { Id=Guid.NewGuid(),UserName="CI-OP",IsActive=true };
+            db.AddRange(actor,supplier,partner,yarn,pack,
+                new SystemSetting { Key="YarnPurchase.RequireOrder", ValidFrom=new(2000,1,1), Value="false" },
+                new YarnPackagingCoefficient { YarnId=yarn.Id, PackagingId=pack.Id, CbmPerTon=2 });
+            var contract = await db.BusinessContractVersions.SingleAsync();
+            contract.PartnerPersonId = partner.Id;
+            contract.BusinessStructure = BusinessStructure.Partnership;
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT dbo.YarnPurchaseTaxTerms(EffectiveFrom,VatPercent,RecordedBy) VALUES ('20000101',10,{actor.Id})");
+            return new PurchaseFixture(sql,sql.Connection,id);
+        }
+        catch { await sql.DisposeAsync(); throw; }
+    }
+
     [VolumeFact]
     public async Task Logistics_reports_and_persons_at_volume()
     {

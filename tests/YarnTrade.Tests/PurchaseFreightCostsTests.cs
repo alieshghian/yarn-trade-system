@@ -18,7 +18,7 @@ public sealed class PurchaseFreightCostsTests
     {
         public VerifiedPurchaseRestoreFactAttribute()
         {
-            if (Environment.GetEnvironmentVariable("YARN_FREIGHT_SQL_TEST") != "1")
+            if (!SecurityBaselineTests.IsolatedPurchaseTests && Environment.GetEnvironmentVariable("YARN_FREIGHT_SQL_TEST") != "1")
                 Skip = "Requires the verified local purchase restore and freight cost schema.";
         }
     }
@@ -32,8 +32,9 @@ public sealed class PurchaseFreightCostsTests
     private static async Task BookFreightWithCosts(Currency currency)
     {
         const string connection = "Server=.;Database=YarnTrade_LocalPurchaseRestore_ac221c709d;Trusted_Connection=True;TrustServerCertificate=True";
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(connection).Options);
-        Assert.Equal(Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
+        await using var fixture = await SecurityBaselineTests.PurchaseFixtureAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(fixture?.Connection ?? connection).Options);
+        Assert.Equal(fixture?.Id ?? Guid.Parse("477634b1-6254-44ce-9656-0a9ce6d36c86"), await db.Database.SqlQuery<Guid>(
             $"SELECT database_guid AS Value FROM sys.database_recovery_status WHERE database_id=DB_ID()").SingleAsync());
         await using var transaction = await db.Database.BeginTransactionAsync();
         var runtime = new YarnPurchaseRuntime(true, true);
