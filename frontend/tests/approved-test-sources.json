@@ -961,6 +961,13 @@
       "previousSha256": "eb287acf46710b90eb95c3434e451ccc835876c4d28a9219373bdc3c394bd5de",
       "sha256": "0aad47b06dfee49c6b9afab738cd4d7ebed7a7bea44e22e95ecf3697acda26ca",
       "change": "Compare the menu and Laboratory report columns and toolbar, and confirm the shared clearance date and F3 in the isolated Laboratory."
+    },
+    {
+      "file": "frontend/tests/shipment-container-report.browser.mjs",
+      "revision": 3,
+      "previousSha256": "0aad47b06dfee49c6b9afab738cd4d7ebed7a7bea44e22e95ecf3697acda26ca",
+      "sha256": "8709975ff75bb462d2aaaa29e1e0949e0ae08e37084fcb40f66e2ac6540a1d84",
+      "change": "Use the actual clearance checkbox and footer action, then wait for the selection to enable the action before verifying F3."
     }
   ]
 }

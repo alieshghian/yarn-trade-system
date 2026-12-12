@@ -162,11 +162,13 @@ try {
   await selectForm('shipmentClearance')
   await until(content+"?.querySelector('[data-grid-id=shipment-shipped]')?.textContent.includes('LAB-BOX-1')",'same clearance workspace')
   const shipGrid=content+"?.querySelector('[data-grid-id=shipment-shipped]')"
-  await evaluate(shipGrid+".querySelector('[aria-label=LAB-BOX-1]').click()")
-  const labArrival="["+content+"?.querySelectorAll('.shipment-actions button')??[]].flatMap(buttons=>[...buttons]).find(b=>b.textContent==='ثبت اعلام ورود')"
-  await until(labArrival,'same clearance stage action')
+  const selected=shipGrid+".querySelector('tbody [data-column=containerNumber] input[type=checkbox]')"
+  await until(selected,'visible container checkbox in the Laboratory')
+  await evaluate(selected+'.click()')
+  const labArrival="[...("+content+"?.querySelectorAll('.shipment-surface footer button')??[])].find(b=>b.textContent==='ثبت اعلام ورود')"
+  await until(labArrival+'?.disabled===false','same clearance stage action')
   await evaluate(labArrival+'.click()')
-  const date=content+"?.querySelector('[role=dialog] .system-date-segment.day')"
+  const date=content+"?.querySelector('[role=dialog] [data-calendar-entry=active] .system-date-segment.day:enabled')"
   await until(date,'shared segmented date in the Laboratory')
   await evaluate(date+'.focus()')
   assert.equal(await evaluate(content+".activeElement.classList.contains('day')"),true)
@@ -184,4 +186,3 @@ try {
   console.log('PASS shipment menu forms are registered in Laboratory and report preview uses isolated data')
   assert.deepEqual(errors,[])
 }finally{socket?.close();browser.kill();await pause(900);await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200})}
-
