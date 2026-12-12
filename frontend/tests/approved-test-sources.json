@@ -1009,6 +1009,24 @@
       "sha256": "f76bbbff5ad5084dd6068a40bdde48be6af0fef38cf3cd991e128561368296c5",
       "previousSha256": "ca13f9da606c85b447bef9c9209f478047f2cdc5f2fb3821b7a4efe55acc51ef",
       "change": "Require the selection popup to close after deferred Enter focus before checking Insert visibility and the create dialog."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.browser.mjs",
+      "revision": 1,
+      "sha256": "581f27bf991f87353de7d89060f9c041479a05476614026e731ee09ecca03c10",
+      "change": "Synthetic invoice scale screening uses the shared runtime controls. No operational records are written."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.scenarios.mjs",
+      "revision": 1,
+      "sha256": "659243a8a91c44f772c76e8c1aa0ef8868f831d12d99e8b314712d6977f03cb6",
+      "change": "Synthetic invoice scale screening uses the shared runtime controls. No operational records are written."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.fixture.tsx",
+      "revision": 1,
+      "sha256": "bfe310ac600f58332a113a57086f28bd8c489a5e28d28e0f85f63fd2b352db51",
+      "change": "Synthetic invoice scale screening uses the shared runtime controls. No operational records are written."
     }
   ]
 }

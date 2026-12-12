@@ -32,6 +32,7 @@
         "container report columns, keyboard width, Excel, PDF, print and mixed transition results",
         "shipment menu forms are registered in Laboratory and report preview uses isolated data"
       ]
+
     }
   ],
   "suites": [
@@ -812,6 +813,12 @@
       "required": [
         "default bank metadata does not count as an unfinished receipt row"
       ]
+    },
+    {
+      "id": "shipping.invoice-render-scale",
+      "lane": "operational-runtime",
+      "file": "tests/shipment-performance.browser.mjs",
+      "required": ["synthetic invoice render thresholds in view and entry modes"]
     }
   ],
   "forms": [
@@ -4493,6 +4500,45 @@
             "finance.treasury-api",
             "finance.treasury-browser",
             "finance.treasury-default-row"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yarn.purchase",
+      "revision": 3,
+      "status": "operational-evidence",
+      "provenance": "Existing operational workflow and checked-in regression cases",
+      "assets": [],
+      "dependencies": [
+        "src/forms/YarnPurchaseApprovedPage.tsx",
+        "src/forms/YarnPurchaseRegisteredPreview.tsx",
+        "src/components/base-form/DualCalendarInput.tsx",
+        "src/YarnTrade.Api/Controllers/YarnPurchasePhaseOneController.FreightCosts.cs",
+        "shipment-performance.browser.mjs",
+        "shipment-performance.scenarios.mjs",
+        "shipment-performance.fixture.tsx",
+        "BaseFormGridBoundary.tsx",
+        "LaboratoryEntryGrid.tsx",
+        "InvoiceBillOfLading.tsx"
+      ],
+      "capabilities": [
+        {
+          "id": "scoped-grid-and-date-entry",
+          "contract": "Purchase rows and containers are scoped before paging; tied dates preserve every invoice and approved keyboard date entry.",
+          "status": "covered",
+          "checks": [
+            "purchase.invoice-grid-api",
+            "shared.date-entry",
+            "shared.invoice-operational-route"
+          ]
+        },
+        {
+          "id": "synthetic-render-scale",
+          "contract": "Keep the approved invoice render window and graphics present on both sides of the 250-row threshold and in entry mode. Capture browser performance evidence separately from API and SQL.",
+          "status": "covered",
+          "checks": [
+            "shipping.invoice-render-scale"
           ]
         }
       ]
