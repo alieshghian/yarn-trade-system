@@ -66,13 +66,16 @@ try {
     $taskResult | ConvertTo-Json | Set-Content -LiteralPath $taskResultPath -Encoding utf8
     Push-Location $taskFrontend
     $taskNpm = if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') { 'npm.cmd' } else { 'npm' }
+    $previousAppUrl = $env:APP_TEST_URL
     $taskPreviousURL = $env:FORM_TEST_URL
     try {
         $env:FORM_TEST_URL = $taskOrigin
+        $env:APP_TEST_URL = $taskOrigin
         & $taskNpm run validate:form-designer *> (Join-Path $taskArtifacts $taskLogName)
         $taskExit = $LASTEXITCODE
     } finally {
         $env:FORM_TEST_URL = $taskPreviousURL
+        $env:APP_TEST_URL = $previousAppUrl
         Pop-Location
     }
     $taskResult.finishedAt = [DateTime]::UtcNow.ToString('o')

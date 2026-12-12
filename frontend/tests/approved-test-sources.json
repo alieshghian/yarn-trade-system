@@ -985,6 +985,23 @@
       "previousSha256": "b0608abd07da3a5644ae9fe60c7cc2cf62cd0e993339fe01677c89a48576779c",
       "sha256": "2f38faa3a9c7e56c56fa7a0955e9d4696102762c149cdf848ab2209582214e57",
       "change": "Reacquire and center the live sidebar target during collapse. Preserve physical dispatch, hit testing, bounds and stability assertions."
+    },
+    {
+      "file": "frontend/tests/form-designer.browser.mjs",
+      "revision": 4,
+      "previousSha256": "0cadab8f1ea8aac5a3caf573c2e21abd670e96d14e6eb787937dc53a14cf3834",
+      "sha256": "7ecc51040641c0e8947dd3a617b26bcf9c65087554f5f09b67096910e7903a29",
+      "change": "Require all 26 current non-Laboratory routes exactly once including Treasury and all three operational shipping routes. Retain stock ledger and partial status checks. Reserve the second container in the four-slot bill. Restore displaced test controls after the original movement and persistence assertions."
+    },
+    {
+      "file": "frontend/tests/form-presentation-runtime.browser.mjs",
+      "revision": 1,
+      "sha256": "88a18b6a62398e97b05c56d7d6d69d962301f0328eddc093fea9e38f75c2827b"
+    },
+    {
+      "file": "frontend/tests/product-group-grid-query.browser.mjs",
+      "revision": 1,
+      "sha256": "d5a9e18aaeec388dbd715361433025813f07267d18134225f47d8cefc8682c76"
     }
   ]
 }
