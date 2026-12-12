@@ -14,25 +14,38 @@ document.body.append(host)
 const root = createRoot(host)
 const context = { id: 'draft', number: 'SYNTHETIC', supplier: 'Synthetic', others: [] }
 
-export function mountInvoice(count: number, editable: boolean) {
+export function mountInvoice(count: number, editable: boolean, interactive = false) {
   const rows = Array.from({ length: count }, (_, index) => {
     const container = Math.floor(index / 5)
     return { id: 'item-' + index, billOfLading: 'BL-' + Math.floor(container / 4),
       containerNumber: 'BOX-' + container, equipmentType: '40HC', yarn: 'Synthetic yarn',
-      packageCount: 1, netWeight: 35, grossWeight: 40, cbm: 0.1, unitPriceCNY: 2 }
+      packageCount: 1, netWeight: 35, grossWeight: 40, cbm: 0.1, unitPriceCNY: 2,
+      ...(interactive ? { yarnItemId: 'fixture-yarn', yarnCode: 'TEST' } : {}) }
   })
   const columns: GridColumn<DemoGridSettings['rows'][number]>[] = fields.map(id => ({
     id, label: id, width: id === 'billOfLading' ? 350 : 150, type: 'text', value: row => row[id],
   }))
-  const stats = { commits: 0, renderMs: 0 }
+  const stats = { commits: 0, renderMs: 0, rowCount: 0, gross: '' }
+  const productLookup = interactive ? {
+    Control: ({ displayItem }: import('../src/components/base-form/SystemLookup').SystemLookupProps) =>
+      <input data-field="fixture-yarn" defaultValue={displayItem?.name} />,
+    source: {
+      id: 'fixture-yarn', title: { fa: 'نخ آزمون', en: 'Fixture yarn', zh: 'Fixture yarn' },
+      viewPermission: '', search: async () => ({ items: [], total: 0, page: 1, pageSize: 1 }),
+      byId: async () => ({ id: 'fixture-yarn', code: 'TEST', name: 'Synthetic yarn' }),
+    },
+  } : undefined
   function Invoice() {
     const [demo, setDemo] = useState<DemoGridSettings>({ rows, invoiceSummary: true, transportModes: true, editors: {} })
     return <Profiler id="invoice" onRender={(_, __, duration) => {
       stats.commits++
       stats.renderMs += duration
+      stats.rowCount = demo.rows.length
+      stats.gross = String(demo.rows[0]?.grossWeight ?? '')
     }}>
       <LaboratoryEntryGrid table={table} demo={demo} onChange={setDemo} editable={editable}
-        rows={rows} columns={columns} language="fa" gridId="shipment-performance-invoice" shipmentContext={context} />
+        rows={rows} columns={columns} language="fa" gridId="shipment-performance-invoice" shipmentContext={context}
+        productLookup={productLookup} />
     </Profiler>
   }
   root.render(<Invoice />)

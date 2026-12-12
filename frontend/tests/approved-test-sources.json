@@ -1027,6 +1027,20 @@
       "revision": 1,
       "sha256": "bfe310ac600f58332a113a57086f28bd8c489a5e28d28e0f85f63fd2b352db51",
       "change": "Synthetic invoice scale screening uses the shared runtime controls. No operational records are written."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.fixture.tsx",
+      "revision": 2,
+      "sha256": "c22c1ee6cbe918c7cf3e3b03aaf8abe442fba02c4a771085fcdcecf3657258ca",
+      "previousSha256": "bfe310ac600f58332a113a57086f28bd8c489a5e28d28e0f85f63fd2b352db51",
+      "change": "Protect bounded invoice editing, stable scroll positions, Enter navigation, and complete XLSX export in the existing browser gate."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.scenarios.mjs",
+      "revision": 2,
+      "sha256": "64a96439b479ae7da71a0dd0f5ed88a4fd5a5255a358201907f6ae5013ed07a6",
+      "previousSha256": "659243a8a91c44f772c76e8c1aa0ef8868f831d12d99e8b314712d6977f03cb6",
+      "change": "Protect bounded invoice editing, stable scroll positions, Enter navigation, and complete XLSX export in the existing browser gate."
     }
   ]
 }

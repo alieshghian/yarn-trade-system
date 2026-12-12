@@ -10,6 +10,7 @@ export async function screenShipmentPerformance({ base, send, evaluate, until, s
   }))
   const queryPath = '/api/yarn-purchase-phase1/journeys/loaded/query'
   const requests = []
+  let resolvedSelection
   await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] })
   const onRequest = async ({ data }) => {
     const event = JSON.parse(data)
@@ -22,6 +23,11 @@ export async function screenShipmentPerformance({ base, send, evaluate, until, s
       const matching = search ? rows.filter(row => row.billNumber.includes(search)) : rows
       response = { items: matching.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: matching.length }
       requests.push(page)
+    } else if (path === '/api/yarn-purchase-phase1/journeys/shipped/selection') {
+      const { billIds, containerIds } = JSON.parse(request.postData)
+      const selected = rows.filter(row => billIds.includes(row.billId) || containerIds.includes(row.id))
+      resolvedSelection = { ids: billIds, rows: selected.length, netKg: selected.reduce((sum,row)=>sum+row.netKg,0) }
+      response = selected
     } else if (path === '/api/navigation') {
       response = { nodes: [
         { id: 'dashboard', parentId: null, routeId: 'dashboard', icon: 'dashboard', label: '', enabled: true },
@@ -69,6 +75,13 @@ export async function screenShipmentPerformance({ base, send, evaluate, until, s
       checkedRows: [100, 101, 161, 231], roster, twoFrameClickMs: interaction, pages: [...requests],
       requestsAfterSelection: requests.length - startRequests }))
 
+    const resolveSelection = "[...document.querySelectorAll('.active .shipment-surface footer button')].find(button=>button.textContent.includes('ثبت تاریخ حمل'))"
+    await until(resolveSelection + '&&!(' + resolveSelection + ').disabled', 'enabled group action')
+    await evaluate(resolveSelection + '.click()')
+    await until("document.querySelectorAll('.shipment-review li').length===140", 'complete selection review')
+    assert.deepEqual(resolvedSelection,{ids:['performance-large-bill'],rows:140,netKg:4900})
+    console.log('PASS waybill selection resolves 140 containers and 4900 kg with simulated API')
+
     if (process.argv.includes('--screen-requests')) {
       const latency = await evaluate(`(async()=>{const times=[], sizes=[];for(let i=0;i<100;i++){
         const t=performance.now();const reply=await fetch(${JSON.stringify(queryPath)},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page:1+i%2,pageSize:100,search:i%2?'BL-LARGE':''})});
@@ -78,7 +91,7 @@ export async function screenShipmentPerformance({ base, send, evaluate, until, s
       console.log(JSON.stringify({ kind: 'mock-http', requests: latency.times.length, p95Ms: p95(latency.times), largestBytes: Math.max(...latency.sizes) }))
     }
 
-    await screenInvoicePerformance({ send, evaluate, until })
+    if (!process.argv.includes('--shipping-only')) await screenInvoicePerformance({ send, evaluate, until })
     const { profile } = await send('Profiler.stop')
     const nodes = profile.nodes.filter(({ callFrame }) =>
       /containerAllocations|invoiceContainerNumber|shipmentRoster|consecutiveSpans|BaseFormGridBoundary/.test(callFrame.functionName))
@@ -97,31 +110,128 @@ export async function screenShipmentPerformance({ base, send, evaluate, until, s
 
 export async function screenInvoicePerformance({ send, evaluate, until }) {
   await evaluate("import('/tests/shipment-performance.fixture.tsx').then(module=>{window.shipmentPerformanceFixture=module})")
-  for (const count of [50, 250, 251, 1000]) for (const editable of [false, true]) {
+  await send('Performance.enable')
+  const baseline = process.argv.includes('--window-baseline')
+  const browserMetrics = async () => Object.fromEntries((await send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]))
+  const focusOnly = process.argv.includes('--focus-only')
+  const diagnoseLayout = process.argv.includes('--diagnose-layout')
+  const sizes = focusOnly ? [] : diagnoseLayout ? [251] : [50, 250, 251, 1000]
+  for (const count of sizes) for (const editable of diagnoseLayout ? [false] : [false, true]) {
     const table = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
     const scope = "document.querySelector('[data-shipment-performance-invoice]')"
     await evaluate(`window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(${count},${editable})`)
     await until('window.invoiceStats.commits>0 && ' + table + '?.querySelector(".invoice-container-gauge")', 'invoice graphics ' + count)
+    await evaluate(`(async()=>{const wrap=${table}.querySelector('.base-grid-table-wrap');
+      for (const top of [800,0]) {wrap.scrollTop=top;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}})()`)
     await send('HeapProfiler.collectGarbage')
     const { usedSize: heapBefore } = await send('Runtime.getHeapUsage')
+    if (diagnoseLayout) await evaluate(`(()=>{const original=Element.prototype.getBoundingClientRect;
+      window.layoutReads={toolbar:0,other:0};
+      Element.prototype.getBoundingClientRect=function(){
+        const bucket=new Error().stack.includes('fitToolbarPanel')?'toolbar':'other';
+        window.layoutReads[bucket]++;
+        return original.call(this);
+      };
+      window.restoreLayoutReads=()=>{Element.prototype.getBoundingClientRect=original};
+    })()`)
+    const before = await browserMetrics()
     const observation = await evaluate(`(async()=>{
-      const table=${table}, host=${scope}, frames=[];
+      const table=${table}, host=${scope}, frames=[],positions=[];
       const frame=()=>new Promise(requestAnimationFrame);
       const wrap=table.querySelector('.base-grid-table-wrap');
       const start=performance.now();for(let i=0;i<10;i++){
         wrap.scrollTop=i%2?0:Math.min(800,wrap.scrollHeight-wrap.clientHeight);
         await frame();frames.push(await frame());
+        positions.push(wrap.scrollTop);
       }
       const layout=table.querySelectorAll('tbody tr[data-record-id]').length;
       const milliseconds=frames.slice(1).map((value,index)=>value-frames[index]);
-      return {elapsedMs:performance.now()-start,framePairMs:milliseconds,rows:layout,
+      return {elapsedMs:performance.now()-start,framePairMs:milliseconds,scrollPositions:positions,rows:layout,
         gauges:table.querySelectorAll('.invoice-container-gauge').length,dom:host.querySelectorAll('*').length,...window.invoiceStats};
     })()`)
     await send('HeapProfiler.collectGarbage')
     const { usedSize: heapAfter } = await send('Runtime.getHeapUsage')
-    assert.equal(observation.rows === count, editable || count <= 250)
+    assert.equal(observation.rows === count, (baseline && editable) || count <= 250)
+    if (!baseline && count > 250) assert.ok(observation.rows <= 80, 'Rendering stays bounded by the viewport')
     assert.ok(observation.gauges > 0)
-    console.log(JSON.stringify({ kind: 'invoice-browser', count, editable, ...observation, heapBefore, heapAfter }))
+    const after = await browserMetrics()
+    if (!baseline && count > 250) {
+      assert.deepEqual(observation.scrollPositions, Array.from({length:10}, (_, index) => index % 2 ? 0 : 800),
+        'Reading a different merged row must not rescale the scroll position')
+    }
+    if (diagnoseLayout) console.log(JSON.stringify(await evaluate('window.restoreLayoutReads();window.layoutReads')))
+    const metrics = Object.fromEntries(['LayoutCount', 'LayoutDuration', 'RecalcStyleCount', 'RecalcStyleDuration'].map(name => [name, after[name] - before[name]]))
+    console.log(JSON.stringify({ kind: 'invoice-browser', count, editable, ...observation, ...metrics, heapBefore, heapAfter }))
+  }
+  if (!baseline && !diagnoseLayout) {
+    await evaluate('window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,true)')
+    const root = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
+    const row = index => root + `?.querySelector('[data-record-id="item-${index}"]')`
+    const gross = row(0) + "?.querySelector('[data-column=grossWeight]')"
+    await until('window.invoiceStats.commits>0 && ' + gross, 'editable window loaded')
+    await evaluate(gross + '.click()')
+    await until("document.activeElement?.closest('tr')?.dataset.recordId==='item-0' && document.activeElement?.tagName==='INPUT'", 'first row editor receives focus')
+    await evaluate('window.invoiceFocusedControl=document.activeElement;true')
+    await send('Input.insertText', {text:'42'})
+    await until("window.invoiceStats.gross==='42'",'draft value held by the invoice model')
+    await evaluate(`(()=>{const wrap=${root}.querySelector('.base-grid-virtual-wrap');wrap.scrollTop=wrap.scrollHeight})()`)
+    await until(row(999), 'last row appears in its window')
+    assert.ok(await evaluate("document.activeElement===window.invoiceFocusedControl"), 'A scroll cannot replace the focused input')
+    const retained = await evaluate(root + ".querySelectorAll('tr[data-record-id]').length")
+    assert.ok(retained <= 80, 'Retaining the editor must not expand the intervening rows')
+    await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Enter', code:'Enter', windowsVirtualKeyCode:13})
+    await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Enter', code:'Enter', windowsVirtualKeyCode:13})
+    await until("document.activeElement?.closest('tr')?.dataset.recordId==='item-1'",'Enter focuses the next data row across windows')
+    assert.equal(await evaluate('window.invoiceStats.rowCount'), 1000)
+    assert.equal(await evaluate('window.invoiceStats.gross'), '42')
+    await evaluate(`(async()=>{const wrap=${root}.querySelector('.base-grid-virtual-wrap');
+      const step=async top=>{wrap.scrollTop=top;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))};
+      const cycle=async()=>{await step(wrap.scrollHeight);await step(0)};
+      await cycle();window.invoiceScrollCycle=cycle;
+    })()`)
+    await send('HeapProfiler.collectGarbage')
+    const heapStart = await send('Runtime.getHeapUsage')
+    const domStart = await send('Memory.getDOMCounters')
+    await evaluate('(async()=>{for(let i=0;i<10;i++)await window.invoiceScrollCycle()})()')
+    await send('HeapProfiler.collectGarbage')
+    const heapFinish = await send('Runtime.getHeapUsage')
+    const domFinish = await send('Memory.getDOMCounters')
+    console.log(JSON.stringify({kind:'invoice-warmed-ten-round-trips', heapStart:heapStart.usedSize, heapFinish:heapFinish.usedSize, domStart, domFinish}))
+    await evaluate(`(()=>{
+      const create=URL.createObjectURL;
+      window.invoiceDownload=null;
+      URL.createObjectURL=blob=>{
+        if(blob.type.includes('spreadsheetml')) void blob.text().then(text=>{
+          window.invoiceDownload={rows:[...text.matchAll(/<row r=/g)].length-2,tail:text.includes('BOX-199'),draft:text.includes('>42</t>')};
+          URL.createObjectURL=create;
+        });
+        return create.call(URL,blob);
+      };
+      ${root}.querySelector('[aria-label="خروجی اکسل"]').click();
+    })()`)
+    await until('window.invoiceDownload', 'real XLSX generation')
+    assert.deepEqual(await evaluate('window.invoiceDownload'),{rows:1000,tail:true,draft:true})
+    await evaluate('delete window.invoiceScrollCycle;delete window.invoiceDownload;delete window.invoiceFocusedControl')
+    await evaluate(`(()=>{
+      const append=HTMLElement.prototype.append;
+      HTMLElement.prototype.append=function(...children){
+        append.apply(this,children);
+        for(const child of children)if(child instanceof HTMLIFrameElement && child.title.includes('فاکتور مصنوعی')){
+          child.contentWindow.print=()=>{
+            const body=child.contentDocument.querySelector('tbody');
+            window.invoicePrint={rows:body.rows.length,tail:body.lastElementChild.textContent.includes('BOX-199'),draft:body.firstElementChild.textContent.includes('42')};
+            child.remove();
+          };
+          HTMLElement.prototype.append=append;
+        }
+      };
+      ${root}.querySelector('[aria-label="چاپ سند"]').click();
+    })()`)
+    await until('window.invoicePrint', 'actual printable document')
+    assert.deepEqual(await evaluate('window.invoicePrint'),{rows:1000,tail:true,draft:true})
+    await evaluate('delete window.invoicePrint')
+    console.log('PASS Excel and print retain all invoice rows and the offscreen draft value')
+    console.log('PASS scrolling retains the invoice editor and Enter advances using complete draft rows')
   }
   await evaluate('window.shipmentPerformanceFixture.unmountInvoice()')
   console.log('PASS synthetic invoice render thresholds in view and entry modes')

@@ -70,6 +70,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
   const [selectedId, setSelectedId] = useState<string | number | null>(null)
   const [editingId, setEditingId] = useState<string | number | null>(null)
   const scrollHost = useRef<HTMLDivElement>(null)
+  const localOrder = useRef<readonly Row[]>([])
   const pendingCell = useRef<{ id: Row['id']; column: string; afterDialog?: boolean } | null>(null)
   // Generic sample grids edit their supplied rows directly. Invoice grids keep
   // their established row activation and blank display tracks.
@@ -463,8 +464,8 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
       return
     }
     if (key !== 'Enter' || !demo.rows.find(row => row.id === editing)?.yarnItemId) return
-    const nextId = (row.nextElementSibling as HTMLElement | null)?.dataset.recordId
-    const nextRow = demo.rows.find(item => String(item.id) === nextId)
+    const indexInGrid = Number(row.dataset.rowIndex)
+    const nextRow = Number.isInteger(indexInGrid) ? localOrder.current[indexInGrid + 1] : undefined
     if (nextRow) enterCell(nextRow.id, firstProductColumn())
     else addRow(firstProductColumn())
   }
@@ -961,7 +962,8 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
         event.stopPropagation()
         if (!event.repeat || key !== 'Enter') navigateCell(cell, key)
       }}>
-      <BaseFormGridBoundary {...props} windowLargeLocalRows={!editable} fillLocalBlankRows={demo.invoiceSummary} title={table.title?.[props.language]} toolbarSettings={table.settings?.toolbar as BaseFormGridBoundaryProps<Row>["toolbarSettings"]}
+      <BaseFormGridBoundary {...props} windowLargeLocalRows={!editable || Boolean(demo.invoiceSummary && shipmentContext && !props.designerMode)}
+        retainedLocalRowId={editing === null ? undefined : String(editing)} localOrderRef={localOrder} fillLocalBlankRows={demo.invoiceSummary} title={table.title?.[props.language]} toolbarSettings={table.settings?.toolbar as BaseFormGridBoundaryProps<Row>["toolbarSettings"]}
         configuredRowHeight={configuredRowHeight} showClearFilters={demo.invoiceSummary}
         onPrintDocument={printInvoice}
         groupEnds={demo.invoiceSummary ? visible => rosterCards || !demo.operational ? invoiceContainerGroupEnds(visible)
