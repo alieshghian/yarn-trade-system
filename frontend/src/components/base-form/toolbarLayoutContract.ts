@@ -59,9 +59,15 @@ function compactToolbarCanvases(panel: HTMLElement, available: number) {
     reportCanvas.style.height = height
   }
   const extent = reportCanvas ? fieldExtent(reportCanvas) : panel.getBoundingClientRect().height
-  let remaining = Math.max(0, Math.ceil(extent - Math.max(available, toolbarFloor ?? 0)))
+  // A pinned search/totals row occupies a separate track below the fields.
+  const stacked = reportCanvas && panel.hasAttribute('data-report-toolbar-footer') && panel.style.getPropertyValue('--toolbar-overflow') === 'visible'
+  // A full empty footer-sized band can be reclaimed on direct panel resize.
+  // Smaller gaps are usable placement space beside the search controls.
+  const stackedHeight = stacked ? panel.getBoundingClientRect().height : 0
+  let remaining = Math.max(0, Math.ceil(stacked && extent > available ? stackedHeight - available :
+    extent - Math.max(available, toolbarFloor ?? 0)))
   for (const canvas of canvases) {
-    if (!remaining) break
+    if (!remaining && !stacked) break
     const bounds = canvas.getBoundingClientRect()
     const fields = Array.from(canvas.querySelectorAll<HTMLElement>(':scope > [data-field-id]')).flatMap(field => {
       const parts = Array.from(field.querySelectorAll<HTMLElement>('.designer-label-part,.designer-input-part,.laboratory-field-select'))
@@ -71,6 +77,17 @@ function compactToolbarCanvases(panel: HTMLElement, available: number) {
         bottom: Math.max(...parts.map(part => part.bottom)) - bounds.top }] : []
     }).sort((a, b) => a.top - b.top)
     if (!fields.length) continue
+    if (stacked && !remaining && canvas === reportCanvas) {
+      const footer = panel.querySelector(':scope > .grid-search-panel')?.getBoundingClientRect().height ?? 0
+      let end = 0
+      for (const { top, bottom } of fields) {
+        if (footer > 0 && top - end >= footer) {
+          remaining = Math.max(0, Math.ceil(stackedHeight - available))
+          break
+        }
+        end = Math.max(end, bottom)
+      }
+    }
     let occupiedEnd = 0
     let shift = 0
     for (const { field, top, bottom } of fields) {
@@ -83,6 +100,15 @@ function compactToolbarCanvases(panel: HTMLElement, available: number) {
     if (shift) {
       canvas.dataset.toolbarCompacted = 'true'
       canvas.style.setProperty('--toolbar-canvas-height', `${Math.ceil(bounds.height - shift)}px`)
+    }
+  }
+  // Positioned controls may use the clear band alongside the totals.
+  // Reserve only the available track, without shifting a control that fits.
+  if (stacked && !reportCanvas.dataset.toolbarCompacted && extent <= available && toolbarFloor !== undefined) {
+    const room = Math.max(0, available - toolbarFloor)
+    if (room < reportCanvas.getBoundingClientRect().height) {
+      reportCanvas.dataset.toolbarCompacted = 'true'
+      reportCanvas.style.setProperty('--toolbar-canvas-height', room + 'px')
     }
   }
   if (reportCanvas) return Math.max(toolbarFloor ?? 0, fieldExtent(reportCanvas))
@@ -152,7 +178,7 @@ export function fitToolbarPanel(panel: HTMLElement, settings: GridToolbarSetting
   const panelHeight = panel.style.height
   const canSplit = panel.hasAttribute('data-toolbar-resizable')
   const pinnedFooter = panel.hasAttribute('data-report-toolbar-footer')
-  const scrollable = canSplit && !pinnedFooter && panel.style.getPropertyValue('--toolbar-overflow') !== 'visible'
+  const scrollable = canSplit && (!pinnedFooter || panel.hasAttribute('data-designer-scroll')) && panel.style.getPropertyValue('--toolbar-overflow') !== 'visible'
   const scrollTop = panel.scrollTop
   panel.style.height = 'auto'
   panel.style.minHeight = '0px'

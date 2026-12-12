@@ -1,3 +1,4 @@
+import { digest, evidenceStore, unitKey } from './quality-evidence.mjs'
 import { spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -17,21 +18,10 @@ const [mode = 'frontend', selection, extra] = process.argv.slice(2)
 const fixtures = lanes.filter(lane => !['unit', 'production', 'integration', 'theme-security', 'operational-runtime'].includes(lane))
 const npmCli = process.env.npm_execpath
 const observed = new Map()
-const developmentChecks = [
-  { id: 'laboratory.entry-grid-ssr', lane: 'unit', file: 'src/components/base-form/formSchemaPresentation.behavior.test.mjs',
-    required: ['opt-in entry grids retain only actual stable rows and hide view-only search and column actions'] },
-  { id: 'laboratory.private-stock-baseline', lane: 'unit', file: 'src/components/base-form/formCatalogAndTheme.test.mjs',
-    required: ['the stock ledger receipt activates only the approved dialog release and never a duplicate menu route'] },
-  { id: 'shipping.receipt-live', lane: 'integration', required: ['Shipment_receipt_browser_HTTP_and_SQL_roundtrip'] },
-  { id: 'shipping.container-report', lane: 'operational-runtime', file: 'tests/shipment-container-report.browser.mjs',
-    required: [
-      'container report columns, keyboard width, Excel, PDF, print and mixed transition results',
-      'shipment menu forms are registered in Laboratory and report preview uses isolated data',
-    ] },
-]
-const developmentSuites = registry => [...registry.suites.map(suite => suite.id === 'persons.rendered-geometry'
-  ? { ...suite, required: ['Persons Golden editor geometry survives the shared toolbar', ...suite.required.slice(1)] }
-  : suite), ...developmentChecks]
+const developmentSuites = registry => [...registry.suites, ...registry.developmentChecks].map(suite =>
+  suite.id === 'persons.rendered-geometry'
+    ? { ...suite, required: ['Persons Golden editor geometry survives the shared toolbar', ...suite.required.slice(1)] }
+    : suite)
 const evidenceRoot = fileURLToPath(new URL('test-results/approved-gate/', frontend))
 let runDirectory
 let lockDirectory
@@ -44,39 +34,7 @@ function diagnosticLines(output) {
   return output.split(/\r?\n/).filter(line => /^(?:not ok |(?:[A-Za-z]*Error|Assertion failed)(?: \[\w+\])?:)|timed out|Missing PASS|^\s*error/i.test(line)).slice(-10)
 }
 
-function dateCacheKey(suite) {
-  const sources = ['src/dateEntry.test.mjs', 'src/dateCalendar.ts', 'src/persianDate.ts',
-    'tools/approved-form-gate.mjs', 'tools/approved-contract-integrity.mjs']
-  const hash = createHash('sha256')
-  hash.update(JSON.stringify([suite, process.versions, process.platform, process.arch, process.execPath, process.env.TZ ?? '', process.env.NODE_OPTIONS ?? '']))
-  for (const name of sources) hash.update(JSON.stringify([name, createHash('sha256').update(readFileSync(new URL(name, frontend))).digest('hex')]))
-  return hash.digest('hex')
-}
-
-async function checkDateSuite(suite) {
-  const before = dateCacheKey(suite)
-  const path = join(evidenceRoot, 'date-' + before + '.json')
-  if (process.env.APPROVED_TEST_FORCE !== '1') {
-    try {
-      const cached = JSON.parse(await readFile(path, 'utf8'))
-      assert.equal(cached.key, before)
-      assert.match(cached.run, /^run-[a-zA-Z0-9]+$/)
-      const log = await readFile(join(evidenceRoot, cached.run, 'commands.log'), 'utf8')
-      assert.equal(createHash('sha256').update(log).digest('hex'), cached.sha256)
-      recordEvidence(suite, tapEvidence(log.replace(/\r\n/g, '\n')))
-      console.log('Reused verified date evidence:', path)
-      return
-    } catch (error) {
-      if (error.code !== 'ENOENT') console.log('Date receipt rejected; running the suite.')
-    }
-  }
-  await checkNode([suite])
-  assert.equal(dateCacheKey(suite), before, 'Date dependencies changed while testing')
-  const log = await readFile(join(runDirectory, 'commands.log'))
-  await writeFile(path, JSON.stringify({
-    key: before, run: runDirectory.split(/[\\/]/).at(-1), sha256: createHash('sha256').update(log).digest('hex'),
-  }))
-}
+const reused = new Map()
 const identity = () => qualityIdentity(fileURLToPath(root))
 
 function recordEvidence(suite, evidence) {
@@ -95,24 +53,31 @@ async function writeReceipt(source, suites, coverage, development) {
     const evidence = JSON.stringify(observed.get(suite.id))
     assert.ok(evidence, 'Missing executed suite: ' + suite.id)
     await writeFile(join(evidenceDirectory, suite.id + '.json'), evidence, { flag: 'wx' })
-    records.push({ id: suite.id, status: 'passed', sha256: createHash('sha256').update(evidence).digest('hex') })
+    records.push({ id: suite.id, status: 'passed', replay: reused.get(suite.id), sha256: createHash('sha256').update(evidence).digest('hex') })
   }
   const receipt = { format: 1, mode: receiptMode, status, identity: source, suites: records }
+  if (development) {
+    receipt.run = runDirectory.split(/[\\/]/).at(-1)
+    receipt.log = digest(await readFile(join(runDirectory,'commands.log')))
+  }
   const verify = development ? verifyDevelopmentReceipt : verifyReleaseReceipt
   assert.ok(verify(receipt, identity(), coverage, suites, id => readFileSync(join(evidenceDirectory, id + '.json'))), 'Invalid acceptance receipt')
   const path = join(evidenceDirectory, 'receipt.json')
   await writeFile(path, JSON.stringify(receipt, null, 2), { flag: 'wx' })
+  if (development) evidenceStore(join(evidenceRoot,'attestations')).save(digest(await readFile(path)),receipt.run)
   console.log(status, path)
 }
 const isBackend = lane => lane === 'integration' || lane === 'theme-security'
-const dotnet = mode === 'development' ? process.env.YARN_TRADE_DOTNET8 ?? 'dotnet' : 'dotnet'
-const localDevelopmentSql = mode === 'development' && process.platform === 'win32'
+const devMode = ['changed','development','suite','form'].includes(mode)
+const dotnet = devMode ? process.env.YARN_TRADE_DOTNET8 ?? 'dotnet' : 'dotnet'
+const localDevelopmentSql = devMode && process.platform === 'win32'
   ? 'Server=.;Database=master;Integrated Security=True;TrustServerCertificate=True'
   : undefined
 
 function run(command, args, { cwd = frontend, env = process.env } = {}) {
   return new Promise((resolve, reject) => {
     writeCommandLog('\n> ' + [command, ...args].join(' ') + '\n')
+    const started = Date.now()
     const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let output = ''
     let diagnostics = ''
@@ -120,6 +85,7 @@ function run(command, args, { cwd = frontend, env = process.env } = {}) {
     child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics += chunk; writeCommandLog(chunk) })
     child.once('error', reject)
     child.once('close', (code, signal) => {
+      appendFileSync(join(runDirectory, 'timings.jsonl'), JSON.stringify({ started, ms: Date.now()-started, command, task:args.slice(0,3), code, signal })+'\n')
       if (code === 0) resolve(output.replace(/\r\n/g, '\n'))
       else {
         const lines = diagnosticLines(output + '\n' + diagnostics)
@@ -141,6 +107,25 @@ async function checkNode(suites, env, archivedGeometry) {
   const grouped = Map.groupBy(suites, suite => suite.file)
   for (const [file, checks] of grouped) {
     const unit = checks[0].lane === 'unit'
+    const key = unit && devMode && unitKey(checks)
+    const store = key && evidenceStore(join(evidenceRoot,'local'))
+    if (key && process.env.APPROVED_TEST_FORCE !== '1') {
+      const hit = store.load(key)
+      if (hit && /^run-[a-zA-Z0-9]+$/.test(hit.run)) {
+        const log = await readFile(join(evidenceRoot,hit.run,'commands.log')).catch(()=>null)
+        if (log && log.length >= hit.end && digest(log.subarray(hit.start,hit.end)) === hit.hash) {
+          const evidence = tapEvidence(hit.tap)
+          for (const check of checks) {
+            recordEvidence(check, evidence)
+            reused.set(check.id, { key, run:hit.run, hash:hit.hash })
+          }
+          console.log('Reused verified unit evidence:',file,hit.run)
+          continue
+        }
+      }
+    }
+    const logPath = join(runDirectory,'commands.log')
+    const start = key && (await readFile(logPath).catch(()=>[])).length
     const args = unit ? ['--test', '--test-reporter=tap', file] : [file]
     if (checks.every(suite => suite.id === 'persons.keyboard-panel')) args.push('--keyboard-panel-only')
     const output = await run(process.execPath, args, { env }).catch(error => {
@@ -151,6 +136,12 @@ async function checkNode(suites, env, archivedGeometry) {
     const evidence = unit ? tapEvidence(output) : browserEvidence(output)
     if (file === 'tests/app-lazy-loading.browser.mjs' && archivedGeometry) evidence.add(archivedGeometry)
     for (const suite of checks) recordEvidence(suite, evidence)
+    if (key) {
+      assert.equal(unitKey(checks), key, 'Unit inputs changed during validation')
+      const log = await readFile(logPath)
+      store.save(key,{ run:runDirectory.split(/[\\/]/).at(-1), start, end:log.length,
+        hash:digest(log.subarray(start)), tap:output })
+    }
   }
 }
 
@@ -247,6 +238,7 @@ async function checkArchivedPersonsGeometry(preview, temporary) {
   } finally { await historicalServer.close() }
 }
 
+let backendBuilt = false
 async function checkBackend(suites, lane, targeted) {
   const integration = lane === 'integration'
   const sql = process.env.YARN_TRADE_SQL_TEST_CONNECTION ?? localDevelopmentSql
@@ -259,7 +251,7 @@ async function checkBackend(suites, lane, targeted) {
   const temporary = await mkdtemp(join(tmpdir(), 'yarn-approved-trx-'))
   try {
     await run(dotnet, [
-      'test', 'tests/YarnTrade.Tests/YarnTrade.Tests.csproj', '--filter', filter,
+      'test', 'tests/YarnTrade.Tests/YarnTrade.Tests.csproj', ...(backendBuilt ? ['--no-build'] : []), '--filter', filter,
       '--results-directory', temporary, '--logger', 'trx;LogFileName=approved.trx',
       '--logger', 'console;verbosity=minimal',
     ], { cwd: root, env: { ...process.env,
@@ -272,6 +264,7 @@ async function checkBackend(suites, lane, targeted) {
       } : {}),
       DOTNET_ROLL_FORWARD: process.env.DOTNET_ROLL_FORWARD ?? 'LatestPatch',
     } })
+    backendBuilt = true
     const evidence = trxEvidence(await readFile(join(temporary, 'approved.trx'), 'utf8'))
     for (const suite of suites) recordEvidence(suite, evidence)
   } finally {
@@ -300,6 +293,12 @@ try {
     const verify = development ? verifyDevelopmentReceipt : verifyReleaseReceipt
     const suites = development ? developmentSuites(registry) : registry.suites
     assert.ok(verify(receipt, identity(), counts, suites, id => readFileSync(join(dirname(receiptPath), id + '.json'))), 'Invalid acceptance receipt')
+    if (development) {
+      assert.match(receipt.run, /^run-[a-zA-Z0-9]+$/)
+      const signatures = evidenceStore(join(evidenceRoot,'attestations'))
+      assert.equal(signatures.load(digest(readFileSync(receiptPath))),receipt.run,'Unrecognized local receipt')
+      assert.equal(digest(readFileSync(join(evidenceRoot,receipt.run,'commands.log'))),receipt.log,'Development command log changed')
+    }
     console.log('Verified', receipt.status, receiptPath)
     process.exit(0)
   }
@@ -310,12 +309,22 @@ try {
       process.exit(0)
     }
   }
+  const dev = developmentSuites(registry)
+  assert.equal(new Set(dev.map(s => s.id)).size, dev.length)
+  for (const check of registry.developmentChecks) assert.ok(lanes.includes(check.lane) && check.required.length)
   const before = ['all', 'regression', 'development'].includes(mode) ? identity() : undefined
-  let suites = mode === 'development' ? developmentSuites(registry) : registry.suites
+  let suites = mode === 'development' ? dev : devMode ? [...registry.suites, ...registry.developmentChecks] : registry.suites
+  if (mode === 'development' && process.env.APPROVAL_BASE_REF) {
+    const { affectedSuites } = await import('./quality-impact.mjs')
+    const ids = new Set(affectedSuites(fileURLToPath(root),process.env.APPROVAL_BASE_REF,registry).map(s=>s.id))
+    suites.sort((a,b)=>Number(ids.has(b.id))-Number(ids.has(a.id)))
+    console.log('Impacted checks first within each lane:',ids.size,'of',suites.length)
+  }
   if (mode === 'changed') {
     assert.match(selection, /^[a-f0-9]{40}$/i, 'Affected validation requires a comparison commit SHA')
     const { affectedSuites } = await import('./quality-impact.mjs')
-    suites = affectedSuites(fileURLToPath(root), selection, registry)
+    const affected = new Set(affectedSuites(fileURLToPath(root), selection, registry).map(s => s.id))
+    suites = suites.filter(s => affected.has(s.id))
     console.log('Selected checks', suites.map(suite => suite.id).join(', '))
   } else if (mode === 'suite') {
     suites = suites.filter(suite => suite.id === selection)
@@ -347,12 +356,15 @@ try {
     assert.ok(/^Microsoft\.NETCore\.App 8\./m.test(runtimes) && /^Microsoft\.AspNetCore\.App 8\./m.test(runtimes),
       'Install the .NET 8 SDK or the .NET 8 and ASP.NET Core 8 runtimes before running the development gate.')
   }
-  if (mode === 'development' && groups.has('operational-runtime')) {
-    const { verifyApprovedOperationalTarget } = await import('./approved-operational-runtime.mjs')
-    await verifyApprovedOperationalTarget(before, { development: true })
+  if (mode === 'development') await run(process.execPath, ['--test',
+    'tools/quality-execution.test.mjs','tools/quality-impact.test.mjs','tools/quality-identity.test.mjs'])
+  // Fail on the actual interactive journey before starting the longer SQL lane.
+  if (groups.has('operational-runtime') && mode === 'development') {
+    const { withApprovedOperationalRuntime } = await import('./approved-operational-runtime.mjs')
+    await withApprovedOperationalRuntime(before, env => checkNode(groups.get('operational-runtime'), env), {development:true})
+    groups.delete('operational-runtime')
   }
-  if (mode === 'suite' && selection === 'shared.date-entry') await checkDateSuite(suites[0])
-  else if (groups.has('unit')) await checkNode(groups.get('unit'))
+  if (groups.has('unit')) await checkNode(groups.get('unit'))
   const browserSuites = suites.filter(suite => fixtures.includes(suite.lane))
   if (browserSuites.length) await checkFixtures(browserSuites)
   if (groups.has('production')) await checkProduction(groups.get('production'))
@@ -361,7 +373,7 @@ try {
   }
   if (groups.has('operational-runtime')) {
     const { withApprovedOperationalRuntime } = await import('./approved-operational-runtime.mjs')
-    await withApprovedOperationalRuntime(before ?? identity(), env => checkNode(groups.get('operational-runtime'), env), { development: mode === 'development' })
+    await withApprovedOperationalRuntime(before ?? identity(), env => checkNode(groups.get('operational-runtime'), env), { development: devMode })
   }
   if (before) assert.deepEqual(identity(), before, 'Effective source changed during validation')
   if (mode === 'all' || mode === 'development') {

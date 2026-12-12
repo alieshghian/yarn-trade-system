@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve, dirname, basename } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 
-const url='http://127.1.0.1:5173/'
+const url=new URL(process.env.FORM_TEST_URL || 'http://127.1.0.1:5173/').origin+'/'
+assert.match(url,/^http:\/\/127\.(?:0|1)\.0\.1:\d+\/$/)
 const executable = process.env.FORM_TEST_BROWSER || ['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync)
 assert.ok(executable, 'Chrome/Edge is required')
 const profile = await mkdtemp(join(tmpdir(), 'yarn-product-group-'))
@@ -51,7 +52,13 @@ try {
   await evaluate("sessionStorage.setItem('isolated-product-group-records',JSON.stringify(Array.from({length:213},(_,i)=>({id:'node-'+i,parentId:null,name:i===0?'Zulu':i===212?'Alpha':'Group '+String(i).padStart(3,'0'),depth:0,code:String(i+1).padStart(3,'0'),hierarchyCode:'root'+i,rowVersion:'AAAAAAAAAAE='}))))");
   await send('Page.reload');await pause(1500);await until("document.querySelector('.grid-search-control input')");
   await until("document.querySelector('.base-grid-table')?.getAttribute('aria-rowcount')==='214' && document.querySelector('tbody')?.textContent.includes('Zulu')");
-  await evaluate("document.querySelector('.base-grid-table').closest('.base-grid-table-wrap').scrollTop=7000");
+  const point=await evaluate("(()=>{const r=document.querySelector('.base-grid-table-wrap').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()")
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point})
+  for(let i=0;i<15;i++){
+    await send('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY:400})
+    await pause(80)
+    if(await evaluate("groupTest.requests.some(r=>r.method==='POST' && r.body?.page>=2)"))break
+  }
   await until("groupTest.requests.some(r=>r.method==='POST' && r.body?.page>=2)");
   await check('Report requests subsequent server pages and bounds rendered rows',"document.querySelectorAll('tbody tr').length<100 && groupTest.requests.filter(r=>r.body?.pageSize).every(r=>r.body.pageSize<=100)");
   const click=async selector=>{await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`);const r=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)}),r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.outerHTML.slice(0,180)}})()`);await send('Input.dispatchMouseEvent',{type:'mousePressed',x:r.x,y:r.y,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:r.x,y:r.y,button:'left',clickCount:1})};

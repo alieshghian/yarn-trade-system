@@ -11,8 +11,8 @@ import { InvoiceContainerIndicator } from './components/base-form/InvoiceContain
 import { ContainerLoadPreview } from './components/base-form/ContainerLoadPreview'
 import { useInvoiceBlockPlan, type LoadingHistory } from './components/base-form/container-loading/InvoiceBlockPreview'
 import { defaultDemoContainer, type DemoContainer } from './components/base-form/container-loading/demoContainers'
-import { hasInvoiceCargo, invoiceEquipmentType, invoiceShipmentIssue, invoiceShipmentTable, type ShipmentInvoice } from './components/base-form/invoiceShipments'
-import { containerKey, invoiceBillNumber, invoiceContainerNumber } from './components/base-form/invoiceItemGroups'
+import { hasInvoiceCargo, invoiceEquipmentType, invoiceShipmentIssue, invoiceShipmentTable, shipmentFromSnapshot } from './components/base-form/invoiceShipments'
+import { containerKey, invoiceContainerNumber } from './components/base-form/invoiceItemGroups'
 import { invoiceTruckLoading, isTruckAllocation, planTruckCargo, readTruckCargo, truckIssueMessage } from './components/base-form/container-loading/invoiceTruckLoading'
 import { truckLimits } from './components/base-form/container-loading/truckLaboratory'
 import { fitPurchaseTransportHeader, projectPurchaseTransportHeader } from './components/base-form/container-loading/purchaseTransportHeader'
@@ -2558,7 +2558,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   }
   const handleDesignerKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (operationalPreviewRef.current && documentSchema.settings?.demoPrototype!==true) return
-    if(documentSchema.settings?.demoPrototype===true&&event.key==='Enter'&&!event.nativeEvent.isComposing){const target=event.target as HTMLElement;const field=target.closest<HTMLElement>('[data-field-id]');if(field&&target.closest('.laboratory-form-grid')&&!target.closest('.system-date-input,textarea')&&!target.matches('select:open')){event.preventDefault();event.stopPropagation();advanceDemoHeader(field.dataset.fieldId!);return}}
+    // In a running test the shared entry controller owns ranked fields, including attachment buttons.
+    if(!formRuntimeTesting&&documentSchema.settings?.demoPrototype===true&&event.key==='Enter'&&!event.nativeEvent.isComposing){const target=event.target as HTMLElement;const field=target.closest<HTMLElement>('[data-field-id]');if(field&&target.closest('.laboratory-form-grid')&&!target.closest('.system-date-input,textarea')&&!target.matches('select:open')){event.preventDefault();event.stopPropagation();advanceDemoHeader(field.dataset.fieldId!);return}}
     if ((event.target as HTMLElement).closest('.cascading-tree-panels') && (formRuntimeTesting || !designerOpen || componentTestMode) && ['F3', 'Escape', ' '].includes(event.key)) return
     if(formRuntimeTesting || (operationalPreviewRef.current&&documentSchema.settings?.demoPrototype===true)){
       const target=event.target as HTMLElement
@@ -4051,14 +4052,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     (isolatedTruckPreview || (!operationalAdapter && (!designerOpen || formRuntimeTesting || componentTestMode || laboratoryTransportPreview)))
   const shipmentInvoices = useMemo(() => {
     if (!shipmentEnabled || !formRuntimeTesting) return []
-    return runtime.records.flatMap((record): ShipmentInvoice[] => {
-      const snapshot = record.values[invoiceItemsKey(invoiceShipmentTable)]
-      if (!snapshot) return []
-      try {
-        const demo = JSON.parse(snapshot) as DemoGridSettings
-        return [{id:record.id, number:record.values.internalNumber || record.values.externalInvoiceNumber || demo.invoiceId || record.id, supplier:record.values.supplierId || demo.supplier || '', rows:demo.rows.filter(row=>invoiceContainerNumber(row) || invoiceBillNumber(row)), shipment:demo.shipment}]
-      } catch { return [] }
-    })
+    return runtime.records.flatMap(record => shipmentFromSnapshot(record.id, record.values,
+      record.values[invoiceItemsKey(invoiceShipmentTable)]))
   },[shipmentEnabled,formRuntimeTesting,runtime.records])
   const otherShipmentInvoices = runtime.mode === 'create' ? shipmentInvoices : shipmentInvoices.filter(record => record.id !== runtime.selectedId)
   const [directoryOpen,setDirectoryOpen]=useState(false)

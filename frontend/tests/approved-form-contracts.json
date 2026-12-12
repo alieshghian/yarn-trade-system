@@ -1,5 +1,39 @@
 {
   "version": 1,
+  "developmentChecks": [
+    {
+      "id": "laboratory.entry-grid-ssr",
+      "lane": "unit",
+      "file": "src/components/base-form/formSchemaPresentation.behavior.test.mjs",
+      "required": [
+        "opt-in entry grids retain only actual stable rows and hide view-only search and column actions"
+      ]
+    },
+    {
+      "id": "laboratory.private-stock-baseline",
+      "lane": "unit",
+      "file": "src/components/base-form/formCatalogAndTheme.test.mjs",
+      "required": [
+        "the stock ledger receipt activates only the approved dialog release and never a duplicate menu route"
+      ]
+    },
+    {
+      "id": "shipping.receipt-live",
+      "lane": "integration",
+      "required": [
+        "Shipment_receipt_browser_HTTP_and_SQL_roundtrip"
+      ]
+    },
+    {
+      "id": "shipping.container-report",
+      "lane": "operational-runtime",
+      "file": "tests/shipment-container-report.browser.mjs",
+      "required": [
+        "container report columns, keyboard width, Excel, PDF, print and mixed transition results",
+        "shipment menu forms are registered in Laboratory and report preview uses isolated data"
+      ]
+    }
+  ],
   "suites": [
     {
       "id": "persons.saved-schema",

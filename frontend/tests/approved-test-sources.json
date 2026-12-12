@@ -968,6 +968,40 @@
       "previousSha256": "0aad47b06dfee49c6b9afab738cd4d7ebed7a7bea44e22e95ecf3697acda26ca",
       "sha256": "8709975ff75bb462d2aaaa29e1e0949e0ae08e37084fcb40f66e2ac6540a1d84",
       "change": "Use the actual clearance checkbox and footer action, then wait for the selection to enable the action before verifying F3."
+    },
+    {
+      "file": "frontend/src/components/base-form/formSchemaPresentation.behavior.test.mjs",
+      "revision": 1,
+      "sha256": "f7a82d86e2d37e7d64d230650c8974a91c5e4a431023c57c2277b9d625766ada"
+    },
+    {
+      "file": "frontend/src/components/base-form/formCatalogAndTheme.test.mjs",
+      "revision": 1,
+      "sha256": "5809d13107833c29538b3a8312ec6f15a5481fba94eccfeef74adbb6a94fcd5e"
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 34,
+      "previousSha256": "b0608abd07da3a5644ae9fe60c7cc2cf62cd0e993339fe01677c89a48576779c",
+      "sha256": "2f38faa3a9c7e56c56fa7a0955e9d4696102762c149cdf848ab2209582214e57",
+      "change": "Reacquire and center the live sidebar target during collapse. Preserve physical dispatch, hit testing, bounds and stability assertions."
+    },
+    {
+      "file": "frontend/tests/form-designer.browser.mjs",
+      "revision": 4,
+      "previousSha256": "0cadab8f1ea8aac5a3caf573c2e21abd670e96d14e6eb787937dc53a14cf3834",
+      "sha256": "7ecc51040641c0e8947dd3a617b26bcf9c65087554f5f09b67096910e7903a29",
+      "change": "Require all 26 current non-Laboratory routes exactly once including Treasury and all three operational shipping routes. Retain stock ledger and partial status checks. Reserve the second container in the four-slot bill. Restore displaced test controls after the original movement and persistence assertions."
+    },
+    {
+      "file": "frontend/tests/form-presentation-runtime.browser.mjs",
+      "revision": 1,
+      "sha256": "88a18b6a62398e97b05c56d7d6d69d962301f0328eddc093fea9e38f75c2827b"
+    },
+    {
+      "file": "frontend/tests/product-group-grid-query.browser.mjs",
+      "revision": 1,
+      "sha256": "d5a9e18aaeec388dbd715361433025813f07267d18134225f47d8cefc8682c76"
     }
   ]
 }

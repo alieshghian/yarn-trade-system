@@ -137,6 +137,9 @@ try {
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowDown',code:'ArrowDown',windowsVirtualKeyCode:40})
     await check('invoice header fields move by mouse and arrow into newly available panel space',`Math.abs((${position}).top-${dragged.top+1})<0.1`)
 
+    // Do not leak the deliberate displacement into the following independent invoice scenarios.
+    await dragRaw(input,0,initial.top-(await evaluate(position)).top)
+    await until(`Math.abs((${position}).top-${initial.top})<0.1 && !document.querySelector('.form-document-layout-warning')`)
     const wrap = "document.querySelector('.laboratory-entry-invoice .base-grid-table-wrap')"
     const widthMetrics = `(()=>{const w=${wrap},panel=w.closest('.form-document-grid'),bounds=panel.getBoundingClientRect(),box=w.getBoundingClientRect(),style=getComputedStyle(panel),table=w.querySelector('table');return {left:box.left-bounds.left-parseFloat(style.borderLeftWidth),right:bounds.right-box.right-parseFloat(style.borderRightWidth),client:w.clientWidth,scroll:w.scrollWidth,table:table.getBoundingClientRect().width,sectionOverflow:panel.scrollWidth-panel.clientWidth}})()`
     await check('the invoice table viewport reaches both inside edges of its styled frame',`(()=>{const w=${widthMetrics};return Math.abs(w.left)<.5&&Math.abs(w.right)<.5})()`)
@@ -619,6 +622,11 @@ try {
     await reloadPage()
     await until(joined)
     await check('the grouped attachment geometry is preserved after reopening',`(${joined})&&Math.abs((${localX})-${savedX})<.2`)
+    await clickExpression(launcher)
+    await evaluate(`(${inputPart}).focus({preventScroll:true})`)
+    for (let step=0;step<Math.round(dx+1);step++) for (const type of ['keyDown','keyUp'])
+      await send('Input.dispatchKeyEvent',{type,key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37})
+    await until(`Math.abs((${localX})-${savedX-dx-1})<.2 && !document.querySelector('.form-document-layout-warning')`)
     const numberHeader=`(${grid}).querySelector('th[data-column="lineNumber"]')`
     const initialNumberWidth=await evaluate(`(${numberHeader}).getBoundingClientRect().width`)
     await check('populated row numbers are centered',`getComputedStyle((${record('demo.1')}).querySelector('td[data-column="lineNumber"]')).textAlign==='center'`)
@@ -682,6 +690,8 @@ try {
         await click('ادامه',billDialog+' button')
       }
       if(count) await changeControl(`document.querySelector('${billDialog} input[type="number"]')`,count)
+      // Reserve the second container in the four-slot bill before allocating its row.
+      if (count==='4') await changeControl(`document.querySelectorAll('${billDialog} .invoice-shipment-slots input')[1]`,'CNU 000002-2')
       await click('ثبت بارنامه',billDialog+' button')
     }
     await clickExpression(invoiceSave)
@@ -2064,7 +2074,9 @@ try {
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:2,y:2});await pause(100)
   const laboratoryFooterActions=await evaluate(`(()=>[...document.querySelectorAll('.laboratory-form-frame .laboratory-footer [data-action-id]')].map(host=>{const button=host.querySelector('button'),style=getComputedStyle(button);return {id:host.dataset.actionId,code:button.querySelector('kbd')?.textContent,label:button.querySelector('span')?.textContent,className:button.className,background:style.backgroundColor,color:style.color,borderColor:style.borderColor,borderRadius:style.borderRadius}}))()`)
   await click('مدیریت فرم‌ها و انتخاب فرم فعال','.laboratory-form-manager')
-  await check('operational routes and the independently editable stock ledger are listed',`document.querySelectorAll('[data-catalog-route]').length===22&&!!document.querySelector('[data-catalog-route="warehouses"]')&&!!document.querySelector('[data-catalog-route="productGroups"]')&&['dispatchOrders','sales','inventory','reports','partners','payments','checks'].every(route=>document.querySelector('[data-catalog-route="'+route+'"]').textContent.includes('صفحه مستقل ناقص'))&&document.querySelector('[data-catalog-route="stockMovement"]').textContent.includes('فرم عملیاتی موجود')`)
+  await check('operational routes and the independently editable stock ledger are listed',`document.querySelectorAll('[data-catalog-route]').length===26&&
+    ['dashboard','persons','brands','warehouses','treasury','productGroups','yarns','purchaseOrders','commerce','purchases','inventory','sales','dispatchOrders','shipmentLoading','shipmentClearance','containerReport','finance','payments','checks','partners','reports','users','dataBackup','businessContract','settings','stockMovement'].every(route=>document.querySelectorAll('[data-catalog-route="'+route+'"]').length===1)&&
+    ['shipmentLoading','shipmentClearance','containerReport'].every(route=>document.querySelector('[data-catalog-route="'+route+'"]').textContent.includes('فرم عملیاتی موجود'))&&!!document.querySelector('[data-catalog-route="warehouses"]')&&!!document.querySelector('[data-catalog-route="productGroups"]')&&['dispatchOrders','sales','inventory','reports','partners','payments','checks'].every(route=>document.querySelector('[data-catalog-route="'+route+'"]').textContent.includes('صفحه مستقل ناقص'))&&document.querySelector('[data-catalog-route="stockMovement"]').textContent.includes('فرم عملیاتی موجود')`)
   await clickExpression(`document.querySelector('[data-catalog-route="purchaseOrders"] button')`);await mode('independent')
   await until(`document.querySelectorAll('.laboratory-form-frame [data-field-id]').length===7`)
   const orderFormId=await evaluate(`document.querySelector('[data-managed-form-id]').dataset.managedFormId`)

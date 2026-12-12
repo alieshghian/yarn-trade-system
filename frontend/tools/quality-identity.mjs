@@ -14,6 +14,7 @@ export function qualityIdentity(root) {
   const checkout = realpathSync(root)
   const commit = git(checkout, ['rev-parse', 'HEAD']).trim()
   const tracked = git(checkout, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
+    'NuGet.Config', 'global.json', 'Directory.Build.*', 'Directory.Packages.props',
     'AGENTS.md', 'frontend/src', 'frontend/tests', 'frontend/tools', 'frontend/package.json',
     'frontend/package-lock.json', 'frontend/vite.config.ts', 'frontend/tsconfig*.json',
     'frontend/index.html', 'frontend/public', 'src', 'tests', 'scripts', '.github/workflows',

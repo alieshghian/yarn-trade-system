@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve, dirname, basename } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 
-const url='http://127.1.0.1:5173/'
+const url=new URL(process.env.FORM_TEST_URL || 'http://127.1.0.1:5173/').origin+'/'
+assert.match(url,/^http:\/\/127\.(?:0|1)\.0\.1:\d+\/$/)
 const executable = process.env.FORM_TEST_BROWSER || ['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync)
 assert.ok(executable, 'Chrome/Edge is required')
 const profile = await mkdtemp(join(tmpdir(), 'yarn-product-group-'))

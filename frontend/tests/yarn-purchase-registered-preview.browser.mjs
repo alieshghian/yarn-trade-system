@@ -423,6 +423,9 @@ try {
          let previous
          while(Date.now()<deadline){
            const point=await evaluate(target)
+           // Collapsing the sidebar can replace the button after the first scroll.
+           // Keep the same visibility, stability and physical hit-test requirements.
+           if (!point) await evaluate('('+expression+')?.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"})')
            if(point && previous && Math.abs(point.x-previous.x)<.5 && Math.abs(point.y-previous.y)<.5) return point
            previous=point
            await pause(40)

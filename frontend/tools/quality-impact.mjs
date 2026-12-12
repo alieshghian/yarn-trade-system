@@ -18,7 +18,10 @@ export function affectedSuites(checkout, base, registry) {
 }
 
 export function selectAffectedSuites(checkout, registry, tracked, changed) {
-  const all = registry.suites
+  const all = [...registry.suites, ...(registry.developmentChecks ?? [])]
+  const relevant = [...changed].filter(name => !/^(?:docs\/.*\.md|README\.md|artifacts\/|review-artifacts\/|frontend\/\.vite-[^/]+\/)/.test(name))
+  if (!relevant.length) return []
+  if (relevant.some(name => !webFile.test(name))) return all
   const files = tracked.filter(name => webFile.test(name) && existsSync(resolve(checkout, name)))
   const names = new Set(files)
   const graph = new Map()
@@ -35,7 +38,7 @@ export function selectAffectedSuites(checkout, registry, tracked, changed) {
       for (const item of parsed.module.dynamicImports) {
         const { start, end } = item.moduleRequest
         const literal = /^(['"])(.*)\1$/.exec(source.slice(start, end).trim())
-        if (!literal && changed.has(name)) return all
+        if (!literal && relevant.includes(name)) return all
         if (literal) references.push(literal[2])
       }
     }
@@ -46,14 +49,15 @@ export function selectAffectedSuites(checkout, registry, tracked, changed) {
       return target ? [target] : []
     }))
   }
-  const boundary = /^(?:src\/|tests\/|scripts\/|\.github\/|frontend\/(?:tools|public)\/|frontend\/[^/]+$|runapp|AGENTS\.md$)/
-  const relevant = [...changed].filter(name => webFile.test(name) || boundary.test(name))
-  if (!relevant.length) return []
   if (relevant.some(name => !names.has(name))) return all
 
   const targets = new Map()
   function register(file, ids) {
     targets.set(file, new Set([...(targets.get(file) ?? []), ...ids]))
+  }
+  for (const file of files) {
+    if (/\/Shipment[^/]+\.tsx$|\/shipmentJourney\.css$/.test(file))
+      register(file, all.filter(check=>check.id.startsWith('shipping.')).map(check=>check.id))
   }
   for (const form of registry.forms) {
     const ids = form.capabilities.flatMap(capability => capability.checks)
@@ -69,7 +73,9 @@ export function selectAffectedSuites(checkout, registry, tracked, changed) {
     if (!callers.has(dependency)) callers.set(dependency, [])
     callers.get(dependency).push(file)
   }
-  const mustRun = new Set()
+  // Runtime entry points and live HTTP tests have no static import edge.
+  const mustRun = new Set(relevant.some(path => path.startsWith('frontend/src/'))
+    ? (registry.developmentChecks ?? []).map(check => check.id) : [])
   for (const start of relevant) {
     const seen = new Set([start])
     const attributed = new Set()
