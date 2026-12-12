@@ -36,6 +36,7 @@ jobs:
         run: node frontend/tools/approved-form-gate.mjs startup
 
   presentation:
+    environment: stock-ledger-ci
     needs: quality-integrity
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -75,6 +76,31 @@ jobs:
           done
           cat /tmp/yarn-form-api.log /tmp/yarn-form-vite.log
           exit 1
+      - name: Verify private stock reference on the authorized branch
+        working-directory: .
+        env:
+          REF_0: ${{ secrets.GT_STOCK_1CF82167_0 }}
+          REF_1: ${{ secrets.GT_STOCK_1CF82167_1 }}
+          REF_2: ${{ secrets.GT_STOCK_1CF82167_2 }}
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto'
+          import { mkdir, writeFile } from 'node:fs/promises'
+          import { gunzipSync } from 'node:zlib'
+          import { dirname } from 'node:path'
+          const file = 'artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/approved-design.json'
+          try {
+            const parts = [process.env.REF_0, process.env.REF_1, process.env.REF_2]
+            if (!parts.every(Boolean)) throw Error()
+            const bytes = gunzipSync(Buffer.from(parts.join(''), 'base64'), {maxOutputLength:3542895})
+            if (createHash('sha256').update(bytes).digest('hex') !== '1cf821673d23fa8cac44b3692871549f2b71a8ece33765cf918efe2537c0c80a') throw Error()
+            await mkdir(dirname(file),{recursive:true,mode:0o700})
+            await writeFile(file,bytes,{flag:'wx',mode:0o600})
+          } catch {
+            console.error('::error::Private stock reference missing or invalid')
+            process.exitCode = 1
+          }
+          JS
       - name: Behavioral tests, TypeScript and real browser geometry
         working-directory: .
         shell: pwsh
@@ -82,22 +108,25 @@ jobs:
           $env:FORM_TEST_BROWSER = (Get-Command google-chrome,chromium,chromium-browser -ErrorAction SilentlyContinue | Select-Object -First 1).Source
           try { ./scripts/Invoke-LaboratoryValidation.ps1 -Force }
           catch {
-            $resultPath = 'artifacts/shared-laboratory-validation/result.json'
-            if (Test-Path -LiteralPath $resultPath) {
-              $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
-              $logPath = Join-Path 'artifacts/shared-laboratory-validation' $result.log
-              if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath -Tail 50 }
+            # No raw assertion, argument, path or private fixture in public output.
+            $result = Get-Content artifacts/shared-laboratory-validation/result.json -Raw | ConvertFrom-Json
+            if ($result.log -match '^validation-[0-9-]+\.log$') {
+              $log = Get-Content (Join-Path 'artifacts/shared-laboratory-validation' $result.log)
+              $log | Select-String 'tests/([a-z0-9.-]+\.browser\.mjs:\d+)|\b([A-Za-z]+Error)\b' -CaseSensitive |
+                ForEach-Object { $_.Matches[0].Value } | Select-Object -Unique -Last 8
             }
-            throw
+            throw 'Laboratory validation failed'
           }
-      - name: Archive independent Laboratory acceptance
+      - name: Remove private reference before archiving results
+        if: always()
+        working-directory: .
+        run: node -e "require('node:fs').rmSync('artifacts/stock-movement-laboratory-baseline/de7f9545-9e17-49e9-9901-80fbd134d9d6/approved-design.json',{force:true})"
+      - name: Archive independent Laboratory acceptance metadata only
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: laboratory-acceptance
-          path: |
-            artifacts/shared-laboratory-validation/result.json
-            artifacts/shared-laboratory-validation/validation-*.log
+          path: artifacts/shared-laboratory-validation/result.json
       - name: Verify operational release contracts
         run: |
           export FORM_TEST_BROWSER="$(command -v google-chrome)"

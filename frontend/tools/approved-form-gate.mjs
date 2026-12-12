@@ -249,13 +249,14 @@ async function checkBackend(suites, lane, targeted) {
     .map(name => 'FullyQualifiedName~' + name).join('|') : integration ? 'FullyQualifiedName!~LocalDevelopment' :
     'FullyQualifiedName~Theme_design|FullyQualifiedName~UserSettingsRules|FullyQualifiedName~Shared_title_list'
   const temporary = await mkdtemp(join(tmpdir(), 'yarn-approved-trx-'))
+  const phases = join(temporary, 'sql-phases.csv')
   try {
     await run(dotnet, [
       'test', 'tests/YarnTrade.Tests/YarnTrade.Tests.csproj', ...(backendBuilt ? ['--no-build'] : []), '--filter', filter,
       '--results-directory', temporary, '--logger', 'trx;LogFileName=approved.trx',
       '--logger', 'console;verbosity=minimal',
     ], { cwd: root, env: { ...process.env,
-      ...(integration ? { YARN_TRADE_SQL_TEST_CONNECTION: sql } : {}),
+      ...(integration ? { YARN_TRADE_SQL_TEST_CONNECTION: sql, YARN_SQL_PHASE_LOG: phases } : {}),
       ...(suites.some(suite => suite.id === 'shipping.receipt-live') ? {
         YARN_SHIPPING_BROWSER_TEST: '1',
         YARN_LOGISTICS_FRONTEND: fileURLToPath(frontend),
@@ -267,7 +268,28 @@ async function checkBackend(suites, lane, targeted) {
     backendBuilt = true
     const evidence = trxEvidence(await readFile(join(temporary, 'approved.trx'), 'utf8'))
     for (const suite of suites) recordEvidence(suite, evidence)
+  } catch (error) {
+    // The hosted runner is disposable. Expose identifiers, never TRX arguments or exception messages.
+    const xml = await readFile(join(temporary, 'approved.trx'), 'utf8').catch(() => '')
+    if (!xml) console.error('No TRX produced by dotnet test')
+    for (const result of xml.matchAll(/<UnitTestResult\s([^>]*?)(?:\/>|>([\s\S]*?)<\/UnitTestResult>)/g)) {
+      const outcome = /\boutcome="(\w+)"/.exec(result[1])?.[1]
+      if (outcome === 'Passed') continue
+      const name = /\btestName="([\w.]+)/.exec(result[1])?.[1]
+      const kind = /<Message>\s*([\w.]+Exception)\b/.exec(result[2] ?? '')?.[1]
+      const line = /[\\/]([\w.]+\.cs):line (\d+)/.exec(result[2] ?? '')
+      console.error('.NET', outcome, name, kind ?? '', line ? line[1]+':'+line[2] : '')
+    }
+    throw error
   } finally {
+    const rows = (await readFile(phases, 'utf8').catch(() => '')).split('\n').filter(row => /^\d+,\d+,\d+,\d+$/.test(row))
+    if (rows.length) {
+      const totals = [0,0,0,0]
+      for (const row of rows) row.split(',').forEach((value,i) => { totals[i] += Number(value) })
+      const summary = 'SQL fixture sums (ms) count/create/prepare/active/drop: '+[rows.length,...totals].join('/')
+      console.log(summary)
+      writeCommandLog('\n'+summary+'\n')
+    }
     await rm(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
   }
 }

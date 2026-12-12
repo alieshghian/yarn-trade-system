@@ -323,6 +323,9 @@ public sealed partial class SecurityBaselineTests
         private readonly string master;
         private readonly string name;
         public string Connection { get; }
+        // Opt in only for disposable SQL tests. Never log connection strings or database names.
+        private long createdMs, preparedMs, readyAt;
+        private static readonly object PhaseLogLock = new();
         private A4SqlDatabase(string masterConnection)
         {
             var builder = new SqlConnectionStringBuilder(masterConnection);
@@ -337,7 +340,11 @@ public sealed partial class SecurityBaselineTests
             var connection = Environment.GetEnvironmentVariable("YARN_TRADE_SQL_TEST_CONNECTION");
             if (string.IsNullOrWhiteSpace(connection)) throw new InvalidOperationException("Set protected YARN_TRADE_SQL_TEST_CONNECTION to run the required real SQL Server tests. No tests are skipped.");
             var sql = new A4SqlDatabase(connection);
-            await sql.ExecuteMaster($"CREATE DATABASE [{sql.name}]"); return sql;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            await sql.ExecuteMaster($"CREATE DATABASE [{sql.name}]");
+            sql.createdMs = timer.ElapsedMilliseconds;
+            sql.readyAt = Environment.TickCount64;
+            return sql;
         }
         public static async Task<A4SqlDatabase> CreateLatest(bool operationalContract = true)
         {
@@ -357,6 +364,8 @@ public sealed partial class SecurityBaselineTests
                     });
                     await db.SaveChangesAsync();
                 }
+                sql.preparedMs = Environment.TickCount64 - sql.readyAt;
+                sql.readyAt += sql.preparedMs;
                 return sql;
             }
             catch { await sql.DisposeAsync(); throw; }
@@ -371,7 +380,14 @@ public sealed partial class SecurityBaselineTests
         public async ValueTask DisposeAsync()
         {
             if (!Regex.IsMatch(name, "^YarnTrade_A4_Test_[0-9a-f]{32}$")) throw new InvalidOperationException("Unsafe A4 database cleanup target.");
+            var cleanupAt = Environment.TickCount64;
             await ExecuteMaster($"IF DB_ID(N'{name}') IS NOT NULL BEGIN ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]; END");
+            if (Environment.GetEnvironmentVariable("YARN_SQL_PHASE_LOG") is { Length: > 0 } path)
+            {
+                var cleanupMs = Environment.TickCount64 - cleanupAt;
+                lock (PhaseLogLock)
+                    File.AppendAllText(path, $"{createdMs},{preparedMs},{cleanupAt - readyAt},{cleanupMs}\n");
+            }
         }
     }
 }
