@@ -99,6 +99,15 @@ try {
   } else {
   let previousSize
   await clickExpression(`document.querySelectorAll('.cascading-tree-panel-selector')[1]`)
+  // Start with free space on all sides. A packed column cannot legally grow through its peers.
+  const localColumn=async()=>{
+    const r=await bounds(treeTarget('1.column')),host=await bounds("document.querySelector('.cascading-tree-panels')")
+    return {...r,left:r.left-host.left,top:r.top-host.top}
+  }
+  const baseline=await localColumn()
+  for (const [edge,x,y] of [['right',-46,0],['left',40,0],['top',0,34],['bottom',0,-38]]) {
+    await dragRaw(`${treeTarget('1.column')}.querySelector('.designer-edge-${edge}')`,x,y)
+  }
   const moveBefore=await bounds(treeTarget('1.column'))
   await dragRaw(`${treeTarget('1.column')}.querySelector('[aria-label="Move input"]')`,12,8)
   const moveAfter=await bounds(treeTarget('1.column'))
@@ -130,6 +139,9 @@ try {
     await clickExpression(node('واگرد'));await pause(100)
     results.push('column '+edge);console.log('PASS column '+edge)
   }
+  for (let i=0;i<4;i++){await clickExpression(node('واگرد'));await pause(100)}
+  const restored=await localColumn()
+  assert.ok(['width','height','left','top'].every(k=>Math.abs(restored[k]-baseline[k])<2),'Undo restores packed column '+JSON.stringify({baseline,restored,moveBefore}))
   const header=treeTarget('header')
   await clickExpression(`${header}.querySelector('h2')`)
   const before=await bounds(header)

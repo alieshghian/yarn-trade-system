@@ -59,7 +59,10 @@ function compactToolbarCanvases(panel: HTMLElement, available: number) {
     reportCanvas.style.height = height
   }
   const extent = reportCanvas ? fieldExtent(reportCanvas) : panel.getBoundingClientRect().height
-  let remaining = Math.max(0, Math.ceil(extent - Math.max(available, toolbarFloor ?? 0)))
+  // A pinned search/totals row occupies a separate track below the fields.
+  const stacked = reportCanvas && panel.hasAttribute('data-report-toolbar-footer') && panel.style.getPropertyValue('--toolbar-overflow') === 'visible'
+  let remaining = Math.max(0, Math.ceil(stacked && extent > available ? panel.getBoundingClientRect().height - available :
+    extent - Math.max(available, toolbarFloor ?? 0)))
   for (const canvas of canvases) {
     if (!remaining) break
     const bounds = canvas.getBoundingClientRect()
@@ -83,6 +86,15 @@ function compactToolbarCanvases(panel: HTMLElement, available: number) {
     if (shift) {
       canvas.dataset.toolbarCompacted = 'true'
       canvas.style.setProperty('--toolbar-canvas-height', `${Math.ceil(bounds.height - shift)}px`)
+    }
+  }
+  // Positioned controls may use the clear band alongside the totals.
+  // Reserve only the available track, without shifting a control that fits.
+  if (stacked && extent <= available && toolbarFloor !== undefined) {
+    const room = Math.max(0, available - toolbarFloor)
+    if (room < reportCanvas.getBoundingClientRect().height) {
+      reportCanvas.dataset.toolbarCompacted = 'true'
+      reportCanvas.style.setProperty('--toolbar-canvas-height', room + 'px')
     }
   }
   if (reportCanvas) return Math.max(toolbarFloor ?? 0, fieldExtent(reportCanvas))
@@ -152,7 +164,7 @@ export function fitToolbarPanel(panel: HTMLElement, settings: GridToolbarSetting
   const panelHeight = panel.style.height
   const canSplit = panel.hasAttribute('data-toolbar-resizable')
   const pinnedFooter = panel.hasAttribute('data-report-toolbar-footer')
-  const scrollable = canSplit && !pinnedFooter && panel.style.getPropertyValue('--toolbar-overflow') !== 'visible'
+  const scrollable = canSplit && (!pinnedFooter || panel.hasAttribute('data-designer-scroll')) && panel.style.getPropertyValue('--toolbar-overflow') !== 'visible'
   const scrollTop = panel.scrollTop
   panel.style.height = 'auto'
   panel.style.minHeight = '0px'

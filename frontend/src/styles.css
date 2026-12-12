@@ -1179,6 +1179,8 @@ body.is-designer-column-grab-pressed,body.is-designer-column-grab-pressed *{curs
   grid-template-rows:auto 12px minmax(0,1fr)
 }
 .base-form-shell[data-docked-composition] .form-document-composition[data-vertical-composition]>.form-composition-split[data-split-adjusted]{
+  min-height:0;
+  flex-basis:calc(var(--composition-editor-height) + 12px + var(--composition-grid-height))!important;
   grid-template-rows:var(--composition-editor-height) 12px minmax(0,1fr)
 }
 .base-form-shell[data-docked-composition] .form-composition-split>.form-document-grid{height:auto!important}

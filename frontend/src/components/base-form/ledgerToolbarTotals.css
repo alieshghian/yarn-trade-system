@@ -243,7 +243,7 @@
 }
 
 
-.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable]:has([data-report-row-id="stock-ledger-filters"]) {
+.base-grid-boundary[data-toolbar-layout="laboratory"] > .grid-toolbar-panels > .grid-toolbar[data-toolbar-resizable]:has([data-report-row-id="stock-ledger-filters"]):not([data-report-toolbar-footer]) {
   overflow: clip var(--toolbar-overflow, auto);
 }
 
@@ -382,6 +382,15 @@
   min-block-size: max-content;
 }
 
+/* Preserve the fixed report canvas origin when the sidebar or viewport changes. */
+.base-grid-boundary[data-report-view] > .grid-toolbar-panels >
+  .grid-toolbar[data-report-toolbar-footer][data-toolbar-direction="rtl"] >
+  .grid-toolbar-field-content > [data-report-row-id="stock-ledger-filters"]:has(.has-fixed-geometry) {
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: start;
+  margin-block-start: 2px;
+}
+
 /* The dates occupy the right side of the heading band on wide Persian reports. */
 @container report-toolbar (min-width: 1200px) {
   .base-grid-boundary[data-report-workspace] > .grid-toolbar-panels >
@@ -456,4 +465,8 @@
   .base-grid-boundary[data-report-workspace] > .grid-toolbar-panels > .grid-toolbar[data-report-toolbar-footer][data-report-footer-stack] > .grid-search-panel {
     grid-area: 5 / 1 / 6 / -1;
   }
+}
+
+.base-grid-boundary[data-report-workspace] > .grid-toolbar-panels > .grid-toolbar[data-report-toolbar-footer]:is([data-report-content-overflow],[data-toolbar-gesture],[data-designer-scroll]) {
+  overflow-y: auto;
 }
