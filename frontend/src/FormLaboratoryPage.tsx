@@ -2558,7 +2558,8 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   }
   const handleDesignerKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (operationalPreviewRef.current && documentSchema.settings?.demoPrototype!==true) return
-    if(documentSchema.settings?.demoPrototype===true&&event.key==='Enter'&&!event.nativeEvent.isComposing){const target=event.target as HTMLElement;const field=target.closest<HTMLElement>('[data-field-id]');if(field&&target.closest('.laboratory-form-grid')&&!target.closest('.system-date-input,textarea')&&!target.matches('select:open')){event.preventDefault();event.stopPropagation();advanceDemoHeader(field.dataset.fieldId!);return}}
+    // In a running test the shared entry controller owns ranked fields, including attachment buttons.
+    if(!formRuntimeTesting&&documentSchema.settings?.demoPrototype===true&&event.key==='Enter'&&!event.nativeEvent.isComposing){const target=event.target as HTMLElement;const field=target.closest<HTMLElement>('[data-field-id]');if(field&&target.closest('.laboratory-form-grid')&&!target.closest('.system-date-input,textarea')&&!target.matches('select:open')){event.preventDefault();event.stopPropagation();advanceDemoHeader(field.dataset.fieldId!);return}}
     if ((event.target as HTMLElement).closest('.cascading-tree-panels') && (formRuntimeTesting || !designerOpen || componentTestMode) && ['F3', 'Escape', ' '].includes(event.key)) return
     if(formRuntimeTesting || (operationalPreviewRef.current&&documentSchema.settings?.demoPrototype===true)){
       const target=event.target as HTMLElement

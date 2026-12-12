@@ -58,6 +58,10 @@ test('cache checks authentication, dependency edits and refuses live lanes',t=>{
   assert.equal(cache.load(key),undefined)
   put('src/persianDate.ts','changed')
   assert.notEqual(unitKey(checks,root),key)
+  assert.equal(cache.load(unitKey(checks,root)),undefined)
+  put('src/persianDate.ts')
+  put('package-lock.json','changed')
+  assert.notEqual(unitKey(checks,root),key)
   assert.equal(unitKey([{...checks[0],lane:'integration'}],root),undefined)
 })
 test('Laboratory snapshot preserves shipment precedence and skips malformed rows',()=>{

@@ -56,10 +56,15 @@ async function writeReceipt(source, suites, coverage, development) {
     records.push({ id: suite.id, status: 'passed', replay: reused.get(suite.id), sha256: createHash('sha256').update(evidence).digest('hex') })
   }
   const receipt = { format: 1, mode: receiptMode, status, identity: source, suites: records }
+  if (development) {
+    receipt.run = runDirectory.split(/[\\/]/).at(-1)
+    receipt.log = digest(await readFile(join(runDirectory,'commands.log')))
+  }
   const verify = development ? verifyDevelopmentReceipt : verifyReleaseReceipt
   assert.ok(verify(receipt, identity(), coverage, suites, id => readFileSync(join(evidenceDirectory, id + '.json'))), 'Invalid acceptance receipt')
   const path = join(evidenceDirectory, 'receipt.json')
   await writeFile(path, JSON.stringify(receipt, null, 2), { flag: 'wx' })
+  if (development) evidenceStore(join(evidenceRoot,'attestations')).save(digest(await readFile(path)),receipt.run)
   console.log(status, path)
 }
 const isBackend = lane => lane === 'integration' || lane === 'theme-security'
@@ -288,6 +293,12 @@ try {
     const verify = development ? verifyDevelopmentReceipt : verifyReleaseReceipt
     const suites = development ? developmentSuites(registry) : registry.suites
     assert.ok(verify(receipt, identity(), counts, suites, id => readFileSync(join(dirname(receiptPath), id + '.json'))), 'Invalid acceptance receipt')
+    if (development) {
+      assert.match(receipt.run, /^run-[a-zA-Z0-9]+$/)
+      const signatures = evidenceStore(join(evidenceRoot,'attestations'))
+      assert.equal(signatures.load(digest(readFileSync(receiptPath))),receipt.run,'Unrecognized local receipt')
+      assert.equal(digest(readFileSync(join(evidenceRoot,receipt.run,'commands.log'))),receipt.log,'Development command log changed')
+    }
     console.log('Verified', receipt.status, receiptPath)
     process.exit(0)
   }
@@ -345,6 +356,8 @@ try {
     assert.ok(/^Microsoft\.NETCore\.App 8\./m.test(runtimes) && /^Microsoft\.AspNetCore\.App 8\./m.test(runtimes),
       'Install the .NET 8 SDK or the .NET 8 and ASP.NET Core 8 runtimes before running the development gate.')
   }
+  if (mode === 'development') await run(process.execPath, ['--test',
+    'tools/quality-execution.test.mjs','tools/quality-impact.test.mjs','tools/quality-identity.test.mjs'])
   // Fail on the actual interactive journey before starting the longer SQL lane.
   if (groups.has('operational-runtime') && mode === 'development') {
     const { withApprovedOperationalRuntime } = await import('./approved-operational-runtime.mjs')
