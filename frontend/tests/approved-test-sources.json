@@ -978,6 +978,13 @@
       "file": "frontend/src/components/base-form/formCatalogAndTheme.test.mjs",
       "revision": 1,
       "sha256": "5809d13107833c29538b3a8312ec6f15a5481fba94eccfeef74adbb6a94fcd5e"
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 34,
+      "previousSha256": "b0608abd07da3a5644ae9fe60c7cc2cf62cd0e993339fe01677c89a48576779c",
+      "sha256": "2f38faa3a9c7e56c56fa7a0955e9d4696102762c149cdf848ab2209582214e57",
+      "change": "Reacquire and center the live sidebar target during collapse. Preserve physical dispatch, hit testing, bounds and stability assertions."
     }
   ]
 }
