@@ -12,6 +12,7 @@ export const lanes = ['unit', 'production', 'integration', 'theme-security', 'br
 export const readRegistry = async () => JSON.parse(await readFile(new URL(registryFile, root)))
 
 export function assertAppendOnly(base, current) {
+  if (base.developmentChecks) assert.deepEqual(current.developmentChecks.slice(0, base.developmentChecks.length), base.developmentChecks)
   assert.equal(current.version, base.version, 'Registry format changed without a compatibility migration')
   assert.deepEqual(current.suites.slice(0, base.suites.length), base.suites, 'Previously registered checks are immutable')
   assert.deepEqual(current.forms.slice(0, base.forms.length), base.forms, 'Previously protected contracts are immutable')
@@ -57,7 +58,7 @@ export async function verifyProtectedTestSources(registry, { checkout = root } =
     }
     latest.set(entry.file, entry)
   }
-  for (const suite of registry.suites.filter(suite => suite.file)) {
+  for (const suite of [...registry.suites,...(registry.developmentChecks ?? [])].filter(suite => suite.file)) {
     const entry = latest.get('frontend/' + suite.file)
     assert.ok(entry, 'Required test source is unprotected: ' + suite.file)
   }

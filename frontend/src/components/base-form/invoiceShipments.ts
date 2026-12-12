@@ -229,3 +229,13 @@ export function invoiceShipmentIssue(rows: readonly InvoiceItem[], otherInvoices
         : `Container ${container} is linked to a different bill of lading in another invoice.`}
   }
 }
+
+export function shipmentFromSnapshot(id: string, values: Record<string,string>, snapshot?: string): ShipmentInvoice[] {
+  if (!snapshot) return []
+  try {
+    const demo = JSON.parse(snapshot) as {invoiceId?: string; supplier?: string; rows: InvoiceItem[]; shipment?: ShipmentData}
+    return [{id, number:values.internalNumber || values.externalInvoiceNumber || demo.invoiceId || id,
+      supplier:values.supplierId || demo.supplier || '',
+      rows:demo.rows.filter(row=>invoiceContainerNumber(row) || invoiceBillNumber(row)), shipment:demo.shipment}]
+  } catch { return [] }
+}

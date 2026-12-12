@@ -968,6 +968,16 @@
       "previousSha256": "0aad47b06dfee49c6b9afab738cd4d7ebed7a7bea44e22e95ecf3697acda26ca",
       "sha256": "8709975ff75bb462d2aaaa29e1e0949e0ae08e37084fcb40f66e2ac6540a1d84",
       "change": "Use the actual clearance checkbox and footer action, then wait for the selection to enable the action before verifying F3."
+    },
+    {
+      "file": "frontend/src/components/base-form/formSchemaPresentation.behavior.test.mjs",
+      "revision": 1,
+      "sha256": "f7a82d86e2d37e7d64d230650c8974a91c5e4a431023c57c2277b9d625766ada"
+    },
+    {
+      "file": "frontend/src/components/base-form/formCatalogAndTheme.test.mjs",
+      "revision": 1,
+      "sha256": "5809d13107833c29538b3a8312ec6f15a5481fba94eccfeef74adbb6a94fcd5e"
     }
   ]
 }

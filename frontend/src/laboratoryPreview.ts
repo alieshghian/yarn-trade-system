@@ -133,12 +133,13 @@ const previewReceipts=new Map<string,PreviewReceipt>()
 const previewObservations=new Map<string,Map<string,PreviewObservation>>()
 const domesticWaybills=(id:string)=>[...previewWaybills.values()].filter(row=>row.containerId===id)
 const labReceipts=(id:string)=>[...previewReceipts.values()].filter(row=>row.waybillId===id)
-const sumPreview=(rows:readonly PreviewCargo[],field:keyof Omit<PreviewCargo,'waybillLineId'|'reason'>)=>
+const sumPreview=<K extends string>(rows:readonly Record<K,number>[],field:K)=>
   rows.reduce((sum,row)=>sum+row[field],0)
+const activeLines=(records:PreviewReceipt[])=>records.filter(row=>!row.changeId).flatMap(row=>row.lines)
 const domesticPreviewTotals=(waybill:PreviewWaybill)=>{
   const records=labReceipts(waybill.id).filter(row=>!row.changeId)
   const lines=records.flatMap(row=>row.lines)
-  const sentKg=waybill.lines.reduce((sum,row)=>sum+row.netKg,0)
+  const sentKg=sumPreview(waybill.lines,'netKg')
   const receivedKg=sumPreview(lines,'netKg'),shortKg=sumPreview(lines,'shortNetKg')
   return {sentKg,receivedKg,shortKg,remainingKg:sentKg-receivedKg-shortKg,receivedOn:records.at(-1)?.date??null}
 }
@@ -153,8 +154,8 @@ function domesticPreviewRequest(route:string,method:string,body:Record<string,un
       if(action==='domestic-waybills')return json(related.map(row=>({...row,...domesticPreviewTotals(row)})))
       const sent=related.flatMap(row=>row.lines)
       return json([{id:id+'-cargo',product:'نخ نمونه',netKg:container.netKg,grossKg:container.grossKg,packages:1,
-        accountedNetKg:sent.reduce((sum,row)=>sum+row.netKg,0),accountedGrossKg:sent.reduce((sum,row)=>sum+row.grossKg,0),
-        accountedPackages:sent.reduce((sum,row)=>sum+row.packages,0)}])
+        accountedNetKg:sumPreview(sent,'netKg'),accountedGrossKg:sumPreview(sent,'grossKg'),
+        accountedPackages:sumPreview(sent,'packages')}])
     }
     if(method==='POST'&&action==='domestic-waybills'){
       const input=body as {id:string;number:string;date:string;lines:PreviewWaybill['lines']}
@@ -168,7 +169,7 @@ function domesticPreviewRequest(route:string,method:string,body:Record<string,un
     if(!waybill)return unavailable()
     const related=labReceipts(id)
     if(action==='lines'&&method==='GET')return json(waybill.lines.map(row=>{
-      const posted=related.filter(receipt=>!receipt.changeId).flatMap(receipt=>receipt.lines).filter(line=>line.waybillLineId===row.id)
+      const posted=activeLines(related).filter(line=>line.waybillLineId===row.id)
       return {...row,accountedNetKg:sumPreview(posted,'netKg')+sumPreview(posted,'shortNetKg'),
         accountedGrossKg:sumPreview(posted,'grossKg')+sumPreview(posted,'shortGrossKg'),
         accountedPackages:sumPreview(posted,'packages')+sumPreview(posted,'shortPackages')}
@@ -229,7 +230,7 @@ export function laboratoryRequest(path: string, init: RequestInit): Response {
     if(stage==='loading'&&method==='POST'){
       const n=previewLoadRows.size+1,id='lab-load-'+n
       const weights=(body.cargo??[]) as {netKg:number;grossKg:number;cbm:number}[]
-      const total=(field:'netKg'|'grossKg'|'cbm')=>weights.reduce((sum,row)=>sum+row[field],0)
+      const total=(field:'netKg'|'grossKg'|'cbm')=>sumPreview(weights,field)
       previewLoadRows.set(id,{...exampleLoad,id,billId:'lab-bill-'+n,billNumber:body.billNumber,containerNumber:body.containerNumber,
         origin:body.origin,destination:body.destination,stage:'loaded',loadedOn:body.date,shippedOn:null,
         loadingNumber:'L'+(1000+n),netKg:total('netKg'),grossKg:total('grossKg'),cbm:total('cbm')})
@@ -237,9 +238,9 @@ export function laboratoryRequest(path: string, init: RequestInit): Response {
     }
     if(section==='container-report'&&stage==='query')return json(page(rows.map(row=>{
       const waybills=domesticWaybills(row.id),totals=waybills.map(domesticPreviewTotals)
-      const dispatchedKg=totals.reduce((sum,entry)=>sum+entry.sentKg,0)
-      const receivedKg=totals.reduce((sum,entry)=>sum+entry.receivedKg,0)
-      const resolvedKg=totals.reduce((sum,entry)=>sum+entry.shortKg,0)
+      const dispatchedKg=sumPreview(totals,'sentKg')
+      const receivedKg=sumPreview(totals,'receivedKg')
+      const resolvedKg=sumPreview(totals,'shortKg')
       const remainingKg=row.netKg-receivedKg-resolvedKg
       const status=remainingKg===0?'received':receivedKg>0?'partial':dispatchedKg>0?'dispatched':row.stage
       return {...row,status,domesticSentOn:waybills.at(-1)?.sentOn??null,

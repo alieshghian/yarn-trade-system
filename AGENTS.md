@@ -17,8 +17,9 @@
 
 ## CodeGraph workflow
 
-- Use `codegraph_explore` to discover code locations and understand dependencies or call paths. For a narrow change in a precisely known file, direct reading is allowed; use CodeGraph whenever needed to establish correctness or impact. For multi-file or dependency-affecting changes, inspect relationships with CodeGraph before editing. Keep review depth sufficient for correctness; reducing token use must not weaken it.
-- Before changes that may affect dependencies, callers, or multiple modules, use CodeGraph to inspect relationships and impact. Trust valid results without redundant searches, and expand the file scope only for a technical reason.
+- In this indexed checkout start with codegraph_explore (CLI fallback: codegraph explore). Inspect callers before multi-file edits. Reuse the result, read only missing lines and record unavailable tools. Never re-index for a routine query.
+- Global Trade verified loopback uses verified-loopback-development.json, UI 127.0.0.1:5173 and API 5224. The older runapp addresses below/above apply only to that legacy pair. Never launch a second checkout.
+- Use one backup per verified snapshot, one gate at a time and blocking completion waits. Keep detailed timings in approved-gate/run-*/timings.jsonl. No repeated status polling. Follow docs/quality-execution.md for evidence and impact rules.
 - When verification is requested or technically necessary, run only relevant tests or builds; run the full project only with a specific justification.
 - If CodeGraph is unavailable, use the usual code-inspection method and report the limitation. Do not reindex unless genuinely needed; rely on automatic sync.
 - Do not change dependent files solely because the graph shows a relationship.
@@ -31,7 +32,7 @@
 
 - Preserve owner-approved behavior and existing drafts; do not silently reset, discard history, or change the master when editing an independent form.
 - Shared toolbar behavior is versioned in `laboratoryToolbarContract`, documented in `docs/form-laboratory-toolbar-contract.md`, and included in the integration behavior manifest. Reusable fixes belong in this shared renderer; verify short-header content containment, live upward resizing, unchanged typography, saved child overrides and independent document storage before completion. Promoting a form's geometry to the master still requires explicit target selection.
-- For changes touching Form Laboratory, shared presentation, Designer, structural editing, recovery or their CSS, run `npm run validate:form-designer` from `frontend` before reporting completion. It runs focused behavioral tests, session tests, TypeScript and real headless-browser tests.
+- For Laboratory, presentation, Designer, structure, recovery or CSS changes the shared validation above is mandatory before completion (behavior, session, TypeScript and real browsers).
 - Keep the development site at `http://127.1.0.1:5173/`. Browser tests use a disposable profile and synthetic data. Chrome/Edge must be available; browser startup failures are validation failures, never a silent skip. Set FORM_TEST_BROWSER only to an installed browser executable if necessary.
 - If a regression fails, fix the implementation and rerun relevant checks. Do not weaken an approved contract or mark visual success based only on source-text tests. Add a regression for each corrected defect.
 - Persian user-facing text and reports must be right-to-left.
