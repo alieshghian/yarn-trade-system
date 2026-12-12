@@ -10,6 +10,7 @@ public sealed record PermissionDefinition(string Key, string Menu, string Action
 
 public static class PermissionCatalog
 {
+    public const string TreasuryEdit = "treasury.edit";
     public static readonly IReadOnlyList<PermissionDefinition> All =
     [
         P("dashboard.view", "dashboard", "view", "مشاهده داشبورد", "View dashboard"),
@@ -29,7 +30,7 @@ public static class PermissionCatalog
         P("inventory.view", "inventory", "view", "مشاهده انبار", "View inventory"), P("inventory.edit", "inventory", "edit", "عملیات انبار", "Inventory operations"),
         P("sales.view", "sales", "view", "مشاهده فروش", "View sales"), P("sales.create", "sales", "create", "ثبت فروش", "Create sale"), P("sales.edit", "sales", "edit", "ویرایش فروش", "Edit sale"), P("sales.post", "sales", "post", "قطعی‌کردن فروش", "Post sale"),
         P("sales.creditOverride", "sales", "creditOverride", "تأیید عبور از سقف اعتبار فروش", "Approve sale credit limit override"),
-        P("treasury.edit", "treasury", "edit", "تعریف حساب نقد و بانک", "Manage cash and bank accounts"),
+        P(TreasuryEdit, "treasury", "edit", "تعریف حساب نقد و بانک", "Manage cash and bank accounts"),
         P("finance.view", "finance", "view", "مشاهده دریافت و پرداخت", "View finance"), P("finance.create", "finance", "create", "ثبت دریافت و پرداخت", "Create finance document"), P("finance.edit", "finance", "edit", "ویرایش دریافت و پرداخت", "Edit finance document"), P("finance.post", "finance", "post", "قطعی‌کردن سند مالی", "Post finance document"),
         P("checks.view", "checks", "view", "مشاهده چک‌ها", "View checks"), P("checks.create", "checks", "create", "ثبت چک", "Create check"), P("checks.edit", "checks", "edit", "عملیات چک", "Check operations"),
         P("partners.view", "partners", "view", "مشاهده شرکا", "View partners"), P("partners.edit", "partners", "edit", "عملیات شرکا", "Partner operations"),
@@ -44,7 +45,8 @@ public static class PermissionCatalog
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "dashboard.view" };
         foreach (var role in roles)
         {
-            if (role is "Administrator" or "Manager") return All.Select(x => x.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (role == "Administrator") return All.Select(x => x.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (role == "Manager") result.UnionWith(All.Select(x => x.Key).Where(key => key != TreasuryEdit));
             AddRole(result, role);
         }
         return result;
@@ -57,7 +59,7 @@ public static class PermissionCatalog
             "Orders" => ["persons.view", "yarns.view", "purchaseOrders."],
             "Commerce" => ["persons.view", "yarns.view", "purchaseOrders.view", "commerce.", "purchases.view", "inventory.view"],
             "WarehouseOperator" => ["warehouses.view", "warehouses.zones", "persons.view", "yarns.view", "inventory."],
-            "FinanceOperator" => ["persons.", "finance.", "treasury.edit", "checks.", "partners.view", "reports.view"],
+            "FinanceOperator" => ["persons.", "finance.", "checks.", "partners.view", "reports.view"],
             "SalesOperator" => ["persons.view", "yarns.view", "inventory.view", "sales."],
             "Seller" => ["persons.view", "yarns.view", "inventory.view", "sales."],
             "Partner" => ["partners.view", "reports.view"],

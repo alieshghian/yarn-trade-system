@@ -116,6 +116,12 @@ public sealed class UsersController(AppDbContext db, UserManager<AppUser> users,
         var effective = await permissionService.GetEffectiveAsync(User, ct);
         if (!string.IsNullOrWhiteSpace(input.Password)) return BadRequest(new { error = "رمز فقط توسط کاربر از طریق بازیابی ایمیلی تغییر می‌کند." });
         var existingGranted = await db.UserPermissions.AsNoTracking().Where(x => x.UserId == id && x.IsGranted).Select(x => x.PermissionKey).ToListAsync(ct);
+        var administrator = User.IsInRole("Administrator");
+        var requestsTreasury = input.Permissions.Contains(PermissionCatalog.TreasuryEdit, StringComparer.OrdinalIgnoreCase);
+        var grantedTreasury = existingGranted.Contains(PermissionCatalog.TreasuryEdit, StringComparer.OrdinalIgnoreCase);
+        if (!administrator && requestsTreasury != grantedTreasury) return Forbid();
+        if (requestsTreasury && Guid.TryParse(users.GetUserId(User), out var actorId) && actorId == id &&
+            !effective.Contains(PermissionCatalog.TreasuryEdit)) return Forbid();
         if ((!currentRoles.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(input.Roles) ||
              !existingGranted.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(input.Permissions)) &&
             !effective.Contains("users.permissions")) return Forbid();
@@ -179,6 +185,12 @@ public sealed class UsersController(AppDbContext db, UserManager<AppUser> users,
     {
         var valid = PermissionCatalog.All.Select(x => x.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var old = await db.UserPermissions.Where(x => x.UserId == userId).ToListAsync(ct);
+        // Never replay a stale treasury grant after an administrator has revoked it.
+        if (!User.IsInRole("Administrator"))
+        {
+            valid.Remove(PermissionCatalog.TreasuryEdit);
+            old.RemoveAll(x => string.Equals(x.PermissionKey, PermissionCatalog.TreasuryEdit, StringComparison.OrdinalIgnoreCase));
+        }
         db.UserPermissions.RemoveRange(old);
         db.UserPermissions.AddRange(valid.Select(key => new UserPermission { UserId = userId, PermissionKey = key, IsGranted = granted.Contains(key, StringComparer.OrdinalIgnoreCase) }));
         await db.SaveChangesAsync(ct);

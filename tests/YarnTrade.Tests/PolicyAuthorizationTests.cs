@@ -321,6 +321,7 @@ public sealed partial class SecurityBaselineTests
             _ => []
         };
         var expected = snapshot.Split('|').Concat(added);
+        if (role == "Administrator") expected = expected.Append("treasury.edit");
         Assert.Equal(expected.Order(StringComparer.OrdinalIgnoreCase), PermissionCatalog.Defaults([role]).Order(StringComparer.OrdinalIgnoreCase));
     }
 

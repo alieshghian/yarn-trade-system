@@ -385,6 +385,68 @@ public sealed partial class SecurityBaselineTests
     }
 
     [Fact]
+    public async Task Treasury_edit_requires_administrator_grant_and_revocation_invalidates_access()
+    {
+        const string admin = "owner@example.test", manager = "manager@example.test";
+        const string key = "treasury.edit", endpoint = "/api/finance/treasury/code-prefixes";
+        await using var sql = await A4SqlDatabase.CreateLatest(false);
+        await using var host = await CreateApp(new() { ["Security:Authentication:PermitLimit"] = "50" }, sqlConnection: sql.Connection);
+        await CreateUser(host.App, admin, "Administrator");
+        await CreateUser(host.App, manager, "Manager");
+        await CreateUser(host.App, "finance@example.test", "FinanceOperator");
+        var client = host.Client;
+        var prefixes = new { bank = "BN", rialCashbox = "IR", foreignCashbox = "FX" };
+        await SignIn(host, admin);
+        var ownerToken = client.DefaultRequestHeaders.Authorization;
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(endpoint, prefixes)).StatusCode);
+
+        foreach (var role in new[] { "Manager", "FinanceOperator" })
+        {
+            var email = role == "Manager" ? manager : "finance@example.test";
+            var id = await UserId(host, email);
+            var person = new Person { PersonCode = role, DisplayName = role };
+            await using (var db = sql.Context())
+            {
+                db.Persons.Add(person);
+                await db.SaveChangesAsync();
+            }
+            var defaults = PermissionCatalog.Defaults([role]);
+            Assert.DoesNotContain(key, defaults);
+            Assert.Contains("finance.view", defaults);
+            object Body(bool grant) => new { personId = person.Id, email, preferredLanguage = "fa", isActive = true,
+                roles = new[] { role }, permissions = grant ? defaults.Append("TREASURY.EDIT").ToArray() : defaults.ToArray() };
+            var route = $"/api/users/{id}";
+            await SignIn(host, email);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(endpoint)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(endpoint, prefixes)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(route, Body(true))).StatusCode);
+            if (role != "Manager")
+            {
+                await SignIn(host, manager);
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(route, Body(true))).StatusCode);
+            }
+
+            client.DefaultRequestHeaders.Authorization = ownerToken;
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(route, Body(true))).StatusCode);
+            await SignIn(host, email);
+            var grantedToken = client.DefaultRequestHeaders.Authorization;
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(endpoint, prefixes)).StatusCode);
+            if (role == "Manager")
+            {
+                Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(route, Body(true))).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(route, Body(false))).StatusCode);
+            }
+            client.DefaultRequestHeaders.Authorization = ownerToken;
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(route, Body(false))).StatusCode);
+            client.DefaultRequestHeaders.Authorization = grantedToken;
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PutAsJsonAsync(endpoint, prefixes)).StatusCode);
+            await SignIn(host, email);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(endpoint, prefixes)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(endpoint)).StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Only_administrator_creates_accounts_or_changes_login_email() {
         await using var host = await CreateApp();
         await CreateUser(host.App, "admin@example.test", "Administrator");
