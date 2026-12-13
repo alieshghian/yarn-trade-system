@@ -11,7 +11,8 @@ internal static class ServerReportQuery {
         Func<IQueryable<T>, CancellationToken, Task<IReadOnlyDictionary<string, decimal>>>? summarize = null,
         IQueryable<T>? totalScope = null,
         Func<IQueryable<T>, Expression<Func<T, bool>>, CancellationToken, Task<(IReadOnlyDictionary<string, decimal> Totals, IReadOnlyDictionary<string, decimal> Filtered, int Count)>>? summarizeAndCount = null,
-        bool omitDecimalCellsForExactIdentifiers = false, bool skipUnneededSqlNormalization = false, bool exactSearchByKey = false) where T : class {
+        bool omitDecimalCellsForExactIdentifiers = false, bool skipUnneededSqlNormalization = false, bool exactSearchByKey = false,
+        Func<IQueryable<T>, CancellationToken, Task<T[]>>? readPage = null) where T : class {
         string? Resolve(string id)=>searchable.FirstOrDefault(x=>string.Equals(x,id,StringComparison.OrdinalIgnoreCase));
         var page = Math.Clamp(request.Page, 1, 1000000); var size = Math.Clamp(request.PageSize, 1, 500);
         var unfiltered = totalScope ?? query;
@@ -124,7 +125,9 @@ internal static class ServerReportQuery {
                 : sort.Direction == "desc" ? sorted.ThenByDescending(selector) : sorted.ThenBy(selector);
         }
         sorted = (sorted ?? (recencyColumn is not null ? query.OrderByDescending(SortSelector<T>(recencyColumn)) : defaultSortColumn is not null ? query.OrderBy(SortSelector<T>(defaultSortColumn)) : query.OrderBy(Selector<T>(searchable[0])))).ThenBy(IdSelector<T>());
-        return new OkObjectResult(new ServerGridPage<T>(await sorted.Skip((page-1)*size).Take(size).ToArrayAsync(ct), total, page, size,
+        var pageQuery = sorted.Skip((page-1)*size).Take(size);
+        var items = readPage is null ? await pageQuery.ToArrayAsync(ct) : await readPage(pageQuery, ct);
+        return new OkObjectResult(new ServerGridPage<T>(items, total, page, size,
             Totals:totals, FilteredTotals:filteredTotals));
     }
     internal static IQueryable<T> ApplySearch<T>(IQueryable<T> source, string? search, string? mode, bool reverse,

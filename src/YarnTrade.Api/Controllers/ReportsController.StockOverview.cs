@@ -84,6 +84,46 @@ public sealed partial class ReportsController
             }));
         }
 
+        var rows = StockOverviewRows(weights);
+        var canReadNarrowPage = !byWarehouse && db.Database.IsSqlServer() &&
+            request.Sort is not { Count: > 0 } && request.Filters is not { Count: > 0 };
+        var result = await ServerReportQuery.Run(rows, request, ct,
+            byWarehouse ? ["Warehouse", "WarehouseName", "Incoming", "Outgoing", "Quantity"] :
+                ["Code", "Yarn", "Color", "Incoming", "Outgoing", "Quantity", "Ordered", "InTransit", "Customs", "Expected"],
+            defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
+            summarizeAndCount: (scope, matches, token) => SummarizeStockOverview(scope, matches, byWarehouse, token),
+            omitDecimalCellsForExactIdentifiers: db.Database.IsSqlServer(),
+            skipUnneededSqlNormalization: db.Database.IsSqlServer(),
+            readPage: canReadNarrowPage ? (page, token) => ReadStockOverviewPage(page, weights, token) : null);
+        return result.Result ?? Ok(result.Value);
+    }
+
+    private async Task<StockOverviewRow[]> ReadStockOverviewPage(
+        IQueryable<StockOverviewRow> page, IQueryable<StockWeight> weights, CancellationToken ct)
+    {
+        // Keep the text and all weight sums out of the sorted page projection. SQL can
+        // discard sums there unless the approved search explicitly needs them.
+        var keys = await page.Select(row => new { row.Id, row.ProductId, row.ColorId }).ToArrayAsync(ct);
+        if (keys.Length == 0) return [];
+
+        var products = keys.Select(key => key.ProductId).Distinct().ToArray();
+        var ids = keys.Select(key => key.Id).Distinct().ToArray();
+        var details = await StockOverviewRows(weights.Where(weight => products.Contains(weight.YarnItemId)))
+            .Where(row => ids.Contains(row.Id)).ToArrayAsync(ct);
+        var byKey = details.ToDictionary(row => (row.Id, row.ProductId, row.ColorId));
+        var result = new StockOverviewRow[keys.Length];
+        for (var index = 0; index < keys.Length; index++)
+        {
+            var key = keys[index];
+            if (!byKey.TryGetValue((key.Id, key.ProductId, key.ColorId), out var row))
+                return await page.ToArrayAsync(ct);
+            result[index] = row;
+        }
+        return result;
+    }
+
+    private IQueryable<StockOverviewRow> StockOverviewRows(IQueryable<StockWeight> weights)
+    {
         var totals = from weight in weights
                      group weight by new { weight.YarnItemId, weight.ColorId, weight.WarehouseId } into bucket
                      select new
@@ -94,7 +134,7 @@ public sealed partial class ReportsController
                          Quantity = bucket.Sum(x => x.Quantity), Ordered = bucket.Sum(x => x.Ordered),
                          InTransit = bucket.Sum(x => x.InTransit), Customs = bucket.Sum(x => x.Customs)
                      };
-        var rows = from total in totals
+        return from total in totals
                    join yarn in db.YarnItems on total.YarnItemId equals yarn.Id
                    join color in db.Set<YarnTrade.Api.Domain.YarnColor>() on total.ColorId equals (Guid?)color.Id into colors
                    from color in colors.DefaultIfEmpty()
@@ -110,14 +150,6 @@ public sealed partial class ReportsController
                        Ordered = total.Ordered, InTransit = total.InTransit, Customs = total.Customs,
                        Expected = total.Ordered + total.InTransit + total.Customs
                    };
-        var result = await ServerReportQuery.Run(rows, request, ct,
-            byWarehouse ? ["Warehouse", "WarehouseName", "Incoming", "Outgoing", "Quantity"] :
-                ["Code", "Yarn", "Color", "Incoming", "Outgoing", "Quantity", "Ordered", "InTransit", "Customs", "Expected"],
-            defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
-            summarizeAndCount: (scope, matches, token) => SummarizeStockOverview(scope, matches, byWarehouse, token),
-            omitDecimalCellsForExactIdentifiers: db.Database.IsSqlServer(),
-            skipUnneededSqlNormalization: db.Database.IsSqlServer());
-        return result.Result ?? Ok(result.Value);
     }
 
     private static async Task<(IReadOnlyDictionary<string, decimal> Totals,
