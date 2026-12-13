@@ -113,7 +113,8 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
   await send('Performance.enable')
   const baseline = process.argv.includes('--window-baseline')
   const browserMetrics = async () => Object.fromEntries((await send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]))
-  const focusOnly = process.argv.includes('--focus-only')
+  const f3Only = process.argv.includes('--f3-only')
+  const focusOnly = f3Only || process.argv.includes('--focus-only')
   const diagnoseLayout = process.argv.includes('--diagnose-layout')
   const phaseOnly = process.argv.includes('--react-phase')
   const sizes = focusOnly ? [] : diagnoseLayout ? [251] : phaseOnly ? [251,1000] : [50, 250, 251, 1000]
@@ -184,6 +185,7 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
     console.log(JSON.stringify({ kind: 'invoice-browser', count, editable, ...observation, ...metrics, heapBefore, heapAfter }))
   }
   if (!baseline && !diagnoseLayout && !phaseOnly) {
+    if (!f3Only) {
     await evaluate('window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,true)')
     const root = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
     const row = index => root + `?.querySelector('[data-record-id="item-${index}"]')`
@@ -281,8 +283,115 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
     await until("document.activeElement?.closest('tr')?.dataset.recordId==='item-999' && document.activeElement?.getAttribute('aria-invalid')==='true'",
       'save validation reveals and focuses the invalid offscreen editor')
     console.log('PASS invoice save validation reveals the invalid offscreen last row')
-    console.log('PASS scrolling retains the invoice editor and Enter advances using complete draft rows')
+    }
+    await evaluate('window.shipmentPerformanceFixture.mountPostedInvoiceFixture().then(stats=>{window.postingFixture=stats})')
+    const formMode = "document.querySelector('[data-shipment-performance-invoice] [data-runtime-mode]')"
+    const edit = "document.querySelector('[data-shipment-performance-invoice] [data-runtime-action=edit]:enabled')"
+    await until(edit,'synthetic invoice can enter actual edit mode')
+    await evaluate(edit+'.click()')
+    await until(formMode+"?.dataset.runtimeMode==='edit'",'actual invoice enters edit mode')
+    const pressF3 = async () => {
+      await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'F3',code:'F3',windowsVirtualKeyCode:114})
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key:'F3',code:'F3',windowsVirtualKeyCode:114})
+    }
+    await pressF3()
+    await until("document.activeElement?.closest('tr')?.dataset.recordId==='posting-999' && document.activeElement?.getAttribute('aria-invalid')==='true'",
+      'F3 blocks submission and focuses its invalid offscreen row')
+    assert.equal(await evaluate('window.postingFixture.calls'),0)
+    await send('Input.insertText',{text:'42'})
+    await pressF3()
+    await pressF3()
+    await until("window.postingFixture.state==='posted' && "+formMode+"?.dataset.runtimeMode==='view'",'one accepted final submission returns to view')
+    assert.deepEqual(await evaluate('window.postingFixture'),{calls:1,rows:1000,unique:1000,lastGross:'42',state:'posted'})
+    console.log('PASS F3 validates and submits all 1000 invoice rows exactly once to the synthetic adapter')
+    if (!f3Only) console.log('PASS scrolling retains the invoice editor and Enter advances using complete draft rows')
   }
   await evaluate('window.shipmentPerformanceFixture.unmountInvoice()')
-  console.log('PASS synthetic invoice render thresholds in view and entry modes')
+  if (!f3Only) console.log('PASS synthetic invoice render thresholds in view and entry modes')
+}
+
+
+// Controlled acceptance lane. Structural CI remains valid independently of this result.
+export async function assertControlledInvoicePerformance({send,evaluate,until,socket}) {
+  const table = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
+  const wrap = table + "?.querySelector('.base-grid-virtual-wrap')"
+  await evaluate("window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,true)")
+  await until('window.invoiceStats.commits>0 && '+wrap,'controlled invoice viewport')
+  const point=await evaluate(`(()=>{const box=${wrap}.getBoundingClientRect();return {x:Math.round(box.left+box.width*.6),y:Math.round(Math.min(innerHeight-25,box.top+box.height*.7))}})()`)
+  const wheel = direction => send('Input.synthesizeScrollGesture',{...point,yDistance:direction*520,speed:650,gestureSourceType:'mouse'})
+  await wheel(-1)
+  assert.ok(await evaluate(wrap+'.scrollTop')>0,'Wheel gesture did not move the invoice table')
+  await wheel(1)
+  await send('HeapProfiler.collectGarbage')
+  const heapBefore=(await send('Runtime.getHeapUsage')).usedSize
+  const domBefore=await send('Memory.getDOMCounters')
+  let onTrace
+  const tracingComplete=new Promise(resolve=>{
+    onTrace=({data})=>{
+      const event=JSON.parse(data)
+      if(event.method==='Tracing.tracingComplete')resolve(event.params)
+    }
+    socket.addEventListener('message',onTrace)
+  })
+  let frameEvents=[]
+  let traceIssue
+  try {
+    await send('Tracing.start',{categories:'disabled-by-default-devtools.timeline.frame',transferMode:'ReturnAsStream'},true)
+    for(let i=0;i<10;i++){await wheel(-1);await wheel(1)}
+    await send('Tracing.end',{},true)
+    let deadline
+    let trace
+    try {trace=await Promise.race([tracingComplete,new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('Frame trace did not complete')),12000)})])}
+    finally {clearTimeout(deadline);socket.removeEventListener('message',onTrace)}
+    assert.ok(trace.stream&&!trace.dataLossOccurred,'Missing trace stream or incomplete frame data')
+    let json=''
+    try {
+      let eof=false
+      while(!eof){
+        const part=await send('IO.read',{handle:trace.stream,size:1048576},true)
+        json+=part.base64Encoded?Buffer.from(part.data,'base64').toString('utf8'):part.data
+        eof=part.eof
+      }
+    } finally {await send('IO.close',{handle:trace.stream},true)}
+    frameEvents=JSON.parse(json).traceEvents.filter(event=>['DrawFrame','DroppedFrame'].includes(event.name))
+  } catch (error) {
+    traceIssue=String(error.message)
+    socket.removeEventListener('message',onTrace)
+  }
+  // Use explicit compositor events. A long requestAnimationFrame interval is not a dropped-frame count.
+  const framesByThread=new Map()
+  for(const event of frameEvents){
+    if(event.name==='FramePresented')continue
+    const key=event.pid+':'+event.tid
+    const group=framesByThread.get(key)??[]
+    group.push(event);framesByThread.set(key,group)
+  }
+  const frames=[...framesByThread.values()].sort((a,b)=>b.length-a.length)[0]??[]
+  const drawn=frames.filter(event=>event.name==='DrawFrame')
+  const dropped=frames.filter(event=>event.name==='DroppedFrame')
+  const seconds=(frames.at(-1)?.ts-frames[0]?.ts)/1e6
+  await send('HeapProfiler.collectGarbage')
+  const heapAfter=(await send('Runtime.getHeapUsage')).usedSize
+  const domAfter=await send('Memory.getDOMCounters')
+  const input=await evaluate(`(()=>{const el=${table}.querySelector('td[data-column=grossWeight]');const r=el.getBoundingClientRect();return{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`)
+  await evaluate(`(()=>{window.invoiceEventTimes=[];window.invoiceEventObserver=new PerformanceObserver(list=>{
+    for(const entry of list.getEntries())if(entry.name==='click'&&entry.interactionId)window.invoiceEventTimes.push(entry.duration);
+  });window.invoiceEventObserver.observe({type:'event',durationThreshold:16});})()`)
+  for(let i=0;i<30;i++){
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',...input,button:'left',clickCount:1})
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',...input,button:'left',clickCount:1})
+    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+  }
+  const times=await evaluate('window.invoiceEventObserver.disconnect();window.invoiceEventTimes')
+  const interaction=times.length ? p95(times) : null
+  const result={kind:'controlled-invoice-acceptance',traceIssue,drawn:drawn.length,dropped:dropped.length,seconds,
+    fps:drawn.length/seconds,dropRate:dropped.length/frames.length,heapGrowth:heapAfter/heapBefore-1,
+    domBefore,domAfter,measuredClickEvents:times.length,interactionP95Ms:interaction}
+  console.log(JSON.stringify(result))
+  assert.ok(!traceIssue&&drawn.length>=120&&Number.isFinite(seconds)&&seconds>0, traceIssue??'Missing usable compositor frame trace')
+  assert.ok(result.fps>=57&&result.dropRate<=.05,'Compositor frame budget exceeded')
+  assert.ok(times.length>=20&&interaction<100,'Interaction timing evidence is missing or beyond 100 ms')
+  assert.ok(result.heapGrowth<=.10,'Post-GC heap growth exceeded 10%')
+  assert.ok(domAfter.nodes<=domBefore.nodes&&domAfter.jsEventListeners<=domBefore.jsEventListeners,'Live DOM or event listeners grew')
+  console.log('PASS controlled invoice performance thresholds')
 }

@@ -1069,6 +1069,27 @@
       "sha256": "129ce86072bcbcddfd0e25640feafd7c4d2c27b315519673cce2a655b05f33da",
       "previousSha256": "1ff0ea0cb18b4edeb84d9c7beb78ba95dd7360c6d05af357e1d5dd37fb514994",
       "change": "Verify the save validator reveals and focuses the invalid row outside the render window."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.fixture.tsx",
+      "revision": 5,
+      "sha256": "760025455e2e5c41646af18bb1cc320e24158aa7bdcc3d3d80911466ceaea210",
+      "previousSha256": "0ef34af1e2e9e9284d16b1fe64bdef826d83892aa7743e955168a98dee6837e6",
+      "change": "Verify the full invoice submit path with a synthetic adapter and require measured compositor, latency, and memory budgets in controlled acceptance."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.scenarios.mjs",
+      "revision": 5,
+      "sha256": "711740561cdf95cdd5aaf46d31eb95b26c538f96fab5d41aa5561745b9d67142",
+      "previousSha256": "129ce86072bcbcddfd0e25640feafd7c4d2c27b315519673cce2a655b05f33da",
+      "change": "Verify the full invoice submit path with a synthetic adapter and require measured compositor, latency, and memory budgets in controlled acceptance."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.browser.mjs",
+      "revision": 2,
+      "sha256": "414c661de80e4544a1b3fda1c98490e75a03ba9d28f7cc49b2c402f3f426f490",
+      "previousSha256": "581f27bf991f87353de7d89060f9c041479a05476614026e731ee09ecca03c10",
+      "change": "Verify the full invoice submit path with a synthetic adapter and require measured compositor, latency, and memory budgets in controlled acceptance."
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { connectChromeDevTools } from './chrome-devtools.mjs'
 import assert from 'node:assert/strict'
-import { screenInvoicePerformance, screenShipmentPerformance } from './shipment-performance.scenarios.mjs'
+import { assertControlledInvoicePerformance, screenInvoicePerformance, screenShipmentPerformance } from './shipment-performance.scenarios.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -14,7 +14,7 @@ assert.ok(executable, 'Install Chrome/Edge or set FORM_TEST_BROWSER')
 const temporaryRoot = resolve(tmpdir())
 const profile = resolve(await mkdtemp(join(temporaryRoot, 'yarn-registered-preview-test-')))
 assert.ok(profile.startsWith(temporaryRoot + sep), 'Browser profile must remain in the temporary directory')
-const browser = spawn(executable, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1600,1000', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+const browser = spawn(executable, ['--headless=new', '--no-first-run', '--no-default-browser-check', ...(process.env.FORM_TEST_CONTROLLED_PERFORMANCE === '1' ? [] : ['--disable-gpu']), '--window-size=1600,1000', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
 let socket, session, sequence = 0
 const pending = new Map(), errors = []
 const pause = ms => new Promise(resolveDelay => setTimeout(resolveDelay, ms))
@@ -58,7 +58,18 @@ try {
     await send('Page.navigate', { url: base + '/tests/grid-reset-validation.html' })
     await until("document.querySelector('#local [data-column=name]')", 'existing synthetic fixture host')
     await evaluate("import('/tests/shipment-performance.fixture.tsx').then(module=>{window.shipmentPerformanceFixture=module})")
-    await screenInvoicePerformance({ send, evaluate, until })
+    const controlled = process.env.FORM_TEST_CONTROLLED_PERFORMANCE === '1'
+    const onlyControlled = process.argv.includes('--controlled-only')
+    if (onlyControlled) assert.ok(controlled,'Controlled acceptance must be explicitly enabled')
+    if (!onlyControlled) await screenInvoicePerformance({ send, evaluate, until })
+    if (controlled) {
+      if (!onlyControlled) {
+        await send('Page.navigate', { url: base + '/tests/grid-reset-validation.html' })
+        await until("document.querySelector('#local [data-column=name]')", 'controlled fixture host')
+        await evaluate("import('/tests/shipment-performance.fixture.tsx').then(module=>{window.shipmentPerformanceFixture=module})")
+      }
+      await assertControlledInvoicePerformance({send,evaluate,until,socket})
+    }
   }
   assert.deepEqual(errors, [])
 } finally {

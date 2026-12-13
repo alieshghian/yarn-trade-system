@@ -122,6 +122,8 @@
 - Shared date controls keep their normal background during entry. Select the active day, month or year digits with the shared green text selection. Keep the segment free of outlines, borders and focus rings. Preserve the shared keyboard navigation and date-row dimensions. Assert these in the browser form gate.
 ## Performance and data correctness
 
+- Require the controlled invoice performance screen for performance acceptance. A structural form-gate result is separate. Follow docs/PERFORMANCE_STANDARDS.md for compositor, interaction, heap and API thresholds.
+
 - Changes to invoice or waybill rendering must retain the protected scale screen in the existing gate. Review the browser measurements and confirm the SQL/API path separately under the workload in docs/PERFORMANCE_STANDARDS.md.
 
 - Before a performance run, inventory existing synthetic fixtures and reuse compatible data and evidence under [the performance standard](docs/PERFORMANCE_STANDARDS.md#استفاده-مجدد-از-داده-و-شواهد). Fixture creation, reseeding, or deletion requires separate authorization. Screen sequentially before scaling up.
