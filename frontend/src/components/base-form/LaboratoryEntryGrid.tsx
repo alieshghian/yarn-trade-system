@@ -65,7 +65,8 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     billDocuments?: (bill:string) => InvoiceAttachmentTransport
     findEquipment?: (number: string, signal: AbortSignal) => Promise<EquipmentMatch>
     validateShipmentRoster?: (roster: BillRoster, signal: AbortSignal) => Promise<void>
-    saveReview?: {current:(()=>InvoiceRowProblem[])|null} }
+    saveReview?: {current:(()=>InvoiceRowProblem[])|null}
+    revealSaveIssue?: {current:((issue:InvoiceRowProblem)=>void)|null} }
 }) {
   const [selectedId, setSelectedId] = useState<string | number | null>(null)
   const [editingId, setEditingId] = useState<string | number | null>(null)
@@ -628,6 +629,7 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
     if (shipmentIssue) return {column:'billOfLading',message:shipmentIssue.message}
   }
   const saveReview = shipmentContext?.saveReview
+  const revealSaveIssue = shipmentContext?.revealSaveIssue
   useLayoutEffect(()=>{
     if (!saveReview || !editable || !rosterCards) return
     saveReview.current=()=>rows.flatMap(row=>{
@@ -635,7 +637,14 @@ export function LaboratoryEntryGrid({ table, demo, onChange, editable = false, p
       const issue = rowIssue(row)
       return issue ? [{id:row.id,line:Number(row.lineNumber),...issue}] : []
     })
-    return ()=>{saveReview.current=null}
+    if (revealSaveIssue) revealSaveIssue.current = issue => {
+      setEntryIssue(issue)
+      enterCell(issue.id, issue.column)
+    }
+    return ()=>{
+      saveReview.current=null
+      if (revealSaveIssue) revealSaveIssue.current=null
+    }
   })
   const finishRow = (current: DemoGridSettings, row: Row, afterDialog = false) => {
     const index = current.rows.findIndex(item => item.id === row.id)

@@ -891,6 +891,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
   const [draftClose, setDraftClose] = useState<'choose'|'discard'|null>(null)
   const operationalOperation = useRef<AbortController | null>(null)
   const invoiceSaveReview = useRef<(()=>InvoiceRowProblem[])|null>(null)
+  const revealInvoiceSaveIssue = useRef<((issue:InvoiceRowProblem)=>void)|null>(null)
   type BrowseDirection=Parameters<NonNullable<LaboratoryOperationalAdapter['neighbor']>>[0]
   const browseSteps=useRef<BrowseDirection[]|null>(null)
   const browseAnchor=useRef(runtime.selectedId)
@@ -4257,6 +4258,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
           const row = formFrameRef.current?.querySelector<HTMLElement>(`tr[data-record-id="${CSS.escape(String(invalidRowId))}"]`)
           row?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))
           row?.scrollIntoView({block:'nearest',inline:'nearest'})
+          if (!row && firstProblem) revealInvoiceSaveIssue.current?.(firstProblem)
         }
         if (excludedInvoiceRows.length) draft[shipmentKey] = JSON.stringify(grid)
       }
@@ -4449,7 +4451,7 @@ export default function FormLaboratoryPage({ language, authenticatedUserId, requ
     supplier:invoiceLoading.supplier, others:otherShipmentInvoices, packingList:operationalAdapter?.packingList,
     findEquipment:operationalAdapter?.findEquipment, billDocuments:operationalAdapter?.billDocuments,
     validateShipmentRoster: operationalAdapter?.validateShipmentRoster,
-    saveReview:invoiceSaveReview, searchInvoiceItems:operationalAdapter?.searchInvoiceItems,
+    saveReview:invoiceSaveReview, revealSaveIssue:revealInvoiceSaveIssue, searchInvoiceItems:operationalAdapter?.searchInvoiceItems,
     orderSource: operationalAdapter?.invoiceOrderSource,
     currencyQuote: operationalAdapter?.invoiceCurrencyQuote,
     orderRequired: purchaseOrderRequired === true && runtime.mode === 'create',

@@ -27,8 +27,9 @@ export function mountInvoice(count: number, editable: boolean, interactive = fal
     id, label: id, width: id === 'billOfLading' ? 350 : 150, type: 'text', value: row => row[id],
   }))
   const review = { current: null as (() => import('../src/components/base-form/LaboratoryEntryGrid').InvoiceRowProblem[]) | null }
-  const shipmentContext = validateHiddenRow ? { ...context, saveReview: review, validateShipmentRoster: async () => {} } : context
-  const stats = { commits: 0, renderMs: 0, mountMs: 0, rowCount: 0, gross: '', review: () => review.current?.() ?? [] }
+  const reveal = {current:null as ((issue:import('../src/components/base-form/LaboratoryEntryGrid').InvoiceRowProblem)=>void)|null}
+  const shipmentContext = validateHiddenRow ? { ...context, saveReview: review, revealSaveIssue:reveal, validateShipmentRoster: async () => {} } : context
+  const stats = { commits: 0, renderMs: 0, mountMs: 0, rowCount: 0, gross: '', review: () => review.current?.() ?? [], reveal: () => {const issue=review.current?.().find(item=>item.id===`item-${count-1}`);if(issue)reveal.current?.(issue)} }
   const productLookup = interactive ? {
     Control: ({ displayItem }: import('../src/components/base-form/SystemLookup').SystemLookupProps) =>
       <input data-field="fixture-yarn" defaultValue={displayItem?.name} />,

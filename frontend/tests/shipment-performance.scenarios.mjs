@@ -273,11 +273,14 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
     assert.deepEqual(await evaluate('window.invoicePdf'), {pdf:true,pages:40,rows:1000,tail:'BOX-199',first:'BOX-0'})
     await evaluate('delete window.invoicePdf')
     console.log('PASS PDF renders all 1000 invoice rows from the complete dataset')
-    await evaluate('window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,false,true)')
+    await evaluate('window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,true,true)')
     await until("window.invoiceStats.commits>0 && window.invoiceStats.review().some(issue=>issue.id==='item-999')", 'save validation reaches the offscreen record')
     assert.equal(await evaluate("window.invoiceStats.review().find(issue=>issue.id==='item-999').column"),'grossWeight')
     assert.equal(await evaluate('Boolean('+row(999)+')'), false)
-    console.log('PASS invoice save validation checks the offscreen last row')
+    await evaluate('window.invoiceStats.reveal()')
+    await until("document.activeElement?.closest('tr')?.dataset.recordId==='item-999' && document.activeElement?.getAttribute('aria-invalid')==='true'",
+      'save validation reveals and focuses the invalid offscreen editor')
+    console.log('PASS invoice save validation reveals the invalid offscreen last row')
     console.log('PASS scrolling retains the invoice editor and Enter advances using complete draft rows')
   }
   await evaluate('window.shipmentPerformanceFixture.unmountInvoice()')
