@@ -1,5 +1,7 @@
 import {execFileSync} from 'node:child_process'
-import {existsSync,readFileSync,readdirSync,copyFileSync,mkdirSync} from 'node:fs'
+import {existsSync,readFileSync,readdirSync,copyFileSync,mkdirSync,renameSync,rmSync,writeFileSync} from 'node:fs'
+import {createServer} from 'node:net'
+import {qualityIdentity} from './quality-identity.mjs'
 import {dirname,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {digest,evidenceStore} from './quality-evidence.mjs'
@@ -32,8 +34,16 @@ export function apiKey(base=root,sdk=execFileSync('dotnet',['--version'],{cwd:ba
 function outputs(dir) {
   return hashes(dir,files(dir,['App_Data']).filter(name=>/\.(?:dll|pdb|json|gz|so|dylib|exe)$/i.test(name)))
 }
-export function ensureApi(build,destination=build){
-  const store=evidenceStore(join(root,'frontend/test-results/approved-gate/api'))
+export function assertCacheOutput(build) {
+  if (existsSync(join(build,'App_Data')) || existsSync(join(build,'source-identity.txt')))
+    throw Error('API compilation is restricted to the build cache, outside the installed runtime')
+}
+const evidenceRoot=join(root,'frontend/test-results/approved-gate')
+const storeForBuilds=()=>evidenceStore(join(evidenceRoot,'api'))
+const stampFor=({commit,checkout,source})=>[commit,checkout,source].join('.')
+export function ensureApi(build){
+  assertCacheOutput(build)
+  const store=storeForBuilds()
   const key=apiKey()
   const hit=store.load(key)
   let manifest=outputs(build)
@@ -45,15 +55,124 @@ export function ensureApi(build,destination=build){
     store.save(key,{build,hash:digest(JSON.stringify(manifest))})
     console.log('API built',key)
   } else console.log('Verified API build reused',key)
-  if(destination!==build) for(const [name,hash] of manifest){
-    const target=join(destination,name)
-    if(existsSync(target)&&digest(readFileSync(target))===hash) continue
-    mkdirSync(dirname(target),{recursive:true})
-    copyFileSync(join(build,name),target)
-    if(digest(readFileSync(target))!==hash) throw Error('API deployment mismatch '+name)
+  return manifest
+}
+
+function assertInstalled(config) {
+  const runtime=resolve(config.RuntimeRoot)
+  const proof=storeForBuilds().load('installed-'+digest(runtime))
+  const stamp=join(runtime,'source-identity.txt')
+  if (!proof || proof.source!==config.SourceIdentity ||
+      proof.receipt!==digest(readFileSync(config.DevelopmentReceipt)) ||
+      proof.hash!==digest(JSON.stringify(outputs(runtime))) ||
+      !existsSync(stamp) || readFileSync(stamp,'utf8').trim()!==proof.source)
+    throw Error('Installed API, authenticated manifest, receipt and source stamp do not agree')
+}
+
+function readVerifiedConfig(path) {
+  const config=JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''))
+  if(config.SourceIdentity!==stampFor(qualityIdentity(root))) throw Error('Configuration differs from the canonical source')
+  execFileSync(process.execPath,[join(root,'frontend/tools/approved-form-gate.mjs'),'verify-development',config.DevelopmentReceipt],
+    {cwd:join(root,'frontend'),stdio:'inherit'})
+  return config
+}
+
+async function offline() {
+  for(const [host,port] of [['127.0.0.1',5224],['127.0.0.1',5173],['127.1.0.1',5173]]) {
+    await new Promise((ok,fail)=>{
+      const probe=createServer()
+      probe.once('error',()=>fail(Error('Stop the verified services before API installation')))
+      probe.listen({host,port,exclusive:true},()=>probe.close(error=>error?fail(error):ok()))
+    })
   }
 }
+
+async function installApi(build,config) {
+  const runtime=resolve(config.RuntimeRoot)
+  if(!existsSync(join(runtime,'App_Data'))) throw Error('The existing canonical API runtime is required')
+  const prior=JSON.parse(readFileSync(config.RollbackVerification,'utf8'))
+  const authenticated=storeForBuilds().load(prior.authenticatedBuildKey)
+  const before=outputs(runtime)
+  if (!authenticated || authenticated.hash!==digest(JSON.stringify(before)) ||
+      !prior.archives?.length || !prior.archives.every(([name,sha])=>
+        /^[\w.-]+$/.test(name) && digest(readFileSync(join(dirname(config.RollbackVerification),name)))===sha))
+    throw Error('The existing API is not covered by the verified rollback archive')
+  const archives=dirname(config.RollbackVerification)
+  const archived=(archive,name)=>execFileSync('tar',['-xOf',join(archives,archive),name],{maxBuffer:32_000_000})
+  const receiptBytes=archived('receipt.tar','receipt.json')
+  const receipt=JSON.parse(receiptBytes)
+  const signing=evidenceStore(join(evidenceRoot,'attestations'))
+  if(receipt.status!=='DEVELOPMENT PASS' || stampFor(receipt.identity)!==prior.identity ||
+      !/^run-[a-zA-Z0-9]+$/.test(receipt.run) ||
+      signing.load(digest(receiptBytes))!==receipt.run ||
+      digest(readFileSync(join(evidenceRoot,receipt.run,'commands.log')))!==receipt.log)
+    throw Error('Rollback receipt and local attestation do not agree')
+  if(!prior.archives.some(([name])=>name==='source.tar'))
+    throw Error('Rollback requires the exact prior checkout source archive')
+  const sources=JSON.parse(archived('source.tar','source.files.json'))
+  if(!Array.isArray(sources) || !sources.length ||
+      digest(sources.map(entry=>JSON.stringify(entry)).join(''))!==receipt.identity.source)
+    throw Error('Rollback source inventory differs from the authenticated receipt')
+  for(const [name,sha] of sources)
+    if(name.includes('\\') || name.split('/').some(part=>!part || part==='.' || part==='..') ||
+        (sha!==null && digest(archived('source.tar',name))!==sha))
+      throw Error('Rollback source archive differs from its authenticated inventory')
+  for(const [name,sha] of before)
+    if(digest(archived('api.tar',name))!==sha) throw Error('Rollback archive differs from installed API bytes')
+  await offline()
+  const manifest=ensureApi(build)
+  const accepted=new Set(manifest.map(([name])=>name))
+  if (before.some(([name])=>!accepted.has(name))) throw Error('Unexpected installed files; explicit reconciliation is required')
+  await offline()
+  if(config.SourceIdentity!==stampFor(qualityIdentity(root))) throw Error('Source changed before API installation')
+  const stamp=join(runtime,'source-identity.txt')
+  const previousStamp=existsSync(stamp) ? readFileSync(stamp) : null
+  const previous=new Map(before)
+  const touched=[]
+  const hash=digest(JSON.stringify(manifest))
+  let stampChanged=false
+  try {
+    for(const [name,sha] of manifest){
+      const target=join(runtime,name)
+      if(existsSync(target)&&digest(readFileSync(target))===sha) continue
+      touched.push(name)
+      mkdirSync(dirname(target),{recursive:true})
+      copyFileSync(join(build,name),target)
+    }
+    if(digest(JSON.stringify(outputs(runtime)))!==hash) throw Error('API installation failed byte verification')
+    if(config.SourceIdentity!==stampFor(qualityIdentity(root))) throw Error('Source changed during API installation')
+    writeFileSync(stamp+'.new',config.SourceIdentity+'\n',{flag:'wx'})
+    renameSync(stamp+'.new',stamp)
+    stampChanged=true
+    storeForBuilds().save('installed-'+digest(runtime),{
+      source:config.SourceIdentity,receipt:digest(readFileSync(config.DevelopmentReceipt)),hash
+    })
+  } catch(error) {
+    for(const name of touched){
+      const target=join(runtime,name)
+      if(previous.has(name)) writeFileSync(target,archived('api.tar',name))
+      else rmSync(target,{force:true})
+    }
+    if(stampChanged){
+      if(previousStamp) writeFileSync(stamp,previousStamp)
+      else rmSync(stamp,{force:true})
+    }
+    if(digest(JSON.stringify(outputs(runtime)))!==authenticated.hash)
+      throw Error('Automatic recovery failed byte verification; use the verified rollback archive', {cause:error})
+    throw error
+  }
+  assertInstalled(config)
+}
+
 if(process.argv[1] && resolve(process.argv[1])===import.meta.filename){
-  if(!process.argv[2]) throw Error('Expected existing gate build path')
-  ensureApi(resolve(process.argv[2]),process.argv[3]?resolve(process.argv[3]):undefined)
+  const [command,path,build,...extra]=process.argv.slice(2)
+  if(extra.length || !path || !['verify-installed','install','build'].includes(command) ||
+      (command==='install' ? !build : Boolean(build)))
+    throw Error('Use build <cache>, verify-installed <config>, or install <config> <cache>. Direct deployment is disabled.')
+  if(command==='build') ensureApi(resolve(path))
+  else {
+    const config=readVerifiedConfig(path)
+    if(command==='install') await installApi(resolve(build),config)
+    else assertInstalled(config)
+  }
 }

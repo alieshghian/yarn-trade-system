@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync} from 'node:fs'
 import {join,dirname} from 'node:path'
 import {tmpdir} from 'node:os'
-import {apiKey} from './quality-api-build.mjs'
+import {apiKey,assertCacheOutput} from './quality-api-build.mjs'
 import {unitKey,evidenceStore} from './quality-evidence.mjs'
 import {selectAffectedSuites} from './quality-impact.mjs'
 import {readRegistry} from './approved-contract-integrity.mjs'
@@ -29,6 +29,15 @@ test('API excludes UI and tests but includes embedded frontend assets, SDK and b
   const after=key()
   put('src/YarnTrade.Api/a.cs','changed')
   assert.notEqual(key(),after)
+})
+test('API compilation refuses the managed runtime even with a stale or absent stamp',t=>{
+  const {root,put}=fixture(t)
+  assert.doesNotThrow(()=>assertCacheOutput(root))
+  put('source-identity.txt','stale')
+  assert.throws(()=>assertCacheOutput(root),/outside the installed runtime/)
+  rmSync(join(root,'source-identity.txt'))
+  mkdirSync(join(root,'App_Data'))
+  assert.throws(()=>assertCacheOutput(root),/outside the installed runtime/)
 })
 test('shipping dependencies and ambiguity include live development checks',async t=>{
   const {root,put}=fixture(t)

@@ -81,15 +81,9 @@ try {
         $env:YarnPurchase__RestoredLocal = 'true'
         $env:ConnectionStrings__DefaultConnection = 'Server=.;Database=YarnTrade_LocalPurchaseRestore_ac221c709d;Trusted_Connection=True;TrustServerCertificate=True'
         $env:YARN_TRADE_SOURCE_ID = $stamp
-        $binaryStamp = Join-Path $runtime 'source-identity.txt'
         $binary = Join-Path $runtime 'YarnTrade.Api.dll'
-        if (!(Test-Path -LiteralPath $binary) -or !(Test-Path -LiteralPath $binaryStamp) -or
-            (Get-Content -LiteralPath $binaryStamp -Raw).Trim() -cne $stamp) {
-            dotnet build (Join-Path $root 'src/YarnTrade.Api') -c Release --no-restore -o $runtime -p:UseAppHost=false
-            if ($LASTEXITCODE) { throw 'Building the canonical API failed.' }
-            if ((node (Join-Path $frontend 'tools/quality-identity.mjs')) -cne $stamp) { throw 'Source changed during the API build.' }
-            Set-Content -LiteralPath $binaryStamp -Value $stamp -Encoding ascii
-        }
+        node (Join-Path $frontend 'tools/quality-api-build.mjs') verify-installed $ConfigPath
+        if ($LASTEXITCODE) { throw 'The verified API is not installed. Startup cannot replace the runtime.' }
         $apiProcess = Start-Logged 'dotnet.exe' @('"' + $binary + '"', '--urls', $apiAddress) $runtime 'api'
         Wait-Source $apiAddress '/health/source' $apiProcess
     }
