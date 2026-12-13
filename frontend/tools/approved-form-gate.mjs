@@ -74,7 +74,7 @@ const isBackend = lane => lane === 'integration' || lane === 'theme-security'
 const devMode = ['changed','development','suite','form'].includes(mode)
 const dotnet = devMode ? process.env.YARN_TRADE_DOTNET8 ?? 'dotnet' : 'dotnet'
 
-function run(command, args, { cwd = frontend, env = process.env } = {}) {
+function run(command, args, { cwd = frontend, env = process.env, waitForExit = false } = {}) {
   return new Promise((resolve, reject) => {
     writeCommandLog('\n> ' + [command, ...args].join(' ') + '\n')
     const started = Date.now()
@@ -84,7 +84,11 @@ function run(command, args, { cwd = frontend, env = process.env } = {}) {
     child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; writeCommandLog(chunk) })
     child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics += chunk; writeCommandLog(chunk) })
     child.once('error', reject)
-    child.once('close', (code, signal) => {
+    child.once(waitForExit ? 'exit' : 'close', (code, signal) => {
+      if (waitForExit) {
+        child.stdout.destroy()
+        child.stderr.destroy()
+      }
       appendFileSync(join(runDirectory, 'timings.jsonl'), JSON.stringify({ started, ms: Date.now()-started, command, task:args.slice(0,3), code, signal })+'\n')
       if (code === 0) resolve(output.replace(/\r\n/g, '\n'))
       else {
@@ -410,7 +414,7 @@ try {
       env => checkNode(groups.get('operational-runtime'), env), {development:devMode, permanent:permanentTestSite})
     if (permanentTestSite) {
       const launcher = fileURLToPath(new URL('scripts/Invoke-GlobalTradeTest.ps1', root))
-      const invoke = action => run('pwsh', ['-NoProfile','-File',launcher,'-Action',action], {cwd:root})
+      const invoke = action => run('pwsh', ['-NoProfile','-File',launcher,'-Action',action], {cwd:root, waitForExit:action==='StartApi'})
       await invoke('StartApi')
       try { await operational() } finally { await invoke('Stop') }
     } else await operational()
