@@ -312,9 +312,9 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
 
 
 // Controlled acceptance lane. Structural CI remains valid independently of this result.
-export async function assertControlledInvoicePerformance({send,evaluate,until,socket}) {
+export async function assertControlledInvoicePerformance({send,evaluate,until,readTrace}) {
   const table = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
-  const wrap = table + "?.querySelector('.base-grid-virtual-wrap')"
+  const wrap = table + ".querySelector('.base-grid-virtual-wrap')"
   await evaluate("window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,true)")
   await until('window.invoiceStats.commits>0 && '+wrap,'controlled invoice viewport')
   const point=await evaluate(`(()=>{const box=${wrap}.getBoundingClientRect();return {x:Math.round(box.left+box.width*.6),y:Math.round(Math.min(innerHeight-25,box.top+box.height*.7))}})()`)
@@ -325,72 +325,75 @@ export async function assertControlledInvoicePerformance({send,evaluate,until,so
   await send('HeapProfiler.collectGarbage')
   const heapBefore=(await send('Runtime.getHeapUsage')).usedSize
   const domBefore=await send('Memory.getDOMCounters')
-  let onTrace
-  const tracingComplete=new Promise(resolve=>{
-    onTrace=({data})=>{
-      const event=JSON.parse(data)
-      if(event.method==='Tracing.tracingComplete')resolve(event.params)
-    }
-    socket.addEventListener('message',onTrace)
-  })
-  let frameEvents=[]
-  let traceIssue
-  try {
-    await send('Tracing.start',{categories:'disabled-by-default-devtools.timeline.frame',transferMode:'ReturnAsStream'},true)
-    for(let i=0;i<10;i++){await wheel(-1);await wheel(1)}
-    await send('Tracing.end',{},true)
-    let deadline
-    let trace
-    try {trace=await Promise.race([tracingComplete,new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('Frame trace did not complete')),12000)})])}
-    finally {clearTimeout(deadline);socket.removeEventListener('message',onTrace)}
-    assert.ok(trace.stream&&!trace.dataLossOccurred,'Missing trace stream or incomplete frame data')
-    let json=''
-    try {
-      let eof=false
-      while(!eof){
-        const part=await send('IO.read',{handle:trace.stream,size:1048576},true)
-        json+=part.base64Encoded?Buffer.from(part.data,'base64').toString('utf8'):part.data
-        eof=part.eof
-      }
-    } finally {await send('IO.close',{handle:trace.stream},true)}
-    frameEvents=JSON.parse(json).traceEvents.filter(event=>['DrawFrame','DroppedFrame'].includes(event.name))
-  } catch (error) {
-    traceIssue=String(error.message)
-    socket.removeEventListener('message',onTrace)
-  }
-  // Use explicit compositor events. A long requestAnimationFrame interval is not a dropped-frame count.
-  const framesByThread=new Map()
-  for(const event of frameEvents){
-    if(event.name==='FramePresented')continue
-    const key=event.pid+':'+event.tid
-    const group=framesByThread.get(key)??[]
-    group.push(event);framesByThread.set(key,group)
-  }
-  const frames=[...framesByThread.values()].sort((a,b)=>b.length-a.length)[0]??[]
-  const drawn=frames.filter(event=>event.name==='DrawFrame')
-  const dropped=frames.filter(event=>event.name==='DroppedFrame')
-  const seconds=(frames.at(-1)?.ts-frames[0]?.ts)/1e6
+  await evaluate("console.timeStamp('gt-invoice-scroll-start')")
+  for(let i=0;i<10;i++){await wheel(-1);await wheel(1)}
+  await evaluate("console.timeStamp('gt-invoice-scroll-end')")
   await send('HeapProfiler.collectGarbage')
   const heapAfter=(await send('Runtime.getHeapUsage')).usedSize
   const domAfter=await send('Memory.getDOMCounters')
-  const input=await evaluate(`(()=>{const el=${table}.querySelector('td[data-column=grossWeight]');const r=el.getBoundingClientRect();return{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`)
-  await evaluate(`(()=>{window.invoiceEventTimes=[];window.invoiceEventObserver=new PerformanceObserver(list=>{
-    for(const entry of list.getEntries())if(entry.name==='click'&&entry.interactionId)window.invoiceEventTimes.push(entry.duration);
-  });window.invoiceEventObserver.observe({type:'event',durationThreshold:16});})()`)
-  for(let i=0;i<30;i++){
+  await evaluate(`(async()=>{${wrap}.scrollTop=0;await new Promise(r=>requestAnimationFrame(r));})()`)
+  const points=await evaluate(`(()=>{
+    const root=${table}, wrap=${wrap}.getBoundingClientRect();
+    return [...root.querySelectorAll('tr[data-record-id] td[data-column=grossWeight]')].flatMap(cell=>{
+      const r=cell.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);
+      return y>wrap.top&&y<wrap.bottom&&cell.contains(document.elementFromPoint(x,y))?
+        [{x,y,id:cell.closest('tr').dataset.recordId}]:[];
+    }).slice(0,2);
+  })()`)
+  assert.equal(points.length,2,'Need two visible, pointer-reachable invoice rows')
+  const times=[]
+  for(let i=0;i<36;i++){
+    const {id,...input}=points[i%2]
+    // Measure real pointer input to the frame containing its newly focused editor.
+    await evaluate(`(()=>{
+      window.invoiceInputReady=new Promise(resolve=>{
+        document.addEventListener('click',event=>{
+          const row=event.target.closest('tr[data-record-id]');
+          if(!event.isTrusted||row?.dataset.recordId!==${JSON.stringify(id)})return resolve(null);
+          const start=event.timeStamp, deadline=performance.now()+2000;
+          function afterCommit(time){
+            const active=document.activeElement;
+            if(active?.closest('tr')?.dataset.recordId===row.dataset.recordId&&active.matches('[data-invoice-row-editor]'))
+              return requestAnimationFrame(presented=>resolve(presented-start));
+            if(time>=deadline)return resolve(null);
+            requestAnimationFrame(afterCommit);
+          }
+          requestAnimationFrame(afterCommit);
+        },{once:true,capture:true});
+      });
+    })()`)
     await send('Input.dispatchMouseEvent',{type:'mousePressed',...input,button:'left',clickCount:1})
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',...input,button:'left',clickCount:1})
-    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+    const elapsed=await evaluate('Promise.race([window.invoiceInputReady,new Promise(resolve=>setTimeout(()=>resolve(null),2300))])')
+    if(Number.isFinite(elapsed))times.push(elapsed)
   }
-  const times=await evaluate('window.invoiceEventObserver.disconnect();window.invoiceEventTimes')
   const interaction=times.length ? p95(times) : null
-  const result={kind:'controlled-invoice-acceptance',traceIssue,drawn:drawn.length,dropped:dropped.length,seconds,
-    fps:drawn.length/seconds,dropRate:dropped.length/frames.length,heapGrowth:heapAfter/heapBefore-1,
-    domBefore,domAfter,measuredClickEvents:times.length,interactionP95Ms:interaction}
+  let traceIssue,frames=[],seconds
+  try {
+    const trace=await readTrace()
+    const start=trace.find(event=>event.name==='TimeStamp'&&event.args?.data?.message==='gt-invoice-scroll-start')
+    const end=trace.find(event=>event.name==='TimeStamp'&&event.args?.data?.message==='gt-invoice-scroll-end')
+    assert.ok(start&&end&&end.ts>start.ts,'Trace is missing the measured scroll interval')
+    seconds=(end.ts-start.ts)/1e6
+    const byThread=new Map()
+    for(const event of trace){
+      if(event.ts<start.ts||event.ts>end.ts||!['DrawFrame','DroppedFrame'].includes(event.name))continue
+      const key=event.pid+':'+event.tid
+      const group=byThread.get(key)??[]
+      group.push(event);byThread.set(key,group)
+    }
+    frames=[...byThread.values()].sort((a,b)=>b.length-a.length)[0]??[]
+  } catch(error){traceIssue=String(error.message)}
+  const drawn=frames.filter(event=>event.name==='DrawFrame').length
+  const dropped=frames.filter(event=>event.name==='DroppedFrame').length
+  const result={kind:'controlled-invoice-acceptance',traceIssue,drawn,dropped,seconds,
+    fps:drawn/seconds,dropRate:dropped/frames.length,heapGrowth:heapAfter/heapBefore-1,
+    domBefore,domAfter,measuredClickEvents:times.length,interactionP95Ms:interaction,interactionSamplesMs:times}
   console.log(JSON.stringify(result))
-  assert.ok(!traceIssue&&drawn.length>=120&&Number.isFinite(seconds)&&seconds>0, traceIssue??'Missing usable compositor frame trace')
+  assert.ok(!traceIssue&&drawn>=120&&Number.isFinite(seconds)&&seconds>0, traceIssue??'Missing usable compositor frame trace')
   assert.ok(result.fps>=57&&result.dropRate<=.05,'Compositor frame budget exceeded')
-  assert.ok(times.length>=20&&interaction<100,'Interaction timing evidence is missing or beyond 100 ms')
+  assert.equal(times.length,36,'Every scheduled interaction needs a valid focus-and-frame sample')
+  assert.ok(interaction<100,'Interaction timing exceeded 100 ms')
   assert.ok(result.heapGrowth<=.10,'Post-GC heap growth exceeded 10%')
   assert.ok(domAfter.nodes<=domBefore.nodes&&domAfter.jsEventListeners<=domBefore.jsEventListeners,'Live DOM or event listeners grew')
   console.log('PASS controlled invoice performance thresholds')

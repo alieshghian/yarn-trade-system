@@ -23,7 +23,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const find = selector => 'document.querySelector(' + JSON.stringify(selector) + ')'
 const label = value => "[...document.querySelectorAll('button,summary,[role=menuitem]')].find(e=>e.getClientRects().length&&(e.getAttribute('aria-label')===" + JSON.stringify(value) + '||e.textContent.trim()===' + JSON.stringify(value) + '))'
 
-export async function checkOperationalTools({ base, send, evaluate, until, profile }) {
+export async function checkOperationalTools({ base, send, evaluate, until, profile, amendmentOnly = false }) {
   const grid = '.operational-form-frame .base-grid-boundary'
   const wait = (expression, name) => until(expression, name)
   async function mouse(expression, button = 'left') {
@@ -47,6 +47,7 @@ export async function checkOperationalTools({ base, send, evaluate, until, profi
     await send('Page.navigate', {url: base + '/tests/' + path})
     await wait('performance.timeOrigin!==' + token + '&&!!' + find(ready), 'Operational fixture ' + path)
   }
+  if (!amendmentOnly) {
   await send('Browser.setDownloadBehavior', {behavior:'allow', downloadPath:profile}, true)
 
   async function gridTools(name, values, hiddenColumn) {
@@ -235,12 +236,14 @@ export async function checkOperationalTools({ base, send, evaluate, until, profi
   await wait(zoneName+'.disabled','Escape discards Zone editing')
   console.log('PASS Zone filter inversion stays reversible and physical Insert and Escape preserve selected zone')
 
+  }
   const page = '.business-contract-page'
   const footer = page + ' footer'
   const contractName = "[...document.querySelectorAll('.contract-field')].find(e=>e.firstElementChild.textContent==='نام قرارداد')?.querySelector('input')"
   const save = find(footer + ' [data-save-action]')
   const edit = find(footer + ' [data-edit-action]')
-  const amendment = find(footer + ' button')
+  const amendment = '[' + '...document.querySelectorAll(' + JSON.stringify(footer + ' button') + ')].find(button=>button.textContent.includes("اصلاحیه"))'
+  if (!amendmentOnly) {
   await navigate('business-contract-coverage.html?viewer', page)
   assert.equal(await evaluate('document.querySelectorAll(' + JSON.stringify(footer + ' button') + ').length'), 0, 'Viewer has no amendment or edit control')
   assert.equal(await evaluate(contractName + '.disabled'), true, 'Viewer cannot edit contract fields')
@@ -319,6 +322,7 @@ export async function checkOperationalTools({ base, send, evaluate, until, profi
   const geometry = await evaluate("(()=>{const area=document.querySelector('.contract-scroll-content'),heading=area.querySelector('header'),box=area.getBoundingClientRect(),r=heading.getBoundingClientRect();return {headingInPanel:r.top>=box.top && r.left>=box.left && r.right<=box.right,costRows:area.querySelectorAll('.cost-row').length,footerOutsideScroll:!area.contains(document.querySelector('.business-contract-page footer')),direction:getComputedStyle(area).direction}})()")
   assert.deepEqual(geometry, {headingInPanel:true,costRows:11,footerOutsideScroll:true,direction:'rtl'}, 'Contract settings retain all cost rows and keep footer outside the scroll panel')
   console.log('PASS Business Contract RTL state header and eleven cost rows share a contained editor and independent footer')
+  const originalViewport = await evaluate('({width:innerWidth,height:innerHeight})')
   for (const width of [1600,740]) {
     await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false})
     await wait('innerWidth==='+width,'Contract viewport width')
@@ -326,9 +330,14 @@ export async function checkOperationalTools({ base, send, evaluate, until, profi
     assert.deepEqual(layout,{horizontal:width>760,vertical:width<=760,contained:true,footerWidth:true},'Contract sections and real controls fit at '+width+'px')
   }
   await send('Emulation.clearDeviceMetricsOverride')
+  await wait(`innerWidth===${originalViewport.width}&&innerHeight===${originalViewport.height}`,'Contract viewport restored')
   console.log('PASS Contract real inputs stay contained and sections stack at the documented RTL breakpoint')
   await captureVisualCandidate({send,evaluate}, "contract", ".business-contract-page", "Contract Rules document and existing runtime layout; no owner geometry or grid approval")
 
+  } else {
+    await navigate('business-contract-coverage.html', page)
+  }
+  await wait('!!('+amendment+')&&!('+amendment+').disabled','Enabled locked-contract amendment')
   await mouse(amendment)
   await wait('!!' + save + '&&(' + contractName + ')?.disabled===false', 'Locked contract offers amendment draft')
   assert.equal(await evaluate(find('[data-field="identity0Name"]') + '.disabled'), true, 'Amendment keeps a locked investor identity read-only')

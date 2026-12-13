@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { assertControlledInvoicePerformance, screenInvoicePerformance, screenShipmentPerformance } from './shipment-performance.scenarios.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 
@@ -14,7 +14,10 @@ assert.ok(executable, 'Install Chrome/Edge or set FORM_TEST_BROWSER')
 const temporaryRoot = resolve(tmpdir())
 const profile = resolve(await mkdtemp(join(temporaryRoot, 'yarn-registered-preview-test-')))
 assert.ok(profile.startsWith(temporaryRoot + sep), 'Browser profile must remain in the temporary directory')
-const browser = spawn(executable, ['--headless=new', '--no-first-run', '--no-default-browser-check', ...(process.env.FORM_TEST_CONTROLLED_PERFORMANCE === '1' ? [] : ['--disable-gpu']), '--window-size=1600,1000', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+const controlledTrace = process.env.FORM_TEST_CONTROLLED_PERFORMANCE === '1' ? join(profile,'invoice-compositor.json') : undefined
+const traceOptions = controlledTrace ? ['--trace-startup=devtools.timeline,disabled-by-default-devtools.timeline.frame',
+  '--trace-startup-format=json','--trace-startup-duration=180','--trace-startup-file='+controlledTrace] : []
+const browser = spawn(executable, [...traceOptions,'--headless=new', '--no-first-run', '--no-default-browser-check', ...(process.env.FORM_TEST_CONTROLLED_PERFORMANCE === '1' ? [] : ['--disable-gpu']), '--window-size=1600,1000', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
 let socket, session, sequence = 0
 const pending = new Map(), errors = []
 const pause = ms => new Promise(resolveDelay => setTimeout(resolveDelay, ms))
@@ -68,7 +71,16 @@ try {
         await until("document.querySelector('#local [data-column=name]')", 'controlled fixture host')
         await evaluate("import('/tests/shipment-performance.fixture.tsx').then(module=>{window.shipmentPerformanceFixture=module})")
       }
-      await assertControlledInvoicePerformance({send,evaluate,until,socket})
+      const readTrace = async () => {
+        const closed = new Promise(resolve=>browser.once('close',resolve))
+        const closing = send('Browser.close',{},true).catch(()=>{})
+        let timer
+        try {
+          await Promise.race([closed,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Browser did not flush compositor trace on close')),15000)})])
+          return JSON.parse(await readFile(controlledTrace,'utf8')).traceEvents
+        } finally {clearTimeout(timer);void closing}
+      }
+      await assertControlledInvoicePerformance({send,evaluate,until,readTrace})
     }
   }
   assert.deepEqual(errors, [])

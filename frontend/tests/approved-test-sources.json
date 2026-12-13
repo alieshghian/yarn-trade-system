@@ -1090,6 +1090,34 @@
       "sha256": "414c661de80e4544a1b3fda1c98490e75a03ba9d28f7cc49b2c402f3f426f490",
       "previousSha256": "581f27bf991f87353de7d89060f9c041479a05476614026e731ee09ecca03c10",
       "change": "Verify the full invoice submit path with a synthetic adapter and require measured compositor, latency, and memory budgets in controlled acceptance."
+    },
+    {
+      "file": "frontend/tests/approved-operational-tools.scenarios.mjs",
+      "revision": 3,
+      "sha256": "c99d093673af94811f75f318af97b1036a85b1892ef44032e63b046dc097b685",
+      "previousSha256": "5041857e310d1f757acfebeb114ea21c4529de53ef0dd7a8c0b6f43a0959bbf6",
+      "change": "Verify the amendment predecessor by real pointer and collect timed invoice interactions and compositor trace."
+    },
+    {
+      "file": "frontend/tests/person-brand-lookup.browser.mjs",
+      "revision": 5,
+      "sha256": "89f17d76c0c01e7b19b05e5868a479c43076e143221b216b8beb549321ddb826",
+      "previousSha256": "f76bbbff5ad5084dd6068a40bdde48be6af0fef38cf3cd991e128561368296c5",
+      "change": "Verify the amendment predecessor by real pointer and collect timed invoice interactions and compositor trace."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.browser.mjs",
+      "revision": 3,
+      "sha256": "cf7554b4d7c756265eb840e64a89eed8bd48550d82b4ff50d2917a8c889df1fc",
+      "previousSha256": "414c661de80e4544a1b3fda1c98490e75a03ba9d28f7cc49b2c402f3f426f490",
+      "change": "Verify the amendment predecessor by real pointer and collect timed invoice interactions and compositor trace."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.scenarios.mjs",
+      "revision": 6,
+      "sha256": "e4c43c7d4d1462957365bef05ed24c7f56568c5634bc38df300df392dc839178",
+      "previousSha256": "711740561cdf95cdd5aaf46d31eb95b26c538f96fab5d41aa5561745b9d67142",
+      "change": "Verify the amendment predecessor by real pointer and collect timed invoice interactions and compositor trace."
     }
   ]
 }

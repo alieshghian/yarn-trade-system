@@ -63,7 +63,46 @@ try {
     await evaluate(`(${expression}).click()`)
   }
 
-  if (process.env.PERSONS_GRID_PARITY_ONLY === '1') {
+  if (process.argv.includes('--contract-amendment-only')) {
+    const mutate = process.argv.includes('--mutate-predecessor')
+    let injected = false
+    let injectionError
+    const onResponse = async ({data}) => {
+      const event = JSON.parse(data)
+      if(event.method !== 'Fetch.requestPaused')return
+      const {requestId,responseHeaders,responseStatusCode} = event.params
+      try {
+        const {body,base64Encoded} = await send('Fetch.getResponseBody',{requestId})
+        const module = base64Encoded ? Buffer.from(body,'base64').toString('utf8') : body
+        const pattern = /previousVersionId:\s*current\.id,\s*versionNumber:/
+        assert.equal([...module.matchAll(new RegExp(pattern.source,'g'))].length,1,'Expected one mapped predecessor in the served module')
+        const changed = module.replace(pattern,"previousVersionId: 'wrong-version', versionNumber:")
+        await send('Fetch.fulfillRequest',{requestId,responseCode:responseStatusCode,
+          responseHeaders:responseHeaders.filter(header=>!['content-encoding','content-length'].includes(header.name.toLowerCase())),
+          body:Buffer.from(changed).toString('base64')})
+        injected = true
+      } catch (error) {
+        injectionError = error
+        await send('Fetch.failRequest',{requestId,errorReason:'Aborted'}).catch(()=>{})
+      }
+    }
+    if(mutate){
+      await send('Fetch.enable',{patterns:[{urlPattern:base+'/src/BusinessContractPage.tsx*',requestStage:'Response'}]})
+      socket.addEventListener('message',onResponse)
+    }
+    try {
+      await checkOperationalTools({base,send,evaluate,until,profile,amendmentOnly:true})
+      assert.deepEqual(errors,[])
+      assert.ok(!mutate,'The malformed amendment escaped detection')
+    } catch (error) {
+      if(injectionError)throw injectionError
+      if(!mutate || !injected || error.code!=='ERR_ASSERTION' ||
+          !error.message.includes('Amendment references its immutable predecessor'))throw error
+      console.log('PASS intentional contract fault rejected by Amendment references its immutable predecessor')
+    } finally {
+      if(mutate){socket.removeEventListener('message',onResponse);await send('Fetch.disable')}
+    }
+  } else if (process.env.PERSONS_GRID_PARITY_ONLY === '1') {
     await checkPersonsYarnGridParity({ base, send, evaluate, until })
     assert.deepEqual(errors, [])
   } else if (process.argv.includes('--roles')) {
