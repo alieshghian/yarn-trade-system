@@ -899,7 +899,9 @@ try {
    let previewSucceeds = false
    let presetFreight = false
    let submittedShipment
-   let settingsForSave
+   const purchaseApi="(await import('/src/api.ts')).apiRequest"
+   // This synthetic cargo has no purchase order. Scope the optional setting to its intercepted requests.
+   const settingsForSave={...await evaluate(`(async()=> (${purchaseApi})('/api/yarn-purchase-phase1/form-settings'))()`),requireOrder:false}
    const interceptDraft=async({data})=>{
      const event=JSON.parse(data)
      if(event.method!=='Fetch.requestPaused')return
@@ -920,14 +922,13 @@ try {
          responseHeaders:[{name:'Content-Type',value:'application/json'}],
          body:Buffer.from(JSON.stringify(response)).toString('base64')})
      }
-     if(request.url.endsWith('/form-settings')&&!settingsForSave)return send('Fetch.continueRequest',{requestId})
      if(request.method!=='GET')return send('Fetch.continueRequest',{requestId})
      const result=request.url.endsWith('/form-settings') ? settingsForSave : {draft,version:'c2VlZA=='}
      await send('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],
        body:Buffer.from(JSON.stringify(result)).toString('base64')})
    }
    socket.addEventListener('message',interceptDraft)
-   await send('Fetch.enable',{patterns:[{urlPattern:'*/api/yarn-purchase-phase1/entry-draft'}]})
+   await send('Fetch.enable',{patterns:['entry-draft','form-settings'].map(endpoint=>({urlPattern:'*/api/yarn-purchase-phase1/'+endpoint}))})
    await reload()
    const item = id => scope+'?.querySelector('+JSON.stringify('tr[data-record-id="'+id+'"]')+')'
    const continued=item('qa-continuing')
@@ -1107,8 +1108,6 @@ try {
    await until('!'+truckBillDialog,'close the isolated truck waybill editor')
    console.log('PASS equipment confirmation opens the waybill editor and focuses its first editable field without another Enter')
    console.log('PASS a full container offers a same-dialog number and type with 40HQ default and Enter selection')
-   const purchaseApi="(await import('/src/api.ts')).apiRequest"
-   settingsForSave={...await evaluate(`(async()=> (${purchaseApi})('/api/yarn-purchase-phase1/form-settings'))()`),requireOrder:false}
    const supplier=await evaluate(`(async()=>{
      const {getSystemLookupSource}=await import('/src/components/base-form/systemLookupSources.tsx')
      const result=await getSystemLookupSource('purchase-suppliers').search('XINSLI',1,[],new AbortController().signal)

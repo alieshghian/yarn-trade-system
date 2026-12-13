@@ -41,7 +41,15 @@ internal static class PerformanceCatalog
     internal static async Task PreparePurchaseExamplesAsync(AppDbContext db)
     {
         if (await db.BusinessContractVersions.AnyAsync(version => version.ContractName == "Synthetic Performance partnership"))
+        {
+            var existing = await db.YarnItems.SingleAsync(y => y.Code == "1010" && y.NameEn == "Synthetic fixture yarn");
+            if (!await db.Set<YarnDefinitionState>().AnyAsync(state => state.YarnId == existing.Id))
+            {
+                db.Add(PurchaseYarnDefinition(existing));
+                await db.SaveChangesAsync();
+            }
             return;
+        }
 
         var supplier = new Person { PersonCode = "PERF-XINSLI", DisplayName = "XINSLI Synthetic Supplier", PreferredLanguage = "en" };
         var first = new Investor { InvestorCode = "PERF-I1", LegalName = "Synthetic Investor One", PersonType = PersonType.Company };
@@ -60,7 +68,7 @@ internal static class PerformanceCatalog
         };
         var type = await db.YarnTypes.SingleAsync(y => y.Code == "CHENILLE");
         var yarn = new YarnItem { YarnTypeId=type.Id, Code="1010", NameFa="نخ آزمایشی", NameEn="Synthetic fixture yarn" };
-        db.AddRange(supplier, new PersonRole { PersonId=supplier.Id, Role="ForeignSupplier" }, first, second, contract, yarn,
+        db.AddRange(supplier, new PersonRole { PersonId=supplier.Id, Role="ForeignSupplier" }, first, second, contract, yarn, PurchaseYarnDefinition(yarn),
             new YarnColor { YarnId=yarn.Id, Value="1400", NormalizedValue="1400", IsDefault=true });
         foreach (var name in new[] { "گونی", "کارتن" })
         {
@@ -84,6 +92,21 @@ internal static class PerformanceCatalog
             db.Add(invoice);
         }
         await db.SaveChangesAsync();
+    }
+
+    private static YarnDefinitionState PurchaseYarnDefinition(YarnItem yarn)
+    {
+        using var resource = typeof(PerformanceCatalog).Assembly
+            .GetManifestResourceStream("YarnTrade.Api.Contracts.YarnApprovedDefinition.json")
+            ?? throw new InvalidOperationException("The approved yarn definition is missing.");
+        using var definition = System.Text.Json.JsonDocument.Parse(resource);
+        return new YarnDefinitionState
+        {
+            YarnId = yarn.Id,
+            ReleaseId = definition.RootElement.GetProperty("releaseId").GetString()
+                ?? throw new InvalidOperationException("The approved yarn definition has no release ID."),
+            NormalizedName = yarn.NameFa
+        };
     }
 
     internal static string Connection(Guid id, string? approvedConnection)
