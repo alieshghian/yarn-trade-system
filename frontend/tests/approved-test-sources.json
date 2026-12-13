@@ -1125,6 +1125,13 @@
       "sha256": "828a5fb47d75d0a321759a988ebdc67e172cdda9f18c881a3befbcd63d9789a0",
       "previousSha256": "89f17d76c0c01e7b19b05e5868a479c43076e143221b216b8beb549321ddb826",
       "change": "Check toolbar geometry before unrelated data-entry fixtures."
+    },
+    {
+      "file": "frontend/tests/shipment-real.browser.mjs",
+      "revision": 2,
+      "sha256": "ab49bdd271704689e79ee39a73bce2a9a86eb7f7252e039379fc2dce3276ab20",
+      "previousSha256": "6cf5f522b8aa91956550ae84919eb971acc44eb8d7d668e09a2d5510500283be",
+      "change": "Run the local shipment fixture on the canonical ports after the verified pair is stopped."
     }
   ]
 }

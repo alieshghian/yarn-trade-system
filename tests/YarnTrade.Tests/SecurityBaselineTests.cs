@@ -648,7 +648,7 @@ public sealed partial class SecurityBaselineTests
         {
             Assert.Equal("Development",environment);
             Assert.Matches("^YarnTrade_A4_Test_[0-9a-f]{32}$",new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(sqlConnection).InitialCatalog);
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.WebHost.UseUrls(ReusableA4SqlFixture.HostedDisposable ? "http://127.0.0.1:0" : "http://127.0.0.1:5224");
             builder.Services.AddSingleton(new YarnPurchaseRuntime(true,true));
         }
         else builder.WebHost.UseTestServer();

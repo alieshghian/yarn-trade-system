@@ -8,17 +8,19 @@ import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 
 // Run against the local Development frontend and API.
-const base='http://127.0.0.1:5175'
+const fixedPorts = process.env.YARN_LOGISTICS_FIXED_PORTS === '1'
+const frontendPort = fixedPorts ? 5173 : 5175
+const base = 'http://127.0.0.1:' + frontendPort
 const api=new URL(process.env.YARN_LOGISTICS_API)
 assert.equal(api.protocol,'http:')
 assert.equal(api.hostname,'127.0.0.1')
-assert.ok(api.port&&api.port!=='5224')
+assert.ok(fixedPorts ? api.port === '5224' : api.port && api.port !== '5224')
 const database=await fetch(api.origin+'/health/shipping-test-db')
 assert.equal(await database.json(),process.env.YARN_LOGISTICS_DB_PROOF,'Only the current disposable test catalog may receive writes')
 process.env.VITE_API_PROXY_TARGET=api.origin
 delete process.env.VITE_RESTORED_PREVIEW
 const server=await createServer({define:{'import.meta.env.VITE_APPROVED_OPERATIONAL_FIXTURE':JSON.stringify('1')},
-  server:{host:'127.0.0.1',port:5175,strictPort:true}})
+  server:{host:'127.0.0.1',port:frontendPort,strictPort:true}})
 await server.listen()
 const output = process.env.FORM_TEST_LOGISTICS_ARTIFACTS
 const executable = process.env.FORM_TEST_BROWSER || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync)

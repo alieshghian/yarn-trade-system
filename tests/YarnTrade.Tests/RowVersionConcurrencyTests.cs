@@ -322,6 +322,7 @@ public sealed partial class SecurityBaselineTests
         public const string BeforeA4 = "20260810160000_AddUserPresenceAndMaintenanceNotices";
         private readonly string master;
         private readonly string name;
+        private readonly ReusableA4SqlFixture? reusable;
         public string Connection { get; }
         // Opt in only for disposable SQL tests. Never log connection strings or database names.
         private long createdMs, preparedMs, readyAt;
@@ -335,6 +336,13 @@ public sealed partial class SecurityBaselineTests
             name = "YarnTrade_A4_Test_" + Guid.NewGuid().ToString("N");
             builder.InitialCatalog = name; Connection = builder.ConnectionString;
         }
+        private A4SqlDatabase(ReusableA4SqlFixture reusable)
+        {
+            this.reusable = reusable;
+            Connection = reusable.Connection;
+            master = name = string.Empty;
+        }
+
         private static A4SqlDatabase NewDatabase()
         {
             var connection = Environment.GetEnvironmentVariable("YARN_TRADE_SQL_TEST_CONNECTION");
@@ -343,6 +351,13 @@ public sealed partial class SecurityBaselineTests
         }
         public static async Task<A4SqlDatabase> Create()
         {
+            if (!ReusableA4SqlFixture.HostedDisposable)
+            {
+                var fixture = new A4SqlDatabase(await ReusableA4SqlFixture.Acquire());
+                fixture.readyAt = Environment.TickCount64;
+                return fixture;
+            }
+
             var sql = NewDatabase();
             var timer = System.Diagnostics.Stopwatch.StartNew();
             await sql.ExecuteMaster($"CREATE DATABASE [{sql.name}]");
@@ -356,7 +371,9 @@ public sealed partial class SecurityBaselineTests
         private static string? imageSource;
         private static async Task<A4SqlDatabase> LatestSchema()
         {
-            var directory = Environment.GetEnvironmentVariable("YARN_SQL_FIXTURE_DIR");
+            var directory = ReusableA4SqlFixture.HostedDisposable
+                ? Environment.GetEnvironmentVariable("YARN_SQL_FIXTURE_DIR")
+                : null;
             if (directory != null && (directory.Contains("..") || !Regex.IsMatch(directory, @"^(?:[A-Za-z]:)?/[A-Za-z0-9_./-]+/$")))
                 throw new InvalidOperationException("Invalid disposable SQL directory");
             if (directory?.Contains(':') == true) directory = directory.Replace('/', '\\');
@@ -426,6 +443,12 @@ public sealed partial class SecurityBaselineTests
         }
         public async ValueTask DisposeAsync()
         {
+            if (reusable is not null)
+            {
+                await reusable.DisposeAsync();
+                return;
+            }
+
             if (!Regex.IsMatch(name, "^YarnTrade_A4_Test_[0-9a-f]{32}$")) throw new InvalidOperationException("Unsafe A4 database cleanup target.");
             var cleanupAt = Environment.TickCount64;
             await ExecuteMaster($"IF DB_ID(N'{name}') IS NOT NULL BEGIN ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]; END");

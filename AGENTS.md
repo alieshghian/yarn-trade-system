@@ -20,6 +20,7 @@
 - In this indexed checkout start with codegraph_explore (CLI fallback: codegraph explore). Inspect callers before multi-file edits. Reuse the result, read only missing lines and record unavailable tools. Never re-index for a routine query.
 - Global Trade verified loopback uses verified-loopback-development.json, UI 127.0.0.1:5173 and API 5224. The older runapp addresses below/above apply only to that legacy pair. Never launch a second checkout.
 - Use one backup per verified snapshot, one gate at a time and blocking completion waits. Keep detailed timings in approved-gate/run-*/timings.jsonl. No repeated status polling. Follow docs/quality-execution.md for evidence and impact rules.
+- Local A4 SQL tests use one existing, explicitly designated test catalog. See docs/quality-execution.md for identity, exclusivity, reset and fixed-port handoff. Never provision or drop a database locally.
 - When verification is requested or technically necessary, run only relevant tests or builds; run the full project only with a specific justification.
 - If CodeGraph is unavailable, use the usual code-inspection method and report the limitation. Do not reindex unless genuinely needed; rely on automatic sync.
 - Do not change dependent files solely because the graph shows a relationship.

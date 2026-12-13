@@ -70,9 +70,6 @@ async function writeReceipt(source, suites, coverage, development) {
 const isBackend = lane => lane === 'integration' || lane === 'theme-security'
 const devMode = ['changed','development','suite','form'].includes(mode)
 const dotnet = devMode ? process.env.YARN_TRADE_DOTNET8 ?? 'dotnet' : 'dotnet'
-const localDevelopmentSql = devMode && process.platform === 'win32'
-  ? 'Server=.;Database=master;Integrated Security=True;TrustServerCertificate=True'
-  : undefined
 
 function run(command, args, { cwd = frontend, env = process.env } = {}) {
   return new Promise((resolve, reject) => {
@@ -241,9 +238,10 @@ async function checkArchivedPersonsGeometry(preview, temporary) {
 let backendBuilt = false
 async function checkBackend(suites, lane, targeted) {
   const integration = lane === 'integration'
-  const sql = process.env.YARN_TRADE_SQL_TEST_CONNECTION ?? localDevelopmentSql
-  if (integration && !sql) {
-    throw new Error('Required YARN_TRADE_SQL_TEST_CONNECTION is missing. Integration tests require disposable databases.')
+  const hostedDisposable = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true'
+  const sql = process.env.YARN_TRADE_SQL_TEST_CONNECTION
+  if (integration && hostedDisposable && !sql) {
+    throw new Error('Required YARN_TRADE_SQL_TEST_CONNECTION is missing for the hosted integration runner.')
   }
   const filter = targeted ? [...new Set(suites.flatMap(suite => suite.required))]
     .map(name => 'FullyQualifiedName~' + name).join('|') : integration ? 'FullyQualifiedName!~LocalDevelopment' :
@@ -256,7 +254,7 @@ async function checkBackend(suites, lane, targeted) {
       '--results-directory', temporary, '--logger', 'trx;LogFileName=approved.trx',
       '--logger', 'console;verbosity=minimal',
     ], { cwd: root, env: { ...process.env,
-      ...(integration ? { YARN_TRADE_SQL_TEST_CONNECTION: sql, YARN_SQL_PHASE_LOG: phases } : {}),
+      ...(integration ? { YARN_SQL_PHASE_LOG: phases } : {}),
       ...(suites.some(suite => suite.id === 'shipping.receipt-live') ? {
         YARN_SHIPPING_BROWSER_TEST: '1',
         YARN_LOGISTICS_FRONTEND: fileURLToPath(frontend),
@@ -372,6 +370,12 @@ try {
   lockDirectory = lock
   runDirectory = await mkdtemp(join(evidenceRoot, 'run-'))
   const groups = Map.groupBy(suites, suite => suite.lane)
+  if (groups.has('integration') && !(process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true')) {
+    assert.match(process.env.YARN_A4_LOCAL_CATALOG ?? '', /^YarnTrade_A4_Test_[a-f0-9]{32}$/,
+      'Set YARN_A4_LOCAL_CATALOG to the approved existing test catalog')
+    assert.match(process.env.YARN_A4_LOCAL_DATABASE_GUID ?? '', /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,
+      'Set YARN_A4_LOCAL_DATABASE_GUID to the approved existing test database GUID')
+  }
   if (mode === 'development' && !process.env.DOTNET_ROLL_FORWARD &&
       (groups.has('theme-security') || groups.has('integration'))) {
     const runtimes = await run(dotnet, ['--list-runtimes'], { cwd: root })

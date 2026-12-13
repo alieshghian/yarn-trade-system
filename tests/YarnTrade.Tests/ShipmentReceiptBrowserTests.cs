@@ -21,12 +21,19 @@ public sealed partial class SecurityBaselineTests
     {
         var frontend = Environment.GetEnvironmentVariable("YARN_LOGISTICS_FRONTEND")
             ?? throw new InvalidOperationException("Set YARN_LOGISTICS_FRONTEND to the canonical frontend directory.");
+        var fixedPorts = !ReusableA4SqlFixture.HostedDisposable;
+        var frontendPort = fixedPorts ? 5173 : 5175;
+        if (fixedPorts)
+        {
+            var listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+            Assert.DoesNotContain(listeners, endpoint => endpoint.Port is 5173 or 5224);
+        }
         await using var sql=await A4SqlDatabase.CreateLatest();
         await using var db=sql.Context();
         await LoadLogisticsSchema(db);
         await using var host=await CreateApp(new()
         {
-            ["AllowedHosts"]="127.0.0.1",["Cors:Origins:0"]="http://127.0.0.1:5175",["Security:PublicAppOrigin"]="http://127.0.0.1:5175",
+            ["AllowedHosts"]="127.0.0.1",["Cors:Origins:0"]=$"http://127.0.0.1:{frontendPort}",["Security:PublicAppOrigin"]=$"http://127.0.0.1:{frontendPort}",
             ["Security:DevelopmentAutoLogin:Enabled"]="true"
         },environment:"Development",sqlConnection:sql.Connection,sqlRetries:true,logisticsBrowser:true);
         await CreateUser(host.App,"admin@yarntrade.local","Administrator");
@@ -59,6 +66,7 @@ public sealed partial class SecurityBaselineTests
             WorkingDirectory=frontend,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
         };
         start.ArgumentList.Add("tests/shipment-real.browser.mjs");
+        start.Environment["YARN_LOGISTICS_FIXED_PORTS"]=fixedPorts ? "1" : "0";
         start.Environment["YARN_LOGISTICS_API"]=host.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
         start.Environment["YARN_LOGISTICS_WAREHOUSE"]=warehouse.Id.ToString("D");
         start.Environment["YARN_LOGISTICS_CONTAINER"]=container.ToString("D");
