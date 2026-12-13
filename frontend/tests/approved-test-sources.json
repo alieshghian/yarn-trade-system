@@ -1041,6 +1041,20 @@
       "sha256": "64a96439b479ae7da71a0dd0f5ed88a4fd5a5255a358201907f6ae5013ed07a6",
       "previousSha256": "659243a8a91c44f772c76e8c1aa0ef8868f831d12d99e8b314712d6977f03cb6",
       "change": "Protect bounded invoice editing, stable scroll positions, Enter navigation, and complete XLSX export in the existing browser gate."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.fixture.tsx",
+      "revision": 3,
+      "sha256": "87c364af77f8583fe1ae24cb4e03cea22367c3e11c9e3c2c163ed4232d349dbb",
+      "previousSha256": "c22c1ee6cbe918c7cf3e3b03aaf8abe442fba02c4a771085fcdcecf3657258ca",
+      "change": "Measure mount and scroll separately and verify that the generated PDF contains the full synthetic invoice."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.scenarios.mjs",
+      "revision": 3,
+      "sha256": "1ff0ea0cb18b4edeb84d9c7beb78ba95dd7360c6d05af357e1d5dd37fb514994",
+      "previousSha256": "64a96439b479ae7da71a0dd0f5ed88a4fd5a5255a358201907f6ae5013ed07a6",
+      "change": "Measure mount and scroll separately and verify that the generated PDF contains the full synthetic invoice."
     }
   ]
 }

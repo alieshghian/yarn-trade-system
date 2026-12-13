@@ -115,7 +115,8 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
   const browserMetrics = async () => Object.fromEntries((await send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]))
   const focusOnly = process.argv.includes('--focus-only')
   const diagnoseLayout = process.argv.includes('--diagnose-layout')
-  const sizes = focusOnly ? [] : diagnoseLayout ? [251] : [50, 250, 251, 1000]
+  const phaseOnly = process.argv.includes('--react-phase')
+  const sizes = focusOnly ? [] : diagnoseLayout ? [251] : phaseOnly ? [251,1000] : [50, 250, 251, 1000]
   for (const count of sizes) for (const editable of diagnoseLayout ? [false] : [false, true]) {
     const table = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
     const scope = "document.querySelector('[data-shipment-performance-invoice]')"
@@ -135,6 +136,8 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
       window.restoreLayoutReads=()=>{Element.prototype.getBoundingClientRect=original};
     })()`)
     const before = await browserMetrics()
+    const warmed = await evaluate('({...window.invoiceStats})')
+    if (phaseOnly) {await send('Profiler.enable');await send('Profiler.start')}
     const observation = await evaluate(`(async()=>{
       const table=${table}, host=${scope}, frames=[],positions=[];
       const frame=()=>new Promise(requestAnimationFrame);
@@ -155,6 +158,23 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
     if (!baseline && count > 250) assert.ok(observation.rows <= 80, 'Rendering stays bounded by the viewport')
     assert.ok(observation.gauges > 0)
     const after = await browserMetrics()
+    if (phaseOnly) {
+      const {profile} = await send('Profiler.stop')
+      const frames = new Map(profile.nodes.map(node=>[node.id,node.callFrame.functionName]))
+      const parents = new Map(profile.nodes.flatMap(node=>(node.children??[]).map(child=>[child,node.id])))
+      const tracked = /BillRosterDisplay|shipmentRoster|containerAllocations|fitToolbarPanel|BaseFormGridBoundary|gridDisplayValue|InvoiceContainerGauge|revealNavigationRow|invoiceCellSpans/
+      const stacks = {}
+      for (const [index, sample] of profile.samples.entries()) {
+        const functions = new Set()
+        for (let cursor = sample; cursor; cursor = parents.get(cursor)) {
+          const name = frames.get(cursor) ?? ''
+          if (tracked.test(name)) functions.add(name)
+        }
+        for (const name of functions) stacks[name] = (stacks[name]??0) + profile.timeDeltas[index]/1000
+      }
+      console.log(JSON.stringify({ kind:'react-phase',count,editable,warmed,
+        scrollCommits:observation.commits-warmed.commits,scrollReactMs:observation.renderMs-warmed.renderMs,inclusiveSampledMs:stacks }))
+    }
     if (!baseline && count > 250) {
       assert.deepEqual(observation.scrollPositions, Array.from({length:10}, (_, index) => index % 2 ? 0 : 800),
         'Reading a different merged row must not rescale the scroll position')
@@ -163,7 +183,7 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
     const metrics = Object.fromEntries(['LayoutCount', 'LayoutDuration', 'RecalcStyleCount', 'RecalcStyleDuration'].map(name => [name, after[name] - before[name]]))
     console.log(JSON.stringify({ kind: 'invoice-browser', count, editable, ...observation, ...metrics, heapBefore, heapAfter }))
   }
-  if (!baseline && !diagnoseLayout) {
+  if (!baseline && !diagnoseLayout && !phaseOnly) {
     await evaluate('window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,true)')
     const root = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
     const row = index => root + `?.querySelector('[data-record-id="item-${index}"]')`
@@ -231,6 +251,33 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
     assert.deepEqual(await evaluate('window.invoicePrint'),{rows:1000,tail:true,draft:true})
     await evaluate('delete window.invoicePrint')
     console.log('PASS Excel and print retain all invoice rows and the offscreen draft value')
+    await evaluate(`(()=>{
+      window.invoicePdf=null;
+      const create=URL.createObjectURL, fill=CanvasRenderingContext2D.prototype.fillText, labels=[];
+      CanvasRenderingContext2D.prototype.fillText=function(text,...rest){
+        if(/^BOX-[0-9]+$/.test(String(text))) labels.push(String(text));
+        return fill.call(this,text,...rest);
+      };
+      URL.createObjectURL=blob=>{
+        if(blob.type==='application/pdf') void blob.text().then(text=>{
+          window.invoicePdf={pdf:text.startsWith('%PDF-'), pages:Number(text.match(/[/]Count ([0-9]+)/)?.[1]),
+            rows:labels.length,tail:labels.at(-1),first:labels[0]};
+          URL.createObjectURL=create;
+          CanvasRenderingContext2D.prototype.fillText=fill;
+        });
+        return create.call(URL,blob);
+      };
+      ${root}.querySelector('[aria-label="دریافت PDF"]').click();
+    })()`)
+    await until('window.invoicePdf', 'actual PDF generation for all rows')
+    assert.deepEqual(await evaluate('window.invoicePdf'), {pdf:true,pages:40,rows:1000,tail:'BOX-199',first:'BOX-0'})
+    await evaluate('delete window.invoicePdf')
+    console.log('PASS PDF renders all 1000 invoice rows from the complete dataset')
+    await evaluate('window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,false,true)')
+    await until("window.invoiceStats.commits>0 && window.invoiceStats.review().some(issue=>issue.id==='item-999')", 'save validation reaches the offscreen record')
+    assert.equal(await evaluate("window.invoiceStats.review().find(issue=>issue.id==='item-999').column"),'grossWeight')
+    assert.equal(await evaluate('Boolean('+row(999)+')'), false)
+    console.log('PASS invoice save validation checks the offscreen last row')
     console.log('PASS scrolling retains the invoice editor and Enter advances using complete draft rows')
   }
   await evaluate('window.shipmentPerformanceFixture.unmountInvoice()')

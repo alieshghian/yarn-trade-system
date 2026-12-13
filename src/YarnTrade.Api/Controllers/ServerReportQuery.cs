@@ -67,6 +67,8 @@ internal static class ServerReportQuery {
             if(matches.Length<2)return new OkObjectResult(new ServerGridPage<T>(page==1?matches:[],matches.Length,page,size, Totals:totals, FilteredTotals:filteredTotals));
         }
         var total = await query.CountAsync(ct);
+        if (total <= (page - 1) * size)
+            return new OkObjectResult(new ServerGridPage<T>([], total, page, size, Totals:totals, FilteredTotals:filteredTotals));
         IOrderedQueryable<T>? sorted = null;
         foreach (var sort in request.Sort ?? []) {
             var column = Resolve(sort.Id); if (column is null) continue;

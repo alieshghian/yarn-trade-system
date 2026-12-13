@@ -125,6 +125,12 @@ jobs:
             grep -Eo 'tests/[a-z0-9.-]+\.browser\.mjs:[0-9]+|[A-Za-z]+Error|error TS[0-9]+' "$RUNNER_TEMP/contract.log" | tail -8
             exit 1
           }
+      - name: Verify the full invoice document from its bounded entry window
+        env:
+          FORM_TEST_URL: http://127.1.0.1:5173
+        run: |
+          export FORM_TEST_BROWSER="$(command -v google-chrome)"
+          node tests/shipment-performance.browser.mjs
       - name: Remove private reference before archiving results
         if: always()
         working-directory: .

@@ -14,18 +14,21 @@ document.body.append(host)
 const root = createRoot(host)
 const context = { id: 'draft', number: 'SYNTHETIC', supplier: 'Synthetic', others: [] }
 
-export function mountInvoice(count: number, editable: boolean, interactive = false) {
+export function mountInvoice(count: number, editable: boolean, interactive = false, validateHiddenRow = false) {
   const rows = Array.from({ length: count }, (_, index) => {
     const container = Math.floor(index / 5)
     return { id: 'item-' + index, billOfLading: 'BL-' + Math.floor(container / 4),
       containerNumber: 'BOX-' + container, equipmentType: '40HC', yarn: 'Synthetic yarn',
       packageCount: 1, netWeight: 35, grossWeight: 40, cbm: 0.1, unitPriceCNY: 2,
-      ...(interactive ? { yarnItemId: 'fixture-yarn', yarnCode: 'TEST' } : {}) }
+      ...(interactive || validateHiddenRow ? { yarnItemId: 'fixture-yarn', yarnCode: 'TEST' } : {}),
+      ...(validateHiddenRow ? { packaging: 'کارتن', transportMode: 'SEA', cbmPerTon: 3, grossWeight: index === count - 1 ? 10 : 40 } : {}) }
   })
   const columns: GridColumn<DemoGridSettings['rows'][number]>[] = fields.map(id => ({
     id, label: id, width: id === 'billOfLading' ? 350 : 150, type: 'text', value: row => row[id],
   }))
-  const stats = { commits: 0, renderMs: 0, rowCount: 0, gross: '' }
+  const review = { current: null as (() => import('../src/components/base-form/LaboratoryEntryGrid').InvoiceRowProblem[]) | null }
+  const shipmentContext = validateHiddenRow ? { ...context, saveReview: review, validateShipmentRoster: async () => {} } : context
+  const stats = { commits: 0, renderMs: 0, mountMs: 0, rowCount: 0, gross: '', review: () => review.current?.() ?? [] }
   const productLookup = interactive ? {
     Control: ({ displayItem }: import('../src/components/base-form/SystemLookup').SystemLookupProps) =>
       <input data-field="fixture-yarn" defaultValue={displayItem?.name} />,
@@ -37,14 +40,15 @@ export function mountInvoice(count: number, editable: boolean, interactive = fal
   } : undefined
   function Invoice() {
     const [demo, setDemo] = useState<DemoGridSettings>({ rows, invoiceSummary: true, transportModes: true, editors: {} })
-    return <Profiler id="invoice" onRender={(_, __, duration) => {
+    return <Profiler id="invoice" onRender={(_, phase, duration) => {
+      if (phase === 'mount') stats.mountMs += duration
       stats.commits++
       stats.renderMs += duration
       stats.rowCount = demo.rows.length
       stats.gross = String(demo.rows[0]?.grossWeight ?? '')
     }}>
       <LaboratoryEntryGrid table={table} demo={demo} onChange={setDemo} editable={editable}
-        rows={rows} columns={columns} language="fa" gridId="shipment-performance-invoice" shipmentContext={context}
+        rows={rows} columns={columns} language="fa" gridId="shipment-performance-invoice" shipmentContext={shipmentContext}
         productLookup={productLookup} />
     </Profiler>
   }
