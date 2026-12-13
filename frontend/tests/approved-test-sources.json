@@ -1139,6 +1139,13 @@
       "sha256": "fd89c3bb1eb59cf3d709c2cf519f99a0a34c3a55ac6df002afaa7eac4d4bc138",
       "previousSha256": "ab49bdd271704689e79ee39a73bce2a9a86eb7f7252e039379fc2dce3276ab20",
       "change": "Run the local shipment browser and SQL fixture on the enrolled independent test ports."
+    },
+    {
+      "file": "frontend/tests/yarn-purchase-registered-preview.browser.mjs",
+      "revision": 35,
+      "sha256": "f84d5f3b997b961a6a304ac266b16e880d5ca6eb9a6b453a61858efa90e7753c",
+      "previousSha256": "2f38faa3a9c7e56c56fa7a0955e9d4696102762c149cdf848ab2209582214e57",
+      "change": "Apply the independent no-order fixture setting from the start of the intercepted draft; preserve all grouping, focus and save assertions."
     }
   ]
 }
