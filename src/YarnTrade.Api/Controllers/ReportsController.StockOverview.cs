@@ -113,16 +113,16 @@ public sealed partial class ReportsController
             byWarehouse ? ["Warehouse", "WarehouseName", "Incoming", "Outgoing", "Quantity"] :
                 ["Code", "Yarn", "Color", "Incoming", "Outgoing", "Quantity", "Ordered", "InTransit", "Customs", "Expected"],
             defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
-            summarize: (scope, token) => SummarizeStockOverview(scope, byWarehouse, token));
+            summarizeAndCount: (scope, token) => SummarizeStockOverview(scope, byWarehouse, token));
         return result.Result ?? Ok(result.Value);
     }
 
-    private static async Task<IReadOnlyDictionary<string, decimal>> SummarizeStockOverview(
+    private static async Task<(IReadOnlyDictionary<string, decimal> Totals, int Count)> SummarizeStockOverview(
         IQueryable<StockOverviewRow> rows, bool byWarehouse, CancellationToken ct)
     {
         var sums = await rows.GroupBy(_ => 1).Select(g => new
         {
-            Incoming = g.Sum(x => x.Incoming), Outgoing = g.Sum(x => x.Outgoing), Quantity = g.Sum(x => x.Quantity),
+            Count = g.Count(), Incoming = g.Sum(x => x.Incoming), Outgoing = g.Sum(x => x.Outgoing), Quantity = g.Sum(x => x.Quantity),
             Ordered = g.Sum(x => x.Ordered), InTransit = g.Sum(x => x.InTransit), Customs = g.Sum(x => x.Customs)
         }).SingleOrDefaultAsync(ct);
         var result = new Dictionary<string, decimal>
@@ -136,6 +136,6 @@ public sealed partial class ReportsController
             result["customs"] = sums?.Customs ?? 0;
             result["expected"] = result["ordered"] + result["inTransit"] + result["customs"];
         }
-        return result;
+        return (result, sums?.Count ?? 0);
     }
 }

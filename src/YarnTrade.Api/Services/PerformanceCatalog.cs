@@ -27,6 +27,7 @@ internal static class PerformanceCatalog
                 if (!user.IsActive || !await users.IsInRoleAsync(user, "ReportViewer") ||
                     !await db.UserPermissions.AnyAsync(p => p.UserId == user.Id && p.PermissionKey == "commerce.view" && p.IsGranted))
                     throw new InvalidOperationException("The enrolled Performance account no longer has its expected role and scope.");
+                await EnsureLookupPermissionAsync(db, user.Id);
                 continue;
             }
 
@@ -35,6 +36,19 @@ internal static class PerformanceCatalog
             if (!(await users.CreateAsync(user, password)).Succeeded || !(await users.AddToRoleAsync(user, "ReportViewer")).Succeeded)
                 throw new InvalidOperationException("Could not provision a synthetic Performance reader.");
             db.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionKey = "commerce.view", IsGranted = true });
+            db.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionKey = "yarns.view", IsGranted = true });
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private static async Task EnsureLookupPermissionAsync(AppDbContext db, Guid id)
+    {
+        var existing = await db.UserPermissions.SingleOrDefaultAsync(p => p.UserId == id && p.PermissionKey == "yarns.view");
+        if (existing is { IsGranted: false })
+            throw new InvalidOperationException("The enrolled Performance lookup permission is explicitly denied.");
+        if (existing is null)
+        {
+            db.UserPermissions.Add(new UserPermission { UserId = id, PermissionKey = "yarns.view", IsGranted = true });
             await db.SaveChangesAsync();
         }
     }

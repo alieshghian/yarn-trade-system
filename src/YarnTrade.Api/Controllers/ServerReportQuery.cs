@@ -8,7 +8,8 @@ namespace YarnTrade.Api.Controllers;
 internal static class ServerReportQuery {
     public static async Task<ActionResult<ServerGridPage<T>>> Run<T>(IQueryable<T> query,WarehouseGridRequest request, CancellationToken ct, string[] searchable, string? recencyColumn=null, string? defaultSortColumn=null, bool sqlServerIdentifiers=false,
         Func<IQueryable<T>, CancellationToken, Task<IReadOnlyDictionary<string, decimal>>>? summarize = null,
-        IQueryable<T>? totalScope = null) where T : class {
+        IQueryable<T>? totalScope = null,
+        Func<IQueryable<T>, CancellationToken, Task<(IReadOnlyDictionary<string, decimal> Totals, int Count)>>? summarizeAndCount = null) where T : class {
         string? Resolve(string id)=>searchable.FirstOrDefault(x=>string.Equals(x,id,StringComparison.OrdinalIgnoreCase));
         var page = Math.Clamp(request.Page, 1, 1000000); var size = Math.Clamp(request.PageSize, 1, 500);
         var unfiltered = totalScope ?? query;
@@ -57,16 +58,26 @@ internal static class ServerReportQuery {
             var values = query.Select(SortSelector<T>(column)).Distinct();
             return new OkObjectResult(new ServerGridPage<T>([], 0, page, size, await values.OrderBy(x=>x).Take(500).ToArrayAsync(ct)));
         }
+        var hasFilter = totalScope is not null || !string.IsNullOrWhiteSpace(request.Search) || request.Filters?.Count > 0;
         var totals = summarize is not null && page == 1 ? await summarize(unfiltered, ct) : null;
-        var filteredTotals = totals != null && summarize is not null && (totalScope is not null || !string.IsNullOrWhiteSpace(request.Search) || request.Filters?.Count > 0)
+        var filteredTotals = totals != null && summarize is not null && hasFilter
             ? await summarize(query, ct) : totals;
+        int? summarizedCount = null;
+        if (summarizeAndCount is not null && page == 1)
+        {
+            var overall = await summarizeAndCount(unfiltered, ct);
+            var filtered = hasFilter ? await summarizeAndCount(query, ct) : overall;
+            totals = overall.Totals;
+            filteredTotals = filtered.Totals;
+            summarizedCount = filtered.Count;
+        }
         // An exact lookup for one identifier needs neither a sorted scan nor a second count.
-        if(request.SearchMode=="exact" && !request.ReverseSearch && !string.IsNullOrWhiteSpace(request.Search))
+        if(summarizedCount is null && request.SearchMode=="exact" && !request.ReverseSearch && !string.IsNullOrWhiteSpace(request.Search))
         {
             var matches=await query.Take(2).ToArrayAsync(ct);
             if(matches.Length<2)return new OkObjectResult(new ServerGridPage<T>(page==1?matches:[],matches.Length,page,size, Totals:totals, FilteredTotals:filteredTotals));
         }
-        var total = await query.CountAsync(ct);
+        var total = summarizedCount ?? await query.CountAsync(ct);
         if (total <= (page - 1) * size)
             return new OkObjectResult(new ServerGridPage<T>([], total, page, size, Totals:totals, FilteredTotals:filteredTotals));
         IOrderedQueryable<T>? sorted = null;

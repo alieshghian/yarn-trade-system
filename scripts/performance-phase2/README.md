@@ -2,6 +2,8 @@
 
 Use the permanent application environment for current tests. It uses the canonical checkout, the retained GlobalTrade_Performance database, UI 127.0.0.1:5175 and API 127.0.0.1:5225. A4 keeps the same ports in its own test phase and the existing barcode catalog stays separate.
 
+Run node scripts/performance-phase2/screen-permanent.mjs <users> <yarn-code|container|stock> on the enrolled site. Every run retains all 100 attempts, including timeouts and correctness failures. Set PERF_SEARCH_ACCEPTANCE=1 to enforce the live-search limit. Use the existing approved browser screen separately for local interaction and rendering.
+
 Run scripts/Invoke-GlobalTradeTest.ps1 with -Action Prepare after schema changes, -Action Seed -Scale 1000 for screening, and -Action Backup after expanding a baseline. Supported persistent scale steps are 100,000, 1,000,000, 5,000,000 and 10,000,000 catalog rows. Start and Stop operate on the test listeners only. Reset restores the verified baseline to the same enrolled Performance catalog. See docs/quality-execution.md.
 
 Run node scripts/performance-phase2/screen-permanent.mjs 1 for 100 serial container queries, or use 100 to exercise 100 distinct authenticated reader accounts against inventory. SQL reports EF command duration and excludes non-EF operations. API timing ends at headers; the client timing includes the response body. Throughput on a small fixture does not establish scale acceptance.

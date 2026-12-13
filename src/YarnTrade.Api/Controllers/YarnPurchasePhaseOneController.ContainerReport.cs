@@ -78,12 +78,31 @@ public sealed partial class YarnPurchasePhaseOneController
                 WHERE legacy.ContainerId IS NOT NULL AND a.ShipmentContainerId=j.Id AND a.Status='Allocated'
             ) historical
             """);
+        if (string.IsNullOrWhiteSpace(input.Search) && input.OptionsColumn is null &&
+            input.Filters is not { Count: > 0 } && input.Sort is not { Count: > 0 })
+        {
+            // The journey view defines inclusion. Read its ordered keys before projecting receipt details.
+            var keys = db.Database.SqlQuery<ContainerPageKey>($"SELECT Id, BillNumber FROM dbo.YarnShipmentJourneyReport");
+            var page = Math.Clamp(input.Page, 1, 1000000);
+            var size = Math.Clamp(input.PageSize, 1, 500);
+            var total = await keys.CountAsync(ct);
+            if (total <= (page - 1) * size)
+                return Ok(new ServerGridPage<ContainerReportRow>([], total, page, size));
+            var selected = await keys.OrderBy(x => x.BillNumber).ThenBy(x => x.Id)
+                .Skip((page - 1) * size).Take(size).Select(x => x.Id).ToArrayAsync(ct);
+            var details = await rows.Where(x => selected.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+            if (details.Count == selected.Length)
+                return Ok(new ServerGridPage<ContainerReportRow>(selected.Select(id => details[id]).ToArray(), total, page, size));
+            // A shipment may change between the key and detail reads. Retain the normal report in that case.
+        }
         var result=await ServerReportQuery.Run(rows,input,ct,
             ["Supplier","ContainerNumber","BillNumber","PurchaseKind","LoadedOn","ShippedOn","ArrivedOn","ClearedOn",
                 "DomesticSentOn","ReceivedOn","NetKg","DispatchedKg","ReceivedKg","ResolvedKg","RemainingKg","Status"],
             defaultSortColumn:"BillNumber",sqlServerIdentifiers:true);
         return result.Result??Ok(result.Value);
     }
+
+    private sealed record ContainerPageKey(Guid Id, string BillNumber);
 
     private sealed record ContainerInvoice(Guid Id,string Number,string Supplier,string PurchaseKind,bool Linked);
     private sealed record FreightDocument(Guid Id,string Name,string Category);
