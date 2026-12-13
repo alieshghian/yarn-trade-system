@@ -12,6 +12,7 @@ internal static class PerformanceCatalog
     internal const int ApiPort = 5225;
     internal const int FrontendPort = 5175;
     internal const int AccountCount = 100;
+    private const decimal FullContainerFixtureCbmPerTon = 3.2m;
 
     internal static string AccountEmail(int index) => $"load-{index:D3}@globaltrade.example.test";
 
@@ -44,10 +45,12 @@ internal static class PerformanceCatalog
         {
             var existing = await db.YarnItems.SingleAsync(y => y.Code == "1010" && y.NameEn == "Synthetic fixture yarn");
             if (!await db.Set<YarnDefinitionState>().AnyAsync(state => state.YarnId == existing.Id))
-            {
                 db.Add(PurchaseYarnDefinition(existing));
-                await db.SaveChangesAsync();
-            }
+            var defaultPackaging = await db.Set<YarnPackagingCoefficient>()
+                .SingleAsync(packaging => packaging.YarnId == existing.Id && packaging.IsDefault);
+            if (defaultPackaging.CbmPerTon == 2)
+                defaultPackaging.CbmPerTon = FullContainerFixtureCbmPerTon;
+            await db.SaveChangesAsync();
             return;
         }
 
@@ -78,7 +81,7 @@ internal static class PerformanceCatalog
                 packaging = new YarnDefinitionReference { FieldId="packaging", Name=name, NormalizedName=name };
                 db.Add(packaging);
             }
-            db.Add(new YarnPackagingCoefficient { YarnId=yarn.Id, PackagingId=packaging.Id, CbmPerTon=2, IsDefault=name=="گونی" });
+            db.Add(new YarnPackagingCoefficient { YarnId=yarn.Id, PackagingId=packaging.Id, CbmPerTon=name=="گونی" ? FullContainerFixtureCbmPerTon : 2, IsDefault=name=="گونی" });
         }
         foreach (var index in new[] { 1, 2 })
         {
