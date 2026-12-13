@@ -22,11 +22,11 @@ public sealed partial class SecurityBaselineTests
         var frontend = Environment.GetEnvironmentVariable("YARN_LOGISTICS_FRONTEND")
             ?? throw new InvalidOperationException("Set YARN_LOGISTICS_FRONTEND to the canonical frontend directory.");
         var fixedPorts = !ReusableA4SqlFixture.HostedDisposable;
-        var frontendPort = fixedPorts ? 5173 : 5175;
+        const int frontendPort = 5175;
         if (fixedPorts)
         {
             var listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
-            Assert.DoesNotContain(listeners, endpoint => endpoint.Port is 5173 or 5224);
+            Assert.DoesNotContain(listeners, endpoint => endpoint.Port is 5175 or 5225);
         }
         await using var sql=await A4SqlDatabase.CreateLatest();
         await using var db=sql.Context();

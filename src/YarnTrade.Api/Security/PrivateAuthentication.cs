@@ -205,6 +205,15 @@ public sealed class PrivateAuthentication(UserManager<AppUser> users, AppSignInM
         return await IssueAsync(user!, false, false, "development");
     }
 
+    internal async Task<IResult> PerformanceSessionAsync(HttpContext context, int index)
+    {
+        if (!IsLocalDevelopmentRequest(context, settings, environment) ||
+            index is < 1 or > YarnTrade.Api.Services.PerformanceCatalog.AccountCount) return Results.NotFound();
+        var user = await users.FindByEmailAsync(YarnTrade.Api.Services.PerformanceCatalog.AccountEmail(index));
+        if (!Eligible(user) || !await users.IsInRoleAsync(user!, "ReportViewer") || await users.IsLockedOutAsync(user!)) return Failure();
+        return await IssueAsync(user!, false, false, "development");
+    }
+
     public sealed record DevelopmentProfileInput(string Profile);
 
     // Permanent local development identities; never accept arbitrary users or roles from the client.

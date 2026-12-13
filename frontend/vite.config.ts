@@ -90,6 +90,9 @@ function manualRefreshPlugin(): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const proxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.1.0.1:5223'
+  const testSite = process.env.VITE_GLOBAL_TRADE_TEST_SITE === '1'
+  if (testSite && proxyTarget !== 'http://127.0.0.1:5225')
+    throw new Error('The permanent test site requires the loopback test API on port 5225.')
   if (env.VITE_RESTORED_PREVIEW === '1' && proxyTarget !== 'http://127.0.0.1:5224')
     throw new Error('The restored preview requires the isolated API on 127.0.0.1:5224.')
   // The main and restored development sites can run concurrently in this checkout.
@@ -97,7 +100,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     cacheDir,
-    plugins: [react(), manualRefreshPlugin(), windowsColorSamplerPlugin(), {
+    plugins: [react(), manualRefreshPlugin(), ...(testSite ? [] : [windowsColorSamplerPlugin()]), {
       name: 'global-trade-development-source',
       configureServer(server) {
         const stamp = process.env.YARN_TRADE_SOURCE_ID

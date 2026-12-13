@@ -16,6 +16,7 @@ import {
 
 const [mode = 'frontend', selection, extra] = process.argv.slice(2)
 const fixtures = lanes.filter(lane => !['unit', 'production', 'integration', 'theme-security', 'operational-runtime'].includes(lane))
+const permanentTestSite = process.platform === 'win32' && process.env.APPROVED_OPERATIONAL_PERFORMANCE === '1'
 const npmCli = process.env.npm_execpath
 const observed = new Map()
 const developmentSuites = registry => [...registry.suites, ...registry.developmentChecks].map(suite =>
@@ -391,7 +392,7 @@ try {
   if (mode === 'development') await run(process.execPath, ['--test',
     'tools/quality-execution.test.mjs','tools/quality-impact.test.mjs','tools/quality-identity.test.mjs'])
   // Fail on the actual interactive journey before starting the longer SQL lane.
-  if (groups.has('operational-runtime') && mode === 'development') {
+  if (groups.has('operational-runtime') && mode === 'development' && !permanentTestSite) {
     const { withApprovedOperationalRuntime } = await import('./approved-operational-runtime.mjs')
     await withApprovedOperationalRuntime(before, env => checkNode(groups.get('operational-runtime'), env), {development:true})
     groups.delete('operational-runtime')
@@ -405,7 +406,14 @@ try {
   }
   if (groups.has('operational-runtime')) {
     const { withApprovedOperationalRuntime } = await import('./approved-operational-runtime.mjs')
-    await withApprovedOperationalRuntime(before ?? identity(), env => checkNode(groups.get('operational-runtime'), env), { development: devMode })
+    const operational = () => withApprovedOperationalRuntime(before ?? identity(),
+      env => checkNode(groups.get('operational-runtime'), env), {development:devMode, permanent:permanentTestSite})
+    if (permanentTestSite) {
+      const launcher = fileURLToPath(new URL('scripts/Invoke-GlobalTradeTest.ps1', root))
+      const invoke = action => run('pwsh', ['-NoProfile','-File',launcher,'-Action',action], {cwd:root})
+      await invoke('StartApi')
+      try { await operational() } finally { await invoke('Stop') }
+    } else await operational()
   }
   if (before) assert.deepEqual(identity(), before, 'Effective source changed during validation')
   if (mode === 'all' || mode === 'development') {

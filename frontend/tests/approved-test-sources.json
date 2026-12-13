@@ -1132,6 +1132,13 @@
       "sha256": "ab49bdd271704689e79ee39a73bce2a9a86eb7f7252e039379fc2dce3276ab20",
       "previousSha256": "6cf5f522b8aa91956550ae84919eb971acc44eb8d7d668e09a2d5510500283be",
       "change": "Run the local shipment fixture on the canonical ports after the verified pair is stopped."
+    },
+    {
+      "file": "frontend/tests/shipment-real.browser.mjs",
+      "revision": 3,
+      "sha256": "fd89c3bb1eb59cf3d709c2cf519f99a0a34c3a55ac6df002afaa7eac4d4bc138",
+      "previousSha256": "ab49bdd271704689e79ee39a73bce2a9a86eb7f7252e039379fc2dce3276ab20",
+      "change": "Run the local shipment browser and SQL fixture on the enrolled independent test ports."
     }
   ]
 }

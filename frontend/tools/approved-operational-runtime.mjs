@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { frontend } from './approved-contract-integrity.mjs'
 
@@ -24,14 +25,23 @@ async function get(url) {
   return response
 }
 
-export async function verifyApprovedOperationalTarget(identity, { development = false } = {}) {
-  const configured = process.env.APPROVED_OPERATIONAL_API_URL ?? (development ? 'http://127.0.0.1:5224' : undefined)
+export async function verifyApprovedOperationalTarget(identity, { development = false, permanent = false } = {}) {
+  const configured = permanent ? 'http://127.0.0.1:5225' : process.env.APPROVED_OPERATIONAL_API_URL ?? (development ? 'http://127.0.0.1:5224' : undefined)
   assert.ok(configured, 'Set APPROVED_OPERATIONAL_API_URL to the source-stamped, isolated restored API')
   const target = new URL(configured)
   assert.ok(target.protocol === 'http:' && target.hostname === '127.0.0.1' &&
     configured.replace(/\/$/, '') === target.origin, 'Operational verification requires a loopback API origin')
   const stamp = [identity.commit, identity.checkout, identity.source].join('.')
   assert.equal(await (await get(target.origin + '/health/source')).text(), stamp, 'API source stamp mismatch')
+  if (permanent) {
+    const enrollment = JSON.parse(readFileSync('C:/project/global-trade-testing/registration.json','utf8').replace(/^\uFEFF/,''))
+    assert.equal(enrollment.catalog,'GlobalTrade_Performance')
+    assert.equal(enrollment.marker,'Performance-v1')
+    assert.equal(enrollment.api,target.origin)
+    const actual = await (await get(target.origin + '/health/performance-db')).json()
+    assert.equal(actual.toLowerCase(),enrollment.databaseGuid.toLowerCase(),'Wrong permanent Performance database')
+    return { target, stamp }
+  }
   const health = await (await get(target.origin + '/health/yarn-purchase-restore')).json()
   assert.equal(health.databaseGuid?.toLowerCase(), restoredDatabase, 'Operational verification database is not isolated')
   return { target, stamp }
@@ -41,11 +51,13 @@ export async function withApprovedOperationalRuntime(identity, run, options) {
   const { target, stamp } = await verifyApprovedOperationalTarget(identity, options)
   const root = fileURLToPath(frontend)
   const { createServer } = await import('vite')
-  const prior = { proxy: process.env.VITE_API_PROXY_TARGET, stamp: process.env.YARN_TRADE_SOURCE_ID }
+  const prior = { proxy: process.env.VITE_API_PROXY_TARGET, stamp: process.env.YARN_TRADE_SOURCE_ID,
+    testSite: process.env.VITE_GLOBAL_TRADE_TEST_SITE }
   let server
   try {
     process.env.VITE_API_PROXY_TARGET = target.origin
     process.env.YARN_TRADE_SOURCE_ID = stamp
+    if (options?.permanent) process.env.VITE_GLOBAL_TRADE_TEST_SITE = '1'
     server = await createServer({
       root,
       define: { 'import.meta.env.VITE_APPROVED_OPERATIONAL_FIXTURE': JSON.stringify('1') },
@@ -82,6 +94,8 @@ export async function withApprovedOperationalRuntime(identity, run, options) {
       else process.env.VITE_API_PROXY_TARGET = prior.proxy
       if (prior.stamp === undefined) delete process.env.YARN_TRADE_SOURCE_ID
       else process.env.YARN_TRADE_SOURCE_ID = prior.stamp
+      if (prior.testSite === undefined) delete process.env.VITE_GLOBAL_TRADE_TEST_SITE
+      else process.env.VITE_GLOBAL_TRADE_TEST_SITE = prior.testSite
     }
   }
 }

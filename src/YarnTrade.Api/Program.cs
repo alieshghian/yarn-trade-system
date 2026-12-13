@@ -20,11 +20,34 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 var isolated = args.Contains("--YarnPurchaseIsolated=true", StringComparer.Ordinal);
 var localPurchase = builder.Configuration.GetValue<bool>("YarnPurchase:Local");
 var restoredPurchase = builder.Configuration.GetValue<bool>("YarnPurchase:RestoredLocal");
+var performance = builder.Configuration.GetValue<bool>("Testing:Performance");
+var preparePerformance = builder.Configuration.GetValue<bool>("Testing:PreparePerformance");
+if (preparePerformance && !performance)
+    throw new InvalidOperationException("Performance preparation requires the enrolled test profile.");
+var performanceId = Guid.Empty;
+if (performance)
+{
+    if (!builder.Environment.IsDevelopment() || isolated || localPurchase || restoredPurchase ||
+        builder.Configuration.GetValue<bool>("Database:AutoMigrate") || builder.Configuration.GetValue<bool>("Seed:Enabled"))
+        throw new InvalidOperationException("Performance requires a dedicated local Development profile.");
+    var dataRoot = builder.Configuration["Testing:ContentRoot"];
+    if (string.IsNullOrEmpty(dataRoot) || !Directory.Exists(Path.Combine(dataRoot, "App_Data")) ||
+        !Guid.TryParseExact(builder.Configuration["Testing:PerformanceGuid"], "D", out performanceId))
+        throw new InvalidOperationException("The enrolled Performance identity and dedicated content root are required.");
+    var enrolledRoot = Path.GetFullPath("C:/project/global-trade-testing");
+    if (!string.Equals(Path.GetFullPath(dataRoot), enrolledRoot, StringComparison.OrdinalIgnoreCase) ||
+        !File.Exists(Path.Combine(enrolledRoot, "registration.json")))
+        throw new InvalidOperationException("The enrolled separate Performance content root is required.");
+    builder.Environment.ContentRootPath = enrolledRoot;
+    builder.WebHost.ConfigureKestrel(options => options.Listen(System.Net.IPAddress.Loopback, PerformanceCatalog.ApiPort));
+}
 if ((localPurchase || restoredPurchase) && (!builder.Environment.IsDevelopment() || isolated || (localPurchase && restoredPurchase)))
     throw new InvalidOperationException("Local yarn purchase requires a single Development database target.");
 var connectionString = isolated
     ? Environment.GetEnvironmentVariable("YARN_PHASE1B_SQL_CONNECTION")
-    : builder.Configuration.GetConnectionString("DefaultConnection");
+        : performance
+        ? PerformanceCatalog.Connection(performanceId, builder.Configuration.GetConnectionString("DefaultConnection"))
+        : builder.Configuration.GetConnectionString("DefaultConnection");
 YarnPurchaseIsolation? isolation = null;
 if (isolated)
 {
@@ -35,6 +58,9 @@ if (isolated)
 var purchaseDatabase = localPurchase || restoredPurchase
     ? await YarnPurchaseIsolation.VerifyLocalAsync(connectionString, restoredPurchase)
     : isolation;
+var performanceDatabase = performance
+    ? await PerformanceCatalog.VerifyAsync(connectionString!, performanceId, !preparePerformance)
+    : null;
 JsonElement? purchaseEvidence = null;
 if (localPurchase)
 {
@@ -48,7 +74,7 @@ if (localPurchase)
     using var evidence = JsonDocument.Parse(await File.ReadAllTextAsync(evidencePath));
     purchaseEvidence = evidence.RootElement.Clone();
 }
-builder.Services.AddSingleton(new YarnPurchaseRuntime(purchaseDatabase is not null, restoredPurchase, purchaseEvidence));
+builder.Services.AddSingleton(new YarnPurchaseRuntime(purchaseDatabase is not null || performance, restoredPurchase || performance, purchaseEvidence));
 var autoMigrate = !isolated && !localPurchase && !restoredPurchase && builder.Configuration.GetValue<bool>("Database:AutoMigrate");
 var seedEnabled = !isolated && builder.Configuration.GetValue<bool>("Seed:Enabled");
 builder.AddInternetSecurity().AddEntityFrameworkStores<AppDbContext>();
@@ -60,7 +86,16 @@ builder.Services.AddSwaggerGen(options =>
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "Yarn Trade API", Version = "v1", Description = "Focused bilingual yarn partnership trading API" });
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "opaque", In = ParameterLocation.Header });
 });
-builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
+if (performance)
+{
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddSingleton<PerformanceRequestTiming>();
+}
+builder.Services.AddDbContext<AppDbContext>((services, options) =>
+{
+    options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure());
+    if (performance) options.AddInterceptors(services.GetRequiredService<PerformanceRequestTiming>());
+});
 builder.Services.AddPermissionAuthorization();
 builder.Services.AddScoped<PostingService>();
 builder.Services.AddScoped<XlsxPurchaseImporter>();
@@ -83,6 +118,7 @@ builder.Services.AddRateLimiter(options => options.AddPolicy("label-translations
 
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 var app = builder.Build();
+if (performance) app.Use(PerformanceRequestTiming.Measure);
 app.UseInternetSecurity();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 app.UseRequestLocalization(new RequestLocalizationOptions
@@ -107,6 +143,12 @@ authentication.MapAuthenticationSecurity();
 app.MapControllers();
 if (isolation is { } identity)
     app.MapGet("/health/yarn-phase1b", () => Results.Ok(identity)).AllowAnonymous();
+if (performanceDatabase is { } performanceIdentity)
+{
+    app.MapGet("/health/performance-db", () => Results.Ok(performanceIdentity.DatabaseGuid)).AllowAnonymous();
+    authentication.MapGet("/performance-session/{index:int}", (HttpContext context, int index, PrivateAuthentication auth) =>
+        auth.PerformanceSessionAsync(context, index)).AllowAnonymous();
+}
 if (restoredPurchase && purchaseDatabase is { } restoreIdentity)
     app.MapGet("/health/yarn-purchase-restore", () => Results.Ok(restoreIdentity)).AllowAnonymous();
 if (app.Environment.IsDevelopment() && Environment.GetEnvironmentVariable("YARN_TRADE_SOURCE_ID") is { } sourceId &&
@@ -115,6 +157,20 @@ if (app.Environment.IsDevelopment() && Environment.GetEnvironmentVariable("YARN_
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", utc = DateTime.UtcNow })).AllowAnonymous();
 
 PermissionAuthorization.ValidateEndpointDecisions(((Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)app).DataSources.SelectMany(x => x.Endpoints));
+
+if (preparePerformance)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var scripts = builder.Configuration["Testing:LogisticsScripts"]
+        ?? throw new InvalidOperationException("Set the canonical logistics migration directory.");
+    await PerformanceCatalog.PrepareAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), performanceDatabase!, scripts);
+    await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
+    await PerformanceCatalog.PrepareAccountsAsync(
+        scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<AppUser>>(),
+        scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    await PerformanceCatalog.VerifyAsync(connectionString!, performanceId, requireSchema:true);
+    return;
+}
 
 if (autoMigrate)
 {

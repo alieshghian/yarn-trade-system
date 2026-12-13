@@ -1,0 +1,120 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.SqlClient;
+using YarnTrade.Api.Domain;
+using Microsoft.EntityFrameworkCore;
+using YarnTrade.Api.Data;
+
+namespace YarnTrade.Api.Services;
+
+internal static class PerformanceCatalog
+{
+    internal const string Name = "GlobalTrade_Performance";
+    internal const int ApiPort = 5225;
+    internal const int FrontendPort = 5175;
+    internal const int AccountCount = 100;
+
+    internal static string AccountEmail(int index) => $"load-{index:D3}@globaltrade.example.test";
+
+    internal static async Task PrepareAccountsAsync(UserManager<AppUser> users, AppDbContext db)
+    {
+        for (var index = 1; index <= AccountCount; index++)
+        {
+            var email = AccountEmail(index);
+            var user = await users.FindByEmailAsync(email);
+            if (user is not null)
+            {
+                if (!user.IsActive || !await users.IsInRoleAsync(user, "ReportViewer") ||
+                    !await db.UserPermissions.AnyAsync(p => p.UserId == user.Id && p.PermissionKey == "commerce.view" && p.IsGranted))
+                    throw new InvalidOperationException("The enrolled Performance account no longer has its expected role and scope.");
+                continue;
+            }
+
+            user = new AppUser { UserName = email, Email = email, EmailConfirmed = true, DisplayName = $"Synthetic reader {index}", PreferredLanguage = "en", IsActive = true };
+            var password = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)) + "Gt!5";
+            if (!(await users.CreateAsync(user, password)).Succeeded || !(await users.AddToRoleAsync(user, "ReportViewer")).Succeeded)
+                throw new InvalidOperationException("Could not provision a synthetic Performance reader.");
+            db.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionKey = "commerce.view", IsGranted = true });
+            await db.SaveChangesAsync();
+        }
+    }
+
+    internal static string Connection(Guid id, string? approvedConnection)
+    {
+        if (id == Guid.Empty || string.IsNullOrWhiteSpace(approvedConnection))
+            throw new InvalidOperationException("The enrolled Performance database GUID and connection are required.");
+        var settings = new SqlConnectionStringBuilder(approvedConnection);
+        if (settings.DataSource != "." || settings.InitialCatalog != Name || !settings.IntegratedSecurity ||
+            settings.AttachDBFilename.Length != 0 || settings.UserID.Length != 0 ||
+            settings.FailoverPartner.Length != 0 || settings.ApplicationIntent != ApplicationIntent.ReadWrite)
+            throw new InvalidOperationException("Performance requires the exact local, independent catalog and Windows authentication.");
+        settings.MaxPoolSize = 120;
+        settings.ConnectRetryCount = 0;
+        return settings.ConnectionString;
+    }
+
+    internal static async Task<YarnPurchaseIsolation> VerifyAsync(string connectionString, Guid id, bool requireSchema)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT CONVERT(nvarchar(128),SERVERPROPERTY('ServerName')), DB_NAME(), r.database_guid
+            FROM sys.database_recovery_status r
+            WHERE r.database_id=DB_ID() AND DB_NAME() COLLATE Latin1_General_100_BIN2=N'GlobalTrade_Performance'
+              AND r.database_guid=@id AND EXISTS (
+                SELECT 1 FROM sys.extended_properties WHERE class=0 AND name=N'GlobalTrade.ConcurrentTestFixture'
+                    AND CONVERT(nvarchar(128),value)=N'Performance-v1')
+              AND (@requireSchema=0 OR OBJECT_ID(N'dbo.YarnActiveDomesticReceiptLines',N'V') IS NOT NULL);
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@requireSchema", requireSchema);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) throw new InvalidOperationException("Performance database identity, marker or schema did not verify.");
+        return new YarnPurchaseIsolation(reader.GetString(0), reader.GetString(1), reader.GetGuid(2));
+    }
+
+    internal static async Task PrepareAsync(AppDbContext db, YarnPurchaseIsolation identity, string schemaPath)
+    {
+        // These are the same guarded versioned scripts used by the A4 browser test.
+        // The outer transaction records each file atomically with its applied DDL.
+        await db.Database.MigrateAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            IF OBJECT_ID(N'dbo.__GlobalTradePerformanceSchema',N'U') IS NULL
+                CREATE TABLE dbo.__GlobalTradePerformanceSchema (Script nvarchar(300) PRIMARY KEY, Sha char(64) NOT NULL);
+            """);
+        var connection = db.Database.GetDbConnection();
+        await connection.OpenAsync();
+        var files = Directory.GetFiles(schemaPath, "*.up.sql").Order(StringComparer.Ordinal).ToArray();
+        if (files.Length == 0) throw new InvalidOperationException("The versioned logistics scripts are missing.");
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file);
+            var raw = await File.ReadAllTextAsync(file);
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw.Replace("\r\n","\n"))));
+            await using var transaction = await connection.BeginTransactionAsync();
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandTimeout = 120;
+            command.CommandText = "SELECT Sha FROM dbo.__GlobalTradePerformanceSchema WITH (UPDLOCK,HOLDLOCK) WHERE Script=@script";
+            ((SqlCommand)command).Parameters.AddWithValue("@script", name);
+            if (await command.ExecuteScalarAsync() is string previous)
+            {
+                if (previous != hash) throw new InvalidOperationException($"Applied Performance migration changed: {name}");
+            }
+            else
+            {
+                command.CommandText = raw
+                    .Replace("YarnTrade_Phase1_20261127_173e8f", identity.Database)
+                    .Replace("YarnTrade_LocalPurchaseRestore_ac221c709d", identity.Database)
+                    .Replace("B0640345-DAFC-4A46-9D63-9B9A2E168285", identity.DatabaseGuid.ToString())
+                    .Replace("477634B1-6254-44CE-9656-0A9CE6D36C86", identity.DatabaseGuid.ToString())
+                    .Replace("DESKTOP-GPMG5JH", identity.Server.Replace("'", "''"));
+                await command.ExecuteNonQueryAsync();
+                command.CommandText = "INSERT dbo.__GlobalTradePerformanceSchema(Script,Sha) VALUES (@script,@hash)";
+                ((SqlCommand)command).Parameters.AddWithValue("@hash", hash);
+                await command.ExecuteNonQueryAsync();
+            }
+            await transaction.CommitAsync();
+        }
+    }
+}
