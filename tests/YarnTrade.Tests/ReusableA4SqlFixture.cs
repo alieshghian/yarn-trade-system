@@ -76,6 +76,17 @@ internal sealed class ReusableA4SqlFixture : IAsyncDisposable
             THROW 51001, 'Local A4 fixture identity or exclusive access could not be verified.', 1;
         """;
 
+    // With pooling disabled, SQL Server can still be closing a just-disposed client session.
+    // Wait with the fixture lease held, then require zero other sessions before any DDL.
+    private const string WaitForDisconnectedClients = """
+
+        DECLARE @disconnectDeadline datetime2 = DATEADD(second, 3, SYSUTCDATETIME());
+        WHILE SYSUTCDATETIME() < @disconnectDeadline AND EXISTS (
+            SELECT 1 FROM sys.dm_exec_sessions WHERE database_id=DB_ID()
+                AND is_user_process=1 AND session_id<>@@SPID)
+            WAITFOR DELAY '00:00:00.050';
+        """;
+
     private const string VerifyEmpty = """
 
         IF EXISTS (SELECT 1 FROM sys.objects WHERE is_ms_shipped=0)
@@ -100,7 +111,7 @@ internal sealed class ReusableA4SqlFixture : IAsyncDisposable
     {
         try
         {
-            await Execute(VerifyTarget + """
+            await Execute(WaitForDisconnectedClients + VerifyTarget + """
 
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
