@@ -38,6 +38,54 @@ internal static class PerformanceCatalog
         }
     }
 
+    internal static async Task PreparePurchaseExamplesAsync(AppDbContext db)
+    {
+        if (await db.BusinessContractVersions.AnyAsync(version => version.ContractName == "Synthetic Performance partnership"))
+            return;
+
+        var supplier = new Person { PersonCode = "PERF-XINSLI", DisplayName = "XINSLI Synthetic Supplier", PreferredLanguage = "en" };
+        var first = new Investor { InvestorCode = "PERF-I1", LegalName = "Synthetic Investor One", PersonType = PersonType.Company };
+        var second = new Investor { InvestorCode = "PERF-I2", LegalName = "Synthetic Investor Two", PersonType = PersonType.Company };
+        var contract = new BusinessContractVersion
+        {
+            VersionNumber = 91001, ContractName = "Synthetic Performance partnership", EffectiveFrom = new(2000,1,1),
+            PrimaryInvestorId = first.Id, PartnerInvestorId = second.Id, PartnerPersonId = supplier.Id,
+            BusinessStructure = BusinessStructure.Partnership, BaseCurrency = Currency.USD, CashSalesAllowed = true,
+            OwnershipParty1Percent = 50, OwnershipParty2Percent = 50,
+            NormalSaleProfitParty1Percent = 50, NormalSaleProfitParty2Percent = 50,
+            CreditSaleProfitParty1Percent = 50, CreditSaleProfitParty2Percent = 50,
+            LossParty1Percent = 50, LossParty2Percent = 50, CostResponsibilitiesJson = "[]",
+            PartnerEntitlementCreatedWhen = "OnTransactionPosting", CashSaleClaimPayableWhen = "OnCollection",
+            CreditSaleClaimPayableWhen = "OnCollection"
+        };
+        var type = await db.YarnTypes.SingleAsync(y => y.Code == "CHENILLE");
+        var yarn = new YarnItem { YarnTypeId=type.Id, Code="1010", NameFa="نخ آزمایشی", NameEn="Synthetic fixture yarn" };
+        db.AddRange(supplier, new PersonRole { PersonId=supplier.Id, Role="ForeignSupplier" }, first, second, contract, yarn,
+            new YarnColor { YarnId=yarn.Id, Value="1400", NormalizedValue="1400", IsDefault=true });
+        foreach (var name in new[] { "گونی", "کارتن" })
+        {
+            var packaging = await db.Set<YarnDefinitionReference>().SingleOrDefaultAsync(p => p.FieldId=="packaging" && p.NormalizedName==name);
+            if (packaging is null)
+            {
+                packaging = new YarnDefinitionReference { FieldId="packaging", Name=name, NormalizedName=name };
+                db.Add(packaging);
+            }
+            db.Add(new YarnPackagingCoefficient { YarnId=yarn.Id, PackagingId=packaging.Id, CbmPerTon=2, IsDefault=name=="گونی" });
+        }
+        foreach (var index in new[] { 1, 2 })
+        {
+            var invoice = new PurchaseInvoice {
+                InternalNumber=$"K910000{index}", InvoiceDate=new(2025,1,index), SupplierId=supplier.Id,
+                BusinessContractVersionId=contract.Id, Currency=Currency.USD,
+                GoodsTotal=60, GrandTotal=60, TotalNetWeight=30, TotalGrossWeight=31, TotalPackages=1,
+                Items=[new PurchaseInvoiceItem { YarnItemId=yarn.Id, OriginalDescription=yarn.NameFa, LineNumber=1,
+                    NetWeight=30, GrossWeight=31, PackageCount=1, UnitPriceUSD=2, GoodsAmountUSD=60 }]
+            };
+            db.Add(invoice);
+        }
+        await db.SaveChangesAsync();
+    }
+
     internal static string Connection(Guid id, string? approvedConnection)
     {
         if (id == Guid.Empty || string.IsNullOrWhiteSpace(approvedConnection))

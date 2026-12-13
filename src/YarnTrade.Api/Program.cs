@@ -165,6 +165,7 @@ if (preparePerformance)
         ?? throw new InvalidOperationException("Set the canonical logistics migration directory.");
     await PerformanceCatalog.PrepareAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), performanceDatabase!, scripts);
     await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
+    await PerformanceCatalog.PreparePurchaseExamplesAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     await PerformanceCatalog.PrepareAccountsAsync(
         scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<AppUser>>(),
         scope.ServiceProvider.GetRequiredService<AppDbContext>());
