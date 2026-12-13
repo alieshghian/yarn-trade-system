@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using YarnTrade.Api.Security;
@@ -113,31 +114,43 @@ public sealed partial class ReportsController
             byWarehouse ? ["Warehouse", "WarehouseName", "Incoming", "Outgoing", "Quantity"] :
                 ["Code", "Yarn", "Color", "Incoming", "Outgoing", "Quantity", "Ordered", "InTransit", "Customs", "Expected"],
             defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
-            summarizeAndCount: (scope, token) => SummarizeStockOverview(scope, byWarehouse, token),
+            summarizeAndCount: (scope, matches, token) => SummarizeStockOverview(scope, matches, byWarehouse, token),
             omitDecimalCellsForExactIdentifiers: db.Database.IsSqlServer(),
             skipUnneededSqlNormalization: db.Database.IsSqlServer());
         return result.Result ?? Ok(result.Value);
     }
 
-    private static async Task<(IReadOnlyDictionary<string, decimal> Totals, int Count)> SummarizeStockOverview(
-        IQueryable<StockOverviewRow> rows, bool byWarehouse, CancellationToken ct)
+    private static async Task<(IReadOnlyDictionary<string, decimal> Totals,
+        IReadOnlyDictionary<string, decimal> Filtered, int Count)> SummarizeStockOverview(
+        IQueryable<StockOverviewRow> rows, Expression<Func<StockOverviewRow, bool>> matches,
+        bool byWarehouse, CancellationToken ct)
     {
-        var sums = await rows.GroupBy(_ => 1).Select(g => new
+        // At most two groups are returned. Both totals share the same inventory and pipeline scan.
+        var groups = await rows.GroupBy(matches).Select(g => new
         {
-            Count = g.Count(), Incoming = g.Sum(x => x.Incoming), Outgoing = g.Sum(x => x.Outgoing), Quantity = g.Sum(x => x.Quantity),
+            Matches = g.Key, Count = g.Count(), Incoming = g.Sum(x => x.Incoming),
+            Outgoing = g.Sum(x => x.Outgoing), Quantity = g.Sum(x => x.Quantity),
             Ordered = g.Sum(x => x.Ordered), InTransit = g.Sum(x => x.InTransit), Customs = g.Sum(x => x.Customs)
-        }).SingleOrDefaultAsync(ct);
-        var result = new Dictionary<string, decimal>
+        }).ToArrayAsync(ct);
+
+        IReadOnlyDictionary<string, decimal> ToTotals(bool filtered)
         {
-            ["incoming"] = sums?.Incoming ?? 0, ["outgoing"] = sums?.Outgoing ?? 0, ["quantity"] = sums?.Quantity ?? 0
-        };
-        if (!byWarehouse)
-        {
-            result["ordered"] = sums?.Ordered ?? 0;
-            result["inTransit"] = sums?.InTransit ?? 0;
-            result["customs"] = sums?.Customs ?? 0;
-            result["expected"] = result["ordered"] + result["inTransit"] + result["customs"];
+            var scope = filtered ? groups.Where(group => group.Matches) : groups;
+            var result = new Dictionary<string, decimal>
+            {
+                ["incoming"] = scope.Sum(g => g.Incoming), ["outgoing"] = scope.Sum(g => g.Outgoing),
+                ["quantity"] = scope.Sum(g => g.Quantity)
+            };
+            if (!byWarehouse)
+            {
+                result["ordered"] = scope.Sum(g => g.Ordered);
+                result["inTransit"] = scope.Sum(g => g.InTransit);
+                result["customs"] = scope.Sum(g => g.Customs);
+                result["expected"] = result["ordered"] + result["inTransit"] + result["customs"];
+            }
+            return result;
         }
-        return (result, sums?.Count ?? 0);
+
+        return (ToTotals(false), ToTotals(true), groups.Where(group => group.Matches).Sum(group => group.Count));
     }
 }

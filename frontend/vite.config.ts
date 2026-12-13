@@ -87,10 +87,27 @@ function manualRefreshPlugin(): Plugin {
   }
 }
 
+function optimizedInvoiceFixture(): Plugin {
+  return {
+    name: 'optimized-invoice-test-fixture',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: () => [{
+        tag: 'script', attrs: { type: 'module' },
+        children: 'import * as fixture from "/tests/shipment-performance.fixture.tsx"; window.shipmentPerformanceFixture = fixture;',
+        injectTo: 'body',
+      }],
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const proxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.1.0.1:5223'
   const testSite = process.env.VITE_GLOBAL_TRADE_TEST_SITE === '1'
+  const optimizedFormTest = process.env.VITE_OPTIMIZED_FORM_TEST === '1'
+  if (optimizedFormTest && (!testSite || mode !== 'production'))
+    throw new Error('The optimized browser fixture requires the permanent test site and production build mode.')
   if (testSite && proxyTarget !== 'http://127.0.0.1:5225')
     throw new Error('The permanent test site requires the loopback test API on port 5225.')
   if (env.VITE_RESTORED_PREVIEW === '1' && proxyTarget !== 'http://127.0.0.1:5224')
@@ -100,7 +117,10 @@ export default defineConfig(({ mode }) => {
 
   return {
     cacheDir,
-    plugins: [react(), manualRefreshPlugin(), ...(testSite ? [] : [windowsColorSamplerPlugin()]), {
+    ...(optimizedFormTest ? {
+      build: { rollupOptions: { input: resolve(frontendRoot, 'tests/grid-reset-validation.html') } }
+    } : {}),
+    plugins: [react(), manualRefreshPlugin(), ...(optimizedFormTest ? [optimizedInvoiceFixture()] : []), ...(testSite ? [] : [windowsColorSamplerPlugin()]), {
       name: 'global-trade-development-source',
       configureServer(server) {
         const stamp = process.env.YARN_TRADE_SOURCE_ID

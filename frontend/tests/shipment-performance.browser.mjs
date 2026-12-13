@@ -9,6 +9,14 @@ import { join, resolve, sep } from 'node:path'
 
 // Run against the local Development frontend and API.
 const base = process.env.FORM_TEST_URL || 'http://127.1.0.1:5173'
+const optimized = process.env.FORM_TEST_OPTIMIZED_PERFORMANCE === '1'
+if (optimized) {
+  assert.equal(base, 'http://127.0.0.1:5175', 'Optimized acceptance requires the permanent test UI')
+  assert.equal(process.env.FORM_TEST_CONTROLLED_PERFORMANCE, '1')
+  assert.ok(process.argv.includes('--controlled-only'), 'Use the controlled fixture in the optimized build')
+  const fixture = await fetch(base + '/tests/grid-reset-validation.html', { signal: AbortSignal.timeout(10000) })
+  assert.ok(fixture.ok && (await fixture.text()).includes('/assets/'), 'The fixture must come from the optimized build')
+}
 const executable = process.env.FORM_TEST_BROWSER || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync)
 assert.ok(executable, 'Install Chrome/Edge or set FORM_TEST_BROWSER')
 const temporaryRoot = resolve(tmpdir())
@@ -60,7 +68,8 @@ try {
   } else {
     await send('Page.navigate', { url: base + '/tests/grid-reset-validation.html' })
     await until("document.querySelector('#local [data-column=name]')", 'existing synthetic fixture host')
-    await evaluate("import('/tests/shipment-performance.fixture.tsx').then(module=>{window.shipmentPerformanceFixture=module})")
+    if (optimized) await until("window.shipmentPerformanceFixture", "compiled invoice fixture")
+    else await evaluate("import('/tests/shipment-performance.fixture.tsx').then(module=>{window.shipmentPerformanceFixture=module})")
     const controlled = process.env.FORM_TEST_CONTROLLED_PERFORMANCE === '1'
     const onlyControlled = process.argv.includes('--controlled-only')
     if (onlyControlled) assert.ok(controlled,'Controlled acceptance must be explicitly enabled')

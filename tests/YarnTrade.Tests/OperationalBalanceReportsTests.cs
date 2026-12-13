@@ -96,7 +96,7 @@ public sealed partial class SecurityBaselineTests
         await using var db = fixture.Sql.Context();
         var sale = await db.Sales.SingleAsync(row => row.Id == fixture.Sale.Id);
         var yarn = await db.YarnItems.SingleAsync(row => row.Id == fixture.Sale.Items[0].YarnItemId);
-        var alternate = new Warehouse { Code = "BAL-2", NameFa = "انبار جدا", NameEn = "Other warehouse" };
+        var alternate = new Warehouse { Code = "BAL-2", NameFa = "كيان ۱۲۳", NameEn = "Other warehouse" };
         var color = new YarnColor { YarnId = yarn.Id, Value = "۱۹۰۰", NormalizedValue = "1900" };
         var partner = new Person { PersonCode = "BALANCE-1", DisplayName = "Report partner" };
         db.AddRange(alternate, color, partner);
@@ -244,6 +244,16 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(6m, warehouseItem.Outgoing);
         Assert.Equal(20m, warehouseItem.Quantity);
         Assert.DoesNotContain("expected", warehousePage.FilteredTotals!.Keys);
+        foreach (var query in new[] { "BAL-۲", "BAL-٢", "کیان 123", "كيان ١٢٣" })
+        {
+            var equivalent = Assert.IsType<ServerGridPage<ReportsController.StockOverviewRow>>(
+                Assert.IsType<OkObjectResult>(await reports.StockByItemWarehouses(
+                    new(Search: query, SearchMode: "exact"), default, yarn.Id, null, A5Date, A5Date)).Value);
+            Assert.Equal(warehousePage.Total, equivalent.Total);
+            Assert.Equal(warehouseItem.Id, Assert.Single(equivalent.Items).Id);
+            Assert.Equal(warehousePage.Totals!.ToArray(), equivalent.Totals!.ToArray());
+            Assert.Equal(warehousePage.FilteredTotals!.ToArray(), equivalent.FilteredTotals!.ToArray());
+        }
         const string warehouseReader = "balance-warehouse@example.test";
         await CreateUser(fixture.Host.App, warehouseReader, "WarehouseOperator");
         await SignIn(fixture.Host, warehouseReader);

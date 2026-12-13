@@ -101,7 +101,7 @@ public sealed partial class YarnPurchasePhaseOneController
         var result=await ServerReportQuery.Run(rows,input,ct,
             ["Supplier","ContainerNumber","BillNumber","PurchaseKind","LoadedOn","ShippedOn","ArrivedOn","ClearedOn",
                 "DomesticSentOn","ReceivedOn","NetKg","DispatchedKg","ReceivedKg","ResolvedKg","RemainingKg","Status"],
-            defaultSortColumn:"BillNumber",sqlServerIdentifiers:true,skipUnneededSqlNormalization:true);
+            defaultSortColumn:"BillNumber",sqlServerIdentifiers:true,skipUnneededSqlNormalization:true,exactSearchByKey:true);
         return result.Result??Ok(result.Value);
     }
 

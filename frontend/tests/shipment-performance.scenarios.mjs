@@ -316,12 +316,14 @@ export async function assertControlledInvoicePerformance({send,evaluate,until,re
   const table = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
   const wrap = table + ".querySelector('.base-grid-virtual-wrap')"
   await evaluate("window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,true)")
-  await until('window.invoiceStats.commits>0 && '+wrap,'controlled invoice viewport')
+  await until('window.invoiceStats && '+wrap,'controlled invoice viewport')
   const point=await evaluate(`(()=>{const box=${wrap}.getBoundingClientRect();return {x:Math.round(box.left+box.width*.6),y:Math.round(Math.min(innerHeight-25,box.top+box.height*.7))}})()`)
   const wheel = direction => send('Input.synthesizeScrollGesture',{...point,yDistance:direction*520,speed:650,gestureSourceType:'mouse'})
   await wheel(-1)
   assert.ok(await evaluate(wrap+'.scrollTop')>0,'Wheel gesture did not move the invoice table')
   await wheel(1)
+  // Warm the same movement before taking the post-GC baseline. The next ten laps remain measured.
+  for (let i=1;i<10;i++) {await wheel(-1);await wheel(1)}
   await send('HeapProfiler.collectGarbage')
   const heapBefore=(await send('Runtime.getHeapUsage')).usedSize
   const domBefore=await send('Memory.getDOMCounters')

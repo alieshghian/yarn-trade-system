@@ -1146,6 +1146,20 @@
       "sha256": "f84d5f3b997b961a6a304ac266b16e880d5ca6eb9a6b453a61858efa90e7753c",
       "previousSha256": "2f38faa3a9c7e56c56fa7a0955e9d4696102762c149cdf848ab2209582214e57",
       "change": "Apply the independent no-order fixture setting from the start of the intercepted draft; preserve all grouping, focus and save assertions."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.browser.mjs",
+      "revision": 4,
+      "sha256": "b9e544288fe804f2d0c973b9cfd52a093cf84267ae50c6209880194bb2a17e7b",
+      "previousSha256": "cf7554b4d7c756265eb840e64a89eed8bd48550d82b4ff50d2917a8c889df1fc",
+      "change": "Run the controlled acceptance on the compiled fixture and warm the same viewport for ten laps before the unchanged ten-lap acceptance window."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.scenarios.mjs",
+      "revision": 7,
+      "sha256": "d183985fc9c108679ba8c0c44bd190ff4453b20eedd23e0165bf8e2de5367743",
+      "previousSha256": "e4c43c7d4d1462957365bef05ed24c7f56568c5634bc38df300df392dc839178",
+      "change": "Run the controlled acceptance on the compiled fixture and warm the same viewport for ten laps before the unchanged ten-lap acceptance window."
     }
   ]
 }

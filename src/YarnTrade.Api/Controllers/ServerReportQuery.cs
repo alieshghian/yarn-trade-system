@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using YarnTrade.Api.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 namespace YarnTrade.Api.Controllers;
 
 // Shared bounded SQL query engine used by warehouse, zones and approved yarn reports.
@@ -9,16 +10,18 @@ internal static class ServerReportQuery {
     public static async Task<ActionResult<ServerGridPage<T>>> Run<T>(IQueryable<T> query,WarehouseGridRequest request, CancellationToken ct, string[] searchable, string? recencyColumn=null, string? defaultSortColumn=null, bool sqlServerIdentifiers=false,
         Func<IQueryable<T>, CancellationToken, Task<IReadOnlyDictionary<string, decimal>>>? summarize = null,
         IQueryable<T>? totalScope = null,
-        Func<IQueryable<T>, CancellationToken, Task<(IReadOnlyDictionary<string, decimal> Totals, int Count)>>? summarizeAndCount = null,
-        bool omitDecimalCellsForExactIdentifiers = false, bool skipUnneededSqlNormalization = false) where T : class {
+        Func<IQueryable<T>, Expression<Func<T, bool>>, CancellationToken, Task<(IReadOnlyDictionary<string, decimal> Totals, IReadOnlyDictionary<string, decimal> Filtered, int Count)>>? summarizeAndCount = null,
+        bool omitDecimalCellsForExactIdentifiers = false, bool skipUnneededSqlNormalization = false, bool exactSearchByKey = false) where T : class {
         string? Resolve(string id)=>searchable.FirstOrDefault(x=>string.Equals(x,id,StringComparison.OrdinalIgnoreCase));
         var page = Math.Clamp(request.Page, 1, 1000000); var size = Math.Clamp(request.PageSize, 1, 500);
         var unfiltered = totalScope ?? query;
         var searchRow = Expression.Parameter(typeof(T), "row");
-        query = ApplySearch(query, request.Search, request.SearchMode, request.ReverseSearch, searchRow,
+        var search = SearchPredicate<T>(request.Search, request.SearchMode, request.ReverseSearch, searchRow,
             searchable.Select(column => CellText(Expression.Property(searchRow, column))).ToArray(),
             sqlServerIdentifiers:sqlServerIdentifiers, omitDecimalCellsForExactIdentifiers:omitDecimalCellsForExactIdentifiers,
             skipUnneededSqlNormalization:skipUnneededSqlNormalization);
+        if (search is not null) query = query.Where(search);
+        Expression summaryFilter = search?.Body ?? Expression.Constant(true);
         var searched=query;
         foreach (var (id, filter) in request.Filters ?? []) {
             var column = Resolve(id); if (column is null || id == request.OptionsColumn) continue;
@@ -53,6 +56,9 @@ internal static class ServerReportQuery {
                 body = Expression.AndAlso(body, condition);
             }
             query = query.Where(Expression.Lambda<Func<T, bool>>(body, selector.Parameters));
+            if (summarizeAndCount is not null)
+                summaryFilter = Expression.AndAlso(summaryFilter,
+                    ReplacingExpressionVisitor.Replace(selector.Parameters[0], searchRow, body));
         }
         if (request.OptionsColumn is {} option) {
             var column = Resolve(option); if (column is null) return new BadRequestObjectResult(new {error="ستون گزارش معتبر نیست."});
@@ -69,17 +75,43 @@ internal static class ServerReportQuery {
         int? summarizedCount = null;
         if (summarizeAndCount is not null && page == 1)
         {
-            var overall = await summarizeAndCount(unfiltered, ct);
-            var filtered = hasFilter ? await summarizeAndCount(query, ct) : overall;
-            totals = overall.Totals;
-            filteredTotals = filtered.Totals;
-            summarizedCount = filtered.Count;
+            var summary = await summarizeAndCount(unfiltered,
+                Expression.Lambda<Func<T, bool>>(summaryFilter, searchRow), ct);
+            totals = summary.Totals;
+            filteredTotals = summary.Filtered;
+            summarizedCount = summary.Count;
         }
-        // An exact lookup for one identifier needs neither a sorted scan nor a second count.
-        if(summarizedCount is null && request.SearchMode=="exact" && !request.ReverseSearch && !string.IsNullOrWhiteSpace(request.Search))
+        if (summarizedCount is null && request.SearchMode == "exact" && !request.ReverseSearch &&
+            !string.IsNullOrWhiteSpace(request.Search))
         {
-            var matches=await query.Take(2).ToArrayAsync(ct);
-            if(matches.Length<2)return new OkObjectResult(new ServerGridPage<T>(page==1?matches:[],matches.Length,page,size, Totals:totals, FilteredTotals:filteredTotals));
+            if (exactSearchByKey)
+            {
+                // A TOP probe makes SQL Server favor repeated seeks in this wide joined report.
+                var idSelector = IdSelector<T>();
+                var nullableId = Expression.Lambda<Func<T, Guid?>>(
+                    Expression.Convert(idSelector.Body, typeof(Guid?)), idSelector.Parameters);
+                var keys = await query.Select(nullableId).GroupBy(_ => 1)
+                    .Select(g => new { Count = g.Count(), Id = g.Min() }).ToArrayAsync(ct);
+                summarizedCount = keys.SingleOrDefault()?.Count ?? 0;
+                if (summarizedCount == 1 && page == 1 && keys[0].Id is Guid id)
+                {
+                    var byId = Expression.Lambda<Func<T, bool>>(
+                        Expression.Equal(idSelector.Body, Expression.Constant(id)), idSelector.Parameters);
+                    var row = await query.Where(byId).ToArrayAsync(ct);
+                    if (row.Length == 1)
+                        return new OkObjectResult(new ServerGridPage<T>(row, 1, page, size,
+                            Totals: totals, FilteredTotals: filteredTotals));
+                    summarizedCount = null;
+                }
+            }
+            else
+            {
+                // Cheap exact lookups need neither a sorted scan nor another count.
+                var matches = await query.Take(2).ToArrayAsync(ct);
+                if (matches.Length < 2)
+                    return new OkObjectResult(new ServerGridPage<T>(page == 1 ? matches : [], matches.Length,
+                        page, size, Totals: totals, FilteredTotals: filteredTotals));
+            }
         }
         var total = summarizedCount ?? await query.CountAsync(ct);
         if (total <= (page - 1) * size)
@@ -99,7 +131,16 @@ internal static class ServerReportQuery {
         ParameterExpression row, IReadOnlyList<Expression> searchable, bool cellsAlreadyNormalized = false,bool sqlServerIdentifiers=false,
         bool omitDecimalCellsForExactIdentifiers=false, bool skipUnneededSqlNormalization=false)
     {
-        if (string.IsNullOrWhiteSpace(search)) return source;
+        var predicate = SearchPredicate<T>(search, mode, reverse, row, searchable, cellsAlreadyNormalized,
+            sqlServerIdentifiers, omitDecimalCellsForExactIdentifiers, skipUnneededSqlNormalization);
+        return predicate is null ? source : source.Where(predicate);
+    }
+
+    private static Expression<Func<T, bool>>? SearchPredicate<T>(string? search, string? mode, bool reverse,
+        ParameterExpression row, IReadOnlyList<Expression> searchable, bool cellsAlreadyNormalized = false,
+        bool sqlServerIdentifiers = false, bool omitDecimalCellsForExactIdentifiers = false, bool skipUnneededSqlNormalization = false)
+    {
+        if (string.IsNullOrWhiteSpace(search)) return null;
         const string from = AppDbContext.LookupSourceCharacters;
         const string to = AppDbContext.LookupTargetCharacters;
         var text = AppDbContext.TranslateLookupCharacters(search.Trim(), from, to);
@@ -141,7 +182,7 @@ internal static class ServerReportQuery {
             }
             match = Expression.AndAlso(match, any);
         }
-        return source.Where(Expression.Lambda<Func<T, bool>>(reverse ? Expression.Not(match) : match, row));
+        return Expression.Lambda<Func<T, bool>>(reverse ? Expression.Not(match) : match, row);
     }
 
     private static Expression NormalizeCell(Expression cell, bool skipUnneededSqlNormalization)
