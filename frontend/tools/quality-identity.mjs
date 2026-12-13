@@ -10,7 +10,7 @@ function git(root, args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true })
 }
 
-export function qualityIdentity(root) {
+export function qualityIdentity(root, observeFile) {
   const checkout = realpathSync(root)
   const commit = git(checkout, ['rev-parse', 'HEAD']).trim()
   const tracked = git(checkout, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
@@ -23,7 +23,10 @@ export function qualityIdentity(root) {
   const source = createHash('sha256')
   for (const name of [...new Set(tracked)].sort()) {
     const file = join(checkout, name)
-    source.update(JSON.stringify([name, existsSync(file) ? hash(readFileSync(file)) : null]))
+    const bytes = existsSync(file) ? readFileSync(file) : null
+    const digest = bytes === null ? null : hash(bytes)
+    source.update(JSON.stringify([name, digest]))
+    observeFile?.(name, digest, bytes?.length ?? 0)
   }
   return { commit, checkout: hash(checkout), source: source.digest('hex') }
 }

@@ -57,6 +57,8 @@ async function writeReceipt(source, suites, coverage, development) {
   }
   const receipt = { format: 1, mode: receiptMode, status, identity: source, suites: records }
   if (development) {
+    const { archiveDevelopmentSource } = await import('./quality-source-archive.mjs')
+    receipt.sourceArchive = archiveDevelopmentSource(fileURLToPath(root), evidenceDirectory, source)
     receipt.run = runDirectory.split(/[\\/]/).at(-1)
     receipt.log = digest(await readFile(join(runDirectory,'commands.log')))
   }
@@ -318,6 +320,10 @@ try {
       const signatures = evidenceStore(join(evidenceRoot,'attestations'))
       assert.equal(signatures.load(digest(readFileSync(receiptPath))),receipt.run,'Unrecognized local receipt')
       assert.equal(digest(readFileSync(join(evidenceRoot,receipt.run,'commands.log'))),receipt.log,'Development command log changed')
+      if (receipt.sourceArchive) {
+        const { verifySourceArchiveReference } = await import('./quality-source-archive.mjs')
+        verifySourceArchiveReference(dirname(receiptPath), receipt.sourceArchive)
+      }
     }
     console.log('Verified', receipt.status, receiptPath)
     process.exit(0)

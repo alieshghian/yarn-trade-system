@@ -9,6 +9,7 @@ Use the canonical checkout in verified-loopback-development.json. Do not create 
 5. Keep the approved single Laboratory renderer, existing saved contracts, controls and history. Extract product calculations at their owning module. Do not import application APIs into Designer primitives. Keep preview storage isolated. No visual changes without owner-approved baselines.
 6. Exora integration boundary for later review only. Client/src/shared/windowsDevices.ts printOnWindows already selects the Windows device and routes WebView2 or browser requests. Keep WindowsAttachmentPicker/DesktopClient.cs origin validation and BrowserPrint.cs queue validation. No duplicate spooler or designer. Origin authorization and physical output verification precede integration.
 7. Retain dirty worktrees, baseline captures, backups and referenced proof. Only prune proven stale registrations. Inventory by path, commit and hash before any cleanup. Keep one canonical runtime.
+8. A new development receipt binds source.tar and its source.files.json inventory to the original source identity. The archive stores the exact working bytes of every identity input, including untracked files. Missing tracked files are recorded as null, and no LF/CRLF conversion is applied. Retain the inactive archive with the local receipt, attestation, binary dependencies and launcher configuration. For rollback use the original checkout path and verify the inventory against the receipt before any service is stopped. Never publish these private archives.
 
 ## Existing local SQL test catalog
 

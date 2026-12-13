@@ -22,6 +22,7 @@
 - Use one backup per verified snapshot, one gate at a time and blocking completion waits. Keep detailed timings in approved-gate/run-*/timings.jsonl. No repeated status polling. Follow docs/quality-execution.md for evidence and impact rules.
 - Local A4 SQL tests use one existing, explicitly designated test catalog. See docs/quality-execution.md for identity, exclusivity, reset and fixed-port handoff. Never provision or drop a database locally.
 - Compile the API in its existing build cache. Startup verifies the installed bytes, source stamp and authenticated receipt and never rebuilds or copies over the canonical runtime. Before a cutover verify the inactive rollback archive, the exact prior checkout, receipt, dependencies and configuration. Use the existing API installer only with both canonical service ports free.
+- Every new local development receipt hashes an inactive archive of the exact source bytes and their inventory, including tracked and untracked identity inputs. Retain the archive with the signed receipt, binary, configuration and checkout identity. Preserve original line endings and keep the archive private.
 - When verification is requested or technically necessary, run only relevant tests or builds; run the full project only with a specific justification.
 - If CodeGraph is unavailable, use the usual code-inspection method and report the limitation. Do not reindex unless genuinely needed; rely on automatic sync.
 - Do not change dependent files solely because the graph shows a relationship.

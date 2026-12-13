@@ -4,7 +4,8 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync} from 'node:fs'
 import {join,dirname} from 'node:path'
 import {tmpdir} from 'node:os'
 import {apiKey,assertCacheOutput} from './quality-api-build.mjs'
-import {unitKey,evidenceStore} from './quality-evidence.mjs'
+import {archiveSourceFiles,verifySourceArchiveReference} from './quality-source-archive.mjs'
+import {digest,unitKey,evidenceStore} from './quality-evidence.mjs'
 import {selectAffectedSuites} from './quality-impact.mjs'
 import {readRegistry} from './approved-contract-integrity.mjs'
 import {shipmentFromSnapshot} from '../src/components/base-form/invoiceShipments.ts'
@@ -78,4 +79,24 @@ test('Laboratory snapshot preserves shipment precedence and skips malformed rows
   const rows=[{containerNumber:'A'},{billOfLading:'B'}]
   assert.deepEqual(shipmentFromSnapshot('1',{internalNumber:'X'},JSON.stringify({rows:[...rows,{}],supplier:'S'})),
     [{id:'1',number:'X',supplier:'S',rows,shipment:undefined}])
+})
+
+test('Development source archive preserves raw line endings and rejects tampering',t=>{
+  const {root,put}=fixture(t)
+  const output=join(root,'backup')
+  mkdirSync(output)
+  const crlf='first\r\nsecond\r\n'
+  const lf='untouched\n'
+  put('file with space.ts',crlf)
+  put('untracked.ts',lf)
+  const sources=[
+    {name:'file with space.ts',sha:digest(crlf),length:Buffer.byteLength(crlf)},
+    {name:'missing.ts',sha:null,length:0},
+    {name:'untracked.ts',sha:digest(lf),length:Buffer.byteLength(lf)}
+  ]
+  const reference=archiveSourceFiles(root,output,sources)
+  verifySourceArchiveReference(output,reference)
+  assert.deepEqual(JSON.parse(readFileSync(join(output,'source.files.json')))[1],['missing.ts',null])
+  put('backup/source.files.json','[]')
+  assert.throws(()=>verifySourceArchiveReference(output,reference),/inventory changed/)
 })

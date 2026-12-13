@@ -109,13 +109,19 @@ async function installApi(build,config) {
     throw Error('Rollback receipt and local attestation do not agree')
   if(!prior.archives.some(([name])=>name==='source.tar'))
     throw Error('Rollback requires the exact prior checkout source archive')
-  const sources=JSON.parse(archived('source.tar','source.files.json'))
+  const inventory=archived('source.tar','source.files.json')
+  const sources=JSON.parse(inventory)
   if(!Array.isArray(sources) || !sources.length ||
       digest(sources.map(entry=>JSON.stringify(entry)).join(''))!==receipt.identity.source)
     throw Error('Rollback source inventory differs from the authenticated receipt')
+  if(receipt.sourceArchive){
+    const archivedSource=prior.archives.find(([name])=>name==='source.tar')
+    if(archivedSource[1]!==receipt.sourceArchive.archive || digest(inventory)!==receipt.sourceArchive.inventory)
+      throw Error('Rollback source archive differs from the signed receipt')
+  }
   for(const [name,sha] of sources)
     if(name.includes('\\') || name.split('/').some(part=>!part || part==='.' || part==='..') ||
-        (sha!==null && digest(archived('source.tar',name))!==sha))
+        (!receipt.sourceArchive && sha!==null && digest(archived('source.tar',name))!==sha))
       throw Error('Rollback source archive differs from its authenticated inventory')
   for(const [name,sha] of before)
     if(digest(archived('api.tar',name))!==sha) throw Error('Rollback archive differs from installed API bytes')
