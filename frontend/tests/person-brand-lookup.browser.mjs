@@ -177,6 +177,7 @@ try {
   await checkPersonsToolbar({ base, send, evaluate, until, profile })
   assert.deepEqual(errors, [])
   if (!process.env.PERSONS_TOOLBAR_ONLY) {
+  await checkPersonsYarnGridParity({ base, send, evaluate, until })
   await send('Page.navigate',{url:base+'/tests/person-brand-lookup.html'});
   await until("!!document.querySelector('.active .shortcut-bar button')",'Persons loaded');
   await evaluate("Array.from(document.querySelectorAll('.active .shortcut-bar button')).find(e=>e.textContent.includes('شخص جدید')).click()");
@@ -309,7 +310,6 @@ try {
   assert.deepEqual(errors,[]);
   console.log('PASS optional blank choice and first result highlight, ArrowUp/Down, single Enter, visible create button, Insert from search; actual Persons lookup: standard height, blank choice, code/name, Insert real Brands create, save/select, preserved draft');
     await checkOperationalTools({ base, send, evaluate, until, profile })
-    await checkPersonsYarnGridParity({ base, send, evaluate, until })
     await checkOperationalHeaderSizing({ base, send, evaluate, until })
     assert.deepEqual(errors, [])
   }

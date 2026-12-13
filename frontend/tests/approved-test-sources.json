@@ -1118,6 +1118,13 @@
       "sha256": "e4c43c7d4d1462957365bef05ed24c7f56568c5634bc38df300df392dc839178",
       "previousSha256": "711740561cdf95cdd5aaf46d31eb95b26c538f96fab5d41aa5561745b9d67142",
       "change": "Verify the amendment predecessor by real pointer and collect timed invoice interactions and compositor trace."
+    },
+    {
+      "file": "frontend/tests/person-brand-lookup.browser.mjs",
+      "revision": 6,
+      "sha256": "828a5fb47d75d0a321759a988ebdc67e172cdda9f18c881a3befbcd63d9789a0",
+      "previousSha256": "89f17d76c0c01e7b19b05e5868a479c43076e143221b216b8beb549321ddb826",
+      "change": "Check toolbar geometry before unrelated data-entry fixtures."
     }
   ]
 }
