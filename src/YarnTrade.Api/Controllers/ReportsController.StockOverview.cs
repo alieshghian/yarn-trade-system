@@ -114,7 +114,8 @@ public sealed partial class ReportsController
                 ["Code", "Yarn", "Color", "Incoming", "Outgoing", "Quantity", "Ordered", "InTransit", "Customs", "Expected"],
             defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
             summarizeAndCount: (scope, token) => SummarizeStockOverview(scope, byWarehouse, token),
-            omitDecimalCellsForExactIdentifiers: db.Database.IsSqlServer());
+            omitDecimalCellsForExactIdentifiers: db.Database.IsSqlServer(),
+            skipUnneededSqlNormalization: db.Database.IsSqlServer());
         return result.Result ?? Ok(result.Value);
     }
 

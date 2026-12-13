@@ -10,14 +10,15 @@ internal static class ServerReportQuery {
         Func<IQueryable<T>, CancellationToken, Task<IReadOnlyDictionary<string, decimal>>>? summarize = null,
         IQueryable<T>? totalScope = null,
         Func<IQueryable<T>, CancellationToken, Task<(IReadOnlyDictionary<string, decimal> Totals, int Count)>>? summarizeAndCount = null,
-        bool omitDecimalCellsForExactIdentifiers = false) where T : class {
+        bool omitDecimalCellsForExactIdentifiers = false, bool skipUnneededSqlNormalization = false) where T : class {
         string? Resolve(string id)=>searchable.FirstOrDefault(x=>string.Equals(x,id,StringComparison.OrdinalIgnoreCase));
         var page = Math.Clamp(request.Page, 1, 1000000); var size = Math.Clamp(request.PageSize, 1, 500);
         var unfiltered = totalScope ?? query;
         var searchRow = Expression.Parameter(typeof(T), "row");
         query = ApplySearch(query, request.Search, request.SearchMode, request.ReverseSearch, searchRow,
             searchable.Select(column => CellText(Expression.Property(searchRow, column))).ToArray(),
-            sqlServerIdentifiers:sqlServerIdentifiers, omitDecimalCellsForExactIdentifiers:omitDecimalCellsForExactIdentifiers);
+            sqlServerIdentifiers:sqlServerIdentifiers, omitDecimalCellsForExactIdentifiers:omitDecimalCellsForExactIdentifiers,
+            skipUnneededSqlNormalization:skipUnneededSqlNormalization);
         var searched=query;
         foreach (var (id, filter) in request.Filters ?? []) {
             var column = Resolve(id); if (column is null || id == request.OptionsColumn) continue;
@@ -56,7 +57,8 @@ internal static class ServerReportQuery {
         if (request.OptionsColumn is {} option) {
             var column = Resolve(option); if (column is null) return new BadRequestObjectResult(new {error="ستون گزارش معتبر نیست."});
             var optionRow = Expression.Parameter(typeof(T), "row");
-            query = ApplySearch(query, request.OptionsSearch, "contains", false, optionRow, [CellText(Expression.Property(optionRow, column))]);
+            query = ApplySearch(query, request.OptionsSearch, "contains", false, optionRow, [CellText(Expression.Property(optionRow, column))],
+                skipUnneededSqlNormalization:skipUnneededSqlNormalization);
             var values = query.Select(SortSelector<T>(column)).Distinct();
             return new OkObjectResult(new ServerGridPage<T>([], 0, page, size, await values.OrderBy(x=>x).Take(500).ToArrayAsync(ct)));
         }
@@ -95,14 +97,13 @@ internal static class ServerReportQuery {
     }
     internal static IQueryable<T> ApplySearch<T>(IQueryable<T> source, string? search, string? mode, bool reverse,
         ParameterExpression row, IReadOnlyList<Expression> searchable, bool cellsAlreadyNormalized = false,bool sqlServerIdentifiers=false,
-        bool omitDecimalCellsForExactIdentifiers=false)
+        bool omitDecimalCellsForExactIdentifiers=false, bool skipUnneededSqlNormalization=false)
     {
         if (string.IsNullOrWhiteSpace(search)) return source;
         const string from = AppDbContext.LookupSourceCharacters;
         const string to = AppDbContext.LookupTargetCharacters;
         var text = AppDbContext.TranslateLookupCharacters(search.Trim(), from, to);
-        var cells = cellsAlreadyNormalized ? searchable : searchable.Select(cell => Expression.Call(typeof(AppDbContext), nameof(AppDbContext.TranslateLookupCharacters),
-            Type.EmptyTypes, cell, Expression.Constant(from), Expression.Constant(to))).ToArray();
+        var cells = cellsAlreadyNormalized ? searchable : searchable.Select(cell => NormalizeCell(cell, skipUnneededSqlNormalization)).ToArray();
         Expression match = Expression.Constant(true);
         foreach (var term in mode == "exact" ? [text] : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -141,6 +142,24 @@ internal static class ServerReportQuery {
             match = Expression.AndAlso(match, any);
         }
         return source.Where(Expression.Lambda<Func<T, bool>>(reverse ? Expression.Not(match) : match, row));
+    }
+
+    private static Expression NormalizeCell(Expression cell, bool skipUnneededSqlNormalization)
+    {
+        const string from = AppDbContext.LookupSourceCharacters;
+        const string to = AppDbContext.LookupTargetCharacters;
+        var normalized = Expression.Call(typeof(AppDbContext), nameof(AppDbContext.TranslateLookupCharacters),
+            Type.EmptyTypes, cell, Expression.Constant(from), Expression.Constant(to));
+        if (!skipUnneededSqlNormalization) return normalized;
+
+        // Test the literal source characters using a binary collation. The comparison afterward
+        // still uses the original column collation, including its case and padding rules.
+        var functions = Expression.Property(null, typeof(EF), nameof(EF.Functions));
+        var binary = Expression.Call(typeof(RelationalDbFunctionsExtensions), nameof(RelationalDbFunctionsExtensions.Collate),
+            [typeof(string)], functions, cell, Expression.Constant("Latin1_General_100_BIN2"));
+        var hasSourceCharacters = Expression.Call(typeof(DbFunctionsExtensions), nameof(DbFunctionsExtensions.Like),
+            Type.EmptyTypes, functions, binary, Expression.Constant("%[" + from + "]%"));
+        return Expression.Condition(hasSourceCharacters, normalized, cell);
     }
 
     private static Expression<Func<T,string>> Selector<T>(string column) {
