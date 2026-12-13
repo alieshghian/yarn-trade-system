@@ -18,8 +18,8 @@ public sealed partial class YarnPurchasePhaseOneController
         if (!Enabled||!runtime.Restored)return NotFound();
         language=language is "en" or "zh" ? language : "fa";
         var rows=db.Database.SqlQuery<ContainerReportRow>($"""
-            SELECT j.Id,j.BillId,COALESCE(parties.Suppliers,'') Supplier,j.ContainerNumber,j.BillNumber,
-                COALESCE(kinds.Kinds,'') PurchaseKind,j.LoadedOn,j.ShippedOn,j.ArrivedOn,j.ClearedOn,
+            SELECT j.Id,j.BillId,COALESCE(labels.Suppliers,'') Supplier,j.ContainerNumber,j.BillNumber,
+                COALESCE(labels.Kinds,'') PurchaseKind,j.LoadedOn,j.ShippedOn,j.ArrivedOn,j.ClearedOn,
                 domestic.SentOn DomesticSentOn,COALESCE(domestic.ReceivedOn,CONVERT(date,legacy.ReceivedAtUtc)) ReceivedOn,
                 j.NetKg,COALESCE(domestic.DispatchedKg,0) DispatchedKg,
                 COALESCE(delivered.ReceivedKg,0)+COALESCE(historical.ReceivedKg,0) ReceivedKg,
@@ -31,31 +31,34 @@ public sealed partial class YarnPurchasePhaseOneController
                     WHEN domestic.SentOn IS NOT NULL THEN 'dispatched' ELSE j.Stage END Status
             FROM dbo.YarnShipmentJourneyReport j
             LEFT JOIN dbo.YarnPurchaseContainerReceipts legacy ON legacy.ContainerId=j.Id
-            OUTER APPLY(
-                SELECT STRING_AGG(CONVERT(nvarchar(max),names.DisplayName),N' · ') WITHIN GROUP (ORDER BY names.DisplayName) Suppliers
-                FROM dbo.Persons names WHERE names.Id IN (
-                    SELECT l.SupplierId FROM dbo.YarnLoadingContributions l WHERE l.ContainerId=j.Id
-                    UNION
-                    SELECT p.SupplierId FROM dbo.YarnPurchaseCargoAllocations a JOIN dbo.PurchaseInvoiceItems i ON i.Id=a.PurchaseInvoiceItemId
-                    JOIN dbo.PurchaseInvoices p ON p.Id=i.PurchaseInvoiceId
-                    WHERE a.ShipmentContainerId=j.Id AND a.Status='Allocated' AND p.Status<>{(int)DocumentStatus.Reversed})
-            ) parties
-            OUTER APPLY(
-                SELECT STRING_AGG(CONVERT(nvarchar(max),CASE kind
+            LEFT JOIN (
+             SELECT d.ContainerId,
+                 STRING_AGG(CASE WHEN d.Category=0 THEN CONVERT(nvarchar(max),d.DisplayValue) END,N' · ') WITHIN GROUP (ORDER BY d.SortValue) Suppliers,
+                 STRING_AGG(CASE WHEN d.Category=1 THEN CONVERT(nvarchar(max),d.DisplayValue) END,N' · ') WITHIN GROUP (ORDER BY d.SortValue) Kinds
+             FROM (
+               SELECT DISTINCT src.ContainerId, dim.Category,dim.SupplierId,dim.DisplayValue,dim.SortValue
+               FROM (
+                 SELECT l.ContainerId,l.SupplierId,l.PurchaseKind Kind FROM dbo.YarnLoadingContributions l
+                 UNION ALL
+                 SELECT a.ShipmentContainerId,p.SupplierId,
+                    CASE WHEN p.BusinessContractVersionId IS NOT NULL THEN 'PARTNERSHIP'
+                         WHEN p.InternalNumber LIKE 'KP%' THEN 'PARTNER_SALE' ELSE 'DIRECT' END
+                 FROM dbo.YarnPurchaseCargoAllocations a
+                 JOIN dbo.PurchaseInvoiceItems i ON i.Id=a.PurchaseInvoiceItemId
+                 JOIN dbo.PurchaseInvoices p ON p.Id=i.PurchaseInvoiceId
+                 WHERE a.Status='Allocated' AND p.Status<>{(int)DocumentStatus.Reversed}
+               ) src
+               LEFT JOIN dbo.Persons names ON names.Id=src.SupplierId
+               CROSS APPLY (VALUES
+                 (0,src.SupplierId,names.DisplayName,names.DisplayName),
+                 (1,NULL,CASE src.Kind
                     WHEN 'PARTNERSHIP' THEN CASE {language} WHEN 'en' THEN N'Partnership purchase' WHEN 'zh' THEN N'合伙采购' ELSE N'خرید شراکتی' END
                     WHEN 'PARTNER_SALE' THEN CASE {language} WHEN 'en' THEN N'Purchase from partner' WHEN 'zh' THEN N'向合作伙伴采购' ELSE N'خرید از شریک' END
-                    ELSE CASE {language} WHEN 'en' THEN N'Independent purchase' WHEN 'zh' THEN N'自主采购' ELSE N'خرید آزاد' END END),N' · ')
-                    WITHIN GROUP (ORDER BY kind) Kinds
-                FROM (
-                    SELECT l.PurchaseKind kind FROM dbo.YarnLoadingContributions l WHERE l.ContainerId=j.Id
-                    UNION
-                    SELECT CASE WHEN p.BusinessContractVersionId IS NOT NULL THEN 'PARTNERSHIP'
-                        WHEN p.InternalNumber LIKE 'KP%' THEN 'PARTNER_SALE' ELSE 'DIRECT' END
-                    FROM dbo.YarnPurchaseCargoAllocations a JOIN dbo.PurchaseInvoiceItems i ON i.Id=a.PurchaseInvoiceItemId
-                    JOIN dbo.PurchaseInvoices p ON p.Id=i.PurchaseInvoiceId WHERE a.ShipmentContainerId=j.Id AND a.Status='Allocated'
-                        AND p.Status<>{(int)DocumentStatus.Reversed}
-                ) known
-            ) kinds
+                    ELSE CASE {language} WHEN 'en' THEN N'Independent purchase' WHEN 'zh' THEN N'自主采购' ELSE N'خرید آزاد' END END,src.Kind)
+               ) dim(Category,SupplierId,DisplayValue,SortValue)
+             ) d
+             GROUP BY d.ContainerId
+            ) labels ON labels.ContainerId=j.Id
             OUTER APPLY(
                 SELECT MAX(w.SentOn) SentOn,MAX(r.ReceiptDate) ReceivedOn,SUM(l.NetKg) DispatchedKg
                 FROM dbo.YarnDomesticWaybills w JOIN dbo.YarnDomesticWaybillLines l ON l.WaybillId=w.Id
