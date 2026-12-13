@@ -311,6 +311,62 @@ export async function screenInvoicePerformance({ send, evaluate, until }) {
 }
 
 
+export function compositorMetrics(trace, label) {
+  const marker = suffix => trace.find(event => event.name === 'TimeStamp' &&
+    event.args?.data?.message === label + suffix)
+  const start = marker('-start'), end = marker('-end')
+  assert.ok(start && end && end.ts > start.ts, 'Trace is missing the measured scroll interval: ' + label)
+  const streams = new Map()
+  for (const event of trace) {
+    if (event.ts < start.ts || event.ts >= end.ts ||
+        !['BeginFrame', 'DrawFrame', 'DroppedFrame'].includes(event.name)) continue
+    const key = event.pid + ':' + event.tid
+    const stream = streams.get(key) ?? { BeginFrame: [], DrawFrame: [], DroppedFrame: [] }
+    stream[event.name].push(event.ts)
+    streams.set(key, stream)
+  }
+  const stream = [...streams.values()].filter(item => item.BeginFrame.length >= 120)
+    .sort((a, b) => b.DrawFrame.length - a.DrawFrame.length)[0]
+  assert.ok(stream && stream.DrawFrame.length >= 120, 'Missing a usable begin/draw compositor stream: ' + label)
+  const { BeginFrame, DrawFrame, DroppedFrame } = stream
+  BeginFrame.sort((a, b) => a - b)
+  const intervals = BeginFrame.slice(1).map((value, i) => value - BeginFrame[i]).filter(value => value > 0)
+  assert.ok(intervals.length >= 119, 'Missing a measurable compositor cadence: ' + label)
+  intervals.sort((a, b) => a - b)
+  const refreshPeriodMs = intervals[Math.floor(intervals.length / 2)] / 1000
+  const opportunities = BeginFrame.length
+  const drawn = DrawFrame.length, dropped = DroppedFrame.length
+  // At most one draw can cross the interval boundary from a preceding begin.
+  assert.ok(drawn <= opportunities + 1 && dropped <= opportunities, 'Inconsistent compositor events: ' + label)
+  const frameMisses = Math.max(opportunities - drawn, dropped)
+  const seconds = (end.ts - start.ts) / 1e6
+  return { opportunities, drawn, dropped, frameMisses, seconds, refreshPeriodMs,
+    fps: drawn / seconds, dropRate: frameMisses / opportunities }
+}
+
+async function measureCompositorBaseline(evaluate, wheel, point) {
+  await evaluate(`(() => {
+    const viewport = document.createElement('div')
+    viewport.id = 'compositor-baseline-viewport'
+    viewport.style.cssText = 'position:fixed;inset:30px;z-index:2147483647;overflow:auto;direction:ltr;background:white'
+    const content = document.createElement('div')
+    content.style.cssText = 'height:5000px;background:repeating-linear-gradient(white 0px,white 63px,#ddd 64px,#ddd 65px)'
+    viewport.append(content)
+    document.body.append(viewport)
+  })()`)
+  try {
+    await wheel(-1, point)
+    assert.ok(await evaluate("document.getElementById('compositor-baseline-viewport').scrollTop") > 0,
+      'Wheel gesture did not move the compositor baseline')
+    await wheel(1, point)
+    await evaluate("console.timeStamp('gt-compositor-baseline-start')")
+    for (let i = 0; i < 10; i++) { await wheel(-1, point); await wheel(1, point) }
+    await evaluate("console.timeStamp('gt-compositor-baseline-end')")
+  } finally {
+    await evaluate("document.getElementById('compositor-baseline-viewport').remove()")
+  }
+}
+
 // Controlled acceptance lane. Structural CI remains valid independently of this result.
 export async function assertControlledInvoicePerformance({send,evaluate,until,readTrace}) {
   const table = "document.querySelector('[data-grid-id=shipment-performance-invoice]')"
@@ -318,7 +374,9 @@ export async function assertControlledInvoicePerformance({send,evaluate,until,re
   await evaluate("window.invoiceStats=window.shipmentPerformanceFixture.mountInvoice(1000,true,true)")
   await until('window.invoiceStats && '+wrap,'controlled invoice viewport')
   const point=await evaluate(`(()=>{const box=${wrap}.getBoundingClientRect();return {x:Math.round(box.left+box.width*.6),y:Math.round(Math.min(innerHeight-25,box.top+box.height*.7))}})()`)
-  const wheel = direction => send('Input.synthesizeScrollGesture',{...point,yDistance:direction*520,speed:650,gestureSourceType:'mouse'})
+  const wheel = (direction, target = point) => send('Input.synthesizeScrollGesture',
+    { ...target, yDistance: direction * 520, speed: 650, gestureSourceType: 'mouse' })
+  await measureCompositorBaseline(evaluate, wheel, point)
   await wheel(-1)
   assert.ok(await evaluate(wrap+'.scrollTop')>0,'Wheel gesture did not move the invoice table')
   await wheel(1)
@@ -370,30 +428,15 @@ export async function assertControlledInvoicePerformance({send,evaluate,until,re
     if(Number.isFinite(elapsed))times.push(elapsed)
   }
   const interaction=times.length ? p95(times) : null
-  let traceIssue,frames=[],seconds
-  try {
-    const trace=await readTrace()
-    const start=trace.find(event=>event.name==='TimeStamp'&&event.args?.data?.message==='gt-invoice-scroll-start')
-    const end=trace.find(event=>event.name==='TimeStamp'&&event.args?.data?.message==='gt-invoice-scroll-end')
-    assert.ok(start&&end&&end.ts>start.ts,'Trace is missing the measured scroll interval')
-    seconds=(end.ts-start.ts)/1e6
-    const byThread=new Map()
-    for(const event of trace){
-      if(event.ts<start.ts||event.ts>end.ts||!['DrawFrame','DroppedFrame'].includes(event.name))continue
-      const key=event.pid+':'+event.tid
-      const group=byThread.get(key)??[]
-      group.push(event);byThread.set(key,group)
-    }
-    frames=[...byThread.values()].sort((a,b)=>b.length-a.length)[0]??[]
-  } catch(error){traceIssue=String(error.message)}
-  const drawn=frames.filter(event=>event.name==='DrawFrame').length
-  const dropped=frames.filter(event=>event.name==='DroppedFrame').length
-  const result={kind:'controlled-invoice-acceptance',traceIssue,drawn,dropped,seconds,
-    fps:drawn/seconds,dropRate:dropped/frames.length,heapGrowth:heapAfter/heapBefore-1,
-    domBefore,domAfter,measuredClickEvents:times.length,interactionP95Ms:interaction,interactionSamplesMs:times}
+  const trace = await readTrace()
+  const baseline = compositorMetrics(trace, 'gt-compositor-baseline')
+  const compositor = compositorMetrics(trace, 'gt-invoice-scroll')
+  const result = { kind: 'controlled-invoice-acceptance', ...compositor, baseline,
+    heapGrowth: heapAfter / heapBefore - 1, domBefore, domAfter,
+    measuredClickEvents: times.length, interactionP95Ms: interaction, interactionSamplesMs: times }
   console.log(JSON.stringify(result))
-  assert.ok(!traceIssue&&drawn>=120&&Number.isFinite(seconds)&&seconds>0, traceIssue??'Missing usable compositor frame trace')
-  assert.ok(result.fps>=57&&result.dropRate<=.05,'Compositor frame budget exceeded')
+  assert.ok(baseline.fps >= 57 && baseline.dropRate <= .05, 'Compositor baseline cannot sustain the acceptance budget')
+  assert.ok(result.fps >= 57 && result.dropRate <= .05, 'Invoice exceeded the compositor frame budget')
   assert.equal(times.length,36,'Every scheduled interaction needs a valid focus-and-frame sample')
   assert.ok(interaction<100,'Interaction timing exceeded 100 ms')
   assert.ok(result.heapGrowth<=.10,'Post-GC heap growth exceeded 10%')
