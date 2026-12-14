@@ -83,10 +83,20 @@ public sealed partial class ReportsController
     {
         var layers = db.InventoryLayers.AsNoTracking().Where(layer => layer.RemainingQuantity > 0);
         var scope = await CurrentUserDataScope.Resolve(dataScope, User, ct);
+        string? warehouseStamp = null;
         if (scope.Access != BusinessAccess.AllCenters)
         {
             var visible = scope.WarehouseIds(db);
-            layers = layers.Where(layer => visible.Contains(layer.WarehouseId));
+            if (byWarehouse)
+                layers = layers.Where(layer => visible.Contains(layer.WarehouseId));
+            else
+            {
+                // MIN(layer.Id) can survive revocation. Bind the aggregate and export to the same set.
+                var allowed = await visible.Distinct().OrderBy(id => id).ToArrayAsync(ct);
+                layers = layers.Where(layer => allowed.Contains(layer.WarehouseId));
+                warehouseStamp = ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Runtime.InteropServices.MemoryMarshal.AsBytes(allowed.AsSpan())));
+            }
             includeValues = false;
         }
         if (warehouses is { Length: > 0 }) layers = layers.Where(layer => warehouses.Contains(layer.WarehouseId));
@@ -140,7 +150,7 @@ public sealed partial class ReportsController
                        ValueUSD = includeValues ? stock.Value : null
                    };
 
-        var outputPolicy = dataScope?.BusinessEnabled == true ? scope.Access + (includeValues ? ":cost" : ":quantity") : null;
+        var outputPolicy = dataScope?.BusinessEnabled == true ? scope.Access + (includeValues ? ":cost" : ":quantity") + warehouseStamp : null;
         if (request.OutputIds is { } ids)
         {
             if (outputPolicy is null || request.OutputPolicy != outputPolicy ||

@@ -131,7 +131,9 @@ public sealed partial class SecurityBaselineTests
         Assert.False(await db.InventoryMovements.AnyAsync(movement => movement.SourceDocumentId == saleId));
         var redSecond = Layer(secondWarehouse.Id, red.Id, 10, 4);
         await db.SaveChangesAsync();
-        await Success(await Issue(version));
+        var concurrent = await Task.WhenAll(Issue(version), Issue(version));
+        await Success(Assert.Single(concurrent, response => response.IsSuccessStatusCode));
+        Assert.Single(concurrent, response => response.StatusCode == HttpStatusCode.Conflict).Dispose();
         using (var duplicate = await Issue(version))
             Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Empty(await IssueTasks());
@@ -179,6 +181,15 @@ public sealed partial class SecurityBaselineTests
             await Success(await client.PutAsJsonAsync(path + "/price",
                 new { lineId=item.Id, unitPriceIRR=1200m, rowVersion=(await Read()).RowVersion }));
         Assert.Equal("در انتظار ثبت قطعی فاکتور", Assert.Single(await PricingTasks()).GetProperty("title").GetString());
+        var issueRow = await db.InventoryMovements.SingleAsync(m => m.SourceDocumentId == saleId && m.WarehouseId == secondWarehouse.Id);
+        issueRow.Quantity += 1m;
+        await db.SaveChangesAsync();
+        using (var mismatch = await client.PostAsJsonAsync(path + "/invoice-from-release",
+            new { date=A5Date, rowVersion=(await Read()).RowVersion }))
+            Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
+        Assert.Equal(DocumentStatus.Draft, (await Read()).Status);
+        issueRow.Quantity -= 1m;
+        await db.SaveChangesAsync();
         await Success(await client.PostAsJsonAsync(path + "/invoice-from-release", new { date=A5Date, rowVersion=(await Read()).RowVersion }));
         var posted = await Read();
         Assert.Equal(DocumentStatus.Posted, posted.Status);
@@ -237,7 +248,14 @@ public sealed partial class SecurityBaselineTests
             Assert.Equal(buyer, movement.GetProperty("personId").GetGuid());
         });
 
-        foreach (var issued in new[] { false, true })
+        // Existing single-warehouse dispatch contract with DB-09 active and explicit global scope.
+        var warehouseUser = await db.Users.SingleAsync(u => u.Email == warehouseEmail);
+        warehouseUser.BusinessAccess = BusinessAccess.AllCenters;
+        var administrator = await db.Users.SingleAsync(u => u.Id == fixture.ActorId);
+        administrator.BusinessAccess = BusinessAccess.AllCenters;
+        await db.SaveChangesAsync();
+        fixture.Host.App.Configuration["DB09:Enabled"] = "true";
+        foreach (var (issued, finalize) in new[] { (false, false), (true, false), (true, true) })
         {
             var nextId = Guid.NewGuid();
             var nextOrder = "/api/dispatch-orders/" + nextId;
@@ -260,7 +278,38 @@ public sealed partial class SecurityBaselineTests
             if (issued)
                 await Success(await warehouse.PostAsJsonAsync(nextOrder + "/issue", new { date=A5Date,rowVersion=nextVersion }));
             var draft = (await client.GetFromJsonAsync<Sale>(nextSalePath))!;
+            if (finalize)
+            {
+                var line = Assert.Single(draft.Items);
+                Assert.Equal((yarn, 2m), (line.YarnItemId, line.Quantity));
+                Assert.Equal(red.Id, (await Json(nextSalePath)).GetProperty("items")[0].GetProperty("yarnColorId").GetGuid());
+                Assert.Equal(firstWarehouse, draft.WarehouseId);
+                await Success(await client.PutAsJsonAsync(nextSalePath + "/price",
+                    new { lineId = line.Id, unitPriceIRR = 1200m, rowVersion = draft.RowVersion }));
+                async Task<Sale> Current() => (await client.GetFromJsonAsync<Sale>(nextSalePath))!;
+                await Success(await client.PostAsJsonAsync(nextSalePath + "/invoice-from-release",
+                    new { date = A5Date, rowVersion = (await Current()).RowVersion }));
+                var final = await Current();
+                Assert.Equal(DocumentStatus.Posted, final.Status);
+                Assert.Equal(8m, await Remaining(redFirst));
+                using var proof = new MultipartFormDataContent();
+                proof.Add(new ByteArrayContent(A7Png()), "file", "signed.png");
+                var signatures = nextSalePath + "/signed-invoice";
+                var file = await Success(await client.PostAsync(signatures, proof));
+                await Success(await client.PostAsync(A4Version(nextSalePath + "/reverse", final.RowVersion), null));
+                Assert.Equal(DocumentStatus.Reversed, (await Current()).Status);
+                Assert.Equal(A7Png(), await client.GetByteArrayAsync(signatures + "/" + file.GetProperty("id").GetGuid()));
+                Assert.Equal(10m, await Remaining(redFirst));
+                Assert.Equal("Reversed", (await Json(nextOrder)).GetProperty("header").GetProperty("stage").GetString());
+                continue;
+            }
             var cancel = A4Version(nextSalePath + "/cancel-dispatch", draft.RowVersion);
+            administrator.BusinessAccess = BusinessAccess.Centers;
+            await db.SaveChangesAsync();
+            using (var denied = await client.PostAsync(cancel, null))
+                Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            administrator.BusinessAccess = BusinessAccess.AllCenters;
+            await db.SaveChangesAsync();
             await Success(await client.PostAsync(cancel,null));
             var cancelled = (await client.GetFromJsonAsync<Sale>(nextSalePath))!;
             using var repeatCancel = await client.PostAsync(A4Version(nextSalePath + "/cancel-dispatch", cancelled.RowVersion),null);

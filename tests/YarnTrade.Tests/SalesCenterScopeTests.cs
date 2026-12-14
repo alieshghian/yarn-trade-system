@@ -11,6 +11,54 @@ namespace YarnTrade.Tests;
 public sealed partial class SecurityBaselineTests
 {
     [Fact]
+    public async Task DB09_aggregate_rejects_previous_export_when_a_warehouse_is_revoked_without_changing_row_id()
+    {
+        await using var fixture = await A5Create(credit: false, schedules: false, role: "Seller");
+        await using var db = fixture.Sql.Context();
+        var actor = await db.Users.SingleAsync(u => u.Id == fixture.ActorId);
+        actor.BusinessAccess = BusinessAccess.Centers;
+        actor.PersonId = fixture.Sale.CustomerId;
+        var center = new SalesCenter { Id = Guid.NewGuid(), Code = "AG", Name = "Aggregate" };
+        var extra = new Warehouse { Code = "AG2", NameFa = "دوم", NameEn = "Second" };
+        var link = new SalesCenterWarehouse { CenterId = center.Id, WarehouseId = extra.Id };
+        db.AddRange(center, extra, link,
+            new SalesCenterMember { CenterId = center.Id, UserId = actor.Id },
+            new SalesCenterWarehouse { CenterId = center.Id, WarehouseId = fixture.Sale.WarehouseId },
+            new InventoryLayer { Id = Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"),
+                WarehouseId = extra.Id, YarnItemId = fixture.Sale.Items[0].YarnItemId,
+                PurchaseInvoiceItemId = Guid.NewGuid(), ReceivedAtUtc = DateTime.UtcNow,
+                OriginalQuantity = 4, RemainingQuantity = 4 });
+        await db.SaveChangesAsync();
+        fixture.Host.App.Configuration["DB09:Enabled"] = "true";
+        const string url = "/api/reports/stock/warehouse-user/query";
+        async Task<JsonElement> Read()
+        {
+            using var response = await fixture.Host.Client.PostAsJsonAsync(url, new { page = 1, pageSize = 10 });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var before = await Read();
+        var row = Assert.Single(before.GetProperty("items").EnumerateArray());
+        Assert.Equal(10m, row.GetProperty("quantity").GetDecimal());
+        var ids = new[] { row.GetProperty("id").GetGuid() };
+        async Task<HttpStatusCode> Verify(JsonElement page)
+        {
+            using var response = await fixture.Host.Client.PostAsJsonAsync(url,
+                new { outputIds = ids, outputPolicy = page.GetProperty("outputPolicy").GetString() });
+            return response.StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, await Verify(before));
+        db.Remove(link);
+        await db.SaveChangesAsync();
+        var after = await Read();
+        var remaining = Assert.Single(after.GetProperty("items").EnumerateArray());
+        Assert.Equal(ids[0], remaining.GetProperty("id").GetGuid());
+        Assert.Equal(6m, remaining.GetProperty("quantity").GetDecimal());
+        Assert.Equal(HttpStatusCode.Forbidden, await Verify(before));
+        Assert.Equal(HttpStatusCode.NoContent, await Verify(after));
+    }
+
+    [Fact]
     public async Task DB09_filters_before_reporting_and_rechecks_a_revoked_scope_on_the_same_session()
     {
         await using var host = await CreateApp(new() { ["DB09:Enabled"] = "true" });

@@ -228,8 +228,13 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
             await IssueSaleInventory(sale,method,saleDateUsdRate,sale.SaleDate,ct);
         else if(sale.SaleDate < release.PhysicalDate)
             throw new SalePostingRejectedException(400,new {error="تاریخ صدور فاکتور را بعد از خروج انبار تعیین کنید."});
-        else if(sale.Items.Any(i=>i.ExchangeRateSnapshot!=saleDateUsdRate))
-            await ValueReleasedInventory(sale,saleDateUsdRate,ct);
+        else
+        {
+            if (sale.Items.Any(item => item.YarnColorId.HasValue))
+                await ReadIssuedStock(sale, await InventoryDemand(sale, ct), ct);
+            if (sale.Items.Any(i => i.ExchangeRateSnapshot != saleDateUsdRate))
+                await ValueReleasedInventory(sale, saleDateUsdRate, ct);
+        }
         foreach (var item in sale.Items)
         {
             item.CashTotalIRR = item.Quantity * item.CashUnitPriceSnapshotIRR;
@@ -484,6 +489,22 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
         });
     }
 
+    private async Task<ILookup<(Guid, Guid), InventoryMovement>> ReadIssuedStock(
+        Sale sale, IReadOnlyList<SaleDemand> demand, CancellationToken ct, bool reversing = false)
+    {
+        var issues = await db.InventoryMovements.AsNoTracking()
+            .Where(m => m.SourceDocumentId == sale.Id && m.SourceDocumentType == nameof(Sale)
+                && m.MovementType == MovementType.SaleIssue && m.SaleItemId.HasValue)
+            .ToListAsync(ct);
+        var issuedBySource = issues.ToLookup(movement => (movement.SaleItemId!.Value, movement.WarehouseId));
+        if (demand.Any(part => part.YarnColorId.HasValue) &&
+            (issues.Count != demand.Count || demand.Any(part =>
+                issuedBySource[(part.SaleItemId, part.WarehouseId)].ToArray() is not [var issue] ||
+                issue.Quantity != -part.Quantity || issue.YarnItemId != part.YarnItemId)))
+            throw reversing ? MissingReversalLineage() : MissingInventoryLineage();
+        return issuedBySource;
+    }
+
     private async Task ReverseSaleCoreAsync(Sale sale, CancellationToken ct, bool issuedDraft = false)
     {
         if (sale.Status != (issuedDraft ? DocumentStatus.Draft : DocumentStatus.Posted))
@@ -509,19 +530,11 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
         EnsureNonNegativeStock(layers.Values);
         foreach (var allocation in allocations) layers[allocation.InventoryLayerId].RemainingQuantity += allocation.Quantity;
         EnsureNonNegativeStock(layers.Values);
-        var issues = await db.InventoryMovements.AsNoTracking()
-            .Where(m => m.SourceDocumentId == sale.Id && m.SourceDocumentType == nameof(Sale)
-                && m.MovementType == MovementType.SaleIssue && m.SaleItemId.HasValue)
-            .ToListAsync(ct);
-        var issuedBySource = issues.ToLookup(movement => (movement.SaleItemId!.Value, movement.WarehouseId));
+        var issuedBySource = await ReadIssuedStock(sale, demand, ct, reversing: true);
         foreach (var part in demand)
         {
             var item = byItem[part.SaleItemId];
-            var physical = issuedBySource[(item.Id, part.WarehouseId)].ToArray();
-            if (part.YarnColorId.HasValue &&
-                (physical is not [var issue] || issue.Quantity != -part.Quantity || issue.YarnItemId != item.YarnItemId))
-                throw MissingReversalLineage();
-            var original = physical.SingleOrDefault();
+            var original = issuedBySource[(item.Id, part.WarehouseId)].SingleOrDefault();
             db.InventoryMovements.Add(new InventoryMovement
             {
                 MovementDateUtc = DateTime.UtcNow, MovementType = MovementType.ReturnIn, WarehouseId = part.WarehouseId, YarnItemId = item.YarnItemId,

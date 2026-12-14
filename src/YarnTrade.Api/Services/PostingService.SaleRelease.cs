@@ -21,6 +21,7 @@ public sealed partial class PostingService
                 """).SingleAsync(ct);
             if (!linked) throw new SalePostingRejectedException(404, new { error = "فروش مرتبط با حواله پیدا نشد." });
             var sale = await db.Sales.Include(row => row.Items).SingleAsync(row => row.Id == saleId, ct);
+            await RequireSaleScope(sale, requestContext?.HttpContext?.User ?? new ClaimsPrincipal(), ct);
             if (!sale.RowVersion.SequenceEqual(version)) throw new DbUpdateConcurrencyException();
             var release = await db.SaleWarehouseReleases.SingleAsync(row => row.SaleId == saleId, ct);
             if (sale.Status != DocumentStatus.Draft || release.Stage is not ("Approved" or "Issued"))
