@@ -81,7 +81,10 @@ export default function UserBusinessScope({ userId, persons, language, onClose }
     (person.personCode + ' ' + person.displayName).toLowerCase().includes(term.trim().toLowerCase())).slice(0, 30) : []
 
   return <FormDocumentDialog language={language} title={fa ? 'قلمرو مراکز فروش' : 'Sales center access'}
-    onClose={onClose} dirty={dirty} onSave={save}>
+    onClose={onClose} dirty={dirty} onSave={() => {
+      void save().then(saved => { if (saved) onClose() })
+      return false
+    }}>
     <div className="panel">
       {error && <p role="alert" className="form-message error-message">{error}</p>}
       {center ? <>
