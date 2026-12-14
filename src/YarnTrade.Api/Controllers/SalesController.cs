@@ -187,15 +187,21 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
     [CenterScoped, HttpPost("query"),RequirePermission("sales.view")]
     public async Task<IActionResult> Report(WarehouseGridRequest request,CancellationToken ct,bool issuedOnly=false)
     {
-        var source=from s in (await Scope(ct)).Sales(db).AsNoTracking()
+        var scope = await Scope(ct);
+        var outputPolicy = dataScope?.BusinessEnabled == true ? scope.Access.ToString() : null;
+        var source=from s in scope.Sales(db).AsNoTracking()
                    join p in db.Persons on s.CustomerId equals p.Id into buyers
                    from p in buyers.DefaultIfEmpty()
                    select new SaleReportRow {Id=s.Id,Number=s.SaleNumber,Date=s.SaleDate,
                        Buyer=p==null?"":p.DisplayName,TotalIRR=s.TotalCashEquivalentIRR};
         if(issuedOnly)source=source.Where(row=>db.SaleWarehouseReleases.Any(r=>r.SaleId==row.Id && r.Stage=="Issued") &&
             db.Sales.Any(s=>s.Id==row.Id && s.Status==DocumentStatus.Draft));
+        if (request.OutputIds is { } ids)
+            return outputPolicy is not null && request.OutputPolicy == outputPolicy &&
+                await source.CountAsync(row => ids.Contains(row.Id), ct) == ids.Length
+                ? NoContent() : Forbid();
         var result=await ServerReportQuery.Run(source,request,ct,["Number","Buyer","Date","TotalIRR"],defaultSortColumn:"Number");
-        return result.Result??Ok(result.Value);
+        return ServerReportQuery.WithOutputPolicy(result, outputPolicy).Result ?? Ok(result.Value);
     }
 
     [CenterScoped, HttpPost("entry"),RequirePermission("sales.create")]

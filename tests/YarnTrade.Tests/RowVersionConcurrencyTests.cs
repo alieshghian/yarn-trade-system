@@ -291,9 +291,13 @@ public sealed partial class SecurityBaselineTests
         await db.GetService<IMigrator>().MigrateAsync("20261205000200_ReceiptThirdPartyDeposits");
         var legacyId = Guid.NewGuid();
         var userId = Guid.NewGuid();
-        var user = new AppUser { Id = userId, UserName = "order-test" };
-        db.Users.Add(user);
-        await db.SaveChangesAsync();
+        // Seed the old schema without asking the current EF model to write later columns.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO dbo.AspNetUsers
+                (Id, UserName, DisplayName, PreferredLanguage, EmailConfirmed, PhoneNumberConfirmed,
+                 TwoFactorEnabled, LockoutEnabled, AccessFailedCount)
+            VALUES ({userId}, N'order-test', N'Legacy requester', N'fa', 0, 0, 0, 0, 0)
+            """);
         var date = new DateOnly(2026, 12, 11);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO dbo.PurchaseOrders (Id, OrderNumber, OrderDate, Priority, Currency, RequestedByUserId, Status, CreatedAtUtc)

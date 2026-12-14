@@ -140,12 +140,20 @@ public sealed partial class ReportsController
                        ValueUSD = includeValues ? stock.Value : null
                    };
 
+        var outputPolicy = dataScope?.BusinessEnabled == true ? scope.Access + (includeValues ? ":cost" : ":quantity") : null;
+        if (request.OutputIds is { } ids)
+        {
+            if (outputPolicy is null || request.OutputPolicy != outputPolicy ||
+                await rows.CountAsync(row => ids.Contains(row.Id), ct) != ids.Length) return Forbid();
+            return NoContent();
+        }
         var columns = includeValues ? StockColumns : StockColumns[..5];
-        return await ServerReportQuery.Run(rows, request, ct, columns, defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
+        var result = await ServerReportQuery.Run(rows, request, ct, columns, defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
             summarize: async (filtered, token) => new Dictionary<string, decimal>
             {
                 ["quantity"] = await filtered.SumAsync(row => row.Quantity, token)
             });
+        return ServerReportQuery.WithOutputPolicy(result, outputPolicy);
     }
 
     [HttpPost("partner-balances/query"), RequirePermission("partners.view")]

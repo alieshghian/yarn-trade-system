@@ -82,9 +82,10 @@ public sealed class PermissionService(AppDbContext db, UserManager<AppUser> user
 {
     private Guid? cachedUserId;
     private Task<HashSet<string>>? cachedPermissions;
-    public async Task<HashSet<string>> GetEffectiveAsync(ClaimsPrincipal principal, CancellationToken ct = default)
+    public async Task<HashSet<string>> GetEffectiveAsync(ClaimsPrincipal principal, CancellationToken ct = default, bool fresh = false)
     {
         if (principal.Identity?.IsAuthenticated != true || !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return [];
+        if (fresh) return await LoadEffectiveAsync(principal, ct);
         if (cachedPermissions is null || cachedUserId != id)
         {
             cachedUserId = id;

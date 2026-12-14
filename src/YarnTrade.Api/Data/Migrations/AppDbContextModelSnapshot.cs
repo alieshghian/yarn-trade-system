@@ -2794,8 +2794,6 @@ namespace YarnTrade.Api.Data.Migrations
                 {
                     b.Property<Guid?>("SalesCenterId").HasColumnType("uniqueidentifier");
 
-                    b.HasIndex("SalesCenterId", "SaleDate", "Id");
-
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
@@ -2883,6 +2881,8 @@ namespace YarnTrade.Api.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("SaleDate", "CustomerId", "SellerId");
+
+                    b.HasIndex("SalesCenterId", "SaleDate", "Id");
 
                     b.ToTable("Sales");
                 });

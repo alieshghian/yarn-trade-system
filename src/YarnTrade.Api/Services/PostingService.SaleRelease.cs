@@ -86,7 +86,8 @@ public sealed partial class PostingService
             db.ChangeTracker.Clear();
             await using var tx=await db.Database.BeginTransactionAsync(ct);
             var sale=await db.Sales.Include(x=>x.Items).Include(x=>x.PaymentSchedules).SingleAsync(x=>x.Id==saleId,ct);
-            await RequireSaleScope(sale, actor, ct);
+            var currentRights = await RequireSaleScope(sale, actor, ct, "inventory.edit",
+                alsoPost: action == "issue-and-post", approving: action == "approve") ?? rights;
             if(!sale.RowVersion.SequenceEqual(version))throw new DbUpdateConcurrencyException();
             var release=await db.SaleWarehouseReleases.SingleOrDefaultAsync(x=>x.SaleId==saleId,ct);
             if(sale.Status!=DocumentStatus.Draft || release?.Stage!=next.Item1)
@@ -117,7 +118,7 @@ public sealed partial class PostingService
             if(action=="issue-and-post")
             {
                 sale.SaleDate=date;
-                await PostSaleCoreAsync(sale,userId,false,rights.Contains("sales.creditOverride"),ct);
+                await PostSaleCoreAsync(sale,userId,false,currentRights.Contains("sales.creditOverride"),ct);
             }
             await tx.CommitAsync(ct);
             return new SalePostingResult(saleId,sale.RowVersion);

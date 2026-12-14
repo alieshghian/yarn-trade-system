@@ -7,6 +7,13 @@ namespace YarnTrade.Api.Controllers;
 
 // Shared bounded SQL query engine used by warehouse, zones and approved yarn reports.
 internal static class ServerReportQuery {
+    internal static ActionResult<ServerGridPage<T>> WithOutputPolicy<T>(ActionResult<ServerGridPage<T>> result, string? policy)
+    {
+        if (policy is not null && result.Result is OkObjectResult { Value: ServerGridPage<T> page } ok)
+            ok.Value = page with { OutputPolicy = policy };
+        return result;
+    }
+
     public static async Task<ActionResult<ServerGridPage<T>>> Run<T>(IQueryable<T> query,WarehouseGridRequest request, CancellationToken ct, string[] searchable, string? recencyColumn=null, string? defaultSortColumn=null, bool sqlServerIdentifiers=false,
         Func<IQueryable<T>, CancellationToken, Task<IReadOnlyDictionary<string, decimal>>>? summarize = null,
         IQueryable<T>? totalScope = null,

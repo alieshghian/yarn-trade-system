@@ -15,8 +15,8 @@ export type GridValueRule = { kind: 'top' | 'bottom' | 'aboveAverage' | 'belowAv
 export type GridColumnFilter = { selectedValues?: string[], selectionMode?: 'include' | 'exclude', custom?: GridCustomFilter, colors?: string[], valueRule?: GridValueRule }
 export type GridFilterState = Record<string, GridColumnFilter | undefined>
 export type GridSortState = { id: string, direction: 'asc' | 'desc', byColor?: boolean }[]
-export type GridQuery = { page: number, pageSize: number, search: string, searchMode?: GridSearchMode, reverseSearch?: boolean, filters: GridFilterState, sort: GridSortState, language?: 'fa' | 'en' | 'zh', optionsColumn?: string, optionsSearch?: string }
-export type GridPage<Row> = { items: Row[], total: number, page: number, pageSize: number, filterValues?: GridValue[], colorValues?: (string | null)[] }
+export type GridQuery = { page: number, pageSize: number, search: string, searchMode?: GridSearchMode, reverseSearch?: boolean, filters: GridFilterState, sort: GridSortState, language?: 'fa' | 'en' | 'zh', optionsColumn?: string, optionsSearch?: string, outputIds?: string[], outputPolicy?: string }
+export type GridPage<Row> = { items: Row[], total: number, page: number, pageSize: number, filterValues?: GridValue[], colorValues?: (string | null)[], outputPolicy?: string }
 export type ExcelGridColumn<Row> = {
   id: string
   filterable?: boolean

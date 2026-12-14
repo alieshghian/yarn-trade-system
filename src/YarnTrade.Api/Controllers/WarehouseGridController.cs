@@ -9,7 +9,7 @@ using YarnTrade.Api.Security;
 namespace YarnTrade.Api.Controllers;
 
 public sealed record WarehouseGridRequest(int Page = 1, int PageSize = 100, string Search = "", string? SearchMode = "startsWith", bool ReverseSearch = false,
-    Dictionary<string, GridColumnFilterRequest>? Filters = null, List<GridSortRequest>? Sort = null, string? OptionsColumn = null, string? OptionsSearch = null);
+    Dictionary<string, GridColumnFilterRequest>? Filters = null, List<GridSortRequest>? Sort = null, string? OptionsColumn = null, string? OptionsSearch = null, Guid[]? OutputIds = null, string? OutputPolicy = null);
 public sealed record WarehouseReportView {
  public Guid Id {get;init;}
  public DateTime LastChangedAtUtc {get;init;}

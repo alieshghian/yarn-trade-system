@@ -140,7 +140,7 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             using var transactionTimer = PerformanceRequestTiming.Stage(requestContext?.HttpContext, "transaction");
             var sale = await db.Sales.Include(x => x.Items).Include(x => x.PaymentSchedules).SingleAsync(x => x.Id == saleId, ct);
-            await RequireSaleScope(sale, actor, ct);
+            var currentRights = await RequireSaleScope(sale, actor, ct) ?? effectivePermissions;
             expectedVersion ??= sale.RowVersion.ToArray();
             if (!sale.RowVersion.SequenceEqual(expectedVersion)) throw new DbUpdateConcurrencyException("Sale changed before posting.");
             db.Entry(sale).Property(x => x.RowVersion).OriginalValue = expectedVersion;
@@ -152,16 +152,25 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
                 sale.SaleDate=invoiceDate.Value;
             }
             await PostSaleCoreAsync(sale, actorId, creditLimitOverrideRequested,
-                effectivePermissions.Contains("sales.creditOverride"), ct);
+                currentRights.Contains("sales.creditOverride"), ct);
             await transaction.CommitAsync(ct);
             return new SalePostingResult(sale.Id, sale.RowVersion.ToArray());
         });
     }
 
-    private async Task RequireSaleScope(Sale sale, ClaimsPrincipal actor, CancellationToken ct)
+    private async Task<HashSet<string>?> RequireSaleScope(Sale sale, ClaimsPrincipal actor, CancellationToken ct,
+        string permission = "sales.post", bool alsoPost = false, bool approving = false)
     {
-        if (dataScope?.BusinessEnabled == true && !await (await dataScope.BusinessAsync(actor, ct)).CanWriteSale(db, sale, ct))
+        if (dataScope?.BusinessEnabled != true) return null;
+        var currentRights = await permissions.GetEffectiveAsync(actor, ct, fresh: true);
+        var scope = await dataScope.BusinessAsync(actor, ct, fresh: true);
+        if (!currentRights.Contains(permission) || alsoPost && !currentRights.Contains("sales.post") ||
+            !await scope.CanWriteSale(db, sale, ct) || approving &&
+            !await (from membership in db.UserRoles join role in db.Roles on membership.RoleId equals role.Id
+                    where membership.UserId == scope.UserId && (role.Name == "Administrator" || role.Name == "Manager")
+                    select role.Id).AnyAsync(ct))
             throw new SalePostingRejectedException(403, new { code = "SALE_SCOPE_FORBIDDEN" });
+        return currentRights;
     }
 
     private async Task PostSaleCoreAsync(Sale sale, Guid actorId, bool overrideRequested, bool overrideAuthorized, CancellationToken ct)

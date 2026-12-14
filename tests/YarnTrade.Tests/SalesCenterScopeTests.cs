@@ -80,6 +80,11 @@ public sealed partial class SecurityBaselineTests
         var page = await listing.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(1, page.GetProperty("total").GetInt32());
         Assert.Equal(saleA, page.GetProperty("items")[0].GetProperty("id").GetGuid());
+        var outputPolicy = page.GetProperty("outputPolicy").GetString();
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PostAsJsonAsync("/api/sales/query",
+            new { outputIds = new[] { saleA }, outputPolicy })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync("/api/sales/query",
+            new { outputIds = new[] { saleA, hiddenSale }, outputPolicy })).StatusCode);
         var bypass = await host.Client.PostAsJsonAsync("/api/sales", new { saleNumber = "CROSS", salesCenterId = centerB,
             customerId = buyer, warehouseId = warehouse, sellerId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Forbidden, bypass.StatusCode);
@@ -91,6 +96,13 @@ public sealed partial class SecurityBaselineTests
         })).StatusCode);
         host.Client.DefaultRequestHeaders.Authorization = sellerToken;
         Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"/api/sales/{saleB}")).StatusCode);
+        var bothCenters = new { outputIds = new[] { saleA, saleB }, outputPolicy };
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PostAsJsonAsync("/api/sales/query", bothCenters)).StatusCode);
+        host.Client.DefaultRequestHeaders.Authorization = adminToken;
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(scopeUrl, assignment)).StatusCode);
+        host.Client.DefaultRequestHeaders.Authorization = sellerToken;
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync("/api/sales/query", bothCenters)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"/api/sales/{saleB}/signed-invoice")).StatusCode);
 
         host.Client.DefaultRequestHeaders.Authorization = adminToken;
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(scopeUrl, new { access = 0, memberships = Array.Empty<object>() })).StatusCode);

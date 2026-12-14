@@ -182,4 +182,5 @@ public sealed record GridConditionRequest(string Operator, string Value, string?
 public sealed record GridSortRequest(string Id, string Direction, bool ByColor = false);
 public sealed record SyntheticGridPerson(string Id, string PersonCode, string DisplayName, string Job, string Nationality, string Mobile, string Phone, string Address, string Notes, bool IsActive);
 public sealed record ServerGridPage<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize, IReadOnlyList<object?>? FilterValues = null, IReadOnlyList<string?>? ColorValues = null,
-    IReadOnlyDictionary<string, decimal>? Totals = null, IReadOnlyDictionary<string, decimal>? FilteredTotals = null);
+    IReadOnlyDictionary<string, decimal>? Totals = null, IReadOnlyDictionary<string, decimal>? FilteredTotals = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OutputPolicy = null);

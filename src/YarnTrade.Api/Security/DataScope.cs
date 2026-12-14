@@ -76,7 +76,7 @@ public interface IDataScope
     Guid? GetUserId(ClaimsPrincipal principal);
     bool Allows(ClaimsPrincipal principal, DataScopeRequest request);
     bool BusinessEnabled { get; }
-    Task<BusinessScope> BusinessAsync(ClaimsPrincipal principal, CancellationToken ct);
+    Task<BusinessScope> BusinessAsync(ClaimsPrincipal principal, CancellationToken ct, bool fresh = false);
 }
 
 // Use the existing request-scoped service and the current user record. Never embed center grants in a session.
@@ -92,10 +92,11 @@ public sealed class CurrentUserDataScope(AppDbContext? db = null, IConfiguration
     public bool Allows(ClaimsPrincipal principal, DataScopeRequest request) => request.Kind == DataScopeKind.OwnUser &&
         GetUserId(principal) is { } userId && request.OwnerUserId == userId;
 
-    public Task<BusinessScope> BusinessAsync(ClaimsPrincipal principal, CancellationToken ct)
+    public Task<BusinessScope> BusinessAsync(ClaimsPrincipal principal, CancellationToken ct, bool fresh = false)
     {
         if (!BusinessEnabled) return Task.FromResult(BusinessScope.Unrestricted);
         if (GetUserId(principal) is not Guid userId) return Task.FromResult(new BusinessScope(Guid.Empty, null, BusinessAccess.None));
+        if (fresh) return LoadAsync(userId, ct);
         if (cachedScope is null || cachedUser != userId)
         {
             cachedUser = userId;

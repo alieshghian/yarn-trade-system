@@ -9,7 +9,7 @@ export function downloadGridFile(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
-export async function downloadGridPdf(report: GridPdfData) {
+export async function downloadGridPdf(report: GridPdfData, beforeDownload?: () => Promise<void>) {
   await document.fonts.ready
   const canvas = document.createElement('canvas')
   canvas.width = 1684
@@ -81,5 +81,6 @@ export async function downloadGridPdf(report: GridPdfData) {
   append('xref\n0 ' + offsets.length + '\n0000000000 65535 f \n' + offsets.slice(1).map(offset =>
     String(offset).padStart(10, '0') + ' 00000 n \n').join('') +
     'trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n')
+  if (beforeDownload) await beforeDownload()
   downloadGridFile(new Blob(chunks, { type: 'application/pdf' }), report.title + '.pdf')
 }

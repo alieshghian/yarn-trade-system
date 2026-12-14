@@ -420,6 +420,7 @@ export function BaseFormGridBoundary<Row>({ windowLargeLocalRows=false, retained
     setExporting(true); setExportStatus('')
     try {
       let exportRows = filtered
+      let outputPolicy: string | undefined
       if (remoteQuery) {
         exportRows = []
         let expected = activeCache?.total ?? 0
@@ -427,6 +428,10 @@ export function BaseFormGridBoundary<Row>({ windowLargeLocalRows=false, retained
         const seen = new Set<unknown>()
         for (let currentPage = 1, guard = 0; guard < 100000; currentPage++, guard++) {
           const result = await remoteQuery({ page: currentPage, pageSize: VIRTUAL_PAGE_SIZE, search: searchQuery.text, searchMode: searchQuery.mode, reverseSearch: searchQuery.reverse, filters, sort: sort ?? [], language })
+          if (currentPage === 1) outputPolicy = result.outputPolicy
+          if (outputPolicy !== result.outputPolicy) {
+            throw Error(fa ? 'قلمرو خروجی تغییر کرد. دوباره تلاش کنید.' : 'Output access changed. Try again.')
+          }
           exportRows.push(...result.items)
           if (operational?.protectExportSnapshot) {
             snapshotTotal ??= result.total
@@ -439,6 +444,16 @@ export function BaseFormGridBoundary<Row>({ windowLargeLocalRows=false, retained
           if (!result.items.length || exportRows.length >= expected) break
         }
       }
+      const pdf = format === 'pdf' ? await import('./downloadGridPdf') : undefined
+      const verifyOutput = remoteQuery && outputPolicy && exportRows.length ? async () => {
+        // Re-check every row immediately before the file or print view is published.
+        await remoteQuery({
+          page: 1, pageSize: VIRTUAL_PAGE_SIZE, search: searchQuery.text, searchMode: searchQuery.mode,
+          reverseSearch: searchQuery.reverse, filters, sort: sort ?? [], language, outputPolicy,
+          outputIds: exportRows.map(row => (row as { id: string }).id),
+        })
+      } : undefined
+      if (!pdf) await verifyOutput?.()
       const outputTitle = title ?? (fa ? 'جدول داده' : 'Table data')
       if (format === 'excel') {
         downloadGridWorkbook({ title: outputTitle, language, columns: visible, rows: exportRows })
@@ -450,7 +465,7 @@ export function BaseFormGridBoundary<Row>({ windowLargeLocalRows=false, retained
           rows: exportRows.map(row => visible.map(column => gridDisplayValue(column.value(row)))),
           direction: tableRtl ? 'rtl' as const : 'ltr' as const,
         }
-        if (format === 'pdf') await (await import('./downloadGridPdf')).downloadGridPdf(snapshot)
+        if (pdf) await pdf.downloadGridPdf(snapshot, verifyOutput)
         else printTabularDocument({ ...snapshot, language, fields: [], totals: [] })
       }
     } catch (error) {
