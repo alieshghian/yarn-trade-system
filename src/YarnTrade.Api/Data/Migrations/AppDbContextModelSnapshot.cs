@@ -208,13 +208,16 @@ namespace YarnTrade.Api.Data.Migrations
 
             modelBuilder.Entity("YarnTrade.Api.Data.SalesCenter", b =>
             {
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(16).HasColumnType("nvarchar(16)");
+                    b.Property<Guid?>("ManagerPersonId").IsConcurrencyToken().HasColumnType("uniqueidentifier");
+                    b.Property<Guid?>("SettlementPersonId").IsConcurrencyToken().HasColumnType("uniqueidentifier");
                     b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
                     b.Property<string>("Code").IsRequired().HasMaxLength(40).HasColumnType("nvarchar(40)");
                     b.Property<bool>("IsActive").HasColumnType("bit");
                     b.Property<string>("Name").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
                     b.HasKey("Id");
                     b.HasIndex("Code").IsUnique();
-                    b.ToTable("SalesCenters");
+                    b.ToTable("SalesCenters", table => table.UseSqlOutputClause(false));
             });
 
             modelBuilder.Entity("YarnTrade.Api.Data.SalesCenterMember", b =>
@@ -241,6 +244,7 @@ namespace YarnTrade.Api.Data.Migrations
             {
                     b.Property<Guid>("CenterId").HasColumnType("uniqueidentifier");
                     b.Property<Guid>("CustomerId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("AnonymousCode").HasColumnType("uniqueidentifier");
                     b.Property<bool>("ShowIdentity").HasColumnType("bit");
                     b.HasKey("CenterId", "CustomerId");
                     b.HasIndex("CustomerId");
@@ -1157,6 +1161,8 @@ namespace YarnTrade.Api.Data.Migrations
 
             modelBuilder.Entity("YarnTrade.Api.Domain.MoneyDocument", b =>
                 {
+                    b.Property<Guid?>("SalesCenterId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid?>("SettlementPersonId").HasColumnType("uniqueidentifier");
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
@@ -3118,6 +3124,7 @@ namespace YarnTrade.Api.Data.Migrations
 
             modelBuilder.Entity("YarnTrade.Api.Domain.TreasuryAccount", b =>
                 {
+                    b.Property<Guid?>("SalesCenterId").HasColumnType("uniqueidentifier");
                     b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
                     b.Property<DateTime>("CreatedAtUtc").HasColumnType("datetime2");
                     b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("datetime2");

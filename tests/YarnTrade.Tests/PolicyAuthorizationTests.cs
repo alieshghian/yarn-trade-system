@@ -35,8 +35,9 @@ public sealed partial class SecurityBaselineTests
         await using var host = await CreateApp();
         var endpoints = ProductionEndpoints(host);
         PermissionAuthorization.ValidateEndpointDecisions(endpoints);
-        Assert.Equal(378, endpoints.Count);
-        Assert.Equal(350, endpoints.Count(x => x.Metadata.GetOrderedMetadata<RequirePermissionAttribute>().Count > 0));
+        // DB-09 adds eight deposit/report routes, check handover, payment approval and reversal.
+        Assert.Equal(389, endpoints.Count);
+        Assert.Equal(361, endpoints.Count(x => x.Metadata.GetOrderedMetadata<RequirePermissionAttribute>().Count > 0));
         Assert.Equal(17, endpoints.Count(x => x.Metadata.GetMetadata<AuthenticatedOnlyAttribute>() is not null));
         string[] anonymous = ["/health", "/api/auth/csrf", "/api/auth/login", "/api/auth/verify-email", "/api/auth/resend-code",
             "/api/auth/refresh", "/api/auth/activate", "/api/auth/forgotPassword", "/api/auth/resetPassword",
