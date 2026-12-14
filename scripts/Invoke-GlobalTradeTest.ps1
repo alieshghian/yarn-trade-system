@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Prepare','Seed','Start','StartApi','Stop','Status','Backup','Reset')][string]$Action,
-    [ValidateSet(1000,100000,1000000,5000000,10000000)][int]$Scale = 1000
+    [Parameter(Mandatory)][ValidateSet('Prepare','Seed','SeedStock','Start','StartApi','Stop','Status','Backup','Reset')][string]$Action,
+    [ValidateSet(1000,100000,1000000,5000000,10000000)][int]$Scale = 1000,
+    [ValidateRange(4,1000000)][int]$StockKeys = 10000
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,6 +98,10 @@ try {
         '^Seed$' {
             & sqlcmd.exe -S . -E -C -d GlobalTrade_Performance -l 4 -t 0 -b -i (Join-Path $root 'scripts/performance-phase2/seed-permanent.sql') -v "Scale=$Scale" "FixtureGuid=$id"
             if ($LASTEXITCODE) { throw 'Synthetic seed failed. Committed batches were retained.' }
+        }
+        '^SeedStock$' {
+            & sqlcmd.exe -S . -E -C -d GlobalTrade_Performance -l 4 -t 0 -b -i (Join-Path $root 'scripts/performance-phase2/seed-sellable-stock.sql') -v "StockKeys=$StockKeys" "FixtureGuid=$id"
+            if ($LASTEXITCODE) { throw 'Synthetic stock seed failed. Committed batches were retained.' }
         }
         '^Start(?:Api)?$' {
             Set-TestEnvironment

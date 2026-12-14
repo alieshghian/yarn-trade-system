@@ -53,8 +53,8 @@ public sealed partial class PostingService
     private static List<InventoryLayer> EligibleLayers(Dictionary<(Guid Warehouse, Guid Yarn), List<InventoryLayer>> locked,
         StockKey key)
     {
-        var layers = locked[(key.WarehouseId, key.YarnItemId)];
-        return key.YarnColorId is Guid color ? layers.Where(layer => layer.YarnColorId == color).ToList() : layers;
+        return locked[(key.WarehouseId, key.YarnItemId)]
+            .Where(layer => layer.YarnColorId == key.YarnColorId).ToList();
     }
 
     private static SalePostingRejectedException MissingInventoryLineage() => new(409, new

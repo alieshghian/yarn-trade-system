@@ -424,7 +424,7 @@ public sealed partial class SecurityBaselineTests
         var f = await A5Create(credit: true, schedules: false, limit: 100, grantOverride: grant, interceptor: probe);
         try
         {
-            await A6SetSnapshot(f.Sql, true);
+            await f.Sql.SetReadCommittedSnapshotAsync(true);
             await using var db = f.Sql.Context(); var sale = await db.Sales.Include(x => x.Items).SingleAsync(x => x.Id == f.Sale.Id);
             sale.Items[0].Quantity = 1; sale.Items[0].CashUnitPriceSnapshotIRR = 30; sale.Items[0].CreditUnitPriceIRR = amount;
             sale.Notes = "A6R credit fixture"; await db.SaveChangesAsync(); f.Sale.RowVersion = sale.RowVersion; return f;

@@ -203,6 +203,44 @@ public sealed partial class SecurityBaselineTests
         var results=await Batch();
         Assert.Contains(results.EnumerateArray(),row=>row.GetProperty("Id").GetGuid()==readyId&&row.GetProperty("Status").GetString()=="registered");
         Assert.Contains(results.EnumerateArray(),row=>row.GetProperty("Id").GetGuid()==oldContainer&&row.GetProperty("Status").GetString()=="notEligible");
+
+        // A completed container shares a bill with the partial one. Only the partial
+        // container keeps the bill in the current report.
+        Assert.IsType<OkObjectResult>(await api.ConfirmJourney("shipped",new([oldContainer],today),default));
+        Assert.IsType<OkObjectResult>(await api.ConfirmJourney("arrived",new([oldContainer],today),default));
+        Assert.IsType<OkObjectResult>(await api.ConfirmJourney("cleared",new([oldContainer],today),default));
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.YarnPurchaseShipmentContainers SET BillOfLadingId={bill} WHERE Id={oldContainer};
+            INSERT dbo.YarnPurchaseContainerReceipts(ContainerId,WarehouseId,ReceivedBy,ReceivedAtUtc)
+                VALUES ({oldContainer},{warehouseOne.Id},{actor.Id},SYSUTCDATETIME());
+            INSERT dbo.YarnPurchaseReceiptDiscrepancies(AllocationId,ActualNetKg,ActualGrossKg,ActualPackages,Reason)
+                VALUES ({allocation},30,30,0,N'Open gross-weight and package discrepancy');
+            """);
+        async Task<ServerGridPage<ContainerReportRow>> Report(WarehouseGridRequest input, bool completed)
+            => Assert.IsType<ServerGridPage<ContainerReportRow>>(Assert.IsType<OkObjectResult>(
+                await api.ContainerReport(input, default, completed: completed)).Value);
+        var discrepancyOpen = await Report(new(Search: "LOAD-EXISTING", SearchMode: "exact"), false);
+        var openRow = Assert.Single(discrepancyOpen.Items);
+        Assert.Equal(0m, openRow.RemainingKg);
+        Assert.Equal("partial", openRow.Status);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.YarnPurchaseReceiptDiscrepancies
+            SET CorrectionId=NEWID(), CorrectedBy={actor.Id}, CorrectedAtUtc=SYSUTCDATETIME(), CorrectionReason=N'Fixture resolved'
+            WHERE AllocationId={allocation};
+            """);
+        var current = await Report(new(), false);
+        var archive = await Report(new(), true);
+        Assert.Contains(current.Items, row => row.Id == id && row.BillId == bill && row.RemainingKg > 0);
+        Assert.DoesNotContain(current.Items, row => row.Id == oldContainer);
+        Assert.Equal(0m, Assert.Single(archive.Items, row => row.Id == oldContainer && row.BillId == bill).RemainingKg);
+        Assert.DoesNotContain(archive.Items, row => row.Id == id);
+        var cleared = Assert.IsType<ServerGridPage<JourneyRow>>(Assert.IsType<OkObjectResult>(
+            await api.WarehousingJourneys(new(), default)).Value);
+        Assert.Contains(cleared.Items, row => row.Id == id);
+        Assert.DoesNotContain(cleared.Items, row => row.Id == oldContainer);
+        var search = new WarehouseGridRequest(Search: "LOAD-EXISTING", SearchMode: "exact");
+        Assert.Empty((await Report(search, false)).Items);
+        Assert.Equal(oldContainer, Assert.Single((await Report(search, true)).Items).Id);
         Assert.Contains((await Batch()).EnumerateArray(),row=>row.GetProperty("Id").GetGuid()==readyId&&row.GetProperty("Status").GetString()=="unchanged");
     }
 }

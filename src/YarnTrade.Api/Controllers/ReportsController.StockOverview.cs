@@ -85,7 +85,9 @@ public sealed partial class ReportsController
         }
 
         var rows = StockOverviewRows(weights);
+        // The unsearched page is cheaper as a single ordered read than as a key scan plus hydration.
         var canReadNarrowPage = !byWarehouse && db.Database.IsSqlServer() &&
+            !string.IsNullOrWhiteSpace(request.Search) &&
             request.Sort is not { Count: > 0 } && request.Filters is not { Count: > 0 };
         var result = await ServerReportQuery.Run(rows, request, ct,
             byWarehouse ? ["Warehouse", "WarehouseName", "Incoming", "Outgoing", "Quantity"] :

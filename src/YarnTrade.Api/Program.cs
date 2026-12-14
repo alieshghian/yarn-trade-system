@@ -90,11 +90,16 @@ if (performance)
 {
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddSingleton<PerformanceRequestTiming>();
+    builder.Services.AddSingleton<PerformanceRequestTiming.Connections>();
+    builder.Services.AddSingleton<PerformanceRequestTiming.Transactions>();
 }
 builder.Services.AddDbContext<AppDbContext>((services, options) =>
 {
     options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure());
-    if (performance) options.AddInterceptors(services.GetRequiredService<PerformanceRequestTiming>());
+    if (performance)
+        options.AddInterceptors(services.GetRequiredService<PerformanceRequestTiming>(),
+            services.GetRequiredService<PerformanceRequestTiming.Connections>(),
+            services.GetRequiredService<PerformanceRequestTiming.Transactions>());
 });
 builder.Services.AddPermissionAuthorization();
 builder.Services.AddScoped<PostingService>();
@@ -133,11 +138,44 @@ app.UseWhen(context => HttpMethods.IsGet(context.Request.Method)
     && context.Request.Path.StartsWithSegments("/api/form-design-backups")
     && context.Request.Query["handoff"] == "true",
     branch => branch.UseResponseCompression());
+if (performance) app.Use((HttpContext context, Func<Task> next) =>
+{
+    PerformanceRequestTiming.BeginAccess(context);
+    return next();
+});
 app.UseAuthentication();
+if (performance) app.Use((HttpContext context, Func<Task> next) =>
+{
+    PerformanceRequestTiming.MarkAuthenticated(context);
+    return next();
+});
 app.UseRateLimiter();
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) &&
+    context.User.Identity?.IsAuthenticated == true &&
+    context.Request.Path.Equals("/api/system-lookups/yarns/by-code", StringComparison.OrdinalIgnoreCase),
+    branch => branch.Use(async (context, next) =>
+    {
+        var db = context.RequestServices.GetRequiredService<AppDbContext>();
+        using (var model = PerformanceRequestTiming.Stage(context, "ef-model"))
+            if (model is not null) _ = db.Model;
+        using (PerformanceRequestTiming.Stage(context, "lookup-open"))
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(() => db.Database.OpenConnectionAsync(context.RequestAborted));
+        try { await next(context); }
+        finally { await db.Database.CloseConnectionAsync(); }
+    }));
 app.UseMiddleware<AuthenticationSessionMiddleware>();
 app.UseMiddleware<UserPresenceMiddleware>();
+if (performance) app.Use((HttpContext context, Func<Task> next) =>
+{
+    PerformanceRequestTiming.BeginPolicy(context);
+    return next();
+});
 app.UseAuthorization();
+if (performance) app.Use((HttpContext context, Func<Task> next) =>
+{
+    PerformanceRequestTiming.EndAccess(context);
+    return next();
+});
 var authentication = app.MapGroup("/api/auth").RequireRateLimiting(InternetSecurity.Authentication);
 authentication.MapAuthenticationSecurity();
 app.MapControllers();
@@ -179,6 +217,18 @@ if (autoMigrate)
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
     if (seedEnabled) await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
+}
+
+if (!autoMigrate && (performance || app.Environment.IsProduction()))
+{
+    // Initialize only EF metadata before readiness. User/session/permission data remain request-scoped.
+    var started = System.Diagnostics.Stopwatch.GetTimestamp();
+    var jitStarted = System.Runtime.JitInfo.GetCompilationTime();
+    await using var modelScope = app.Services.CreateAsyncScope();
+    _ = modelScope.ServiceProvider.GetRequiredService<AppDbContext>().Model;
+    app.Logger.LogInformation("EF metadata ready in {ElapsedMs:F1} ms. Process JIT time during initialization: {JitMs:F1} ms.",
+        System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+        (System.Runtime.JitInfo.GetCompilationTime() - jitStarted).TotalMilliseconds);
 }
 
 await app.RunAsync();

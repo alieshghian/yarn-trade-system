@@ -12,12 +12,8 @@ public sealed partial class YarnPurchasePhaseOneController
         DateOnly? DomesticSentOn,DateOnly? ReceivedOn,decimal NetKg,decimal DispatchedKg,decimal ReceivedKg,
         decimal ResolvedKg,decimal RemainingKg,string Status);
 
-    [HttpPost("container-report/query"), RequirePermission("commerce.view"), RequirePermission("purchases.view")]
-    public async Task<IActionResult> ContainerReport(WarehouseGridRequest input,CancellationToken ct,[FromQuery] string? language=null)
-    {
-        if (!Enabled||!runtime.Restored)return NotFound();
-        language=language is "en" or "zh" ? language : "fa";
-        var rows=db.Database.SqlQuery<ContainerReportRow>($"""
+    private IQueryable<ContainerReportRow> ContainerReportRows(string language) =>
+        db.Database.SqlQuery<ContainerReportRow>($"""
             SELECT j.Id,j.BillId,COALESCE(labels.Suppliers,'') Supplier,j.ContainerNumber,j.BillNumber,
                 COALESCE(labels.Kinds,'') PurchaseKind,j.LoadedOn,j.ShippedOn,j.ArrivedOn,j.ClearedOn,
                 domestic.SentOn DomesticSentOn,COALESCE(domestic.ReceivedOn,CONVERT(date,legacy.ReceivedAtUtc)) ReceivedOn,
@@ -25,8 +21,9 @@ public sealed partial class YarnPurchasePhaseOneController
                 COALESCE(delivered.ReceivedKg,0)+COALESCE(historical.ReceivedKg,0) ReceivedKg,
                 COALESCE(delivered.ResolvedKg,0) ResolvedKg,
                 j.NetKg-COALESCE(delivered.ReceivedKg,0)-COALESCE(delivered.ResolvedKg,0)-COALESCE(historical.ReceivedKg,0) RemainingKg,
-                CASE WHEN j.NetKg<=COALESCE(delivered.ReceivedKg,0)+COALESCE(delivered.ResolvedKg,0)+COALESCE(historical.ReceivedKg,0)
-                          AND COALESCE(delivered.UnresolvedLines,0)=0 THEN 'received'
+                CASE WHEN (COALESCE(delivered.ReceiptLines,0)>0 OR legacy.ContainerId IS NOT NULL)
+                          AND j.NetKg<=COALESCE(delivered.ReceivedKg,0)+COALESCE(delivered.ResolvedKg,0)+COALESCE(historical.ReceivedKg,0)
+                          AND COALESCE(delivered.UnresolvedLines,0)=0 AND COALESCE(historical.UnresolvedLines,0)=0 THEN 'received'
                     WHEN COALESCE(delivered.ReceiptLines,0)>0 OR legacy.ContainerId IS NOT NULL THEN 'partial'
                     WHEN domestic.SentOn IS NOT NULL THEN 'dispatched' ELSE j.Stage END Status
             FROM dbo.YarnShipmentJourneyReport j
@@ -76,16 +73,25 @@ public sealed partial class YarnPurchasePhaseOneController
                 WHERE w.ContainerId=j.Id
             ) delivered
             OUTER APPLY(
-                SELECT SUM(CASE WHEN d.CorrectedAtUtc IS NULL THEN COALESCE(d.ActualNetKg,a.NetWeightKg) ELSE a.NetWeightKg END) ReceivedKg
+                SELECT SUM(CASE WHEN d.CorrectedAtUtc IS NULL THEN COALESCE(d.ActualNetKg,a.NetWeightKg) ELSE a.NetWeightKg END) ReceivedKg,
+                    SUM(CASE WHEN d.AllocationId IS NOT NULL AND d.CorrectedAtUtc IS NULL THEN 1 ELSE 0 END) UnresolvedLines
                 FROM dbo.YarnPurchaseCargoAllocations a LEFT JOIN dbo.YarnPurchaseReceiptDiscrepancies d ON d.AllocationId=a.Id
                 WHERE legacy.ContainerId IS NOT NULL AND a.ShipmentContainerId=j.Id AND a.Status='Allocated'
             ) historical
             """);
+
+    [HttpPost("container-report/query"), RequirePermission("commerce.view"), RequirePermission("purchases.view")]
+    public async Task<IActionResult> ContainerReport(WarehouseGridRequest input,CancellationToken ct,[FromQuery] string? language=null,[FromQuery] bool completed=false)
+    {
+        if (!Enabled||!runtime.Restored)return NotFound();
+        language=language is "en" or "zh" ? language : "fa";
+        var rows = ContainerReportRows(language);
+        rows = completed ? rows.Where(row => row.Status == "received") : rows.Where(row => row.Status != "received");
         if (string.IsNullOrWhiteSpace(input.Search) && input.OptionsColumn is null &&
             input.Filters is not { Count: > 0 } && input.Sort is not { Count: > 0 })
         {
-            // The journey view defines inclusion. Read its ordered keys before projecting receipt details.
-            var keys = db.Database.SqlQuery<ContainerPageKey>($"SELECT Id, BillNumber FROM dbo.YarnShipmentJourneyReport");
+            // Keep the receipt status predicate in SQL for the count, page keys, and details.
+            var keys = rows.Select(row => new { row.Id, row.BillNumber });
             var page = Math.Clamp(input.Page, 1, 1000000);
             var size = Math.Clamp(input.PageSize, 1, 500);
             var total = await keys.CountAsync(ct);
@@ -104,8 +110,6 @@ public sealed partial class YarnPurchasePhaseOneController
             defaultSortColumn:"BillNumber",sqlServerIdentifiers:true,skipUnneededSqlNormalization:true,exactSearchByKey:true);
         return result.Result??Ok(result.Value);
     }
-
-    private sealed record ContainerPageKey(Guid Id, string BillNumber);
 
     private sealed record ContainerInvoice(Guid Id,string Number,string Supplier,string PurchaseKind,bool Linked);
     private sealed record FreightDocument(Guid Id,string Name,string Category);

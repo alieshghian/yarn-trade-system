@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using YarnTrade.Api.Data;
 using YarnTrade.Api.Domain;
+using YarnTrade.Api.Services;
 
 namespace YarnTrade.Api.Security;
 
@@ -77,7 +78,7 @@ public static class PermissionCatalog
     private static PermissionDefinition P(string key, string menu, string action, string fa, string en) => new(key, menu, action, fa, en);
 }
 
-public sealed class PermissionService(AppDbContext db, UserManager<AppUser> userManager)
+public sealed class PermissionService(AppDbContext db, UserManager<AppUser> userManager, IHttpContextAccessor? accessor = null)
 {
     private Guid? cachedUserId;
     private Task<HashSet<string>>? cachedPermissions;
@@ -96,13 +97,25 @@ public sealed class PermissionService(AppDbContext db, UserManager<AppUser> user
     {
         var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!Guid.TryParse(rawId, out var userId)) return [];
-        var user = await userManager.FindByIdAsync(rawId);
+        AppUser? user;
+        using (PerformanceRequestTiming.Stage(accessor?.HttpContext, "permission-user"))
+            user = await userManager.FindByIdAsync(rawId);
         if (user is null || !user.IsActive) return [];
-        var roles = await userManager.GetRolesAsync(user);
-        var effective = PermissionCatalog.Defaults(roles);
-        var overrides = await db.UserPermissions.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct);
-        foreach (var item in overrides)
-            if (item.IsGranted) effective.Add(item.PermissionKey); else effective.Remove(item.PermissionKey);
+        var roles = from membership in db.UserRoles
+                    join role in db.Roles on membership.RoleId equals role.Id
+                    where membership.UserId == userId
+                    select new { Key = role.Name!, Grant = (bool?)null };
+        var overrides = db.UserPermissions.AsNoTracking().Where(item => item.UserId == userId)
+            .Select(item => new { Key = item.PermissionKey, Grant = (bool?)item.IsGranted });
+        using var roleRead = PerformanceRequestTiming.Stage(accessor?.HttpContext, "role-grants");
+        var authority = await roles.Concat(overrides).ToListAsync(ct);
+        roleRead?.Dispose();
+        var effective = PermissionCatalog.Defaults(authority.Where(item => !item.Grant.HasValue).Select(item => item.Key));
+        foreach (var item in authority)
+        {
+            if (item.Grant is true) effective.Add(item.Key);
+            else if (item.Grant is false) effective.Remove(item.Key);
+        }
         return effective;
     }
 }

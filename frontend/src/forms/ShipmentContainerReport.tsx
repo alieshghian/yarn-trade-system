@@ -35,7 +35,7 @@ type Documents={invoices:Invoice[];attachments:Attachment[]}
 
 function ContainerDocuments({row,language,t,onClose,onInvoice,onCosts,onDomestic,onReceipt}:{
   row:ReportRow;language:Language;t:Translate;onClose:()=>void;onInvoice:(invoice:Invoice)=>void
-  onCosts:()=>void;onDomestic:()=>void;onReceipt:()=>void
+  onCosts?:()=>void;onDomestic?:()=>void;onReceipt?:()=>void
 }){
   const [data,setData]=useState<Documents>()
   const [error,setError]=useState('')
@@ -59,10 +59,10 @@ function ContainerDocuments({row,language,t,onClose,onInvoice,onCosts,onDomestic
       <ul>{data?.attachments.map(file=><li key={file.id}><button type="button"
         onClick={()=>downloadAttachment(file.id,file.name).catch(e=>setError(e.message))}>{file.name} · {file.category}</button></li>)}</ul>
       <footer className="shortcut-bar" data-operational-action-bar>
-        {row.arrivedOn&&<button type="button" onClick={onCosts}>{t('هزینه‌ها و مدارک ترخیص','Clearance costs and documents','清关费用和文件')}</button>}
+        {row.arrivedOn&&onCosts&&<button type="button" onClick={onCosts}>{t('هزینه‌ها و مدارک ترخیص','Clearance costs and documents','清关费用和文件')}</button>}
         {row.clearedOn&&hasPermission('inventory.view')&&<>
-          <button type="button" onClick={onDomestic}>{t('بارنامه‌های داخلی و رسیدها','Domestic waybills and receipts','国内运单和收货')}</button>
-          {row.receivedOn&&!row.domesticSentOn&&<button type="button" onClick={onReceipt}>{t('رسید انبار','Warehouse receipt','入库单')}</button>}
+          {onDomestic&&<button type="button" onClick={onDomestic}>{t('بارنامه‌های داخلی و رسیدها','Domestic waybills and receipts','国内运单和收货')}</button>}
+          {row.receivedOn&&!row.domesticSentOn&&onReceipt&&<button type="button" onClick={onReceipt}>{t('رسید انبار','Warehouse receipt','入库单')}</button>}
         </>}
       </footer>
       {error&&<p role="alert">{error}</p>}
@@ -79,12 +79,13 @@ export default function ShipmentContainerReport({language,onClose}:{language:Lan
   const [results,setResults]=useState<Transition[]>([])
   const [date,setDate]=useState(localTodayIso)
   const [revision,setRevision]=useState(0)
+  const [showCompleted,setShowCompleted]=useState(false)
   const [busy,setBusy]=useState(false),[error,setError]=useState('')
   const [documentRow,setDocumentRow]=useState<ReportRow>()
   const [invoice,setInvoice]=useState<Invoice>()
   const [detail,setDetail]=useState<{kind:'domestic'|'costs'|'receipt';row:ReportRow}>()
   const lock=useRef(false),form=useRef<HTMLFormElement>(null)
-  const canEdit=hasPermission('commerce.edit')&&hasPermission('purchases.edit')
+  const canEdit=!showCompleted&&hasPermission('commerce.edit')&&hasPermission('purchases.edit')
   const labels={
     arrived:t('ثبت اعلام ورود','Register arrival','登记到达'),
     cleared:t('ثبت ترخیص','Record clearance','登记清关')
@@ -112,8 +113,13 @@ export default function ShipmentContainerReport({language,onClose}:{language:Lan
       column('status',t('وضعیت','Status','状态')),
     ]
   },[t])
-  const remote=useCallback((query:GridQuery,signal?:AbortSignal)=>apiRequest<GridPage<ReportRow>>(path+'/query?language='+language,
-    {method:'POST',body:JSON.stringify(query),signal}),[language])
+  const remote=useCallback((query:GridQuery,signal?:AbortSignal)=>apiRequest<GridPage<ReportRow>>(
+    path+'/query?'+new URLSearchParams({language,completed:String(showCompleted)}),
+    {method:'POST',body:JSON.stringify(query),signal}),[language,showCompleted])
+  function toggleCompleted(){
+    setSelected({})
+    setShowCompleted(current=>!current)
+  }
   function openStage(next:Stage,row?:ReportRow) {
     setReview(row&&!selected[row.id]?[row]:Object.values(selected))
     setStage(next);setDate(localTodayIso());setResults([]);setError('')
@@ -135,12 +141,15 @@ export default function ShipmentContainerReport({language,onClose}:{language:Lan
   return <OperationalFormFrame nativeLayout formId="shipment-container-report" language={language} title={title} permissions={customization}>
     {controls=><section className="shipment-surface" dir={language==='fa'?'rtl':'ltr'}>
       <header className="shipment-actions">{controls.actions}{controls.tools}
+        <button type="button" aria-pressed={showCompleted} onClick={toggleCompleted}>
+          {showCompleted?t('محموله‌های جاری','Current shipments','在途货运'):t('سوابق تکمیل‌شده','Completed shipments','已完成货运')}
+        </button>
         {canEdit&&(['arrived','cleared'] as const).map(next=><button key={next} type="button" disabled={Object.keys(selected).length===0}
           onClick={()=>openStage(next)}>{labels[next]}</button>)}
         <button type="button" aria-label={t('بستن فرم','Close form','关闭表单')} onClick={onClose}>×</button>
       </header>
       <BaseFormGridBoundary rows={[]} columns={columns} language={language} title={title} gridId="shipment-container-report" remoteQuery={remote}
-        remoteQueryScope={revision} reportWorkspace operational={options} columnPreferencesStorageKey={currentUserKey()+':shipment-container-report'}
+        remoteQueryScope={String(showCompleted)+":"+revision} reportWorkspace operational={options} columnPreferencesStorageKey={currentUserKey()+':shipment-container-report'}
         columnVisibilityStorageKey={currentUserKey()+':shipment-container-report:visible'}
         onRowDoubleClick={setDocumentRow}
         rowActions={row=>[
@@ -178,12 +187,14 @@ export default function ShipmentContainerReport({language,onClose}:{language:Lan
         </form>
       </FormDocumentDialog>}
       {documentRow&&<ContainerDocuments row={documentRow} language={language} t={t} onClose={()=>setDocumentRow(undefined)} onInvoice={setInvoice}
-        onCosts={()=>setDetail({kind:'costs',row:documentRow})} onDomestic={()=>setDetail({kind:'domestic',row:documentRow})}
-        onReceipt={()=>setDetail({kind:'receipt',row:documentRow})}/>}
+        onCosts={showCompleted?undefined:()=>setDetail({kind:'costs',row:documentRow})}
+        onDomestic={showCompleted?undefined:()=>setDetail({kind:'domestic',row:documentRow})}
+        onReceipt={showCompleted?undefined:()=>setDetail({kind:'receipt',row:documentRow})}/>}
       {detail?.kind==='costs'&&<ShipmentClearanceCosts id={detail.row.id} number={detail.row.containerNumber} t={t} language={language} onClose={()=>setDetail(undefined)}/>}
       {detail?.kind==='domestic'&&<ShipmentDomesticTransport id={detail.row.id} number={detail.row.containerNumber} language={language} t={t}
         onClose={()=>setDetail(undefined)} onChanged={()=>setRevision(number=>number+1)}/>}
-      {detail?.kind==='receipt'&&<WarehouseIntake id={detail.row.id} number={detail.row.containerNumber} language={language} t={t} onClose={()=>setDetail(undefined)}/>}
+      {detail?.kind==='receipt'&&<WarehouseIntake id={detail.row.id} number={detail.row.containerNumber} language={language} t={t}
+        onClose={()=>{setDetail(undefined);setSelected({});setRevision(number=>number+1)}}/>}
       {invoice&&<FormDocumentDialog workspace title={invoice.number} language={language} onClose={()=>setInvoice(undefined)} panelClassName="shipment-workspace">
         <Suspense fallback={null}><Purchase language={language} userId={currentUserKey()} initialInvoiceId={invoice.id} viewOnly operational
           onClose={()=>setInvoice(undefined)}/></Suspense>

@@ -14,7 +14,7 @@ public sealed record SalePostingResult(Guid SaleId, byte[] RowVersion);
 public sealed record PurchasePostingResult(Guid InvoiceId, byte[] RowVersion);
 
 public sealed partial class PostingService(AppDbContext db, PersonAccountService personAccounts, PermissionService permissions,
-    YarnPurchaseRuntime? yarnPurchase = null)
+    YarnPurchaseRuntime? yarnPurchase = null, IHttpContextAccessor? requestContext = null)
 {
     private readonly BusinessContractService contracts = new(db);
     private static readonly Guid IranianPartnerId = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -121,7 +121,9 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
 
     private async Task<SalePostingResult> PostSaleTransaction(Guid saleId, ClaimsPrincipal actor, bool creditLimitOverrideRequested, DateOnly? invoiceDate,CancellationToken ct)
     {
-        var effectivePermissions = await permissions.GetEffectiveAsync(actor, ct);
+        HashSet<string> effectivePermissions;
+        using (PerformanceRequestTiming.Stage(requestContext?.HttpContext, "post-permission"))
+            effectivePermissions = await permissions.GetEffectiveAsync(actor, ct);
         if (actor.Identity?.IsAuthenticated != true || !Guid.TryParse(actor.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) ||
             !effectivePermissions.Contains("sales.post"))
             throw new SalePostingRejectedException(403, new { code = "SALE_POST_FORBIDDEN", permission = "sales.post",
@@ -136,6 +138,7 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
             if (retry) db.ChangeTracker.Clear();
             retry = true;
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            using var transactionTimer = PerformanceRequestTiming.Stage(requestContext?.HttpContext, "transaction");
             var sale = await db.Sales.Include(x => x.Items).Include(x => x.PaymentSchedules).SingleAsync(x => x.Id == saleId, ct);
             expectedVersion ??= sale.RowVersion.ToArray();
             if (!sale.RowVersion.SequenceEqual(expectedVersion)) throw new DbUpdateConcurrencyException("Sale changed before posting.");
@@ -156,7 +159,12 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
 
     private async Task PostSaleCoreAsync(Sale sale, Guid actorId, bool overrideRequested, bool overrideAuthorized, CancellationToken ct)
     {
-        if (sale.Status != DocumentStatus.Draft) throw new InvalidOperationException("Only draft sales can be posted.");
+        using var validation = PerformanceRequestTiming.Stage(requestContext?.HttpContext, "validation");
+        if (sale.Status != DocumentStatus.Draft)
+            throw new SalePostingRejectedException(409, new
+            {
+                code = "SALE_ALREADY_FINALIZED", error = "فقط پیش‌نویس فروش قابل ثبت قطعی است."
+            });
         if (sale.Items.Count == 0 || sale.Items.Any(x => x.Quantity <= 0))
             throw new SalePostingRejectedException(400,new { code="SALE_NET_WEIGHT_REQUIRED",error="برای ثبت نهایی، وزن خالص هر ردیف باید بیشتر از صفر باشد." });
         if(sale.Items.Any(i=>i.PriceProvisional))
@@ -196,6 +204,7 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
         }
         else { sale.WeightedCreditDays = 0; sale.WeightedDueDate = null; }
 
+        validation?.Dispose();
         var release = await db.SaleWarehouseReleases.SingleOrDefaultAsync(r=>r.SaleId==sale.Id,ct);
         if (release != null && release.Stage != "Issued")
             throw new SalePostingRejectedException(409,new {code="WAREHOUSE_RELEASE_REQUIRED",error="خروج فیزیکی حواله هنوز ثبت نشده است."});
@@ -232,7 +241,10 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
     private async Task IssueSaleInventory(Sale sale, CostingMethod method, decimal saleDateUsdRate, DateOnly physicalDate, CancellationToken ct)
     {
         var demand = await InventoryDemand(sale, ct);
-        var lockedLayers = await LockDemandLayers(demand, ct);
+        Dictionary<(Guid Warehouse, Guid Yarn), List<InventoryLayer>> lockedLayers;
+        using (PerformanceRequestTiming.Stage(requestContext?.HttpContext, "stock-lock-query"))
+            lockedLayers = await LockDemandLayers(demand, ct);
+        PerformanceRequestTiming.StockLocked(requestContext?.HttpContext);
         foreach (var group in demand.GroupBy(part => part.Key))
         {
             var required = group.Sum(part => part.Quantity);

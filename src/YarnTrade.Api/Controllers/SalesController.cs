@@ -73,6 +73,7 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
     [HttpPost("reserve-number"),RequirePermission("sales.create")]
     public async Task<IActionResult> ReserveNumber(CancellationToken ct)
     {
+        using var numbering = PerformanceRequestTiming.Stage(HttpContext, "numbering");
         var today=DateOnly.FromDateTime(DateTime.Today);
         var prefix=FormattableString.Invariant($"SAL-{today.Year}-");
         var start=new DateOnly(today.Year,1,1);
@@ -81,7 +82,8 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
         {
             db.ChangeTracker.Clear();
             await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
-            await db.Database.ExecuteSqlRawAsync("""
+            using (PerformanceRequestTiming.Stage(HttpContext, "number-lock"))
+                await db.Database.ExecuteSqlRawAsync("""
                 DECLARE @result int;
                 EXEC @result=sys.sp_getapplock @Resource='Sales.InvoiceNumber',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
                 IF @result<0 THROW 51000,'Could not reserve sale number.',1;
@@ -224,9 +226,12 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
     [HttpPost("{id:guid}/post")]
     public async Task<IActionResult> Post(Guid id, PostSaleRequest input, [FromQuery] string? rowVersion, CancellationToken ct)
     {
-        var sale = await db.Sales.Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (sale is null) return NotFound();
-        if (AggregateConcurrency.Apply(db, sale, rowVersion) is { } concurrencyError) return concurrencyError;
+        using (PerformanceRequestTiming.Stage(HttpContext, "load-draft"))
+        {
+            var sale = await db.Sales.Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (sale is null) return NotFound();
+            if (AggregateConcurrency.Apply(db, sale, rowVersion) is { } concurrencyError) return concurrencyError;
+        }
         try
         {
             var result = await posting.PostSaleAsync(id, User, input.CreditLimitOverrideRequested, ct);

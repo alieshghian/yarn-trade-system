@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
+using YarnTrade.Api.Services;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -178,10 +179,14 @@ public sealed class PrivateAuthentication(UserManager<AppUser> users, AppSignInM
     {
         var method = principal.FindFirstValue("amr");
         if (method != "email-device" && (method != "development" || !IsLocalDevelopmentRequest(context, settings, environment))) return false;
-        var user = await signIn.ValidateSecurityStampAsync(principal);
+        AppUser? user;
+        using (PerformanceRequestTiming.Stage(context, "security-stamp"))
+            user = await signIn.ValidateSecurityStampAsync(principal);
         var session = principal.FindFirstValue(SessionClaim);
         if (!Eligible(user) || string.IsNullOrEmpty(session)) return false;
-        var expiry = await users.GetAuthenticationTokenAsync(user!, TokenProvider, "Session:" + session);
+        string? expiry;
+        using (PerformanceRequestTiming.Stage(context, "session-token"))
+            expiry = await users.GetAuthenticationTokenAsync(user!, TokenProvider, "Session:" + session);
         return DateTimeOffset.TryParse(expiry, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var deadline) && deadline > clock.GetUtcNow();
     }
 

@@ -435,6 +435,13 @@ public sealed partial class SecurityBaselineTests
             catch { await sql.DisposeAsync(); throw; }
         }
         public AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(Connection).Options);
+
+        public Task SetReadCommittedSnapshotAsync(bool enabled)
+        {
+            if (reusable is not null) return reusable.SetReadCommittedSnapshotAsync(enabled);
+            Assert.Matches("^YarnTrade_A4_Test_[0-9a-f]{32}$", name);
+            return ExecuteMaster($"ALTER DATABASE [{name}] SET READ_COMMITTED_SNAPSHOT {(enabled ? "ON" : "OFF")}");
+        }
         private async Task ExecuteMaster(string query)
         {
             await using var connection = new SqlConnection(master); await connection.OpenAsync();

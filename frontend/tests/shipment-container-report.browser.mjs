@@ -57,6 +57,9 @@ try {
     netKg:35,dispatchedKg:0,receivedKg:0,remainingKg:35,resolvedKg:0}
   const rows=[{...common,id:first,containerNumber:'BOX-A',shippedOn:'2026-12-11',status:'shipped'},
     {...common,id:second,containerNumber:'BOX-B',status:'loaded'}]
+  const completedRequests=[]
+  const completedRows=[{...common,id:'00000000-0000-4000-8000-000000000003',containerNumber:'BOX-DONE',
+    receivedKg:35,remainingKg:0,status:'received'}]
   let submitted
   await send('Fetch.enable',{patterns:[{urlPattern:'*/api/yarn-purchase-phase1/container-report/*'},{urlPattern:'*/api/navigation'}]})
   socket.addEventListener('message',async({data})=>{
@@ -72,7 +75,12 @@ try {
       {id:'shipping',parentId:'goodsOperations',routeId:null,icon:'inventory',label:'حمل و ترخیص',enabled:true},
       ...['shipmentLoading','shipmentClearance','containerReport'].map(id=>({id,parentId:'shipping',routeId:id,icon:id,label:'',enabled:true}))
     ],preferences:{order:[],hidden:[],collapsed:[],pinned:[]},rowVersion:''}
-    if(path.endsWith('/query'))response={items:rows,total:2,page:1,pageSize:25}
+    if(path.endsWith('/container-report/query')){
+      const completed=new URL(request.url).searchParams.get('completed')==='true'
+      completedRequests.push(completed)
+      const items=completed?completedRows:rows
+      response={items,total:items.length,page:1,pageSize:25}
+    }
     if(path.endsWith('/documents'))response={invoices:[],attachments:[]}
     if(path.endsWith('/confirm')){
       submitted=JSON.parse(request.postData)
@@ -90,6 +98,16 @@ try {
   await evaluate(menu+'.click()')
   const grid="document.querySelector('[data-grid-id=shipment-container-report]')"
   await until(grid+"?.textContent.includes('BOX-A')",'container report')
+  assert.ok(completedRequests.length>0&&completedRequests.every(value=>!value),'History must be loaded on demand')
+  const history="[...document.querySelectorAll('.shipment-actions button')].find(button=>button.textContent==='سوابق تکمیل‌شده')"
+  await evaluate(history+'.click()')
+  await until(grid+"?.textContent.includes('BOX-DONE')",'completed shipment history')
+  assert.ok(completedRequests.includes(true),'History must be a server query')
+  assert.equal(await evaluate(grid+".textContent.includes('BOX-A')"),false)
+  const current="[...document.querySelectorAll('.shipment-actions button')].find(button=>button.textContent==='محموله‌های جاری')"
+  await evaluate(current+'.click()')
+  await until(grid+"?.textContent.includes('BOX-A')",'return to current shipments')
+  assert.equal(completedRequests.at(-1),false)
   const order=await evaluate("[..."+grid+".querySelectorAll('th[data-column]')].map(th=>th.dataset.column)")
   assert.deepEqual(order.slice(0,4),['supplier','containerNumber','billNumber','purchaseKind'])
   for(const label of ['دریافت PDF','چاپ سند','خروجی اکسل'])

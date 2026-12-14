@@ -31,6 +31,12 @@ public sealed partial class YarnPurchasePhaseOneController
     }
 
     private IQueryable<JourneyRow> Journeys() => db.Database.SqlQuery<JourneyRow>($"SELECT * FROM dbo.YarnShipmentJourneyReport");
+    private IQueryable<JourneyRow> CurrentJourneys(string stage)
+    {
+        var completed = ContainerReportRows("fa").Where(report => report.Status == "received").Select(report => report.Id);
+        return Journeys().Where(row => row.Stage == stage && !completed.Contains(row.Id));
+    }
+
     private static bool ValidJourneyDate(DateOnly date) => date != default && date <= DateOnly.FromDateTime(DateTime.Today);
     public sealed record JourneySelection(Guid[] ContainerIds, Guid[] BillIds, string Source);
     public sealed record JourneyTransition(Guid[] ContainerIds, DateOnly Date);
@@ -44,7 +50,7 @@ public sealed partial class YarnPurchasePhaseOneController
     {
         if (!Enabled || !runtime.Restored) return NotFound();
         if (stage != "loaded" && PreviousStage(stage) == null) return BadRequest();
-        var result = await ServerReportQuery.Run(Journeys().Where(x => x.Stage == stage), request, ct,
+        var result = await ServerReportQuery.Run(CurrentJourneys(stage), request, ct,
             ["LoadingNumber","ArrivalNumber","EventDate","BillNumber","ContainerNumber","ContainerType","TransportMode","Origin","Destination","NetKg","GrossKg","Cbm"],
             defaultSortColumn: "BillNumber",sqlServerIdentifiers:true);
         return result.Result ?? Ok(result.Value);
@@ -57,7 +63,7 @@ public sealed partial class YarnPurchasePhaseOneController
         var expected = PreviousStage(stage);
         if (expected == null || input.ContainerIds.Length + input.BillIds.Length is 0 or > 1000) return BadRequest();
         if (input.Source != expected && !(stage == "arrived" && input.Source == "loaded")) return BadRequest();
-        var rows = await Journeys().Where(x => x.Stage == input.Source &&
+        var rows = await CurrentJourneys(input.Source).Where(x =>
             (input.ContainerIds.Contains(x.Id) || input.BillIds.Contains(x.BillId)))
             .OrderBy(x => x.BillNumber).ThenBy(x => x.ContainerNumber).Take(1001).ToListAsync(ct);
         if (rows.Count > 1000) return BadRequest("حداکثر هزار وسیله در هر ثبت انتخاب کنید.");

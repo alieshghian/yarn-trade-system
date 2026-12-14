@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using YarnTrade.Api.Domain;
@@ -112,7 +113,7 @@ public sealed partial class ReportsController
         var yarnCode = string.IsNullOrWhiteSpace(code) ? null : code;
         var actorId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : (Guid?)null;
         var scopedPartner = IsScopedPartner;
-        var rows = db.Database.SqlQuery<StockActivityRow>($"""
+        FormattableString ledgerQuery = $"""
             SELECT ledger.Id, ledger.[Date], ledger.Warehouse, ledger.Code, ledger.Product, ledger.Color,
                    ledger.Incoming, ledger.Outgoing, ledger.Reference, ledger.DocumentDate, ledger.Balance
             FROM (
@@ -137,6 +138,7 @@ public sealed partial class ReportsController
                 LEFT JOIN dbo.Sales AS sale ON sale.Id = m.SourceDocumentId
                 LEFT JOIN dbo.YarnColors AS c ON c.Id = COALESCE(si.YarnColorId, pi.YarnColorId)
                 WHERE m.Quantity <> 0
+                  /* movement-scope */
                   AND ({end} IS NULL OR m.MovementDateUtc < {end})
                   AND ({yarnCode} IS NULL OR y.Code = {yarnCode})
                   AND ({warehouseScope} = N'[]' OR m.WarehouseId IN (
@@ -159,7 +161,27 @@ public sealed partial class ReportsController
                   ))
             ) AS ledger
             WHERE {start} IS NULL OR ledger.[Date] >= {start}
-            """);
+            """;
+        // Keep the scope inside the ledger window and expose equality predicates to the inventory index.
+        // The extra predicates are equivalent to the supplied portions of the optional filters above.
+        if (productId.HasValue || warehouses is { Length: 1 })
+        {
+            var parameters = ledgerQuery.GetArguments().ToList();
+            var seek = "";
+            if (warehouses is [var warehouse])
+            {
+                seek += $" AND m.WarehouseId = {{{parameters.Count}}}";
+                parameters.Add(warehouse);
+            }
+            if (productId is Guid product)
+            {
+                seek += $" AND m.YarnItemId = {{{parameters.Count}}}";
+                parameters.Add(product);
+            }
+            ledgerQuery = FormattableStringFactory.Create(
+                ledgerQuery.Format.Replace("/* movement-scope */", seek, StringComparison.Ordinal), parameters.ToArray());
+        }
+        var rows = db.Database.SqlQuery<StockActivityRow>(ledgerQuery);
         var visibleRows = movementFilter switch
         {
             "incoming" => rows.Where(row => row.Incoming > 0),

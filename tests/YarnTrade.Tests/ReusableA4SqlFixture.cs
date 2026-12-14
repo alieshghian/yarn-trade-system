@@ -8,6 +8,7 @@ internal sealed class ReusableA4SqlFixture : IAsyncDisposable
     private const string LockName = "YarnTrade:A4:reusable-fixture";
     private readonly SqlConnection lease;
     private readonly Guid databaseGuid;
+    private bool? originalReadCommittedSnapshot;
 
     internal static bool HostedDisposable =>
         OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
@@ -107,6 +108,26 @@ internal sealed class ReusableA4SqlFixture : IAsyncDisposable
         await command.ExecuteNonQueryAsync();
     }
 
+    internal async Task SetReadCommittedSnapshotAsync(bool enabled)
+    {
+        if (originalReadCommittedSnapshot is null)
+        {
+            await using var state = lease.CreateCommand();
+            state.CommandText = "SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id=DB_ID()";
+            originalReadCommittedSnapshot = (bool)(await state.ExecuteScalarAsync())!;
+        }
+        await ApplyReadCommittedSnapshotAsync(enabled);
+    }
+
+    private Task ApplyReadCommittedSnapshotAsync(bool enabled)
+    {
+        var mode = enabled ? "ON" : "OFF";
+        return Execute(WaitForDisconnectedClients + VerifyTarget + $"""
+            DECLARE @changeIsolation nvarchar(max)=N'ALTER DATABASE '+QUOTENAME(@catalog)+N' SET READ_COMMITTED_SNAPSHOT {mode}';
+            EXEC sys.sp_executesql @changeIsolation;
+            """);
+    }
+
     public async ValueTask DisposeAsync()
     {
         try
@@ -133,7 +154,12 @@ internal sealed class ReusableA4SqlFixture : IAsyncDisposable
         }
         finally
         {
-            await lease.DisposeAsync();
+            try
+            {
+                if (originalReadCommittedSnapshot is bool original)
+                    await ApplyReadCommittedSnapshotAsync(original);
+            }
+            finally { await lease.DisposeAsync(); }
         }
     }
 }

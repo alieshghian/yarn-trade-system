@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.TestHost;
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using System.Data.SqlTypes;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
@@ -33,7 +35,7 @@ public sealed partial class SecurityBaselineTests
     {
         var probe = new A6StockProbe();
         await using var f = await A6Prepare(quantity, method, probe);
-        await A6SetSnapshot(f.Sql, snapshot);
+        await f.Sql.SetReadCommittedSnapshotAsync(snapshot);
         var second = await A6CreateSale(f, [(f.Sale.Items[0].YarnItemId, quantity)]);
         var responses = await A6RunContending(f, probe, () => f.Post(new { }), () => A6Post(f, second));
         Assert.Equal(0, probe.Deadlocks);
@@ -69,6 +71,84 @@ public sealed partial class SecurityBaselineTests
             if (posted) Assert.Equal(quantity, allocations.Sum(x => x.Quantity));
             else Assert.Empty(allocations);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A6_sql_two_sellers_share_stock_and_cannot_repost_or_reverse_twice(bool rcsi)
+    {
+        var probe = new A6StockProbe();
+        await using var f = await A6Prepare(7m, CostingMethod.FIFO, probe);
+        await f.Sql.SetReadCommittedSnapshotAsync(rcsi);
+        const string secondEmail = "a6-stock-second-seller@example.test";
+        await CreateUser(f.Host.App, secondEmail, "SalesOperator");
+        var secondActor = await UserId(f.Host, secondEmail);
+        var originalAuthorization = f.Host.Client.DefaultRequestHeaders.Authorization;
+        var secondSession = await Login(f.Host, secondEmail);
+        f.Host.Client.DefaultRequestHeaders.Authorization = originalAuthorization;
+        using var secondClient = f.Host.App.GetTestServer().CreateClient();
+        secondClient.BaseAddress = f.Host.Client.BaseAddress;
+        secondClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secondSession.AccessToken);
+        var yarn = f.Sale.Items[0].YarnItemId;
+        var second = await A6CreateSale(f, [(yarn, 7m)]);
+        var otherWarehouse = new Warehouse { Code = "A6-OTHER", NameFa = "انبار دیگر", NameEn = "Other stock warehouse" };
+        await using (var setup = f.Sql.Context())
+        {
+            var firstSeller = new Person { PersonCode = "A6-SELLER1", DisplayName = "First synthetic seller" };
+            var secondSeller = new Person { PersonCode = "A6-SELLER2", DisplayName = "Second synthetic seller" };
+            setup.AddRange(firstSeller, secondSeller, otherWarehouse);
+            await setup.SaveChangesAsync();
+            (await setup.Users.FindAsync(f.ActorId))!.PersonId = firstSeller.Id;
+            (await setup.Users.FindAsync(secondActor))!.PersonId = secondSeller.Id;
+            var firstDraft = (await setup.Sales.FindAsync(f.Sale.Id))!;
+            var secondDraft = (await setup.Sales.FindAsync(second.Id))!;
+            firstDraft.SellerId = firstSeller.Id;
+            secondDraft.SellerId = secondSeller.Id;
+            setup.InventoryLayers.Add(new InventoryLayer
+            {
+                WarehouseId = otherWarehouse.Id, YarnItemId = yarn, PurchaseInvoiceItemId = Guid.NewGuid(),
+                ReceivedAtUtc = A5Date.AddDays(-1).ToDateTime(TimeOnly.MinValue), OriginalQuantity = 17m,
+                RemainingQuantity = 17m, UnitPurchaseUSD = 2m
+            });
+            await setup.SaveChangesAsync();
+            f.Sale.SellerId = firstSeller.Id;
+            f.Sale.RowVersion = firstDraft.RowVersion;
+            second.RowVersion = secondDraft.RowVersion;
+        }
+
+        Task<HttpResponseMessage> Post(HttpClient client, Sale sale) =>
+            client.PostAsJsonAsync(A4Version($"/api/sales/{sale.Id}/post", sale.RowVersion), new { });
+        var responses = await A6RunContending(f, probe, () => Post(f.Host.Client, f.Sale), () => Post(secondClient, second));
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        var rejected = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+        var shortage = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("INSUFFICIENT_STOCK", shortage.GetProperty("code").GetString());
+        Assert.Equal(3m, shortage.GetProperty("availableQuantity").GetDecimal());
+
+        var finalSale = await A6CreateSale(f, [(yarn, 3m)]);
+        using var finalPost = await Post(f.Host.Client, finalSale);
+        Assert.Equal(HttpStatusCode.OK, finalPost.StatusCode);
+        await using var db = f.Sql.Context();
+        Task<decimal> Balance(Guid warehouse) => db.InventoryLayers.Where(layer => layer.WarehouseId == warehouse && layer.YarnItemId == yarn)
+            .SumAsync(layer => layer.RemainingQuantity);
+        Assert.Equal(0m, await Balance(f.Sale.WarehouseId));
+        Assert.Equal(17m, await Balance(otherWarehouse.Id));
+
+        var posted = await db.Sales.AsNoTracking().SingleAsync(sale => sale.Id == finalSale.Id);
+        using var duplicate = await Post(f.Host.Client, posted);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal("SALE_ALREADY_FINALIZED", (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        using var reversed = await f.Host.Client.PostAsync(A4Version($"/api/sales/{finalSale.Id}/reverse", posted.RowVersion), null);
+        Assert.Equal(HttpStatusCode.OK, reversed.StatusCode);
+        var updated = await db.Sales.AsNoTracking().SingleAsync(sale => sale.Id == finalSale.Id);
+        using var duplicateReverse = await f.Host.Client.PostAsync(A4Version($"/api/sales/{finalSale.Id}/reverse", updated.RowVersion), null);
+        Assert.Equal(HttpStatusCode.Conflict, duplicateReverse.StatusCode);
+        Assert.Equal(3m, await Balance(f.Sale.WarehouseId));
+        Assert.Equal(17m, await Balance(otherWarehouse.Id));
+        Assert.Equal(3, await db.InventoryMovements.CountAsync());
+        Assert.Equal(-7m, await db.InventoryMovements.SumAsync(m => m.Quantity));
+        foreach (var response in responses) response.Dispose();
     }
 
     [Fact]
@@ -193,6 +273,29 @@ public sealed partial class SecurityBaselineTests
         var response = await f.Post(new { }); Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>(); Assert.Equal("INSUFFICIENT_STOCK", json.GetProperty("code").GetString());
         Assert.Equal(0m, json.GetProperty("availableQuantity").GetDecimal()); await A6AssertNoEffects(f, f.Sale);
+    }
+
+    [Fact]
+    public async Task A6_sql_uncolored_sale_cannot_take_colored_stock()
+    {
+        await using var f = await A6Prepare(7, CostingMethod.FIFO);
+        await using (var db = f.Sql.Context())
+        {
+            var layer = await db.InventoryLayers.SingleAsync(x => x.Id == f.FirstLayerId);
+            var color = new YarnColor { YarnId = layer.YarnItemId, Value = "1100", NormalizedValue = "1100" };
+            db.Add(color);
+            db.Entry(layer).Property(nameof(InventoryLayer.YarnColorId)).CurrentValue = color.Id;
+            await db.SaveChangesAsync();
+        }
+
+        using var response = await f.Post(new { });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var shortage = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("INSUFFICIENT_STOCK", shortage.GetProperty("code").GetString());
+        Assert.Equal(0m, shortage.GetProperty("availableQuantity").GetDecimal());
+        await A6AssertNoEffects(f, f.Sale);
+        await using var verification = f.Sql.Context();
+        Assert.Equal(10m, (await verification.InventoryLayers.SingleAsync(layer => layer.Id == f.FirstLayerId)).RemainingQuantity);
     }
 
     [Fact]
@@ -486,16 +589,6 @@ public sealed partial class SecurityBaselineTests
         command.Parameters.AddWithValue("@waiter", waiter); command.Parameters.AddWithValue("@holder", holder);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while ((int)(await command.ExecuteScalarAsync(timeout.Token))! == 0) await Task.Delay(20, timeout.Token);
-    }
-
-    private static async Task A6SetSnapshot(A4SqlDatabase sql, bool enabled)
-    {
-        var builder = new SqlConnectionStringBuilder(sql.Connection); var name = builder.InitialCatalog;
-        Assert.Matches("^YarnTrade_A4_Test_[0-9a-f]{32}$", name); builder.InitialCatalog = "master";
-        await using var connection = new SqlConnection(builder.ConnectionString); await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"ALTER DATABASE [{name}] SET READ_COMMITTED_SNAPSHOT {(enabled ? "ON" : "OFF")}";
-        await command.ExecuteNonQueryAsync();
     }
 
     private sealed record A6StockRead(Guid ContextId, Guid SaleId, int SessionId, Guid WarehouseId, Guid YarnItemId, string Sql);

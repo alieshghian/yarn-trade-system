@@ -1,3 +1,4 @@
+import { Agent } from 'node:http'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { execFileSync, spawn } from 'node:child_process'
@@ -105,6 +106,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const proxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.1.0.1:5223'
   const testSite = process.env.VITE_GLOBAL_TRADE_TEST_SITE === '1'
+  const apiProxyAgent = testSite ? new Agent({ keepAlive: true, maxSockets: 120, maxFreeSockets: 32 }) : undefined
   const optimizedFormTest = process.env.VITE_OPTIMIZED_FORM_TEST === '1'
   if (optimizedFormTest && (!testSite || mode !== 'production'))
     throw new Error('The optimized browser fixture requires the permanent test site and production build mode.')
@@ -123,6 +125,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), manualRefreshPlugin(), ...(optimizedFormTest ? [optimizedInvoiceFixture()] : []), ...(testSite ? [] : [windowsColorSamplerPlugin()]), {
       name: 'global-trade-development-source',
       configureServer(server) {
+        if (apiProxyAgent) server.httpServer?.once("close", () => apiProxyAgent.destroy())
         const stamp = process.env.YARN_TRADE_SOURCE_ID
         if (!stamp || !/^[0-9a-f]{40}\.[0-9a-f]{64}\.[0-9a-f]{64}$/.test(stamp)) return
         server.middlewares.use('/__yarntrade/source', (_request, response) => {
@@ -132,7 +135,7 @@ export default defineConfig(({ mode }) => {
     }],
     // Keep source watching for manual refreshes without interrupting open workspaces.
     server: { port: 5173, strictPort: true, hmr: false, ws: false, proxy: {
-      '/api': { target: proxyTarget, configure(proxy) {
+      '/api': { target: proxyTarget, ...(apiProxyAgent ? { agent: apiProxyAgent } : {}), configure(proxy) {
         // Overwrite client input with the real browser socket peer; LAN clients cannot inherit loopback trust.
         proxy.on('proxyReq', (request, incoming) => request.setHeader('X-YarnTrade-Development-Client', incoming.socket.remoteAddress ?? 'unknown'))
       } },

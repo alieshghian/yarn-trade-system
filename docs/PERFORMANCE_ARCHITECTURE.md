@@ -13,6 +13,10 @@
 | انتقال پاسخ و EF | [Program، خط ۶۳](../src/YarnTrade.Api/Program.cs#L63) و [خط ۸۴](../src/YarnTrade.Api/Program.cs#L84) | SQL Server با EF Core، AddDbContext و retry ثبت شده و فشرده‌سازی پاسخ پیکربندی شده است. Pool اتصال متعلق به درایور است و Pool کانتکست موضوع جداست. فعال بودن عملی فشرده‌سازی و اشباع Pool با بار باید سنجیده شود. |
 | ثبت حواله | [DispatchOrdersController، خط ۱۵۹](../src/YarnTrade.Api/Controllers/DispatchOrdersController.cs#L159) و [خط ۲۲۹](../src/YarnTrade.Api/Controllers/DispatchOrdersController.cs#L229) | نمونهٔ واقعی معماری ترکیبی، SQL پارامتریِ گروهی با OPENJSON در تراکنش و plan hint محدود به درج. آزمون هم‌زمانی Focused گذشت. |
 
+## عملیات حیاتی کسب‌وکار
+
+کلیدهای موجود حرکت و لایهٔ موجودی و طرح‌های جست‌وجوی مقدار قابل فروش در اولویت بررسی هستند. قبل از افزودن ایندکس ترکیبی یا پوششی، اثر فیلتر کالا، رنگ و انبار، JOIN، ترتیب برداشت و نوشتن همزمان را در طرح واقعی ثبت کنید. مسیرهای فروش، برگشت و ابطال باید با موجودی و گردش ثبت‌شده تطبیق داده شوند. برای خواندن گزارش، سازگاری چند فرمان SQL و حافظهٔ بیش از نیاز را مستقل از صحت تراکنش‌های نوشتن بسنجید. آزمون Snapshot فقط در محیط دائمی آزمایش مجاز است. [معیارهای کارایی](PERFORMANCE_STANDARDS.md)
+
 ## انتخاب روش SQL
 
 EF Core بهینه و projection محدود مبنای نگه‌داری عملیات عادی است. برای یک عملیات منتخب، همان SQL، پارامتر، داده و نتیجه را با EF، SqlClient، Dapper، batch، فراخوانی پارامتری و Stored Procedure نسخه‌بندی‌شده مقایسه کنید. تفاوت تعداد رفت‌وبرگشت، Logical Reads و CPU SQL از سربار driver و materialization جدا ثبت شود. استفادهٔ مجدد SQL از طرح در عبارت پارامتری با شکل ثابت ممکن است. Pool کانتکست و compiled query بعد از اندازه‌گیری سربار برنامه ارزش ارزیابی دارند. ساخت و حذف رویه در هر درخواست به چرخهٔ جست‌وجو DDL اضافه می‌کند. [مستندات اجرای SQL پارامتری](https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-executesql-transact-sql) · [کارایی پیشرفتهٔ EF Core](https://learn.microsoft.com/en-us/ef/core/performance/advanced-performance-topics)
