@@ -7,7 +7,8 @@ type Center = { id: string, code: string, name: string, isActive: boolean }
 type Warehouse = { id: string, code: string, name: string }
 type Person = { id: string, personCode: string, displayName: string }
 type Member = { centerId: string, viewTeam: boolean }
-type Profile = { access: number, memberships: Member[] }
+type Access = "None" | "Centers" | "AllCenters" | "Partner"
+type Profile = { access: Access, memberships: Member[] }
 type CenterForm = Omit<Center, 'id'> & {
   id?: string,
   warehouses: { warehouseId: string, canSell: boolean }[],
@@ -63,7 +64,7 @@ export default function UserBusinessScope({ userId, persons, language, onClose }
         setCatalog(await apiRequest<Catalog>(path))
         setCenter(undefined)
       } else {
-        const payload = { ...profile, memberships: profile.access === 1 ? profile.memberships : [] }
+        const payload = { ...profile, memberships: profile.access === "Centers" ? profile.memberships : [] }
         await apiRequest(path + '/' + userId, { method: 'PUT', body: JSON.stringify(payload) })
       }
       setDirty(false)
@@ -74,7 +75,7 @@ export default function UserBusinessScope({ userId, persons, language, onClose }
     } finally { setBusy(false) }
   }
 
-  const options = fa ? ['بدون قلمرو', 'مراکز تعیین‌شده', 'همهٔ مراکز', 'قراردادهای شریک'] : ['None', 'Assigned centers', 'All centers', 'Partner contracts']
+  const options: Record<Access,string> = { None: fa ? "بدون قلمرو" : "None", Centers: fa ? "مراکز تعیین‌شده" : "Assigned centers", AllCenters: fa ? "همهٔ مراکز" : "All centers", Partner: fa ? "قراردادهای شریک" : "Partner contracts" }
   const addable = term.trim() ? persons.filter(person =>
     !center?.customers.some(link => link.customerId === person.id) &&
     (person.personCode + ' ' + person.displayName).toLowerCase().includes(term.trim().toLowerCase())).slice(0, 30) : []
@@ -117,17 +118,17 @@ export default function UserBusinessScope({ userId, persons, language, onClose }
         </fieldset>
       </> : profile && <>
         <label>{fa ? 'قلمرو کاربر' : 'User data scope'}<select value={profile.access}
-          onChange={e => updateProfile({ ...profile, access: Number(e.target.value) })}>
-          {options.map((label, index) => <option key={index} value={index}>{label}</option>)}
+          onChange={e => updateProfile({ ...profile, access: e.target.value as Access })}>
+          {Object.entries(options).map(([access, label]) => <option key={access} value={access}>{label}</option>)}
         </select></label>
         <fieldset><legend>{fa ? 'مراکز فروش' : 'Sales centers'}</legend>
           {catalog.centers.map(item => {
             const link = profile.memberships.find(x => x.centerId === item.id)
             const rest = profile.memberships.filter(x => x.centerId !== item.id)
             return <div key={item.id}>
-              {profile.access === 1 && <label><input type="checkbox" disabled={!item.isActive && !link} checked={!!link}
+              {profile.access === "Centers" && <label><input type="checkbox" disabled={!item.isActive && !link} checked={!!link}
                 onChange={e => updateProfile({ ...profile, memberships: e.target.checked ? [...rest, { centerId: item.id, viewTeam: false }] : rest })} />{item.name}</label>}
-              {profile.access === 1 && link && <label><input type="checkbox" checked={link.viewTeam}
+              {profile.access === "Centers" && link && <label><input type="checkbox" checked={link.viewTeam}
                 onChange={e => updateProfile({ ...profile, memberships: [...rest, { ...link, viewTeam: e.target.checked }] })} />{fa ? 'مشاهده فروش مرکز' : 'View center sales'}</label>}
               <button type="button" disabled={busy || dirty} onClick={() => void openCenter(item.id)}>{fa ? 'تنظیم' : 'Configure'} {item.name}</button>
             </div>
