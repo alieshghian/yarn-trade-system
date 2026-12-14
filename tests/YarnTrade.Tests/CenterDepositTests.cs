@@ -10,6 +10,44 @@ namespace YarnTrade.Tests;
 public sealed partial class SecurityBaselineTests
 {
     [Fact]
+    public async Task Internal_center_handover_keeps_balance_off_the_managers_personal_account()
+    {
+        await using var f=await A5Create(role:"Administrator");
+        await using var db=f.Sql.Context();
+        var user=await db.Users.SingleAsync(u=>u.Id==f.ActorId);
+        user.BusinessAccess=BusinessAccess.AllCenters;
+        var first=new Person{PersonCode="M1",DisplayName="First manager"};
+        var second=new Person{PersonCode="M2",DisplayName="Second manager"};
+        var center=new SalesCenter{Id=Guid.NewGuid(),Code="INT",Name="Internal",ManagerPersonId=first.Id};
+        db.AddRange(first,second,center);
+        await db.SaveChangesAsync();
+        var document=new MoneyDocument{DocumentNumber="INTERNAL-TEST",DocumentType=MoneyDocumentType.Receipt,
+            DocumentDate=f.Sale.SaleDate,PersonId=f.Sale.CustomerId,CreatedBy=user.Id,Status=DocumentStatus.Posted,
+            TotalIRR=90,Lines=[new MoneyDocumentLine{AmountIRR=90,PaymentMethod=PaymentMethod.Cash}]};
+        db.Add(document);
+        db.Entry(document).Property(d=>d.SalesCenterId).CurrentValue=center.Id;
+        await db.SaveChangesAsync();
+        f.Host.App.Configuration["DB09:Enabled"]="true";
+        var client=f.Host.Client;
+        Task<HttpResponseMessage> Change(string? reference)=>client.PutAsJsonAsync("/api/users/business-scope/center",
+            new {center.Id,center.Code,center.Name,center.IsActive,kind="Internal",managerPersonId=second.Id,
+                warehouses=Array.Empty<object>(),customers=Array.Empty<object>(),handoverReference=reference});
+        Assert.Equal(HttpStatusCode.Conflict,(await Change(null)).StatusCode);
+        var changed=await Change("HANDOVER-INT-1");
+        Assert.True(changed.IsSuccessStatusCode,await changed.Content.ReadAsStringAsync());
+        await db.Entry(center).ReloadAsync();
+        Assert.Equal(second.Id,center.ManagerPersonId);
+        Assert.Null(center.SettlementPersonId);
+        var amounts=await client.GetFromJsonAsync<JsonElement[]>("/api/finance/center-deposits/balances/"+center.Id);
+        Assert.Equal(90m,Assert.Single(amounts!).GetProperty("dueIRR").GetDecimal());
+        var accounts=new YarnTrade.Api.Services.PersonAccountService(db);
+        Assert.Equal(0m,await accounts.GetBalanceAsync(first.Id));
+        Assert.Equal(0m,await accounts.GetBalanceAsync(second.Id));
+        var listing=await client.GetStringAsync("/api/system-lookups/persons?q=A5");
+        Assert.Contains("A5 Customer",listing);
+    }
+
+    [Fact]
     public async Task CenterDeposits_post_once_after_company_confirmation_and_do_not_cross_centers()
     {
         await using var f = await A5Create(credit:false,schedules:false,role:"Administrator");
@@ -146,6 +184,13 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(-4700m,await Due());
         client.DefaultRequestHeaders.Authorization=adminToken;
         (await Move()).EnsureSuccessStatusCode();
+        using var reportChecks=await client.PostAsJsonAsync("/api/reports/checks/circulation/query",new{page=1,pageSize=20});
+        var json=await reportChecks.Content.ReadAsStringAsync();
+        Assert.True(reportChecks.IsSuccessStatusCode,json);
+        Assert.Contains(customerLink.AnonymousCode.ToString(),json,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("CENT-800",json);
+        Assert.DoesNotContain("A5 Customer",json);
+        Assert.Contains("Company",json);
         Assert.Equal(HttpStatusCode.Conflict,(await Move()).StatusCode);
         Assert.Equal(-5500m,await Due());
         (await Move(CheckStatus.Deposited)).EnsureSuccessStatusCode();

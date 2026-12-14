@@ -138,7 +138,9 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
             var permissions = HttpContext.RequestServices.GetRequiredService<PermissionService>();
             if (!scope.BusinessEnabled || !(await permissions.GetEffectiveAsync(User,ct,fresh:true))
                 .IsSupersetOf(["checks.edit","finance.post","finance.view"]) ||
-                !company && (access.Access!=BusinessAccess.Centers || !await access.Memberships(db).AnyAsync(m=>m.CenterId==center,ct)))
+                !company && (access.Access!=BusinessAccess.Centers || !await access.Memberships(db).AnyAsync(m=>m.CenterId==center &&
+                    (m.ViewTeam || db.CheckOperations.Any(o=>o.CheckId==id && o.OperationType=="Received" && o.CreatedBy==actorId)) &&
+                    db.Set<SalesCenterCustomer>().Any(l=>l.CenterId==center && l.CustomerId==check.CustomerId && l.ShowIdentity),ct)))
                 return Forbid();
             var events = db.CheckOperations.Where(o=>o.CheckId==id);
             var offered = await events.AnyAsync(o=>o.OperationType=="CenterHandover",ct);
