@@ -1,0 +1,146 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using YarnTrade.Api.Data;
+using YarnTrade.Api.Domain;
+using YarnTrade.Api.Security;
+
+namespace YarnTrade.Api.Controllers;
+
+[ApiController, Route("api/users/business-scope"), Authorize(Roles = "Administrator"), CenterAdministration]
+public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scope) : ControllerBase
+{
+    public sealed record WarehouseLink(Guid WarehouseId, bool CanSell);
+    public sealed record CustomerLink(Guid CustomerId, bool ShowIdentity);
+    public sealed record MemberLink(Guid CenterId, bool ViewTeam);
+    public sealed record UserAccess(BusinessAccess Access, MemberLink[] Memberships);
+    public sealed record CenterSettings(Guid? Id, string Code, string Name, bool IsActive, WarehouseLink[] Warehouses, CustomerLink[] Customers);
+
+    [HttpGet, RequirePermission("users.permissions")]
+    public async Task<IActionResult> List(CancellationToken ct)
+    {
+        if (!scope.BusinessEnabled) return NotFound();
+        return Ok(new
+        {
+            Centers = await db.Set<SalesCenter>().AsNoTracking().OrderBy(x => x.Code).ToArrayAsync(ct),
+            Warehouses = await db.Warehouses.Where(x => x.IsActive).OrderBy(x => x.Code)
+                .Select(x => new { x.Id, x.Code, Name = x.NameFa }).ToArrayAsync(ct)
+        });
+    }
+
+    [HttpGet("center/{id:guid}"), RequirePermission("users.permissions")]
+    public async Task<IActionResult> Center(Guid id, CancellationToken ct)
+    {
+        if (!scope.BusinessEnabled) return NotFound();
+        var center = await db.Set<SalesCenter>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        return center is null ? NotFound() : Ok(await ReadCenter(center, ct));
+    }
+
+    [HttpPut("center"), RequirePermission("users.permissions")]
+    public async Task<IActionResult> SaveCenter(CenterSettings input, CancellationToken ct)
+    {
+        if (!scope.BusinessEnabled) return NotFound();
+        var code = input.Code.Trim().ToUpperInvariant();
+        var name = input.Name.Trim();
+        if (code.Length is 0 or > 40 || name.Length is 0 or > 200 ||
+            input.Warehouses.Select(x => x.WarehouseId).Distinct().Count() != input.Warehouses.Length ||
+            input.Customers.Select(x => x.CustomerId).Distinct().Count() != input.Customers.Length)
+            return BadRequest();
+        var warehouseLinks = input.Warehouses.ToDictionary(x => x.WarehouseId);
+        var customerLinks = input.Customers.ToDictionary(x => x.CustomerId);
+        var warehouses = warehouseLinks.Keys.ToArray();
+        var customers = customerLinks.Keys.ToArray();
+        if (await db.Warehouses.CountAsync(x => warehouses.Contains(x.Id) && x.IsActive, ct) != warehouses.Length ||
+            await db.Persons.CountAsync(x => customers.Contains(x.Id) && x.IsActive &&
+                (x.Job!.Code == "CUSTOMER" || x.Roles.Any(role => role.Role == "Customer")), ct) != customers.Length)
+            return BadRequest();
+        var center = input.Id.HasValue
+            ? await db.Set<SalesCenter>().SingleOrDefaultAsync(x => x.Id == input.Id, ct)
+            : new SalesCenter { Id = Guid.NewGuid(), Code = code, Name = name };
+        if (center is null) return NotFound();
+        var before = input.Id.HasValue ? await ReadCenter(center, ct) : null;
+        if (!input.Id.HasValue) db.Add(center);
+        center.Name = name;
+        center.Code = code;
+        center.IsActive = input.IsActive;
+        var warehouseRows = await db.Set<SalesCenterWarehouse>().Where(x => x.CenterId == center.Id).ToArrayAsync(ct);
+        foreach (var row in warehouseRows)
+        {
+            if (!warehouseLinks.Remove(row.WarehouseId, out var link)) db.Remove(row);
+            else row.CanSell = link.CanSell;
+        }
+        db.AddRange(warehouseLinks.Values
+            .Select(x => new SalesCenterWarehouse { CenterId = center.Id, WarehouseId = x.WarehouseId, CanSell = x.CanSell }));
+        var customerRows = await db.Set<SalesCenterCustomer>().Where(x => x.CenterId == center.Id).ToArrayAsync(ct);
+        foreach (var row in customerRows)
+        {
+            if (!customerLinks.Remove(row.CustomerId, out var link)) db.Remove(row);
+            else row.ShowIdentity = link.ShowIdentity;
+        }
+        db.AddRange(customerLinks.Values
+            .Select(x => new SalesCenterCustomer { CenterId = center.Id, CustomerId = x.CustomerId, ShowIdentity = x.ShowIdentity }));
+        Audit(nameof(SalesCenter), center.Id, before, input with { Id = center.Id, Code = code, Name = name });
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) { return Conflict(); }
+        return Ok(new { center.Id });
+    }
+
+    [HttpGet("{id:guid}"), RequirePermission("users.permissions")]
+    public async Task<IActionResult> UserScope(Guid id, CancellationToken ct)
+    {
+        if (!scope.BusinessEnabled) return NotFound();
+        var access = await db.Users.Where(x => x.Id == id).Select(x => (BusinessAccess?)x.BusinessAccess).SingleOrDefaultAsync(ct);
+        return access is null ? NotFound() : Ok(new UserAccess(access.Value, await ReadMembers(id, ct)));
+    }
+
+    [HttpPut("{id:guid}"), RequirePermission("users.permissions")]
+    public async Task<IActionResult> SaveUserScope(Guid id, UserAccess input, CancellationToken ct)
+    {
+        if (!scope.BusinessEnabled) return NotFound();
+        if (scope.GetUserId(User) == id && input.Access != BusinessAccess.None) return Forbid();
+        if (!Enum.IsDefined(input.Access) || input.Memberships.Select(x => x.CenterId).Distinct().Count() != input.Memberships.Length ||
+            (input.Access == BusinessAccess.Centers) != (input.Memberships.Length > 0))
+            return BadRequest();
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (user is null) return NotFound();
+        var centerIds = input.Memberships.Select(x => x.CenterId).ToArray();
+        if (await db.Set<SalesCenter>().CountAsync(x => centerIds.Contains(x.Id) && x.IsActive, ct) != centerIds.Length ||
+            input.Access == BusinessAccess.Centers && user.PersonId is null ||
+            input.Access == BusinessAccess.Partner && (user.PersonId is not Guid personId ||
+                !await db.BusinessContractVersions.AnyAsync(x => x.PartnerPersonId == personId, ct)))
+            return BadRequest();
+        var existing = await db.Set<SalesCenterMember>().Where(x => x.UserId == id).ToArrayAsync(ct);
+        Audit(nameof(AppUser), id, new UserAccess(user.BusinessAccess,
+            existing.Select(x => new MemberLink(x.CenterId, x.ViewTeam)).ToArray()), input);
+        user.BusinessAccess = input.Access;
+        user.ConcurrencyStamp = Guid.NewGuid().ToString();
+        foreach (var row in existing)
+        {
+            var link = input.Memberships.SingleOrDefault(x => x.CenterId == row.CenterId);
+            if (link is null) db.Remove(row);
+            else row.ViewTeam = link.ViewTeam;
+        }
+        db.AddRange(input.Memberships.Where(x => !existing.Any(row => row.CenterId == x.CenterId))
+            .Select(x => new SalesCenterMember { CenterId = x.CenterId, UserId = id, ViewTeam = x.ViewTeam }));
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) { return Conflict(); }
+        return NoContent();
+    }
+
+    private Task<MemberLink[]> ReadMembers(Guid id, CancellationToken ct) =>
+        db.Set<SalesCenterMember>().Where(x => x.UserId == id).OrderBy(x => x.CenterId)
+            .Select(x => new MemberLink(x.CenterId, x.ViewTeam)).ToArrayAsync(ct);
+
+    private async Task<CenterSettings> ReadCenter(SalesCenter center, CancellationToken ct) =>
+        new(center.Id, center.Code, center.Name, center.IsActive,
+            await db.Set<SalesCenterWarehouse>().Where(x => x.CenterId == center.Id).OrderBy(x => x.WarehouseId)
+                .Select(x => new WarehouseLink(x.WarehouseId, x.CanSell)).ToArrayAsync(ct),
+            await db.Set<SalesCenterCustomer>().Where(x => x.CenterId == center.Id).OrderBy(x => x.CustomerId)
+                .Select(x => new CustomerLink(x.CustomerId, x.ShowIdentity)).ToArrayAsync(ct));
+
+    private void Audit(string entity, Guid id, object? before, object after) =>
+        db.AuditLogs.Add(new AuditLog { UserId = scope.GetUserId(User), Action = "BusinessScopeChanged", EntityName = entity,
+            EntityId = id.ToString(), PreviousValueJson = before is null ? null : JsonSerializer.Serialize(before),
+            NewValueJson = JsonSerializer.Serialize(after) });
+}

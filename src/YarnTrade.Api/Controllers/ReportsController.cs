@@ -13,7 +13,7 @@ using YarnTrade.Api.Services;
 namespace YarnTrade.Api.Controllers;
 
 [ApiController, Route("api/reports"), Authorize, EnableRateLimiting(InternetSecurity.Reports)]
-public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRuntime? yarnPurchase = null) : ControllerBase
+public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRuntime? yarnPurchase = null, IDataScope? dataScope = null) : ControllerBase
 {
     [RequirePermission("reports.view")]
     [HttpGet("yarn-transactions")]
@@ -116,25 +116,33 @@ public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRunti
         }).OrderBy(x => x.WarehouseId).ThenBy(x => x.YarnItemId).ToListAsync(ct);
     }
 
-    [RequirePermission("reports.view")]
+    [CenterScoped(BusinessAccess.Partner), RequirePermission("reports.view")]
     [HttpGet("partner-ledger/{partnerId:guid}")]
     public async Task<object> PartnerLedger(Guid partnerId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct,
         [FromQuery] string? reportLanguage = null)
     {
         if (reportLanguage is not null && reportLanguage is not ("fa" or "en" or "zh"))
             return BadRequest("Unsupported report language.");
-        var q = VisiblePartnerLedger().Where(x => x.PartnerId == partnerId);
+        var scope = await CurrentUserDataScope.Resolve(dataScope, User, ct);
+        if (scope.Access == BusinessAccess.Partner && scope.PersonId != partnerId) return NotFound();
+        var q = VisiblePartnerLedger(forceContractScope: scope.Access == BusinessAccess.Partner).Where(x => x.PartnerId == partnerId);
         if (from.HasValue) q = q.Where(x => x.EntryDate >= from);
         if (to.HasValue) q = q.Where(x => x.EntryDate <= to);
+        if (scope.Access == BusinessAccess.Partner)
+        {
+            var permittedRows = await q.OrderBy(x => x.EntryDate).ThenBy(x => x.CreatedAtUtc).ThenBy(x => x.Id)
+                .Select(x => new { x.Id, x.EntryDate, x.EntryType, x.DebitIRR, x.CreditIRR, x.DebitUSD, x.CreditUSD }).ToListAsync(ct);
+            return new { rows = permittedRows, totals = new { debitIRR = permittedRows.Sum(x => x.DebitIRR), creditIRR = permittedRows.Sum(x => x.CreditIRR), debitUSD = permittedRows.Sum(x => x.DebitUSD), creditUSD = permittedRows.Sum(x => x.CreditUSD) }, reportLanguage = reportLanguage ?? "zh" };
+        }
         var rows = await q.OrderBy(x => x.EntryDate).ThenBy(x => x.CreatedAtUtc).ThenBy(x => x.Id).ToListAsync(ct);
         return new { rows, totals = new { debitIRR = rows.Sum(x => x.DebitIRR), creditIRR = rows.Sum(x => x.CreditIRR), debitUSD = rows.Sum(x => x.DebitUSD), creditUSD = rows.Sum(x => x.CreditUSD) },
             reportLanguage = await RecipientLanguage(partnerId, reportLanguage, ct) };
     }
 
-    private IQueryable<PartnerLedgerEntry> VisiblePartnerLedger()
+    private IQueryable<PartnerLedgerEntry> VisiblePartnerLedger(bool forceContractScope = false)
     {
         var q = db.PartnerLedgerEntries.AsNoTracking().Where(x => x.IsPosted);
-        if (IsScopedPartner)
+        if (forceContractScope || IsScopedPartner)
         {
             var contracts = VisibleContracts();
             q = q.Where(x => (x.SourceDocumentType == nameof(PurchaseInvoice) && db.PurchaseInvoices.Any(p => p.Id == x.SourceDocumentId

@@ -29,9 +29,12 @@ public abstract class AuditedEntity : Entity
     public byte[] RowVersion { get; set; } = [];
 }
 
+public enum BusinessAccess { None, Centers, AllCenters, Partner }
+
 public sealed class AppUser : IdentityUser<Guid>
 {
     public string DisplayName { get; set; } = string.Empty;
+    public BusinessAccess BusinessAccess { get; set; }
     public string PreferredLanguage { get; set; } = "fa";
     public int SessionTimeoutMinutes { get; set; } = 30;
     public string Theme { get; set; } = "system";
@@ -434,6 +437,7 @@ public sealed class Sale : AuditedEntity
 {
     public Guid? BusinessContractVersionId { get; set; }
     public required string SaleNumber { get; set; }
+    public Guid? SalesCenterId { get; set; }
     public DateOnly SaleDate { get; set; }
     public Guid CustomerId { get; set; }
     public Guid SellerId { get; set; }

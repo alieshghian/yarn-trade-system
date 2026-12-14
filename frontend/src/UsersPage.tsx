@@ -1,12 +1,13 @@
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, apiRequest, currentUserKey } from './api'
 import type { Language } from './i18n'
+import UserBusinessScope from './UserBusinessScope'
 import {useFieldValidation} from './components/base-form/useFieldValidation'
 
 type UserRow = { id: string, personId?: string, email: string, displayName: string, preferredLanguage: string, isActive: boolean, pendingInvitation: boolean, roles: string[] }
 type Person = { id: string, personCode: string, displayName: string }
 type Permission = { key: string, menu: string, action: string, nameFa: string, nameEn: string }
-type Catalog = { roles: string[], persons: Person[], permissions: Permission[], roleDefaults: Record<string, string[]> }
+type Catalog = { businessScopeEnabled?: boolean, roles: string[], persons: Person[], permissions: Permission[], roleDefaults: Record<string, string[]> }
 type UserDetail = UserRow & { permissions: string[] }
 type Form = { id?: string, personId: string, email: string, preferredLanguage: string, isActive: boolean, roles: string[], permissions: string[] }
 type Mode = 'view' | 'new' | 'edit'
@@ -32,6 +33,7 @@ export default function UsersPage({ language, administrator }: { language: Langu
   const [form, setForm] = useState<Form>(blank)
   const [mode, setMode] = useState<Mode>('view')
   const [selectedId, setSelectedId] = useState('')
+  const [scopeUser, setScopeUser] = useState('')
   const splitKey = `users-form-split:${currentUserKey()}`
   const [topPercent, setTopPercent] = useState(() => Number(localStorage.getItem(splitKey)) || 68)
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [loading, setLoading] = useState(true)
@@ -147,6 +149,8 @@ export default function UsersPage({ language, administrator }: { language: Langu
       <div className="person-section-head"><div><h2>{fa ? 'تعریف کاربر و اختیارات' : 'Users & permissions'}</h2><p>{mode === 'new' ? (fa ? 'کاربر جدید' : 'New user') : mode === 'edit' ? (fa ? 'اصلاح کاربر' : 'Edit user') : (fa ? 'اطلاعات کاربر' : 'User details')}</p></div><span className={`mode-badge ${mode}`}>{mode === 'new' ? (fa ? 'جدید' : 'New') : mode === 'edit' ? (fa ? 'ویرایش' : 'Edit') : (fa ? 'مرور' : 'Browse')}</span></div>
       {error && <div className="form-message error-message">{error}</div>}{message && <div className="form-message success-message">{message}</div>}
       {administrator && form.id && mode === 'view' && <div className="shortcut-bar">{users.find(x => x.id === form.id)?.pendingInvitation && <button type="button" onClick={() => void securityAction('invitation')}>{fa ? 'ارسال مجدد دعوت' : 'Reissue invitation'}</button>}<button type="button" onClick={() => void securityAction('security-reset')}>{fa ? 'لغو همه نشست‌ها و اعتماد مرورگر' : 'Revoke sessions & browser trust'}</button></div>}
+      {administrator && catalog.businessScopeEnabled && form.id && mode === "view" && <div className="shortcut-bar"><button type="button" onClick={() => setScopeUser(form.id!)}>{fa ? "قلمرو مراکز فروش" : "Sales center access"}</button></div>}
+      {scopeUser && <UserBusinessScope userId={scopeUser} persons={catalog.persons} language={language} onClose={() => setScopeUser("")} />}
       <form>
         <div className={`person-form-grid user-form-grid ${editing ? 'editing' : ''}`}>
           <label><span>{fa ? 'شخص مرتبط *' : 'Person *'}</span><select data-field="personId" ref={firstInput} disabled={!editing} value={form.personId} onChange={e => { const person = catalog.persons.find(x => x.id === e.target.value); setForm(x => ({ ...x, personId: e.target.value, email: x.email, displayName: person?.displayName ?? '' })) }}><option value="">—</option>{catalog.persons.map(x => <option disabled={usedPersons.has(x.id)} key={x.id} value={x.id}>{x.personCode} — {x.displayName}</option>)}</select></label>

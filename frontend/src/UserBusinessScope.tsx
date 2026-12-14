@@ -1,0 +1,143 @@
+import { useEffect, useState } from 'react'
+import { apiRequest } from './api'
+import type { Language } from './i18n'
+import { FormDocumentDialog } from './components/base-form/FormDocumentDialog'
+
+type Center = { id: string, code: string, name: string, isActive: boolean }
+type Warehouse = { id: string, code: string, name: string }
+type Person = { id: string, personCode: string, displayName: string }
+type Member = { centerId: string, viewTeam: boolean }
+type Profile = { access: number, memberships: Member[] }
+type CenterForm = Omit<Center, 'id'> & {
+  id?: string,
+  warehouses: { warehouseId: string, canSell: boolean }[],
+  customers: { customerId: string, showIdentity: boolean }[]
+}
+type Catalog = { centers: Center[], warehouses: Warehouse[] }
+
+const path = '/api/users/business-scope'
+const blankCenter: CenterForm = { code: '', name: '', isActive: true, warehouses: [], customers: [] }
+
+export default function UserBusinessScope({ userId, persons, language, onClose }: {
+  userId: string, persons: Person[], language: Language, onClose: () => void
+}) {
+  const fa = language === 'fa'
+  const [catalog, setCatalog] = useState<Catalog>({ centers: [], warehouses: [] })
+  const [profile, setProfile] = useState<Profile>()
+  const [center, setCenter] = useState<CenterForm>()
+  const [term, setTerm] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const reportError = (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause))
+  const updateProfile = (next: Profile) => { setProfile(next); setDirty(true) }
+  const updateCenter = (next: CenterForm) => { setCenter(next); setDirty(true) }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void Promise.all([
+      apiRequest<Catalog>(path, { signal: controller.signal }),
+      apiRequest<Profile>(path + '/' + userId, { signal: controller.signal }),
+    ]).then(([catalog, profile]) => {
+      if (!controller.signal.aborted) { setCatalog(catalog); setProfile(profile) }
+    }).catch(cause => { if (!controller.signal.aborted) reportError(cause) })
+    return () => controller.abort()
+  }, [userId])
+
+  async function openCenter(id: string) {
+    if (dirty) return
+    setBusy(true)
+    setError('')
+    try { setCenter(id ? await apiRequest<CenterForm>(path + '/center/' + id) : blankCenter) }
+    catch (cause) { reportError(cause) }
+    finally { setBusy(false) }
+  }
+
+  async function save() {
+    if (busy || !profile) return false
+    setBusy(true)
+    setError('')
+    try {
+      if (center) {
+        await apiRequest(path + '/center', { method: 'PUT', body: JSON.stringify(center) })
+        setCatalog(await apiRequest<Catalog>(path))
+        setCenter(undefined)
+      } else {
+        const payload = { ...profile, memberships: profile.access === 1 ? profile.memberships : [] }
+        await apiRequest(path + '/' + userId, { method: 'PUT', body: JSON.stringify(payload) })
+      }
+      setDirty(false)
+      return true
+    } catch (cause) {
+      reportError(cause)
+      return false
+    } finally { setBusy(false) }
+  }
+
+  const options = fa ? ['بدون قلمرو', 'مراکز تعیین‌شده', 'همهٔ مراکز', 'قراردادهای شریک'] : ['None', 'Assigned centers', 'All centers', 'Partner contracts']
+  const addable = term.trim() ? persons.filter(person =>
+    !center?.customers.some(link => link.customerId === person.id) &&
+    (person.personCode + ' ' + person.displayName).toLowerCase().includes(term.trim().toLowerCase())).slice(0, 30) : []
+
+  return <FormDocumentDialog language={language} title={fa ? 'قلمرو مراکز فروش' : 'Sales center access'}
+    onClose={onClose} dirty={dirty} onSave={save}>
+    <div className="panel">
+      {error && <p role="alert" className="form-message error-message">{error}</p>}
+      {center ? <>
+        <div className="person-form-grid">
+          <label>{fa ? 'کد مرکز' : 'Center code'}<input required value={center.code} onChange={e => updateCenter({ ...center, code: e.target.value })} /></label>
+          <label>{fa ? 'نام مرکز' : 'Center name'}<input required value={center.name} onChange={e => updateCenter({ ...center, name: e.target.value })} /></label>
+          <label><input type="checkbox" checked={center.isActive} onChange={e => updateCenter({ ...center, isActive: e.target.checked })} />{fa ? 'فعال' : 'Active'}</label>
+        </div>
+        <fieldset><legend>{fa ? 'انبارهای مجاز' : 'Allowed warehouses'}</legend>
+          {catalog.warehouses.map(warehouse => {
+            const link = center.warehouses.find(x => x.warehouseId === warehouse.id)
+            const rest = center.warehouses.filter(x => x.warehouseId !== warehouse.id)
+            return <div key={warehouse.id}>
+              <label><input type="checkbox" checked={!!link} onChange={e => updateCenter({ ...center, warehouses: e.target.checked ? [...rest, { warehouseId: warehouse.id, canSell: false }] : rest })} />{warehouse.code} · {warehouse.name}</label>
+              {link && <label><input type="checkbox" checked={link.canSell} onChange={e => updateCenter({ ...center, warehouses: [...rest, { ...link, canSell: e.target.checked }] })} />{fa ? 'مجوز فروش' : 'Can sell'}</label>}
+            </div>
+          })}
+        </fieldset>
+        <fieldset><legend>{fa ? 'مشتریان مرکز' : 'Center customers'}</legend>
+          <label>{fa ? 'جست‌وجوی مشتری' : 'Find customer'}<input type="search" value={term} onChange={e => setTerm(e.target.value)} /></label>
+          {addable.map(person => <button key={person.id} type="button" onClick={() => {
+            updateCenter({ ...center, customers: [...center.customers, { customerId: person.id, showIdentity: false }] })
+            setTerm('')
+          }}>{person.personCode} · {person.displayName}</button>)}
+          {center.customers.map(link => {
+            const person = persons.find(x => x.id === link.customerId)
+            const rest = center.customers.filter(x => x.customerId !== link.customerId)
+            return <div key={link.customerId}>
+              <span>{person?.displayName ?? link.customerId}</span>
+              <label><input type="checkbox" checked={link.showIdentity} onChange={e => updateCenter({ ...center, customers: [...rest, { ...link, showIdentity: e.target.checked }] })} />{fa ? 'نمایش هویت' : 'Show identity'}</label>
+              <button type="button" onClick={() => updateCenter({ ...center, customers: rest })}>{fa ? 'برداشتن دسترسی' : 'Remove access'}</button>
+            </div>
+          })}
+        </fieldset>
+      </> : profile && <>
+        <label>{fa ? 'قلمرو کاربر' : 'User data scope'}<select value={profile.access}
+          onChange={e => updateProfile({ ...profile, access: Number(e.target.value) })}>
+          {options.map((label, index) => <option key={index} value={index}>{label}</option>)}
+        </select></label>
+        <fieldset><legend>{fa ? 'مراکز فروش' : 'Sales centers'}</legend>
+          {catalog.centers.map(item => {
+            const link = profile.memberships.find(x => x.centerId === item.id)
+            const rest = profile.memberships.filter(x => x.centerId !== item.id)
+            return <div key={item.id}>
+              {profile.access === 1 && <label><input type="checkbox" disabled={!item.isActive && !link} checked={!!link}
+                onChange={e => updateProfile({ ...profile, memberships: e.target.checked ? [...rest, { centerId: item.id, viewTeam: false }] : rest })} />{item.name}</label>}
+              {profile.access === 1 && link && <label><input type="checkbox" checked={link.viewTeam}
+                onChange={e => updateProfile({ ...profile, memberships: [...rest, { ...link, viewTeam: e.target.checked }] })} />{fa ? 'مشاهده فروش مرکز' : 'View center sales'}</label>}
+              <button type="button" disabled={busy || dirty} onClick={() => void openCenter(item.id)}>{fa ? 'تنظیم' : 'Configure'} {item.name}</button>
+            </div>
+          })}
+          <button type="button" disabled={busy || dirty} onClick={() => void openCenter('')}>{fa ? 'مرکز جدید' : 'New center'}</button>
+        </fieldset>
+      </>}
+      <div className="shortcut-bar"><button type="button" className="primary" disabled={busy || !dirty}
+        onClick={() => void save()}>{fa ? 'ذخیره' : 'Save'}</button>
+        {center && <button type="button" disabled={busy} onClick={() => { setCenter(undefined); setDirty(false); setError('') }}>{fa ? 'بازگشت' : 'Back'}</button>}</div>
+    </div>
+  </FormDocumentDialog>
+}

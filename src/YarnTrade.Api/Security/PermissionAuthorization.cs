@@ -86,6 +86,25 @@ public sealed class PermissionAuthorizationResultHandler : IAuthorizationMiddlew
             await context.Response.WriteAsJsonAsync(new { error = "شما مجوز انجام این عملیات را ندارید.", permission = missing }, context.RequestAborted);
             return;
         }
+        if (result.Succeeded && context.GetEndpoint() is RouteEndpoint scopedEndpoint &&
+            scopedEndpoint.Metadata.GetMetadata<RequirePermissionAttribute>() is not null)
+        {
+            var dataScope = context.RequestServices.GetRequiredService<IDataScope>();
+            if (dataScope.BusinessEnabled)
+            {
+                var scope = await dataScope.BusinessAsync(context.User, context.RequestAborted);
+                var area = scopedEndpoint.Metadata.GetMetadata<CenterScopedAttribute>();
+                var administration = scopedEndpoint.Metadata.GetMetadata<CenterAdministrationAttribute>() is not null;
+                if (scope.Access != Domain.BusinessAccess.AllCenters &&
+                    !(administration && context.User.IsInRole("Administrator")) &&
+                    !(area is not null && scope.Access == area.Access && scope.PersonId.HasValue))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await context.Response.WriteAsJsonAsync(new { error = "قلمرو مجاز این عملیات تعریف نشده است." }, context.RequestAborted);
+                    return;
+                }
+            }
+        }
         await fallback.HandleAsync(next, context, policy, result);
     }
 }

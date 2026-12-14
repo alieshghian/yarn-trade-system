@@ -66,6 +66,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         base.OnModelCreating(builder);
         ProductGroupModel.Configure(builder);
         WarehouseModel.Configure(builder);
+        SalesCenterModel.Configure(builder);
         YarnDefinitionModel.Configure(builder);
 
         foreach (var property in builder.Model.GetEntityTypes().SelectMany(x => x.GetProperties()))

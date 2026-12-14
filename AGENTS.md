@@ -15,6 +15,12 @@
 - Vite starts the color-sampler companion on `127.0.0.1:5174` automatically. Do not launch it manually.
 - If the page or data fails, check both frontend and API on these exact addresses, then restart the needed service with its script. Keep the user-facing browser on `127.1.0.1:5173`.
 
+## DB-09 sales-center scope
+
+- Use the existing action permission and request-scoped `IDataScope` together. With DB-09 enabled, every business endpoint available to a restricted account must explicitly declare and apply its scope. Unclassified business paths fail closed. Never grant access from a route parameter, country, or job title.
+- Apply the same row and field scope before search, counts, summaries, pagination, writes, attachments and exports. Verify permission removal again on the next request. Keep the center and seller on historical documents, and never infer the center of a legacy record.
+- Keep DB-09 activation separate from deployment. Review all affected routes for the intended accounts, calibrate data scopes, and retain the performance and release gates before any production cutover. Keep approved financial, commission, reservation and transfer rules.
+
 ## CodeGraph workflow
 
 - In this indexed checkout start with codegraph_explore (CLI fallback: codegraph explore). Inspect callers before multi-file edits. Reuse the result, read only missing lines and record unavailable tools. Never re-index for a routine query.

@@ -9,7 +9,7 @@ using YarnTrade.Api.Security;
 
 namespace YarnTrade.Api.Controllers;
 
-[ApiController, Route("api"), Authorize]
+[ApiController, Route("api"), Authorize, CenterAdministration]
 public sealed class UsersController(AppDbContext db, UserManager<AppUser> users, RoleManager<IdentityRole<Guid>> roles,
     PermissionService permissionService, PrivateAuthentication authentication, IAuthenticationEmailSender mail, IDataScope dataScope) : ControllerBase
 {
@@ -52,7 +52,7 @@ public sealed class UsersController(AppDbContext db, UserManager<AppUser> users,
         var persons = await db.Persons.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.DisplayName)
             .Select(x => new { x.Id, x.PersonCode, x.DisplayName }).ToListAsync(ct);
         var roleDefaults = roleRows.ToDictionary(x => x, x => PermissionCatalog.Defaults([x]).Order().ToArray());
-        return Ok(new { Roles = roleRows, Persons = persons, Permissions = PermissionCatalog.All, RoleDefaults = roleDefaults });
+        return Ok(new { Roles = roleRows, Persons = persons, Permissions = PermissionCatalog.All, RoleDefaults = roleDefaults, BusinessScopeEnabled = dataScope.BusinessEnabled });
     }
 
     [RequirePermission("users.view")]
@@ -117,6 +117,8 @@ public sealed class UsersController(AppDbContext db, UserManager<AppUser> users,
         if (!string.IsNullOrWhiteSpace(input.Password)) return BadRequest(new { error = "رمز فقط توسط کاربر از طریق بازیابی ایمیلی تغییر می‌کند." });
         var existingGranted = await db.UserPermissions.AsNoTracking().Where(x => x.UserId == id && x.IsGranted).Select(x => x.PermissionKey).ToListAsync(ct);
         var administrator = User.IsInRole("Administrator");
+        var changesScopedIdentity = dataScope.BusinessEnabled && user.BusinessAccess != BusinessAccess.None && user.PersonId != input.PersonId;
+        if (changesScopedIdentity && !administrator) return Forbid();
         var requestsTreasury = input.Permissions.Contains(PermissionCatalog.TreasuryEdit, StringComparer.OrdinalIgnoreCase);
         var grantedTreasury = existingGranted.Contains(PermissionCatalog.TreasuryEdit, StringComparer.OrdinalIgnoreCase);
         if (!administrator && requestsTreasury != grantedTreasury) return Forbid();
@@ -128,7 +130,7 @@ public sealed class UsersController(AppDbContext db, UserManager<AppUser> users,
         var validation = await Validate(input, id, ct);
         if (validation is not null) return BadRequest(new { error = validation });
         var person = await db.Persons.FindAsync([input.PersonId], ct);
-        var revokeSessions = user.IsActive != input.IsActive || user.Email != input.Email.Trim() ||
+        var revokeSessions = changesScopedIdentity || user.IsActive != input.IsActive || user.Email != input.Email.Trim() ||
             !currentRoles.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(input.Roles) ||
             !existingGranted.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(input.Permissions);
         user.PersonId = input.PersonId; user.DisplayName = person!.DisplayName; user.PreferredLanguage = input.PreferredLanguage; user.IsActive = input.IsActive;

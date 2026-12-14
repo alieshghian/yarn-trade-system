@@ -11,14 +11,16 @@ using YarnTrade.Api.Services;
 namespace YarnTrade.Api.Controllers;
 
 [ApiController, Route("api/sales"), Authorize]
-public sealed partial class SalesController(AppDbContext db, PostingService posting) : ControllerBase
+public sealed partial class SalesController(AppDbContext db, PostingService posting, IDataScope? dataScope = null) : ControllerBase
 {
-    [RequirePermission("sales.view")]
+    private Task<BusinessScope> Scope(CancellationToken ct) => CurrentUserDataScope.Resolve(dataScope, User, ct);
+
+    [CenterScoped, RequirePermission("sales.view")]
     [HttpGet]
     public async Task<object> Search([FromQuery] string? number, [FromQuery] Guid? customerId, [FromQuery] Guid? sellerId, [FromQuery] Guid? warehouseId,
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
     {
-        var q = db.Sales.AsNoTracking().AsQueryable();
+        var q = (await Scope(ct)).Sales(db).AsNoTracking();
         if (!string.IsNullOrWhiteSpace(number)) q = q.Where(x => x.SaleNumber.Contains(number));
         if (customerId.HasValue) q = q.Where(x => x.CustomerId == customerId);
         if (sellerId.HasValue) q = q.Where(x => x.SellerId == sellerId);
@@ -28,18 +30,19 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
         return await ListPage.ReadAsync(q.OrderByDescending(x => x.SaleDate).ThenBy(x => x.Id), page, pageSize, ct);
     }
 
-    [RequirePermission("sales.view")]
+    [CenterScoped, RequirePermission("sales.view")]
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<Sale>> Get(Guid id, CancellationToken ct)
     {
-        var item = await db.Sales.AsNoTracking().Include(x => x.Items.OrderBy(line => line.LineNumber).ThenBy(line => line.Id)).Include(x => x.PaymentSchedules).SingleOrDefaultAsync(x => x.Id == id, ct);
+        var item = await (await Scope(ct)).Sales(db).AsNoTracking().Include(x => x.Items.OrderBy(line => line.LineNumber).ThenBy(line => line.Id)).Include(x => x.PaymentSchedules).SingleOrDefaultAsync(x => x.Id == id, ct);
         return item is null ? NotFound() : Ok(item);
     }
 
-    [RequirePermission("sales.create")]
+    [CenterScoped, RequirePermission("sales.create")]
     [HttpPost]
     public async Task<ActionResult<Sale>> Create(Sale sale, CancellationToken ct)
     {
+        if (!await (await Scope(ct)).CanWriteSale(db, sale, ct)) return Forbid();
         sale.Id = Guid.NewGuid(); sale.Status = DocumentStatus.Draft;
         var lineNumber = 0;
         foreach (var item in sale.Items)
@@ -63,16 +66,18 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
     }
 
     public sealed record EntryLine(Guid YarnItemId,int Packages,decimal NetKg,decimal? GrossKg,decimal UnitPriceIRR,bool PriceProvisional=false);
-    public sealed record EntryDraft(Guid Id,string Number,DateOnly Date,Guid BuyerId,Guid WarehouseId,List<EntryLine> Items,Guid? SellerId=null);
+    public sealed record EntryDraft(Guid Id,string Number,DateOnly Date,Guid BuyerId,Guid WarehouseId,List<EntryLine> Items,Guid? SellerId=null,Guid? SalesCenterId=null);
     private Task<Guid?> UserSeller(CancellationToken ct)
     {
         Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,out var userId);
         return db.Users.Where(u=>u.Id==userId&&db.Persons.Any(p=>p.Id==u.PersonId&&p.IsActive)).Select(u=>u.PersonId).SingleOrDefaultAsync(ct);
     }
 
-    [HttpPost("reserve-number"),RequirePermission("sales.create")]
+    [CenterScoped, HttpPost("reserve-number"),RequirePermission("sales.create")]
     public async Task<IActionResult> ReserveNumber(CancellationToken ct)
     {
+        var scope = await Scope(ct);
+        if (scope.Access == BusinessAccess.Centers && !await scope.Memberships(db).AnyAsync(ct)) return Forbid();
         using var numbering = PerformanceRequestTiming.Stage(HttpContext, "numbering");
         var today=DateOnly.FromDateTime(DateTime.Today);
         var prefix=FormattableString.Invariant($"SAL-{today.Year}-");
@@ -107,7 +112,12 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
             setting.Value=next.ToString(System.Globalization.CultureInfo.InvariantCulture);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            return (IActionResult)Ok(new{number,sellerId=await UserSeller(ct)});
+            var centers = db.Set<SalesCenter>().Where(center => center.IsActive);
+            if (scope.Access == BusinessAccess.Centers)
+                centers = centers.Where(center => scope.Memberships(db).Any(member => member.CenterId == center.Id));
+            var permittedCenters = dataScope?.BusinessEnabled == true
+                ? await centers.OrderBy(center => center.Code).Select(center => new { center.Id, center.Name }).ToArrayAsync(ct) : null;
+            return (IActionResult)Ok(new{number,sellerId=await UserSeller(ct),centers=permittedCenters,centerRequired=scope.Access==BusinessAccess.Centers});
         });
     }
 
@@ -120,23 +130,24 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
         public decimal TotalIRR {get;init;}
     }
 
-    [HttpGet("navigate"), RequirePermission("sales.view")]
+    [CenterScoped, HttpGet("navigate"), RequirePermission("sales.view")]
     public async Task<IActionResult> Navigate(Guid? anchor,string direction,CancellationToken ct) =>
-        Ok(new { id = await InvoiceNavigation.Seek(db.Sales.AsNoTracking(),anchor,direction,ct) });
+        Ok(new { id = await InvoiceNavigation.Seek((await Scope(ct)).Sales(db).AsNoTracking(),anchor,direction,ct) });
 
-    [HttpGet("entry-view"), RequirePermission("sales.view")]
+    [CenterScoped, HttpGet("entry-view"), RequirePermission("sales.view")]
     public async Task<IActionResult> EntryView(string direction, Guid? anchor, CancellationToken ct)
     {
         if (direction is not ("first" or "last" or "previous" or "next" or "select"))
             return BadRequest();
-        var sales = db.Sales.AsNoTracking();
+        var scope = await Scope(ct);
+        var sales = scope.Sales(db).AsNoTracking();
         var key = direction == "select" ? anchor : await InvoiceNavigation.Seek(sales, anchor, direction, ct);
         if (!key.HasValue) return Ok(new { document = (object?)null });
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var signatureActor);
         var signatures = AttachmentsController.SignedSaleScope(db, signatureActor, User.IsInRole("Administrator"));
         var document = await sales.Where(s => s.Id == key).Select(s => new
         {
-            s.Id, s.SaleNumber, s.SaleDate, s.CustomerId, s.WarehouseId, s.Status, s.RowVersion,
+            s.Id, s.SaleNumber, s.SaleDate, s.CustomerId, s.WarehouseId, s.SalesCenterId, s.Status, s.RowVersion,
             s.TotalCashEquivalentIRR, s.TotalCreditIncreaseIRR, s.TotalCreditSaleIRR,
             CanAccessSignature = signatures.Any(sale => sale.Id == s.Id),
             CustomerName = db.Persons.Where(person => person.Id == s.CustomerId).Select(person => person.DisplayName).FirstOrDefault(),
@@ -151,7 +162,7 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
                          Name = yarn.ComprehensiveName == "" ? yarn.NameFa : yarn.ComprehensiveName,
                          Color = db.Set<YarnColor>().Where(color => color.Id == line.YarnColorId).Select(color => color.Value).FirstOrDefault() }).ToList()
         }).SingleOrDefaultAsync(ct);
-        var dispatch = document?.Items.Any(line => line.YarnColorId.HasValue) == true
+        var dispatch = scope.Access == BusinessAccess.AllCenters && document?.Items.Any(line => line.YarnColorId.HasValue) == true
             ? await db.Database.SqlQuery<DispatchReference>($"""
                 SELECT o.Id AS OrderId, o.Number AS OrderNumber, o.ReleaseNumber
                 FROM dbo.DispatchSales d JOIN dbo.DispatchOrders o ON o.Id=d.OrderId
@@ -163,17 +174,20 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
 
     private sealed record DispatchReference(Guid OrderId, string OrderNumber, string ReleaseNumber);
 
-    [HttpGet("{id:guid}/lines"), RequirePermission("sales.view")]
-    public async Task<IActionResult> DisplayLines(Guid id,CancellationToken ct) =>
-        Ok(await (from line in db.SaleItems.AsNoTracking()
+    [CenterScoped, HttpGet("{id:guid}/lines"), RequirePermission("sales.view")]
+    public async Task<IActionResult> DisplayLines(Guid id,CancellationToken ct)
+    {
+        var sales = (await Scope(ct)).Sales(db);
+        return Ok(await (from line in db.SaleItems.AsNoTracking()
                   join yarn in db.YarnItems on line.YarnItemId equals yarn.Id
-                  where line.SaleId == id
+                  where line.SaleId == id && sales.Any(sale => sale.Id == id)
                   select new {line.Id, yarn.Code, Name=yarn.ComprehensiveName == "" ? yarn.NameFa : yarn.ComprehensiveName}).ToListAsync(ct));
+    }
 
-    [HttpPost("query"),RequirePermission("sales.view")]
+    [CenterScoped, HttpPost("query"),RequirePermission("sales.view")]
     public async Task<IActionResult> Report(WarehouseGridRequest request,CancellationToken ct,bool issuedOnly=false)
     {
-        var source=from s in db.Sales.AsNoTracking()
+        var source=from s in (await Scope(ct)).Sales(db).AsNoTracking()
                    join p in db.Persons on s.CustomerId equals p.Id into buyers
                    from p in buyers.DefaultIfEmpty()
                    select new SaleReportRow {Id=s.Id,Number=s.SaleNumber,Date=s.SaleDate,
@@ -184,7 +198,7 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
         return result.Result??Ok(result.Value);
     }
 
-    [HttpPost("entry"),RequirePermission("sales.create")]
+    [CenterScoped, HttpPost("entry"),RequirePermission("sales.create")]
     public async Task<IActionResult> SaveEntry(EntryDraft input,CancellationToken ct)
     {
         if(input.Id==Guid.Empty || string.IsNullOrWhiteSpace(input.Number) || input.Number.Length>80 ||
@@ -208,7 +222,8 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
             seller=entered;
         if(!seller.HasValue)return BadRequest(new {error="مسئول فروش این فاکتور را انتخاب کنید."});
         var sale=new Sale {Id=input.Id,SaleNumber=input.Number.Trim(),SaleDate=input.Date,CustomerId=input.BuyerId,
-            WarehouseId=input.WarehouseId,SellerId=seller.Value,SaleMode=SaleMode.Cash,Status=DocumentStatus.Draft};
+            WarehouseId=input.WarehouseId,SellerId=seller.Value,SalesCenterId=input.SalesCenterId,SaleMode=SaleMode.Cash,Status=DocumentStatus.Draft};
+        if (!await (await Scope(ct)).CanWriteSale(db, sale, ct)) return Forbid();
         foreach(var line in input.Items)
             sale.Items.Add(new SaleItem {LineNumber=sale.Items.Count+1,YarnItemId=line.YarnItemId,Quantity=line.NetKg,PackageCount=line.Packages,
                 GrossWeight=line.GrossKg,PriceProvisional=line.PriceProvisional||line.UnitPriceIRR==0,
@@ -222,13 +237,13 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
         return CreatedAtAction(nameof(Get),new {id=sale.Id},sale);
     }
 
-    [RequirePermission("sales.post")]
+    [CenterScoped, RequirePermission("sales.post")]
     [HttpPost("{id:guid}/post")]
     public async Task<IActionResult> Post(Guid id, PostSaleRequest input, [FromQuery] string? rowVersion, CancellationToken ct)
     {
         using (PerformanceRequestTiming.Stage(HttpContext, "load-draft"))
         {
-            var sale = await db.Sales.Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct);
+            var sale = await (await Scope(ct)).Sales(db).Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct);
             if (sale is null) return NotFound();
             if (AggregateConcurrency.Apply(db, sale, rowVersion) is { } concurrencyError) return concurrencyError;
         }
@@ -240,35 +255,41 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
         catch (SalePostingRejectedException ex) { return StatusCode(ex.StatusCode, ex.Response); }
     }
 
-    [HttpGet("{id:guid}/release"),RequirePermission("sales.view")]
-    public async Task<IActionResult> Release(Guid id,CancellationToken ct) =>
-        Ok(new {release=await db.SaleWarehouseReleases.AsNoTracking().SingleOrDefaultAsync(x=>x.SaleId==id,ct)});
+    [CenterScoped, HttpGet("{id:guid}/release"),RequirePermission("sales.view")]
+    public async Task<IActionResult> Release(Guid id,CancellationToken ct)
+    {
+        if (!await (await Scope(ct)).Sales(db).AnyAsync(x => x.Id == id, ct)) return NotFound();
+        return Ok(new {release=await db.SaleWarehouseReleases.AsNoTracking().SingleOrDefaultAsync(x=>x.SaleId==id,ct)});
+    }
 
     public sealed record ReleaseCommand(DateOnly Date,string RowVersion,bool PriceConfirmed=false);
-    [HttpPost("{id:guid}/invoice-from-release"),RequirePermission("sales.post")]
+    [CenterScoped, HttpPost("{id:guid}/invoice-from-release"),RequirePermission("sales.post")]
     public async Task<IActionResult> InvoiceFromRelease(Guid id,ReleaseCommand input,CancellationToken ct)
     {
-        var sale=await db.Sales.SingleOrDefaultAsync(x=>x.Id==id,ct);
+        var sale=await (await Scope(ct)).Sales(db).SingleOrDefaultAsync(x=>x.Id==id,ct);
         if(sale==null)return NotFound();
         if(AggregateConcurrency.Apply(db,sale,input.RowVersion) is {} invalid)return invalid;
         try {return Ok(await posting.FinalizeReleasedSale(id,User,input.Date,ct));}
         catch(SalePostingRejectedException e){return StatusCode(e.StatusCode,e.Response);}
     }
-    [HttpPost("{id:guid}/release/{actionName}"),RequirePermission("inventory.edit")]
+    [CenterScoped, HttpPost("{id:guid}/release/{actionName}"),RequirePermission("inventory.edit")]
     public async Task<IActionResult> Advance(Guid id,string actionName,ReleaseCommand input,CancellationToken ct)
     {
         if(actionName is not ("prepare" or "approve" or "issue" or "issue-and-post"))return BadRequest();
-        if(!await db.SaleWarehouseReleases.AnyAsync(x=>x.SaleId==id,ct))return NotFound();
+        if(!await (await Scope(ct)).Sales(db).AnyAsync(x=>x.Id==id,ct) ||
+            !await db.SaleWarehouseReleases.AnyAsync(x=>x.SaleId==id,ct))return NotFound();
         if(AggregateConcurrency.Parse(input.RowVersion,out var version) is {} invalid)return invalid;
         try{return Ok(await posting.AdvanceRelease(id,version,actionName,input.Date,User,input.PriceConfirmed,ct));}
         catch(SalePostingRejectedException e){return StatusCode(e.StatusCode,e.Response);}
     }
 
     public sealed record ConfirmPrice(Guid LineId,decimal UnitPriceIRR,string RowVersion);
-    [HttpPut("{id:guid}/price"),RequirePermission("sales.edit")]
+    [CenterScoped, HttpPut("{id:guid}/price"),RequirePermission("sales.edit")]
     public async Task<IActionResult> Price(Guid id,ConfirmPrice input,CancellationToken ct)
     {
-        var sale=await db.Sales.Include(x=>x.Items).SingleOrDefaultAsync(x=>x.Id==id,ct);
+        var scope = await Scope(ct);
+        var sale=await scope.Sales(db).Include(x=>x.Items).SingleOrDefaultAsync(x=>x.Id==id,ct);
+        if (sale is not null && !await scope.CanWriteSale(db, sale, ct)) return Forbid();
         if(sale==null || !await db.SaleWarehouseReleases.AnyAsync(r=>r.SaleId==id,ct))return NotFound();
         if(sale.Status!=DocumentStatus.Draft)return Conflict(new {error="فاکتور قطعی است."});
         if(AggregateConcurrency.Apply(db,sale,input.RowVersion) is {} invalid)return invalid;
@@ -282,11 +303,11 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
         return Ok(sale);
     }
 
-    [RequirePermission("sales.post")]
+    [CenterScoped, RequirePermission("sales.post")]
     [HttpPost("{id:guid}/reverse")]
     public async Task<IActionResult> Reverse(Guid id, [FromQuery] string? rowVersion, CancellationToken ct)
     {
-        var sale = await db.Sales.SingleOrDefaultAsync(x => x.Id == id, ct);
+        var sale = await (await Scope(ct)).Sales(db).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (sale is null) return NotFound();
         if (AggregateConcurrency.Apply(db, sale, rowVersion) is { } concurrencyError) return concurrencyError;
         try

@@ -14,7 +14,7 @@ public sealed record SalePostingResult(Guid SaleId, byte[] RowVersion);
 public sealed record PurchasePostingResult(Guid InvoiceId, byte[] RowVersion);
 
 public sealed partial class PostingService(AppDbContext db, PersonAccountService personAccounts, PermissionService permissions,
-    YarnPurchaseRuntime? yarnPurchase = null, IHttpContextAccessor? requestContext = null)
+    YarnPurchaseRuntime? yarnPurchase = null, IHttpContextAccessor? requestContext = null, IDataScope? dataScope = null)
 {
     private readonly BusinessContractService contracts = new(db);
     private static readonly Guid IranianPartnerId = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -140,6 +140,7 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             using var transactionTimer = PerformanceRequestTiming.Stage(requestContext?.HttpContext, "transaction");
             var sale = await db.Sales.Include(x => x.Items).Include(x => x.PaymentSchedules).SingleAsync(x => x.Id == saleId, ct);
+            await RequireSaleScope(sale, actor, ct);
             expectedVersion ??= sale.RowVersion.ToArray();
             if (!sale.RowVersion.SequenceEqual(expectedVersion)) throw new DbUpdateConcurrencyException("Sale changed before posting.");
             db.Entry(sale).Property(x => x.RowVersion).OriginalValue = expectedVersion;
@@ -155,6 +156,12 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
             await transaction.CommitAsync(ct);
             return new SalePostingResult(sale.Id, sale.RowVersion.ToArray());
         });
+    }
+
+    private async Task RequireSaleScope(Sale sale, ClaimsPrincipal actor, CancellationToken ct)
+    {
+        if (dataScope?.BusinessEnabled == true && !await (await dataScope.BusinessAsync(actor, ct)).CanWriteSale(db, sale, ct))
+            throw new SalePostingRejectedException(403, new { code = "SALE_SCOPE_FORBIDDEN" });
     }
 
     private async Task PostSaleCoreAsync(Sale sale, Guid actorId, bool overrideRequested, bool overrideAuthorized, CancellationToken ct)
@@ -458,6 +465,7 @@ public sealed partial class PostingService(AppDbContext db, PersonAccountService
             retry = true;
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var sale = await db.Sales.Include(x => x.Items).SingleAsync(x => x.Id == saleId, ct);
+            await RequireSaleScope(sale, requestContext?.HttpContext?.User ?? new ClaimsPrincipal(), ct);
             expectedVersion ??= sale.RowVersion.ToArray();
             if (!sale.RowVersion.SequenceEqual(expectedVersion)) throw new DbUpdateConcurrencyException("Sale changed before reversal.");
             db.Entry(sale).Property(x => x.RowVersion).OriginalValue = expectedVersion;

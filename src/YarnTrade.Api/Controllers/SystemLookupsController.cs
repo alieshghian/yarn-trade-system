@@ -10,8 +10,10 @@ namespace YarnTrade.Api.Controllers;
 
 // Sources are explicit permission-checked endpoints, never arbitrary URLs supplied by a document.
 [ApiController, Route("api/system-lookups"), Authorize]
-public sealed class SystemLookupsController(AppDbContext db) : ControllerBase
+public sealed class SystemLookupsController(AppDbContext db, IDataScope? dataScope = null) : ControllerBase
 {
+    private Task<BusinessScope> Scope(CancellationToken ct) => CurrentUserDataScope.Resolve(dataScope, User, ct);
+
     private const string LookupSourceCharacters = AppDbContext.LookupSourceCharacters;
     private const string LookupTargetCharacters = AppDbContext.LookupTargetCharacters;
 
@@ -36,17 +38,17 @@ public sealed class SystemLookupsController(AppDbContext db) : ControllerBase
     public Task<object> Persons(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
         Search(db.Persons.AsNoTracking().Where(x => x.IsActive).Select(x => new Item { Id = x.Id, Code = x.PersonCode, Name = x.DisplayName }), q, fields, page, ct);
 
-    [HttpGet("buyers"), RequirePermission("persons.view")]
-    public Task<object> Buyers(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
-        Search(BuyerItems(), q, fields, page, ct);
+    [CenterScoped, HttpGet("buyers"), RequirePermission("persons.view")]
+    public async Task<object> Buyers(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
+        await Search(BuyerItems((await Scope(ct)).Buyers(db)), q, fields, page, ct);
 
-    private IQueryable<Item> BuyerItems() => db.Persons.AsNoTracking()
+    private IQueryable<Item> BuyerItems(IQueryable<Person>? source = null) => (source ?? db.Persons).AsNoTracking()
         .Where(x => x.IsActive && (x.Job!.Code == "CUSTOMER" || x.Roles.Any(role => role.Role == "Customer")))
         .Select(x => new Item { Id = x.Id, Code = x.Roles.Where(role => role.Role == "Customer").Select(role => role.Code).FirstOrDefault() ?? x.PersonCode, Name = x.DisplayName });
 
-    [HttpGet("buyers/{id:guid}"), RequirePermission("persons.view")]
+    [CenterScoped, HttpGet("buyers/{id:guid}"), RequirePermission("persons.view")]
     public async Task<IActionResult> Buyer(Guid id, CancellationToken ct) =>
-        await BuyerItems().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
+        await BuyerItems((await Scope(ct)).Buyers(db)).SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
 
     private IQueryable<Item> SupplierItems() => db.Persons.AsNoTracking()
         .Where(x => x.IsActive && (x.Job!.Code == "SUPPLIER" || x.Job.Code == "PARTNER" || x.PartnerKind != PartnerKind.None
@@ -99,36 +101,36 @@ public sealed class SystemLookupsController(AppDbContext db) : ControllerBase
     public Task<object> ProductGroups(string? q,string? fields,int page=1,CancellationToken ct=default)=>Search(ProductGroupItems(),q,fields,page,ct);
     [HttpGet("productGroups/{id:guid}"),RequirePermission("productGroups.view")]
     public async Task<IActionResult> ProductGroup(Guid id,CancellationToken ct=default)=>await ProductGroupItems().SingleOrDefaultAsync(x=>x.Id==id,ct) is {} item?Ok(item):NotFound();
-    private IQueryable<Item> WarehouseItems()=>db.Warehouses.AsNoTracking().Where(x=>x.IsActive).Select(x=>new Item{Id=x.Id,Code=x.Code,Name=x.NameFa});
-    [HttpGet("warehouses"),RequirePermission("warehouses.view")]
-    public Task<object> Warehouses(string? q,string? fields,int page=1,CancellationToken ct=default)=>Search(WarehouseItems(),q,fields,page,ct);
-    [HttpGet("warehouses/{id:guid}"),RequirePermission("warehouses.view")]
-    public async Task<IActionResult> Warehouse(Guid id,CancellationToken ct=default)=>await WarehouseItems().SingleOrDefaultAsync(x=>x.Id==id,ct) is {} item?Ok(item):NotFound();
+    private IQueryable<Item> WarehouseItems(IQueryable<Guid> visible)=>db.Warehouses.AsNoTracking().Where(x=>x.IsActive && visible.Contains(x.Id)).Select(x=>new Item{Id=x.Id,Code=x.Code,Name=x.NameFa});
+    [CenterScoped, HttpGet("warehouses"),RequirePermission("warehouses.view")]
+    public async Task<object> Warehouses(string? q,string? fields,int page=1,CancellationToken ct=default)=>await Search(WarehouseItems((await Scope(ct)).WarehouseIds(db)),q,fields,page,ct);
+    [CenterScoped, HttpGet("warehouses/{id:guid}"),RequirePermission("warehouses.view")]
+    public async Task<IActionResult> Warehouse(Guid id,CancellationToken ct=default)=>await WarehouseItems((await Scope(ct)).WarehouseIds(db)).SingleOrDefaultAsync(x=>x.Id==id,ct) is {} item?Ok(item):NotFound();
 
     private IQueryable<Item> YarnItems(bool activeOnly) => db.YarnItems.AsNoTracking()
         .Where(x => !activeOnly || x.IsActive)
         .Select(x => new Item { Id = x.Id, Code = x.Code, Name = x.ComprehensiveName == "" ? x.NameFa : x.ComprehensiveName });
 
-    private IQueryable<Item> AvailableGoods(Guid warehouseId) => YarnItems(true).Where(item =>
+    private IQueryable<Item> AvailableGoods(Guid warehouseId, IQueryable<Guid> visible) => YarnItems(true).Where(item => visible.Contains(warehouseId) &&
         db.InventoryLayers.Any(layer => layer.WarehouseId == warehouseId && layer.YarnItemId == item.Id && layer.RemainingQuantity > 0));
 
-    [HttpGet("sale-stock"), RequirePermission("sales.create"), RequirePermission("yarns.view")]
-    public Task<object> SaleStock(Guid warehouseId,string? q,string? fields,int page=1,CancellationToken ct=default) =>
-        Search(AvailableGoods(warehouseId),q,fields,page,ct);
+    [CenterScoped, HttpGet("sale-stock"), RequirePermission("sales.create"), RequirePermission("yarns.view")]
+    public async Task<object> SaleStock(Guid warehouseId,string? q,string? fields,int page=1,CancellationToken ct=default) =>
+        await Search(AvailableGoods(warehouseId,(await Scope(ct)).WarehouseIds(db, sell: true)),q,fields,page,ct);
 
-    [HttpGet("sale-stock/by-code"), RequirePermission("sales.create"), RequirePermission("yarns.view")]
-    public Task<IActionResult> StockByCode(Guid warehouseId,string code,CancellationToken ct) =>
-        MatchCode(AvailableGoods(warehouseId),code,ct);
+    [CenterScoped, HttpGet("sale-stock/by-code"), RequirePermission("sales.create"), RequirePermission("yarns.view")]
+    public async Task<IActionResult> StockByCode(Guid warehouseId,string code,CancellationToken ct) =>
+        await MatchCode(AvailableGoods(warehouseId,(await Scope(ct)).WarehouseIds(db, sell: true)),code,ct);
 
-    [HttpGet("yarns"), RequirePermission("yarns.view")]
+    [CenterScoped, HttpGet("yarns"), RequirePermission("yarns.view")]
     public Task<object> Yarns(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
         Search(YarnItems(activeOnly: true), q, fields, page, ct);
 
-    [HttpGet("yarns/{id:guid}"), RequirePermission("yarns.view")]
+    [CenterScoped, HttpGet("yarns/{id:guid}"), RequirePermission("yarns.view")]
     public async Task<IActionResult> Yarn(Guid id, CancellationToken ct = default) =>
         await YarnItems(activeOnly: false).SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
 
-    [HttpGet("yarns/by-code"), RequirePermission("yarns.view")]
+    [CenterScoped, HttpGet("yarns/by-code"), RequirePermission("yarns.view")]
     public Task<IActionResult> YarnByCode(string code, CancellationToken ct) => MatchCode(YarnItems(true),code,ct);
 
     private async Task<IActionResult> MatchCode(IQueryable<Item> active,string code,CancellationToken ct)

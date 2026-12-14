@@ -64,6 +64,7 @@ export default function SaleEntryPage({language,onCreateModeChange,onClose,onDis
   const [editorValues,setEditorValues]=useState<Record<string,string>>({})
   const [provisional,setProvisional]=useState(false)
   const [seller,setSeller]=useState(''),[chooseSeller,setChooseSeller]=useState(false)
+  const [centers,setCenters]=useState<{id:string;name:string}[]>([]),[center,setCenter]=useState(''),[centerRequired,setCenterRequired]=useState(false)
   const [releasePicker,setReleasePicker]=useState(false),[directory,setDirectory]=useState(false),[workflow,setWorkflow]=useState(false)
   const [receiptOpen,setReceiptOpen]=useState(false)
   const [accountingOpen,setAccountingOpen]=useState(false)
@@ -142,8 +143,9 @@ export default function SaleEntryPage({language,onCreateModeChange,onClose,onDis
   useEffect(()=>{if(editing)form.current?.querySelector<HTMLInputElement>('[data-calendar-entry=active] input.system-date-segment.day:not(:disabled)')?.focus()},[editing])
   async function create(){
     request.current?.abort();setDirectory(false);setError('');setBusy(true)
-    try {const result=await apiRequest<{number:string;sellerId:string|null}>('/api/sales/reserve-number',{method:'POST'})
+    try {const result=await apiRequest<{number:string;sellerId:string|null;centers?:{id:string;name:string}[];centerRequired?:boolean}>('/api/sales/reserve-number',{method:'POST'})
       setSeller(result.sellerId??'');setChooseSeller(!result.sellerId)
+      setCenters(result.centers??[]);setCenter(result.centers?.length===1&&result.centerRequired?result.centers[0].id:'');setCenterRequired(!!result.centerRequired)
       setEditorValues({});setNumber(result.number);id.current=crypto.randomUUID();setDate(localTodayIso());setBuyer('');setWarehouse('');setItem(undefined);setLines([]);setEditingLine('');setProvisional(false);setEditing(true)
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
@@ -178,9 +180,10 @@ export default function SaleEntryPage({language,onCreateModeChange,onClose,onDis
     let rows=lines
     const pendingFields=lineEditor.current?.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('[data-sale-cell] input,[data-sale-cell] textarea')
     if(item||Array.from(pendingFields??[]).some(field=>field.value.trim())){const line=collectLine();if(!line)return;rows=withLine(line)}
+    if(centerRequired&&!center){setError('مرکز فروش را انتخاب کنید.');return}
     if(!rows.length||!buyer||!warehouse||!number.trim()){setError('خریدار، انبار، شماره و حداقل یک ردیف کالا الزامی است.');return}
     locked.current=true;setBusy(true);setError('')
-    try{const doc=await apiRequest<Document>('/api/sales/entry',{method:'POST',body:JSON.stringify({id:id.current,number,date,buyerId:buyer,warehouseId:warehouse,sellerId:seller||null,
+    try{const doc=await apiRequest<Document>('/api/sales/entry',{method:'POST',body:JSON.stringify({id:id.current,number,date,buyerId:buyer,warehouseId:warehouse,sellerId:seller||null,salesCenterId:center||null,
       items:rows.map(x=>({yarnItemId:x.item.id,packages:x.packages,netKg:x.netKg,grossKg:x.grossKg,unitPriceIRR:x.unitPriceIRR,priceProvisional:x.priceProvisional}))})})
       setNames(Object.fromEntries(doc.items.map(row=>[row.id,rows.find(r=>r.item.id===row.yarnItemId)?.item??{code:'',name:''}])));setDispatch(null);setView(doc);setStage('Requested');setPhysicalDate(localTodayIso());setEditing(false)
     }catch(e){setError((e as Error).message)}finally{locked.current=false;setBusy(false)}
@@ -246,6 +249,7 @@ export default function SaleEntryPage({language,onCreateModeChange,onClose,onDis
         {controls.actions}{controls.tools}
       </header>
       <form noValidate ref={form} onSubmit={save} className="invoice-sale-form">
+        {editing && (centerRequired || centers.length>0) && <label>{language==="fa"?"مرکز فروش":language==="zh"?"销售中心":"Sales center"} <select value={center} required={centerRequired} disabled={lines.length>0} onChange={event=>{setCenter(event.target.value);setBuyer("");setWarehouse("");setItem(undefined)}}><option value="">—</option>{centers.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         <FormCompositionSplitter language={language} editor={<InvoiceHeaderCanvas editing={editing} slots={[
           {source:'invoiceDate',content:<DualCalendarInput language={language} value={editing?date:view?.saleDate??''} disabled={!editing} onChange={setDate}/>},
           {source:'internalNumber',content:<Field className="invoice-header-field system-document-number-host" label="شماره فاکتور"><SystemDocumentNumber label="شماره فاکتور" value={editing?number:view?.saleNumber??''}/></Field>},

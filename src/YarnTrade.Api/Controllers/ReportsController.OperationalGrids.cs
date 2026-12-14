@@ -62,11 +62,11 @@ public sealed partial class ReportsController
     public Task<ActionResult<ServerGridPage<StockBalanceRow>>> StockByGoods(WarehouseGridRequest request, CancellationToken ct) =>
         StockBalances(request, byWarehouse: false, includeValues: CanSeeInventoryValues, ct);
 
-    [HttpPost("stock/warehouse-user/query"), RequirePermission("inventory.view")]
+    [CenterScoped, HttpPost("stock/warehouse-user/query"), RequirePermission("inventory.view")]
     public Task<ActionResult<ServerGridPage<StockBalanceRow>>> StockQuantities(WarehouseGridRequest request, CancellationToken ct) =>
         StockBalances(request, byWarehouse: false, includeValues: false, ct);
 
-    [HttpPost("warehouse-stock/query"), RequirePermission("inventory.view")]
+    [CenterScoped, HttpPost("warehouse-stock/query"), RequirePermission("inventory.view")]
     public async Task<ActionResult<ServerGridPage<StockBalanceRow>>> StockByWarehouse(
         WarehouseGridRequest request, [FromServices] IAuthorizationService authorization, CancellationToken ct,
         [FromQuery] Guid[]? warehouses = null, [FromQuery] string? code = null)
@@ -78,10 +78,17 @@ public sealed partial class ReportsController
 
     private bool CanSeeInventoryValues => User.IsInRole("Administrator") || User.IsInRole("Manager");
 
-    private Task<ActionResult<ServerGridPage<StockBalanceRow>>> StockBalances(
+    private async Task<ActionResult<ServerGridPage<StockBalanceRow>>> StockBalances(
         WarehouseGridRequest request, bool byWarehouse, bool includeValues, CancellationToken ct, Guid[]? warehouses = null, string? code = null)
     {
         var layers = db.InventoryLayers.AsNoTracking().Where(layer => layer.RemainingQuantity > 0);
+        var scope = await CurrentUserDataScope.Resolve(dataScope, User, ct);
+        if (scope.Access != BusinessAccess.AllCenters)
+        {
+            var visible = scope.WarehouseIds(db);
+            layers = layers.Where(layer => visible.Contains(layer.WarehouseId));
+            includeValues = false;
+        }
         if (warehouses is { Length: > 0 }) layers = layers.Where(layer => warehouses.Contains(layer.WarehouseId));
         if (IsScopedPartner)
         {
@@ -134,7 +141,7 @@ public sealed partial class ReportsController
                    };
 
         var columns = includeValues ? StockColumns : StockColumns[..5];
-        return ServerReportQuery.Run(rows, request, ct, columns, defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
+        return await ServerReportQuery.Run(rows, request, ct, columns, defaultSortColumn: byWarehouse ? "Warehouse" : "Code",
             summarize: async (filtered, token) => new Dictionary<string, decimal>
             {
                 ["quantity"] = await filtered.SumAsync(row => row.Quantity, token)

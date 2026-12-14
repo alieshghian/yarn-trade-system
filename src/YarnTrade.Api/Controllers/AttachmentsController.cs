@@ -11,7 +11,7 @@ using YarnTrade.Api.Services;
 namespace YarnTrade.Api.Controllers;
 
 [ApiController, Route("api/attachments"), Authorize]
-public sealed class AttachmentsController(AppDbContext db, AttachmentSecurityService storage, YarnPurchaseRuntime? yarnPurchase = null, PermissionService? permissions = null) : ControllerBase
+public sealed class AttachmentsController(AppDbContext db, AttachmentSecurityService storage, YarnPurchaseRuntime? yarnPurchase = null, PermissionService? permissions = null, IDataScope? dataScope = null) : ControllerBase
 {
     private const string BillParent = "YarnPurchaseBillOfLading";
     private const string ClearanceExpenseParent = "YarnClearanceExpense";
@@ -23,16 +23,16 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
     private const string SignedSaleParent = "SignedSaleInvoice";
     private const string SignedSaleFiles = "~/api/sales/{saleId:guid}/signed-invoice";
 
-    [HttpPost(SignedSaleFiles), RequirePermission("sales.view"), RequirePermission("sales.edit")]
+    [CenterScoped, HttpPost(SignedSaleFiles), RequirePermission("sales.view"), RequirePermission("sales.edit")]
     [EnableRateLimiting(InternetSecurity.Uploads), RequestSizeLimit(AttachmentSecurityService.MaxFileBytes)]
     public Task<ActionResult<AttachmentMetadata>> UploadSignedSale(Guid saleId, IFormFile file, CancellationToken ct) =>
         Upload(file, SignedSaleParent, saleId, SignedSaleParent, null, ct);
 
-    [HttpGet(SignedSaleFiles), RequirePermission("sales.view")]
+    [CenterScoped, HttpGet(SignedSaleFiles), RequirePermission("sales.view")]
     public Task<ActionResult<List<AttachmentMetadata>>> SignedSaleFilesList(Guid saleId, CancellationToken ct) =>
         List(SignedSaleParent, saleId, ct);
 
-    [HttpGet(SignedSaleFiles + "/{id:guid}"), RequirePermission("sales.view")]
+    [CenterScoped, HttpGet(SignedSaleFiles + "/{id:guid}"), RequirePermission("sales.view")]
     public async Task<IActionResult> DownloadSignedSale(Guid saleId, Guid id, CancellationToken ct)
     {
         if (!await db.Attachments.AnyAsync(item => item.Id == id && item.EntityType == SignedSaleParent && item.EntityId == saleId, ct))
@@ -193,7 +193,10 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
             var rights = permissions is null ? null : await permissions.GetEffectiveAsync(User, ct);
             if (Actor() is not Guid actor || rights is null || !rights.Contains("sales.view") || write && !rights.Contains("sales.edit"))
                 throw new AttachmentSecurityException("ATTACHMENT_FORBIDDEN", 403);
+            var access = await CurrentUserDataScope.Resolve(dataScope, User, ct);
+            var permitted = access.Sales(db);
             var existing = await SignedSaleScope(db, actor, User.IsInRole("Administrator")).AnyAsync(sale => sale.Id == id &&
+                permitted.Any(row => row.Id == sale.Id) &&
                 (!write || sale.Status != DocumentStatus.Reversed), ct);
             if (!existing) throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);
             return;

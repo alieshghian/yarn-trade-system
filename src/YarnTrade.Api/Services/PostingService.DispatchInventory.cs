@@ -33,6 +33,10 @@ public sealed partial class PostingService
                 item.YarnItemId != part.YarnItemId || item.YarnColorId != part.YarnColorId) ||
             sale.Items.Any(item => !item.YarnColorId.HasValue || totals[item.Id].Sum(part => part.Quantity) != item.Quantity))
             throw MissingInventoryLineage();
+        if (dataScope?.BusinessEnabled == true && requestContext?.HttpContext is { } request &&
+            (await dataScope.BusinessAsync(request.User, ct)).Access == BusinessAccess.Centers &&
+            demand.Any(part => part.WarehouseId != sale.WarehouseId))
+            throw new SalePostingRejectedException(403, new { code = "DISPATCH_WAREHOUSE_SCOPE_UNDEFINED" });
         return demand.OrderBy(part => new SqlGuid(part.WarehouseId)).ThenBy(part => new SqlGuid(part.YarnItemId)).ToArray();
     }
 

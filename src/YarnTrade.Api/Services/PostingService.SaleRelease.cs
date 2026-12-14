@@ -86,6 +86,7 @@ public sealed partial class PostingService
             db.ChangeTracker.Clear();
             await using var tx=await db.Database.BeginTransactionAsync(ct);
             var sale=await db.Sales.Include(x=>x.Items).Include(x=>x.PaymentSchedules).SingleAsync(x=>x.Id==saleId,ct);
+            await RequireSaleScope(sale, actor, ct);
             if(!sale.RowVersion.SequenceEqual(version))throw new DbUpdateConcurrencyException();
             var release=await db.SaleWarehouseReleases.SingleOrDefaultAsync(x=>x.SaleId==saleId,ct);
             if(sale.Status!=DocumentStatus.Draft || release?.Stage!=next.Item1)

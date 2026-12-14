@@ -206,8 +206,51 @@ namespace YarnTrade.Api.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("YarnTrade.Api.Data.SalesCenter", b =>
+            {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
+                    b.Property<string>("Code").IsRequired().HasMaxLength(40).HasColumnType("nvarchar(40)");
+                    b.Property<bool>("IsActive").HasColumnType("bit");
+                    b.Property<string>("Name").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.HasKey("Id");
+                    b.HasIndex("Code").IsUnique();
+                    b.ToTable("SalesCenters");
+            });
+
+            modelBuilder.Entity("YarnTrade.Api.Data.SalesCenterMember", b =>
+            {
+                    b.Property<Guid>("UserId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("CenterId").HasColumnType("uniqueidentifier");
+                    b.Property<bool>("ViewTeam").HasColumnType("bit");
+                    b.HasKey("UserId", "CenterId");
+                    b.HasIndex("CenterId");
+                    b.ToTable("SalesCenterMembers");
+            });
+
+            modelBuilder.Entity("YarnTrade.Api.Data.SalesCenterWarehouse", b =>
+            {
+                    b.Property<Guid>("CenterId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("WarehouseId").HasColumnType("uniqueidentifier");
+                    b.Property<bool>("CanSell").HasColumnType("bit");
+                    b.HasKey("CenterId", "WarehouseId");
+                    b.HasIndex("WarehouseId");
+                    b.ToTable("SalesCenterWarehouses");
+            });
+
+            modelBuilder.Entity("YarnTrade.Api.Data.SalesCenterCustomer", b =>
+            {
+                    b.Property<Guid>("CenterId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("CustomerId").HasColumnType("uniqueidentifier");
+                    b.Property<bool>("ShowIdentity").HasColumnType("bit");
+                    b.HasKey("CenterId", "CustomerId");
+                    b.HasIndex("CustomerId");
+                    b.ToTable("SalesCenterCustomers");
+            });
+
             modelBuilder.Entity("YarnTrade.Api.Domain.AppUser", b =>
                 {
+                    b.Property<int>("BusinessAccess").HasColumnType("int");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
@@ -2749,6 +2792,10 @@ namespace YarnTrade.Api.Data.Migrations
 
             modelBuilder.Entity("YarnTrade.Api.Domain.Sale", b =>
                 {
+                    b.Property<Guid?>("SalesCenterId").HasColumnType("uniqueidentifier");
+
+                    b.HasIndex("SalesCenterId", "SaleDate", "Id");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
@@ -3651,6 +3698,24 @@ namespace YarnTrade.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("YarnTrade.Api.Data.SalesCenterMember", b =>
+            {
+                    b.HasOne("YarnTrade.Api.Domain.AppUser", null).WithMany().HasForeignKey("UserId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("YarnTrade.Api.Data.SalesCenter", null).WithMany().HasForeignKey("CenterId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            });
+
+            modelBuilder.Entity("YarnTrade.Api.Data.SalesCenterWarehouse", b =>
+            {
+                    b.HasOne("YarnTrade.Api.Data.SalesCenter", null).WithMany().HasForeignKey("CenterId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("YarnTrade.Api.Domain.Warehouse", null).WithMany().HasForeignKey("WarehouseId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            });
+
+            modelBuilder.Entity("YarnTrade.Api.Data.SalesCenterCustomer", b =>
+            {
+                    b.HasOne("YarnTrade.Api.Data.SalesCenter", null).WithMany().HasForeignKey("CenterId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("YarnTrade.Api.Domain.Person", null).WithMany().HasForeignKey("CustomerId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            });
+
             modelBuilder.Entity("YarnTrade.Api.Domain.AppUser", b =>
                 {
                     b.HasOne("YarnTrade.Api.Domain.Person", "Person")
@@ -3898,6 +3963,8 @@ namespace YarnTrade.Api.Data.Migrations
 
             modelBuilder.Entity("YarnTrade.Api.Domain.Sale", b =>
                 {
+                    b.HasOne("YarnTrade.Api.Data.SalesCenter", null).WithMany().HasForeignKey("SalesCenterId").OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("YarnTrade.Api.Domain.BusinessContractVersion", null)
                         .WithMany()
                         .HasForeignKey("BusinessContractVersionId")
