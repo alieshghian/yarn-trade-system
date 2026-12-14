@@ -2,7 +2,7 @@ import { laboratoryDatabaseName } from '../laboratoryPreview'
 import {calendarPartsToIso, isoToCalendarParts, localTodayIso} from '../dateCalendar'
 import {ungroupNumber} from '../components/base-form/groupedNumber'
 
-export type SaleSource = {id:string; customerId:string; saleDate:string; saleNumber:string}
+export type SaleSource = {id:string; salesCenterId?:string; customerId:string; saleDate:string; saleNumber:string}
 export type Method = 'Cash' | 'BankTransfer' | 'ThirdPartyBankTransfer' | 'Check' | 'ThirdPartyCheck'
 export const validReceiptBankName = (value:string) => value.trim().length<=250 && /\p{L}/u.test(value)
 export const isCheck = (method:Method) => method === 'Check' || method === 'ThirdPartyCheck'

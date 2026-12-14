@@ -15,7 +15,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
     private const decimal MaximumIRR = 999_999_999_999_999m;
     public sealed record PaymentLine(string Method, decimal AmountIRR, string? Account, string? Description,
         decimal AmountUSD = 0, Guid? CheckId = null, byte[]? CheckVersion = null, Guid? TreasuryAccountId = null);
-    public sealed record PaymentInput(Guid RequestId, Guid PersonId, DateOnly Date, string? Description, List<PaymentLine> Lines);
+    public sealed record PaymentInput(Guid RequestId, Guid PersonId, DateOnly Date, string? Description, List<PaymentLine> Lines, Guid? SalesCenterId=null);
     public sealed class PaymentHeader
     {
         public Guid Id { get; init; }
@@ -43,6 +43,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
     public async Task<IActionResult> QueryCashbox(WarehouseGridRequest request, CancellationToken ct)
     {
         var source = db.Checks.AsNoTracking().Where(check => check.CurrentStatus == CheckStatus.InCashbox
+            && !db.TreasuryAccounts.Any(a=>a.Id==check.TreasuryCashboxId && a.SalesCenterId!=null)
             && !db.MoneyDocumentLines.Any(line => line.CheckId == check.Id && db.MoneyDocuments.Any(doc =>
                 doc.Id == line.MoneyDocumentId && doc.DocumentType == MoneyDocumentType.Payment && doc.Status == DocumentStatus.Posted)))
             .Select(check => new CashboxCheck
@@ -84,7 +85,32 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
             row.AmountUSD, row.ExchangeRate, row.CheckId, row.TreasuryAccountId, row.Account, row.Description }) });
     }
 
-    [HttpPost, RequirePermission("finance.create"), RequirePermission("finance.post"), RequirePermission("finance.view")]
+    public sealed record Approval(Guid DocumentId, Guid CenterId, Guid RecipientId, decimal AmountIRR);
+
+    [HttpPost("center-approval"), RequirePermission("center.approve"), RequirePermission("finance.post"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Approve(Approval input, CancellationToken ct)
+    {
+        var scope=HttpContext.RequestServices.GetRequiredService<IDataScope>();
+        var actor=await scope.BusinessAsync(User,ct,true);
+        if (!scope.BusinessEnabled || actor.Access!=BusinessAccess.AllCenters) return Forbid();
+        if (input.DocumentId==Guid.Empty || input.AmountIRR<=0 || input.AmountIRR>MaximumIRR ||
+            decimal.Truncate(input.AmountIRR)!=input.AmountIRR ||
+            !await db.Persons.AnyAsync(p=>p.Id==input.RecipientId && p.IsActive,ct)) return BadRequest();
+        var center=await db.Set<SalesCenter>().SingleOrDefaultAsync(c=>c.Id==input.CenterId && c.IsActive,ct);
+        if (center==null) return NotFound();
+        var doc=new MoneyDocument { Id=input.DocumentId, DocumentNumber=$"PAY-{input.DocumentId:N}",
+            DocumentType=MoneyDocumentType.Payment, Status=DocumentStatus.Draft, DocumentDate=DateOnly.FromDateTime(DateTime.Today),
+            PersonId=input.RecipientId, TotalIRR=input.AmountIRR, SalesCenterId=center.Id,
+            SettlementPersonId=center.SettlementPersonId, CreatedBy=actor.UserId };
+        db.Add(doc);
+        db.AuditLogs.Add(new AuditLog { Action="CenterPaymentApproved", EntityName=nameof(MoneyDocument),
+            EntityId=doc.Id.ToString(),UserId=actor.UserId,NewValueJson=System.Text.Json.JsonSerializer.Serialize(input) });
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException e) when(e.InnerException is Microsoft.Data.SqlClient.SqlException {Number:2627 or 2601}) { return Conflict(); }
+        return Ok(new {doc.Id,doc.DocumentNumber});
+    }
+
+    [CenterScoped, HttpPost, RequirePermission("finance.create"), RequirePermission("finance.post"), RequirePermission("finance.view")]
     public async Task<IActionResult> Post(PaymentInput input, CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Unauthorized();
@@ -111,7 +137,22 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                 IF @result < 0 THROW 51000,'Payment is busy.',1;
                 """, ct);
             var previous = await db.MoneyDocuments.Include(doc => doc.Lines).SingleOrDefaultAsync(doc => doc.Id == input.RequestId, ct);
-            if (previous is not null)
+            var centerId=input.SalesCenterId;
+            var scope=HttpContext.RequestServices.GetRequiredService<IDataScope>();
+            var access=await scope.BusinessAsync(User,ct,true);
+            if (centerId.HasValue)
+            {
+                if (access.Access!=BusinessAccess.Centers || previous==null || previous.SalesCenterId!=centerId ||
+                    previous.DocumentType!=MoneyDocumentType.Payment || previous.PersonId!=input.PersonId ||
+                    !await access.Memberships(db).AnyAsync(m=>m.CenterId==centerId,ct) ||
+                    lines.Any(l=>!l.CheckId.HasValue && !l.TreasuryAccountId.HasValue) ||
+                    !(await permissions.GetEffectiveAsync(User,ct,fresh:true)).IsSupersetOf(["center.withdraw","center.transfer"]))
+                    return Forbid();
+            }
+            else if (access.Access!=BusinessAccess.AllCenters || previous?.SalesCenterId!=null) return Forbid();
+            var approved=centerId.HasValue && previous?.Status==DocumentStatus.Draft;
+            if (approved && (previous!.CreatedBy==actor || previous.Lines.Count!=0)) return Forbid();
+            if (previous is not null && !approved)
             {
                 var stored = previous.Lines.OrderBy(line => line.LineNumber).Select(StoredIntent).ToArray();
                 if (previous.DocumentType != MoneyDocumentType.Payment || previous.Status != DocumentStatus.Posted
@@ -136,7 +177,10 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                 usdRate = rate[0];
             }
             var checks = checkIds.Length == 0 ? new Dictionary<Guid, Check>()
-                : await db.Checks.Where(check => checkIds.Contains(check.Id) && !db.TreasuryAccounts.Any(a => a.Id == check.TreasuryCashboxId && a.SalesCenterId != null)).ToDictionaryAsync(check => check.Id, ct);
+                : await db.Checks.Where(check => checkIds.Contains(check.Id) &&
+                    (centerId.HasValue ? db.TreasuryAccounts.Any(a=>a.Id==check.TreasuryCashboxId && a.SalesCenterId==centerId) &&
+                        !db.CheckOperations.Any(o=>o.CheckId==check.Id && o.OperationType=="CenterHandover")
+                    : !db.TreasuryAccounts.Any(a => a.Id == check.TreasuryCashboxId && a.SalesCenterId != null))).ToDictionaryAsync(check => check.Id, ct);
             foreach (var line in lines.Where(row => row.CheckId.HasValue))
             {
                 if (!checks.TryGetValue(line.CheckId!.Value, out var check) || check.CurrentStatus != CheckStatus.InCashbox
@@ -153,7 +197,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
             var treasury = new TreasuryAccounts(db);
             var cashDefault = lines.Any(l => l.Method == "Cash" && !l.TreasuryAccountId.HasValue)
                 ? (await treasury.Defaults("IRR", ct)).Cash : null;
-            var treasuryAccounts = await treasury.Find(lines.Select(line => line.TreasuryAccountId).Append(cashDefault), ct);
+            var treasuryAccounts = await treasury.Find(lines.Select(line => line.TreasuryAccountId).Append(cashDefault), ct, centerId);
             if (cashDefault.HasValue && TreasuryAccounts.Match(treasuryAccounts, cashDefault, "Cashbox", "IRR") is null)
                 return BadRequest(new { error = "صندوق پیش‌فرض معتبر نیست." });
             if (lines.Any(line => line.TreasuryAccountId.HasValue && TreasuryAccounts.Match(treasuryAccounts, line.TreasuryAccountId,
@@ -184,10 +228,30 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                     CashOrBankAccount = line.Account, Description = line.Description
                 }).ToList()
             };
-            if (!await permissions.CanCommitFinance(User, ct, checkIds.Length > 0
-                ? ["finance.view", "finance.create", "finance.post", "checks.view", "checks.edit"]
-                : ["finance.view", "finance.create", "finance.post"])) return Forbid();
-            db.MoneyDocuments.Add(document);
+            string[] required=checkIds.Length>0
+                ? ["finance.view","finance.create","finance.post","checks.view","checks.edit"]
+                : ["finance.view","finance.create","finance.post"];
+            if (approved)
+            {
+                if (document.TotalIRR!=previous!.TotalIRR ||
+                    !(await permissions.GetEffectiveAsync(User,ct,fresh:true)).IsSupersetOf(required.Concat(["center.withdraw","center.transfer"])) ||
+                    (await scope.BusinessAsync(User,ct,true))!=access ||
+                    !await access.Memberships(db).AnyAsync(m=>m.CenterId==centerId,ct)) return Forbid();
+                previous.Status=document.Status;
+                previous.DocumentDate=document.DocumentDate;
+                previous.CreatedBy=actor;
+                previous.PostedAtUtc=document.PostedAtUtc;
+                previous.Description=document.Description;
+                previous.TotalUSD=document.TotalUSD;
+                previous.BusinessContractVersionId=contract.Id;
+                previous.Lines=document.Lines;
+                db.MoneyDocumentLines.AddRange(document.Lines);
+            }
+            else
+            {
+                if (!await permissions.CanCommitFinance(User,ct,required)) return Forbid();
+                db.MoneyDocuments.Add(document);
+            }
             foreach (var check in checks.Values)
             {
                 check.CurrentStatus = CheckStatus.TransferredToThirdParty;
@@ -218,6 +282,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
             var doc = await db.MoneyDocuments.Include(d => d.Lines).SingleOrDefaultAsync(d =>
                 d.Id == id && d.DocumentType == MoneyDocumentType.Payment, ct);
             if (doc is null || doc.DocumentNumber != $"PAY-{id:N}") return NotFound();
+            if (doc.SalesCenterId.HasValue) return Forbid();
             if (doc.Status != DocumentStatus.Posted || !doc.RowVersion.SequenceEqual(version)) return Conflict();
             await accounts.LockAccountAsync(doc.PersonId, ct);
             var ids = doc.Lines.Where(l => l.CheckId.HasValue).Select(l => l.CheckId!.Value).ToArray();

@@ -474,11 +474,13 @@ Keep one check identity and append check operations/custody history.
 Do not duplicate a check per handoff.
 
 ## DB-09 — Customer/sales-center confidentiality
-Owner contract, 2026-12-15. An internal, contractual or commission center is an independent operating and financial unit within one application and database. Reuse SalesCenter, Persons, Users, Permissions, IDataScope and common product definitions. Scope people, customers, warehouse access, movements, invoices, receipts, payments, cashboxes, banks, checks, expenses and balances to their center. A manager may be an employee or a natural or legal contracting party. Select the settlement party independently from existing persons. One person may hold both roles or represent several centers. Preserve historical center, manager, seller and settlement attribution on changes. Never backfill unknown ownership by guesswork.
+Owner contract, 2026-12-15. There are exactly two types, internal company centers and independent sales agents (contractual or commission). Each is a distinct operating and financial unit within one application and database. Reuse SalesCenter, Persons, Users, Permissions, IDataScope and common product definitions. Scope people, customers, warehouse access, movements, invoices, receipts, payments, cashboxes, banks, checks, expenses and balances to their center. A manager may be an employee or a natural or legal contracting party. For an independent agent select the official settlement party from existing natural or legal persons. One person may hold both roles or represent several centers. Preserve historical center, manager, seller and settlement attribution on changes. Never backfill unknown ownership by guesswork.
 
-Company oversight requires permission and current figures for sales, stock, funds, checks, receivables, expenses and turnover. Separate view, create, withdraw, approve and transfer authority. Company users cannot consume center funds or checks directly. Require a documented transfer. A center needs explicit company approval before spending or assigning company-sale proceeds to third parties. Account separately for independent funds, expenses and commission under the applicable contract.
+An internal center owns its balance. A manager change requires an audit, settlement of personal obligations, reconciliation of cashboxes, banks, checks and stock, and a formal handover. No personal debit arises from a management appointment. Once financial activity begins, an independent agent's settlement party cannot be edited. Clear all debts, receivables, checks, guarantees, stock and the previous agreement before starting a new contract. No automatic transfers of balances, obligations or guarantees. Preserve final documents. Report separately by center and in aggregate for the contracting person.
 
-Contractual and commission centers can require customer confidentiality. Preserve sales in company totals and present amounts, movements, outstanding amounts, maturities and risk under an anonymous code. Enforce row and field scope server-side before filtering, totals, paging, reports, searches, attachments, logs, Excel, PDF and print. Deny undefined paths. External rollout requires verifying every disclosure surface. See E5 for posting and docs/GOODS_FINANCE_PROGRESS.fa.md for implementation status.
+Company oversight requires permission and current figures for sales, stock, funds, checks, receivables, expenses and turnover. Separate view, create, withdraw, approve and transfer authority. Company users cannot consume center funds or checks directly. Require a documented transfer. A center needs explicit company approval bound to one document, recipient and amount before spending or assigning company-sale proceeds to third parties. Account separately for independent funds, expenses and commission under the applicable contract.
+
+For an independent agent every company user sees only a customer alias. For an internal center authorized company management and accounting can see identity. Preserve sales in company totals and present amounts, movements, outstanding amounts, maturities and risk under an anonymous code. Enforce row and field scope server-side before filtering, totals, paging, reports, searches, attachments, logs, Excel, PDF and print. Deny undefined paths. External rollout requires verifying every disclosure surface. See E5 for posting and docs/GOODS_FINANCE_PROGRESS.fa.md for implementation status.
 
 ## DB-10 — Investor identity and commercial-account separation (2026-10-07)
 - `Investor` is the capital identity, with dedicated unique `InvestorCode`, legal name, existing `PersonType` convention and optional phone/address. New contracts require a registered primary investor even for sole ownership; partnerships require a distinct registered second investor. The existing optional `PartnerPersonId` remains a legacy commercial reference and is not synthesized from the investor code.
@@ -1141,7 +1143,7 @@ The existing sale creation endpoint accepts an entity graph. A5 preserves that c
 - status history.
 
 ### E3 — Bounce/return
-- E5 governs original recognition. A bounced check and a final reversal are distinct. Apply only approved recourse terms.
+- On final dishonor restore the customer's unpaid amount exactly once. For internal centers adjust internal settlement according to handover. The manager follows up and incurs no personal debt without a personal undertaking. An independent agent remains fully liable. Reverse only the bounced portion of an accepted check settlement. Preserve unrelated payments, maturity, original document, history and recourse. No duplicate bounce, receivable or collection. See E5.
 - notifications;
 - configurable deadline/late charge.
 
@@ -1329,7 +1331,7 @@ First approved operational form becomes the reference form; changes are versione
 These are business decisions. Codex must not invent them.
 
 1. **FX risk between sale and USD purchase:** Chinese partner or company?
-2. **RESOLVED 2026-12-15 — Center debtor and independence.** Apply DB-09 and E5 to all center types. Customer anonymity never changes liability. Posting, collection and confirmed settlement are separate events. This decision supersedes conflicting preliminary proposals.
+2. **RESOLVED 2026-12-15 — Center debtor and independence.** Apply DB-09, E3 and E5 to the two center types. A formal handover cannot reassign a balance. A new independent counterparty requires a new agreement after closure. Customer anonymity never changes liability. Posting, collection and confirmed settlement are separate events. This decision supersedes conflicting preliminary proposals.
 3. **Accounting boundary:** accounting-document export only (recommended current direction) or internal GL?
 4. **Partner claim maximum wait after customer maturity/nonpayment:** exact number of days?
 5. **Inventory loss/shortage/damage bearer:** partner capital, company, supplier, or rule by cause?

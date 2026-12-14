@@ -17,7 +17,7 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
     [HttpGet("money-documents")]
     public async Task<object> Documents([FromQuery] MoneyDocumentType? type, [FromQuery] Guid? personId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
     {
-        var q = db.MoneyDocuments.AsNoTracking().AsQueryable();
+        var q = db.MoneyDocuments.AsNoTracking().Where(d=>!db.MaskIndependentCustomers || db.Persons.Any(p=>p.Id==d.PersonId));
         if (type.HasValue) q = q.Where(x => x.DocumentType == type);
         if (personId.HasValue) q = q.Where(x => x.PersonId == personId);
         return await ListPage.ReadAsync(q.OrderByDescending(x => x.DocumentDate).ThenBy(x => x.Id), page, pageSize, ct);
@@ -44,6 +44,7 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
     {
         var doc = await db.MoneyDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (doc is null) return NotFound();
+        if (doc.SalesCenterId.HasValue) return Forbid();
         if (AggregateConcurrency.Apply(db, doc, rowVersion) is { } concurrencyError) return concurrencyError;
         var expectedVersion = db.Entry(doc).Property(x => x.RowVersion).OriginalValue.ToArray();
         var retry = false;
@@ -89,7 +90,7 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
     [HttpGet("checks")]
     public async Task<object> Checks([FromQuery] CheckStatus? status, [FromQuery] DateOnly? dueFrom, [FromQuery] DateOnly? dueTo, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
     {
-        var q = db.Checks.AsNoTracking().AsQueryable();
+        var q = db.Checks.AsNoTracking().Where(c=>!db.MaskIndependentCustomers || db.Persons.Any(p=>p.Id==c.CustomerId));
         if (status.HasValue) q = q.Where(x => x.CurrentStatus == status);
         if (dueFrom.HasValue) q = q.Where(x => x.DueDate >= dueFrom);
         if (dueTo.HasValue) q = q.Where(x => x.DueDate <= dueTo);
@@ -113,14 +114,57 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
         return Ok(item);
     }
 
-    [RequirePermission("checks.edit")]
+    [CenterScoped, RequirePermission("checks.edit"), RequirePermission("finance.post"), RequirePermission("finance.view")]
+    [HttpPost("checks/{id:guid}/handover")]
+    public Task<IActionResult> Handover(Guid id, [FromQuery] string? rowVersion, CancellationToken ct) =>
+        ChangeCheck(id, null, rowVersion, ct);
+
+    [CenterScoped, RequirePermission("checks.edit")]
     [HttpPost("checks/{id:guid}/transition")]
-    public async Task<IActionResult> TransitionCheck(Guid id, CheckTransitionRequest input, [FromQuery] string? rowVersion, CancellationToken ct)
+    public Task<IActionResult> TransitionCheck(Guid id, CheckTransitionRequest input, [FromQuery] string? rowVersion, CancellationToken ct) =>
+        ChangeCheck(id, input, rowVersion, ct);
+
+    private async Task<IActionResult> ChangeCheck(Guid id, CheckTransitionRequest? input, string? rowVersion, CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == Guid.Empty) return Unauthorized();
+        var scope = HttpContext.RequestServices.GetRequiredService<IDataScope>();
+        var access = await scope.BusinessAsync(User, ct, fresh:true);
+        var company = access.Access == BusinessAccess.AllCenters;
         var check = await db.Checks.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (check is null) return NotFound();
-        if (await db.TreasuryAccounts.AnyAsync(a => a.Id == check.TreasuryCashboxId && a.SalesCenterId != null, ct)) return Forbid();
+        var center = await db.TreasuryAccounts.Where(a=>a.Id==check.TreasuryCashboxId).Select(a=>a.SalesCenterId).SingleOrDefaultAsync(ct);
+        if (center.HasValue)
+        {
+            var permissions = HttpContext.RequestServices.GetRequiredService<PermissionService>();
+            if (!scope.BusinessEnabled || !(await permissions.GetEffectiveAsync(User,ct,fresh:true))
+                .IsSupersetOf(["checks.edit","finance.post","finance.view"]) ||
+                !company && (access.Access!=BusinessAccess.Centers || !await access.Memberships(db).AnyAsync(m=>m.CenterId==center,ct)))
+                return Forbid();
+            var events = db.CheckOperations.Where(o=>o.CheckId==id);
+            var offered = await events.AnyAsync(o=>o.OperationType=="CenterHandover",ct);
+            var confirmed = await events.AnyAsync(o=>o.OperationType=="CompanyAccepted",ct);
+            if (input == null)
+            {
+                if (!(await permissions.GetEffectiveAsync(User,ct,fresh:true)).Contains(company?"center.approve":"center.transfer")) return Forbid();
+                if (check.CurrentStatus != CheckStatus.InCashbox || confirmed || company != offered) return Conflict();
+                if (company && await events.AnyAsync(o=>o.OperationType=="CenterHandover" && o.CreatedBy==actorId,ct)) return Forbid();
+                if (AggregateConcurrency.Apply(db,check,rowVersion) is { } error) return error;
+                var receipt = await events.Where(o=>o.OperationType=="Received").Select(o=>o.RelatedMoneyDocumentId).SingleOrDefaultAsync(ct);
+                if (receipt==null || !await db.MoneyDocuments.AnyAsync(d=>d.Id==receipt && d.Status==DocumentStatus.Posted &&
+                    d.SalesCenterId==center,ct)) return Conflict();
+                db.Entry(check).Property(c=>c.CurrentStatus).IsModified=true;
+                db.CheckOperations.Add(new CheckOperation { CheckId=id, RelatedMoneyDocumentId=receipt,
+                    CreatedBy=actorId, OperationType=company?"CompanyAccepted":"CenterHandover", OperationDateUtc=DateTime.UtcNow,
+                    FromStatus=check.CurrentStatus, ToStatus=check.CurrentStatus });
+                try { await db.SaveChangesAsync(ct); }
+                catch(DbUpdateConcurrencyException) { return Conflict(); }
+                return Ok(new { check.Id, check.RowVersion });
+            }
+            if (company != confirmed || offered != confirmed ||
+                input.ToStatus is not (CheckStatus.InCashbox or CheckStatus.Deposited or CheckStatus.Bounced or CheckStatus.Collected))
+                return Forbid();
+        }
+        else if (!company || input == null) return Forbid();
         if (AggregateConcurrency.Apply(db, check, rowVersion) is { } concurrencyError) return concurrencyError;
         if (!CheckTransitions.IsAllowed(check.CurrentStatus, input.ToStatus)) return Conflict(new { error = "Invalid check status transition." });
         if (input.ToStatus == CheckStatus.Cancelled && await db.MoneyDocumentLines.AnyAsync(l => l.CheckId == id &&

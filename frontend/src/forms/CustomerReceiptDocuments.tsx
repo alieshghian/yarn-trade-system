@@ -11,7 +11,7 @@ import type {Translate} from './CustomerReceiptLabels'
 import {apiRequest,currentUserKey} from '../api'
 import type {GridPage,GridQuery} from '../components/base-form/excelGrid'
 
-export function ReceiptList({language,saleId,t,open,revision,selectedId}:{language:Language;saleId?:string;t:Translate;open:(id:string)=>void;revision:number;selectedId?:string}) {
+export function ReceiptList({language,saleId,centerId,t,open,revision,selectedId}:{language:Language;saleId?:string;centerId?:string;t:Translate;open:(id:string)=>void;revision:number;selectedId?:string}) {
   const columns:GridColumn<ReceiptSummary>[]=[
     {id:'documentNumber',label:t('number'),type:'text',width:150,value:r=>r.documentNumber},
     {id:'documentDate',label:t('date'),type:'date',width:140,value:r=>r.documentDate},
@@ -21,10 +21,10 @@ export function ReceiptList({language,saleId,t,open,revision,selectedId}:{langua
     {id:'totalIRR',label:t('total'),type:'number',width:185,value:r=>Number.isSafeInteger(r.totalIRR)?r.totalIRR:r.totalIRRExact??r.totalIRR}
   ]
   const query=useCallback((request:GridQuery,signal?:AbortSignal)=>{
-    const scope=saleId?'?saleId='+encodeURIComponent(saleId):''
+    const scope=saleId?'?saleId='+encodeURIComponent(saleId):centerId?'?centerId='+centerId:''
     return apiRequest<GridPage<ReceiptSummary>>('/api/finance/customer-receipts/query'+scope,
       {method:'POST',body:JSON.stringify(request),signal})
-  },[saleId])
+  },[saleId,centerId])
   return <BaseFormGridBoundary title={t('list')} rows={[]} columns={columns} language={language} fillViewport
       gridId="customer-receipt-directory" columnPreferencesStorageKey={currentUserKey()+':customer-receipt-directory'}
       remoteQuery={query} remoteQueryScope={revision} selectedRowId={selectedId??null}

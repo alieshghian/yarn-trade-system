@@ -15,6 +15,7 @@ import {parseChequeQr,readChequeQr,type ChequeQrFields} from './CustomerChequeSc
 
 export type RowIssue = {id:string; field:string; message:string}
 type Props = {
+  centerId?:string
   row:Line; index:number; language:Language; t:Translate; disabled:boolean; issue?:RowIssue; customerId:string
   patch:(id:string, value:Partial<Line>, commit?:boolean)=>void; commit:()=>void
   remove:(id:string)=>void; selectPhotos:(id:string,files:File[])=>boolean
@@ -84,7 +85,7 @@ const receiptBankLookup:SystemLookupSource={
 type Account = {accountNumber:string;branchName:string|null;branchCode:string|null;ownerName:string}
 type Branch = Pick<Account,'branchCode'|'branchName'>
 const banking='/api/finance/customer-receipts/cheque-'
-export const ReceiptRow=memo(function ReceiptRow({row,index,language,t,disabled,issue,patch,commit,remove,selectPhotos,customerId,onChequeScan,focusCell}:Props) {
+export const ReceiptRow=memo(function ReceiptRow({centerId,row,index,language,t,disabled,issue,patch,commit,remove,selectPhotos,customerId,onChequeScan,focusCell}:Props) {
   const [preview,setPreview]=useState<Line['photos'][number]>()
   const [amountPreview,setAmountPreview]=useState<{raw:string;anchor:HTMLInputElement}>()
   const [filePicker,setFilePicker]=useState(0)
@@ -314,7 +315,7 @@ export const ReceiptRow=memo(function ReceiptRow({row,index,language,t,disabled,
             disabled={disabled} onChange={event=>patch(row.id,{externalDepositRecipientNationalCode:ungroupNumber(event.target.value).replace(/[^0-9]/g,'')})}/></label>
         </details>
       </div>):<span>{treasuryOwner||'—'}</span>,
-    destination:row.method==='BankTransfer'?<TreasuryAccountLookup kind="Bank" allowCreate language={language}
+    destination:row.method==='BankTransfer'?<TreasuryAccountLookup kind="Bank" centerId={centerId} allowCreate={!centerId} language={language}
       field={'receipt-treasury-bank-'+row.id} label={t('destination')} disabled={disabled} required value={row.treasuryAccountId??''}
       onChange={id=>{if(id!==row.treasuryAccountId)patch(row.id,{treasuryAccountId:id,cashOrBankAccount:'',bankName:'',branchName:''})}}
       onSelected={()=>focusCell(row.id,'trackingNumber')}/>:text('cashOrBankAccount','destination',t('destination')),

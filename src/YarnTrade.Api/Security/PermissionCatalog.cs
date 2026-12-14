@@ -31,6 +31,9 @@ public static class PermissionCatalog
         P("inventory.view", "inventory", "view", "مشاهده انبار", "View inventory"), P("inventory.edit", "inventory", "edit", "عملیات انبار", "Inventory operations"),
         P("sales.view", "sales", "view", "مشاهده فروش", "View sales"), P("sales.create", "sales", "create", "ثبت فروش", "Create sale"), P("sales.edit", "sales", "edit", "ویرایش فروش", "Edit sale"), P("sales.post", "sales", "post", "قطعی‌کردن فروش", "Post sale"),
         P("sales.creditOverride", "sales", "creditOverride", "تأیید عبور از سقف اعتبار فروش", "Approve sale credit limit override"),
+        P("center.approve","finance","approve","تأیید سند مرکز","Approve center document"),
+        P("center.withdraw","finance","withdraw","برداشت مرکز","Withdraw center funds"),
+        P("center.transfer","finance","transfer","انتقال مرکز","Transfer center funds"),
         P(TreasuryEdit, "treasury", "edit", "تعریف حساب نقد و بانک", "Manage cash and bank accounts"),
         P("finance.view", "finance", "view", "مشاهده دریافت و پرداخت", "View finance"), P("finance.create", "finance", "create", "ثبت دریافت و پرداخت", "Create finance document"), P("finance.edit", "finance", "edit", "ویرایش دریافت و پرداخت", "Edit finance document"), P("finance.post", "finance", "post", "قطعی‌کردن سند مالی", "Post finance document"),
         P("checks.view", "checks", "view", "مشاهده چک‌ها", "View checks"), P("checks.create", "checks", "create", "ثبت چک", "Create check"), P("checks.edit", "checks", "edit", "عملیات چک", "Check operations"),
@@ -47,7 +50,7 @@ public static class PermissionCatalog
         foreach (var role in roles)
         {
             if (role == "Administrator") return All.Select(x => x.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (role == "Manager") result.UnionWith(All.Select(x => x.Key).Where(key => key != TreasuryEdit));
+            if (role == "Manager") result.UnionWith(All.Select(x => x.Key).Where(key => key != TreasuryEdit && !key.StartsWith("center.", StringComparison.Ordinal)));
             AddRole(result, role);
         }
         return result;

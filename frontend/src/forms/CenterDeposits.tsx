@@ -81,7 +81,7 @@ export function CenterDeposits({language,access,close}:{language:Language;access
         columnPreferencesStorageKey={currentUserKey()+':'+grid} operational={{allowColumnReordering:true,protectExportSnapshot:true}}
         rows={[]} columns={cols} remoteQuery={source} remoteQueryScope={revision}
         renderCell={(r,id)=>!order&&id==='center'?<button className="invoice-number-link" onClick={()=>setOrder(r)}>{r.center}</button>:
-          order&&id==='recipient'&&!r.confirmedAt&&(access.company?r.paidOn&&hasPermission('finance.post'):!r.paidOn&&canCreate)?
+          order&&id==='recipient'&&!r.confirmedAt&&(access.company?r.paidOn&&hasPermission('finance.post')&&hasPermission('center.approve'):!r.paidOn&&canCreate&&hasPermission('center.transfer')&&hasPermission('center.withdraw'))?
             <button className="invoice-number-link" onClick={()=>{setPaidOn(localTodayIso());setLine(r)}}>{r.recipient} · {access.company?'تأیید':'ثبت واریز'}</button>:
             cols.find(c=>c.id===id)?.value(r)?.toString()}/>
     </>}

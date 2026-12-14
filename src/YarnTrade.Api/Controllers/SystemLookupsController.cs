@@ -63,16 +63,16 @@ public sealed class SystemLookupsController(AppDbContext db, IDataScope? dataSco
     public async Task<IActionResult> PurchaseSupplier(Guid id, CancellationToken ct) =>
         await SupplierItems().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
 
-    [HttpGet("receipt-buyers"), RequirePermission("finance.view")]
-    public Task<object> ReceiptBuyers(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
-        Search(BuyerItems(), q, fields, page, ct);
+    [CenterScoped, HttpGet("receipt-buyers"), RequirePermission("finance.view")]
+    public async Task<object> ReceiptBuyers(string? q, string? fields, int page = 1, CancellationToken ct = default) =>
+        await Search(BuyerItems((await Scope(ct)).Buyers(db)), q, fields, page, ct);
 
-    [HttpGet("receipt-buyers/by-code"), RequirePermission("finance.view")]
-    public Task<IActionResult> ReceiptBuyerByCode(string code, CancellationToken ct) => MatchCode(BuyerItems(), code, ct);
+    [CenterScoped, HttpGet("receipt-buyers/by-code"), RequirePermission("finance.view")]
+    public async Task<IActionResult> ReceiptBuyerByCode(string code, CancellationToken ct) => await MatchCode(BuyerItems((await Scope(ct)).Buyers(db)), code, ct);
 
-    [HttpGet("receipt-buyers/{id:guid}"), RequirePermission("finance.view")]
+    [CenterScoped, HttpGet("receipt-buyers/{id:guid}"), RequirePermission("finance.view")]
     public async Task<IActionResult> ReceiptBuyer(Guid id, CancellationToken ct) =>
-        await BuyerItems().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
+        await BuyerItems((await Scope(ct)).Buyers(db)).SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound();
 
     [HttpGet("brands"), RequirePermission("brands.view")]
     public Task<object> Brands(string? q, string? fields, int page = 1, CancellationToken ct = default, Guid? ownerPersonId = null) =>

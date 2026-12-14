@@ -9,6 +9,7 @@ export type TreasuryCodePrefixes={bank:string|null;rialCashbox:string|null;forei
 export type TreasuryCompany={name:string;identifier:string}
 export type TreasuryDefaults={cash:string|null;cheque:string|null;bank:string|null}
 export type TreasuryAccount={
+  salesCenterId?:string|null;
   id:string;code:string;name:string;kind:TreasuryKind;currencyCode:string
   cashboxCurrencies?:string|null
   bankName:string;branchName:string;branchCode?:string;branchAddress?:string;accountNumber:string;bankAccountType:string

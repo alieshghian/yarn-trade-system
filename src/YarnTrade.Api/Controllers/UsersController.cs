@@ -119,6 +119,12 @@ public sealed class UsersController(AppDbContext db, UserManager<AppUser> users,
         var administrator = User.IsInRole("Administrator");
         var changesScopedIdentity = dataScope.BusinessEnabled && user.BusinessAccess != BusinessAccess.None && user.PersonId != input.PersonId;
         if (changesScopedIdentity && !administrator) return Forbid();
+        foreach (var right in PermissionCatalog.All.Where(p=>p.Key.StartsWith("center.", StringComparison.Ordinal)))
+        {
+            var requested=input.Permissions.Contains(right.Key,StringComparer.OrdinalIgnoreCase);
+            if ((!administrator && requested != existingGranted.Contains(right.Key,StringComparer.OrdinalIgnoreCase)) ||
+                (requested && users.GetUserId(User)==id.ToString() && !effective.Contains(right.Key))) return Forbid();
+        }
         var requestsTreasury = input.Permissions.Contains(PermissionCatalog.TreasuryEdit, StringComparer.OrdinalIgnoreCase);
         var grantedTreasury = existingGranted.Contains(PermissionCatalog.TreasuryEdit, StringComparer.OrdinalIgnoreCase);
         if (!administrator && requestsTreasury != grantedTreasury) return Forbid();
@@ -190,6 +196,8 @@ public sealed class UsersController(AppDbContext db, UserManager<AppUser> users,
         // Never replay a stale treasury grant after an administrator has revoked it.
         if (!User.IsInRole("Administrator"))
         {
+            valid.RemoveWhere(key=>key.StartsWith("center.",StringComparison.OrdinalIgnoreCase));
+            old.RemoveAll(x=>x.PermissionKey.StartsWith("center.",StringComparison.OrdinalIgnoreCase));
             valid.Remove(PermissionCatalog.TreasuryEdit);
             old.RemoveAll(x => string.Equals(x.PermissionKey, PermissionCatalog.TreasuryEdit, StringComparison.OrdinalIgnoreCase));
         }

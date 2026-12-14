@@ -40,18 +40,31 @@ public sealed class PersonAccountService(AppDbContext db)
         return new(balance, hasHistory);
     }
 
-    public async Task<decimal> GetBalanceAsync(Guid personId, DateOnly? asOf = null, CancellationToken ct = default)
+    // A re-deposit alone does not clear a dishonoured check. Restore the credit only on collection.
+    public IQueryable<Guid> UnpaidChecks(DateOnly? asOf = null)
+    {
+        var events = db.CheckOperations.Where(o => !asOf.HasValue || DateOnly.FromDateTime(o.OperationDateUtc) <= asOf.Value);
+        return events.Where(o => o.ToStatus == CheckStatus.Bounced &&
+            !events.Any(e => e.CheckId == o.CheckId && e.ToStatus == CheckStatus.Collected)).Select(o => o.CheckId);
+    }
+
+    public async Task<decimal> GetBalanceAsync(Guid personId, DateOnly? asOf = null, CancellationToken ct = default, Guid? centerId = null)
     {
         var postedSales = await db.Sales.AsNoTracking()
-            .Where(x => x.CustomerId == personId && (!asOf.HasValue || x.SaleDate <= asOf.Value) && x.Status == DocumentStatus.Posted && (x.SaleMode == SaleMode.Credit || x.SalesCenterId != null))
+            .Where(x => (!centerId.HasValue || x.SalesCenterId==centerId) && x.CustomerId == personId && (!asOf.HasValue || x.SaleDate <= asOf.Value) && x.Status == DocumentStatus.Posted && (x.SaleMode == SaleMode.Credit || x.SalesCenterId != null))
             .SumAsync(x => (decimal?)(x.SaleMode == SaleMode.Credit ? x.TotalCreditSaleIRR : x.TotalCashEquivalentIRR), ct) ?? 0m;
         var receipts = await db.MoneyDocuments.AsNoTracking()
-            .Where(x => x.PersonId == personId && (!asOf.HasValue || x.DocumentDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Receipt)
+            .Where(x => (!centerId.HasValue || x.SalesCenterId==centerId) && x.PersonId == personId && (!asOf.HasValue || x.DocumentDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Receipt)
             .SumAsync(x => (decimal?)x.TotalIRR, ct) ?? 0m;
         var payments = await db.MoneyDocuments.AsNoTracking()
-            .Where(x => x.PersonId == personId && (!asOf.HasValue || x.DocumentDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Payment)
+            .Where(x => (!centerId.HasValue || x.SalesCenterId==centerId) && x.PersonId == personId && (!asOf.HasValue || x.DocumentDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Payment)
             .SumAsync(x => (decimal?)x.TotalIRR, ct) ?? 0m;
 
-        return postedSales + payments - receipts;
+        var unpaid = UnpaidChecks(asOf);
+        var bounced = await db.MoneyDocumentLines.Where(l => l.CheckId.HasValue && unpaid.Contains(l.CheckId.Value) &&
+            db.MoneyDocuments.Any(d => d.Id==l.MoneyDocumentId && (!centerId.HasValue || d.SalesCenterId==centerId) && d.PersonId==personId && d.SalesCenterId!=null &&
+            d.Status==DocumentStatus.Posted && d.DocumentType==MoneyDocumentType.Receipt &&
+            (!asOf.HasValue || d.DocumentDate<=asOf.Value))).SumAsync(l=>l.AmountIRR,ct);
+        return postedSales + payments - receipts + bounced;
     }
 }

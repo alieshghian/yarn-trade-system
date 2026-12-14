@@ -20,7 +20,7 @@ public sealed partial class DispatchOrdersController(AppDbContext db, Permission
         SELECT d.Id, d.Number, d.CustomerId, p.DisplayName AS Customer, d.DocumentDate, d.CreatedBy, d.CreatedAtUtc,
                d.AllowImmediateIssue, d.TolerancePercent, d.Stage, d.ReleaseNumber, d.ReleaseDate, d.PreparedAtUtc, d.RowVersion
         FROM dbo.DispatchOrders AS d JOIN dbo.Persons AS p ON p.Id=d.CustomerId
-        """);
+        """).Where(o=>!db.MaskIndependentCustomers || db.Persons.Any(p=>p.Id==o.CustomerId));
 
     public sealed record OrderItem(Guid YarnId, Guid ColorId, decimal NetKg);
     public sealed record CreateOrder(Guid Id, Guid CustomerId, DateOnly Date, bool AllowImmediateIssue, List<OrderItem> Items);

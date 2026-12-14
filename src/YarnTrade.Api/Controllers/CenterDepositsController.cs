@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using YarnTrade.Api.Data;
 using YarnTrade.Api.Domain;
 using YarnTrade.Api.Security;
+using YarnTrade.Api.Services;
 
 namespace YarnTrade.Api.Controllers;
 
@@ -14,7 +15,7 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
     public sealed record Destination(string Recipient, string NationalCode, string Bank, string Account, decimal Amount);
     public sealed record Instruction(Guid Id, Guid CenterId, Destination[] Lines);
     public sealed record ReportPayment(DateOnly PaidOn, string Tracking);
-    private sealed record Order(Guid Id, Guid CenterId, Guid SettlementPersonId, DateTime OrderedAt);
+    private sealed record Order(Guid Id, Guid CenterId, Guid? SettlementPersonId, DateTime OrderedAt);
     private sealed record Deposit(Guid Id, Guid OrderId, int LineNumber, string Recipient, string NationalCode,
         string Bank, string Account, decimal Amount, DateOnly? PaidOn, string? Tracking, DateTime? ConfirmedAt);
 
@@ -62,8 +63,8 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
                 BEGIN TRANSACTION;
                 INSERT dbo.CenterDepositOrders(Id,CenterId,OrderedBy,SettlementPersonId)
                 SELECT {order.Id},c.Id,{actor.UserId},p.Id FROM dbo.SalesCenters c WITH (HOLDLOCK)
-                JOIN dbo.Persons p WITH (HOLDLOCK) ON p.Id=c.SettlementPersonId AND p.IsActive=1
-                WHERE c.Id={order.CenterId} AND c.IsActive=1;
+                LEFT JOIN dbo.Persons p WITH (HOLDLOCK) ON p.Id=c.SettlementPersonId AND p.IsActive=1
+                WHERE c.Id={order.CenterId} AND c.IsActive=1 AND (c.Kind='Internal' OR p.Id IS NOT NULL);
                 IF @@ROWCOUNT<>1 THROW 51001,'Unavailable center',1;
                 INSERT dbo.CenterDeposits(OrderId,LineNumber,Recipient,NationalCode,Bank,Account,Amount)
                 SELECT {order.Id},CONVERT(int,j.[key])+1,l.Recipient,l.NationalCode,l.Bank,l.Account,l.Amount
@@ -81,7 +82,9 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
     {
         if (!scope.BusinessEnabled) return Forbid();
         var actor = await scope.BusinessAsync(User, ct, fresh: true);
-        if (actor.Access != BusinessAccess.Centers) return Forbid();
+        if (actor.Access != BusinessAccess.Centers ||
+            !(await HttpContext.RequestServices.GetRequiredService<PermissionService>().GetEffectiveAsync(User,ct,fresh:true))
+                .IsSupersetOf(["center.transfer","center.withdraw"])) return Forbid();
         if (input.PaidOn == default || input.PaidOn > DateOnly.FromDateTime(DateTime.Today) ||
             string.IsNullOrWhiteSpace(input.Tracking) || input.Tracking.Length > 120) return BadRequest();
         var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -94,7 +97,7 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
         return changed == 1 ? NoContent() : NotFound();
     }
 
-    [HttpPost("{id:guid}/confirm"), RequirePermission("finance.view"), RequirePermission("finance.post")]
+    [HttpPost("{id:guid}/confirm"), RequirePermission("center.approve"), RequirePermission("finance.view"), RequirePermission("finance.post")]
     public async Task<IActionResult> Confirm(Guid id, CancellationToken ct)
     {
         if (!scope.BusinessEnabled) return Forbid();
@@ -107,19 +110,47 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
         return changed == 1 ? NoContent() : Conflict();
     }
 
-    [CenterScoped, HttpGet("balances/{centerId:guid}"), RequirePermission("finance.view")]
-    public async Task<IActionResult> Balances(Guid centerId, CancellationToken ct)
+    [HttpGet("customers/{centerId:guid}/{code:guid}"), RequirePermission("finance.view"), RequirePermission("sales.view")]
+    public async Task<IActionResult> Customer(Guid centerId, Guid code, CancellationToken ct)
+    {
+        if (!scope.BusinessEnabled || (await scope.BusinessAsync(User,ct,true)).Access!=BusinessAccess.AllCenters) return Forbid();
+        var link=await db.Set<SalesCenterCustomer>().SingleOrDefaultAsync(l=>l.CenterId==centerId && l.AnonymousCode==code,ct);
+        if(link==null) return NotFound();
+        Response.Headers.CacheControl="private, no-store";
+        var ledger=new PersonAccountService(db);
+        var sales=db.Sales.Where(s=>s.SalesCenterId==centerId && s.CustomerId==link.CustomerId && s.Status==DocumentStatus.Posted);
+        var receipts=db.MoneyDocuments.Where(d=>d.SalesCenterId==centerId && d.PersonId==link.CustomerId &&
+            d.DocumentType==MoneyDocumentType.Receipt && d.Status==DocumentStatus.Posted);
+        var checks=from d in receipts from l in d.Lines join ch in db.Checks on l.CheckId equals ch.Id select ch;
+        var unpaid=ledger.UnpaidChecks();
+        return Ok(new { code, balanceIRR=await ledger.GetBalanceAsync(link.CustomerId,ct:ct,centerId:centerId),
+            salesIRR=await sales.SumAsync(s=>s.SaleMode==SaleMode.Credit?s.TotalCreditSaleIRR:s.TotalCashEquivalentIRR,ct),
+            receivedIRR=await receipts.SumAsync(d=>d.TotalIRR,ct),
+            bouncedIRR=await checks.Where(ch=>unpaid.Contains(ch.Id)).SumAsync(ch=>ch.AmountIRR,ct),
+            nextChequeDue=await checks.Where(c=>c.CurrentStatus==CheckStatus.Received || c.CurrentStatus==CheckStatus.InCashbox ||
+                c.CurrentStatus==CheckStatus.Deposited).MinAsync(c=>(DateOnly?)c.DueDate,ct),
+            firstContractDue=await sales.MinAsync(s=>s.ContractDueDate,ct) });
+    }
+
+    [CenterScoped, HttpGet("balances/{centerId:guid}"), HttpGet("party/{partyId:guid}"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Balances(Guid? centerId, Guid? partyId, CancellationToken ct)
     {
         if (!scope.BusinessEnabled) return Forbid();
         var access = await scope.BusinessAsync(User, ct, fresh:true);
-        if (access.Access != BusinessAccess.AllCenters && (access.Access != BusinessAccess.Centers ||
+        if (centerId.HasValue == partyId.HasValue || access.Access != BusinessAccess.AllCenters && (partyId.HasValue || access.Access != BusinessAccess.Centers ||
             !await access.Memberships(db).AnyAsync(m => m.CenterId == centerId, ct))) return Forbid();
         Response.Headers.CacheControl = "private, no-store";
-        var receipts = db.MoneyDocuments.Where(d => d.SalesCenterId == centerId &&
-            d.Status == DocumentStatus.Posted && d.DocumentType == MoneyDocumentType.Receipt)
-            .Select(d => new { Party=d.SettlementPersonId!.Value, Received=d.TotalIRR, Paid=0m });
+        var unpaid = new PersonAccountService(db).UnpaidChecks();
+        var handed = db.CheckOperations.Where(x=>x.OperationType=="CompanyAccepted").Select(x=>x.CheckId);
+        var receipts = from d in db.MoneyDocuments
+            from l in d.Lines
+            where d.SalesCenterId != null && (centerId.HasValue ? d.SalesCenterId == centerId : d.SettlementPersonId==partyId)
+                && d.Status == DocumentStatus.Posted && d.DocumentType == MoneyDocumentType.Receipt
+            let bounced = l.CheckId.HasValue && unpaid.Contains(l.CheckId.Value)
+            select new { Party=d.SettlementPersonId, Received=bounced && d.SettlementPersonId==null ? 0m : l.AmountIRR,
+                Paid=l.CheckId.HasValue && handed.Contains(l.CheckId.Value) && !bounced ? l.AmountIRR : 0m };
         var payments = from o in Orders(access) join l in Lines on o.Id equals l.OrderId
-            where o.CenterId == centerId && l.ConfirmedAt != null
+            where (centerId.HasValue ? o.CenterId == centerId : o.SettlementPersonId==partyId) && l.ConfirmedAt != null
             select new { Party=o.SettlementPersonId, Received=0m, Paid=l.Amount };
         var rows = await receipts.Concat(payments).GroupBy(x=>x.Party)
             .Select(g=>new { SettlementPersonId=g.Key, Received=g.Sum(x=>x.Received), Paid=g.Sum(x=>x.Paid),

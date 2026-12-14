@@ -46,7 +46,7 @@ const draftColumns:GridColumn<Line>[]=[
   {id:'grossKg',label:'وزن ناخالص',type:'number',width:110,value:r=>r.grossKg},
   {id:'price',label:'قیمت واحد (ریال)',type:'number',width:140,value:r=>r.unitPriceIRR},
   {id:'amount',label:'مبلغ (ریال)',type:'number',width:150,value:r=>r.netKg*r.unitPriceIRR}]
-type Document={id:string;saleNumber:string;saleDate:string;customerId:string;customerName?:string;warehouseId:string;status:string;rowVersion:string;
+type Document={id:string;salesCenterId?:string;saleNumber:string;saleDate:string;customerId:string;customerName?:string;warehouseId:string;status:string;rowVersion:string;
   canAccessSignature?:boolean;totalCashEquivalentIRR?:number;totalCreditIncreaseIRR?:number;totalCreditSaleIRR?:number;
   items:{id:string;yarnItemId:string;packageCount:number|null;quantity:number;grossWeight:number|null;cashUnitPriceSnapshotIRR:number;priceProvisional:boolean}[]}
 const prefs={colors:false,typography:false,formSize:false,tablePresentation:true}
@@ -366,7 +366,7 @@ export default function SaleEntryPage({language,onCreateModeChange,onClose,onDis
         canUpload={hasPermission('sales.edit')&&view.status!=='Reversed'} onClose={()=>setSignatureOpen(false)}/>}
       {receiptOpen&&view&&<FormDocumentDialog title={receiptTitle} language={language} panelClassName="invoice-receipt-dialog" onClose={()=>setReceiptOpen(false)}>
         <CustomerReceiptRoute key={view.id} language={language}
-          sale={{id:view.id,customerId:view.customerId,saleDate:view.saleDate,saleNumber:view.saleNumber}}
+          sale={{id:view.id,salesCenterId:view.salesCenterId,customerId:view.customerId,saleDate:view.saleDate,saleNumber:view.saleNumber}}
           onClose={()=>setReceiptOpen(false)}/>
       </FormDocumentDialog>}
     </section>}</OperationalFormFrame>

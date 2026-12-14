@@ -27,7 +27,8 @@ public sealed record BusinessScope(Guid UserId, Guid? PersonId, BusinessAccess A
 
     public IQueryable<Sale> Sales(AppDbContext db)
     {
-        if (Access == BusinessAccess.AllCenters) return db.Sales;
+        if (Access == BusinessAccess.AllCenters) return db.MaskIndependentCustomers
+            ? db.Sales.Where(s=>db.Persons.Any(p=>p.Id==s.CustomerId)) : db.Sales;
         if (Access != BusinessAccess.Centers) return db.Sales.Where(_ => false);
         var memberships = Memberships(db);
         return db.Sales.Where(sale => memberships.Any(member => member.CenterId == sale.SalesCenterId &&
@@ -55,13 +56,15 @@ public sealed record BusinessScope(Guid UserId, Guid? PersonId, BusinessAccess A
             link.ShowIdentity && memberships.Any(member => member.CenterId == link.CenterId)));
     }
 
-    public Task<bool> CanWriteSale(AppDbContext db, Sale sale, CancellationToken ct)
+    public async Task<bool> CanWriteSale(AppDbContext db, Sale sale, CancellationToken ct)
     {
-        if (Access == BusinessAccess.AllCenters && sale.SalesCenterId is null) return Task.FromResult(true);
+        if (Access == BusinessAccess.AllCenters && db.MaskIndependentCustomers &&
+            !await db.Persons.AnyAsync(p=>p.Id==sale.CustomerId,ct)) return false;
+        if (Access == BusinessAccess.AllCenters && sale.SalesCenterId is null) return true;
         if (Access is not (BusinessAccess.Centers or BusinessAccess.AllCenters) || sale.SalesCenterId is not Guid centerId)
-            return Task.FromResult(false);
+            return false;
         var memberships = Memberships(db);
-        return db.Set<SalesCenter>().AnyAsync(center => center.Id == centerId && center.IsActive &&
+        return await db.Set<SalesCenter>().AnyAsync(center => center.Id == centerId && center.IsActive &&
             (Access == BusinessAccess.AllCenters || memberships.Any(member => member.CenterId == center.Id &&
                 (member.ViewTeam || PersonId.HasValue && sale.SellerId == PersonId))) &&
             db.Set<SalesCenterWarehouse>().Any(link => link.CenterId == center.Id && link.WarehouseId == sale.WarehouseId && link.CanSell) &&

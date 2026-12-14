@@ -29,10 +29,24 @@ const sections=['bank','own','third'] as const
 const labels={bank:'BankTransfer',own:'Check',third:'ThirdPartyCheck'} as const
 const sumAmount=(rows:Line[])=>rows.reduce((sum,row)=>validAmount(row.amount)?sum+BigInt(row.amount):sum,0n)
 export default function CustomerReceiptPage(props:CustomerReceiptProps) {
-  const scope=currentUserKey()+'/'+(props.sale?.id??'standalone')
-  return <ReceiptWorkspace key={scope} scope={scope} {...props}/>
+  const [choices,setChoices]=useState<{id:string;name:string}[]>()
+  const [selected,select]=useState('')
+  useEffect(()=>{
+    if(props.sale)return
+    const controller=new AbortController()
+    apiRequest<{company:boolean;centers:{id:string;name:string}[]}>('/api/finance/center-deposits/centers',{signal:controller.signal})
+      .then(r=>{if(!controller.signal.aborted)setChoices(r?.company?[]:r?.centers??[])})
+      .catch(()=>{if(!controller.signal.aborted)setChoices([])})
+    return ()=>controller.abort()
+  },[props.sale])
+  if(!props.sale&&!choices)return null
+  if(!props.sale&&!selected&&choices&&choices.length>1)return <div className="panel">
+    {choices.map(c=><button type="button" key={c.id} onClick={()=>select(c.id)}>{c.name}</button>)}</div>
+  const centerId=props.sale?.salesCenterId||selected||choices?.[0]?.id
+  const scope=currentUserKey()+'/'+(props.sale?.id??'standalone')+(centerId?'/'+centerId:'')
+  return <ReceiptWorkspace key={scope} scope={scope} centerId={centerId} {...props}/>
 }
-function ReceiptWorkspace({scope,language,sale,onClose,registerCloseGuard}:CustomerReceiptProps & {scope:string}) {
+function ReceiptWorkspace({scope,centerId,language,sale,onClose,registerCloseGuard}:CustomerReceiptProps & {scope:string;centerId?:string}) {
   const t=useMemo(()=>receiptText(language),[language])
   const [draft,setDraft]=useState(()=>newDraft(sale)), live=useRef(draft)
   const [entryOpen,setEntryOpen]=useState(false)
@@ -67,7 +81,7 @@ function ReceiptWorkspace({scope,language,sale,onClose,registerCloseGuard}:Custo
     const request=new AbortController()
     setLoadingBalance(true)
     void apiRequest<{balanceIRR:string}>('/api/finance/customer-receipts/customer-position?'+
-      new URLSearchParams({customerId:shownCustomer,documentDate:shownDate}),{signal:request.signal,cache:'no-store'})
+      new URLSearchParams({customerId:shownCustomer,documentDate:shownDate,...(centerId?{centerId}:{})}),{signal:request.signal,cache:'no-store'})
       .then(result=>{if(!request.signal.aborted)setBalance(result.balanceIRR)})
       .catch(()=>{}).finally(()=>{if(!request.signal.aborted)setLoadingBalance(false)})
     return ()=>request.abort()
@@ -95,7 +109,7 @@ function ReceiptWorkspace({scope,language,sale,onClose,registerCloseGuard}:Custo
     replace({...live.current,...patch});markDirty(true);setError('');setNotice('')
   }
   function latestReceipt(signal?:AbortSignal) {
-    const filter=sale?.id?'?saleId='+encodeURIComponent(sale.id):''
+    const filter=sale?.id?'?saleId='+encodeURIComponent(sale.id):centerId?'?centerId='+centerId:''
     return apiRequest<Receipt|null|undefined>('/api/finance/customer-receipts/latest'+filter,{signal,cache:'no-store'})
   }
   useEffect(()=>{
@@ -260,7 +274,7 @@ function ReceiptWorkspace({scope,language,sale,onClose,registerCloseGuard}:Custo
     try{
       // Persist the exact request and pending photos before the first network write.
       if(!data.submitting){data={...data,submitting:true};await persist(data);replace(data);markDirty(false)}
-      const result=data.postedId?await readReceipt(data.postedId):await postReceipt(data)
+      const result=data.postedId?await readReceipt(data.postedId):await postReceipt(data,centerId)
       if(!data.postedId){data={...data,postedId:result.id};replace(data);await persist(data)}
       await uploadPhotos(data,result)
       await persist(null)
@@ -416,7 +430,7 @@ function ReceiptWorkspace({scope,language,sale,onClose,registerCloseGuard}:Custo
                 onSelected={()=>focusAmount('cash')}/>
             </Field>
           </div>
-        })}<Field label="صندوق دریافت" container="div" className="cr-receipt-cashbox"><TreasuryAccountLookup kind="Cashbox" allowCreate language={language}
+        })}<Field label="صندوق دریافت" container="div" className="cr-receipt-cashbox"><TreasuryAccountLookup kind="Cashbox" centerId={centerId} allowCreate={!centerId} language={language}
           label="صندوق دریافت" field="receipt-cashbox" disabled={!!view||immutable} value={draft.treasuryCashboxId??''}
           onChange={treasuryCashboxId=>change({treasuryCashboxId})}/></Field></div>
         {(sale||view?.saleNumber)&&<Field className="system-document-number-host cr-sale-number" label={t('sale')}><SystemDocumentNumber label={t('sale')} value={view?.saleNumber??sale?.saleNumber??''}/></Field>}
@@ -439,7 +453,7 @@ function ReceiptWorkspace({scope,language,sale,onClose,registerCloseGuard}:Custo
         </div>
       </div>
       {canRead&&<div className="cr-history">
-        <ReceiptList language={language} t={t} saleId={sale?.id} revision={receiptListRevision} selectedId={view?.id}
+        <ReceiptList centerId={centerId} language={language} t={t} saleId={sale?.id} revision={receiptListRevision} selectedId={view?.id}
           open={id=>void openReceipt(id)}/>
       </div>}
       <div className="cr-status" aria-live="polite">{error&&<span role="alert">{error}</span>}
@@ -460,7 +474,7 @@ function ReceiptWorkspace({scope,language,sale,onClose,registerCloseGuard}:Custo
       </footer>
       {postedAction&&view&&<ReceiptCorrectionDialog receipt={view} reverse={postedAction==='reverse'} busy={busy}
         language={language} t={t} close={()=>setPostedAction(undefined)} save={savePostedChange}/>}
-      {details&&<ReceiptLinesDialog section={details.section} initial={details.initial} language={language} t={t}
+      {details&&<ReceiptLinesDialog centerId={centerId} section={details.section} initial={details.initial} language={language} t={t}
         customerId={draft.customerId} customerName={buyerName} balance={balance}
         otherTotal={totals.total-sumAmount(sectionRows(details.section))}
         otherPhotos={draft.lines.filter(row=>receiptSection(row.method)!==details.section).flatMap(row=>row.photos.map(photo=>photo.file))}

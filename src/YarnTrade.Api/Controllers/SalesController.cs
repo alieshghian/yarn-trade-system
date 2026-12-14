@@ -189,11 +189,13 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
     {
         var scope = await Scope(ct);
         var outputPolicy = dataScope?.BusinessEnabled == true ? scope.Access.ToString() : null;
-        var source=from s in scope.Sales(db).AsNoTracking()
+        var reporting = db.MaskIndependentCustomers ? db.Sales : scope.Sales(db);
+        var source=from s in reporting.AsNoTracking()
                    join p in db.Persons on s.CustomerId equals p.Id into buyers
                    from p in buyers.DefaultIfEmpty()
                    select new SaleReportRow {Id=s.Id,Number=s.SaleNumber,Date=s.SaleDate,
-                       Buyer=p==null?"":p.DisplayName,TotalIRR=s.TotalCashEquivalentIRR};
+                       Buyer=p==null?db.Set<SalesCenterCustomer>().Where(link=>link.CenterId==s.SalesCenterId && link.CustomerId==s.CustomerId)
+                           .Select(link=>link.AnonymousCode.ToString()).FirstOrDefault()??"":p.DisplayName,TotalIRR=s.TotalCashEquivalentIRR};
         if(issuedOnly)source=source.Where(row=>db.SaleWarehouseReleases.Any(r=>r.SaleId==row.Id && r.Stage=="Issued") &&
             db.Sales.Any(s=>s.Id==row.Id && s.Status==DocumentStatus.Draft));
         if (request.OutputIds is { } ids)

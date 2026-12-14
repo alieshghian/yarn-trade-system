@@ -64,6 +64,8 @@ public sealed partial class CustomerReceiptsController
             await new PersonAccountService(db).LockAccountAsync(doc.PersonId, ct);
             var checkIds = doc.Lines.Where(line => line.CheckId.HasValue).Select(line => line.CheckId!.Value).ToArray();
             var checks = checkIds.Length == 0 ? [] : await db.Checks.Where(check => checkIds.Contains(check.Id)).ToListAsync(ct);
+            if (doc.SalesCenterId.HasValue && await db.CheckOperations.AnyAsync(o => checkIds.Contains(o.CheckId) &&
+                o.OperationType == "CenterHandover", ct)) return Conflict();
             var changedCheckIds = doc.Lines.Where(line => line.CheckId.HasValue &&
                     (correction is null || doc.DocumentDate != correction.DocumentDate || line.AmountIRR != amounts![line.Id]))
                 .Select(line => line.CheckId!.Value).ToHashSet();

@@ -18,20 +18,35 @@ public sealed partial class SecurityBaselineTests
         const string api = "/api/finance/center-deposits";
         var company = await db.Users.SingleAsync(u=>u.Id==f.ActorId);
         company.BusinessAccess = BusinessAccess.AllCenters;
-        var center = new SalesCenter { SettlementPersonId=f.Sale.CustomerId, Id=Guid.NewGuid(), Code="01", Name="First" };
-        var other = new SalesCenter { SettlementPersonId=f.Sale.CustomerId, Id=Guid.NewGuid(), Code="02", Name="Other" };
+        var contractor=new Person {PersonCode="CONTRACTOR",DisplayName="Agent"};
+        db.Add(contractor);
+        var center = new SalesCenter { Kind="Independent", SettlementPersonId=contractor.Id, Id=Guid.NewGuid(), Code="01", Name="First" };
+        var other = new SalesCenter { Kind="Independent", SettlementPersonId=contractor.Id, Id=Guid.NewGuid(), Code="02", Name="Other" };
         const string email = "center@example.test";
         await CreateUser(f.Host.App,email,"FinanceOperator");
         var clerk = await db.Users.SingleAsync(u=>u.Email==email);
         clerk.BusinessAccess=BusinessAccess.Centers;
+        foreach(var right in new[]{"center.transfer","center.withdraw"})
+            db.Add(new UserPermission{UserId=clerk.Id,PermissionKey=right,IsGranted=true});
         clerk.PersonId=f.Sale.CustomerId;
         var membership = new SalesCenterMember { UserId=clerk.Id, CenterId=center.Id };
         var cash = new TreasuryAccount { Code="CENTER1", Name="Center", Kind="Cashbox", CurrencyCode="IRR" };
-        db.AddRange(center,other,membership,cash, new PersonRole { PersonId=f.Sale.CustomerId, Role="Customer" },
-            new SalesCenterCustomer { CenterId=center.Id, CustomerId=f.Sale.CustomerId, ShowIdentity=true });
+        var customerLink=new SalesCenterCustomer { CenterId=center.Id, CustomerId=f.Sale.CustomerId, ShowIdentity=true };
+        db.AddRange(center,other,membership,cash, new PersonRole { PersonId=f.Sale.CustomerId, Role="Customer" },customerLink);
         db.Entry(cash).Property(x=>x.SalesCenterId).CurrentValue=center.Id;
         await db.SaveChangesAsync();
+        await db.Sales.Where(s=>s.Id==f.Sale.Id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.SalesCenterId,center.Id));
         f.Host.App.Configuration["DB09:Enabled"]="true";
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync("/api/system-lookups/buyers/"+f.Sale.CustomerId)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync("/api/sales/"+f.Sale.Id)).StatusCode);
+        using var sales=await client.PostAsJsonAsync("/api/sales/query",new{page=1,pageSize=20});
+        var saleReport=await sales.Content.ReadAsStringAsync();
+        Assert.True(sales.IsSuccessStatusCode,saleReport);
+        Assert.DoesNotContain("A5 Customer",saleReport);
+        Assert.DoesNotContain(f.Sale.CustomerId.ToString(),saleReport);
+        Assert.Contains(customerLink.AnonymousCode.ToString(),saleReport,StringComparison.OrdinalIgnoreCase);
+        using var byName=await client.PostAsJsonAsync("/api/sales/query",new{page=1,pageSize=20,search="A5 Customer"});
+        Assert.Equal(0,(await byName.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("total").GetInt32());
         var adminToken = client.DefaultRequestHeaders.Authorization;
         var id=Guid.NewGuid();
         var hidden=Guid.NewGuid();
@@ -64,6 +79,12 @@ public sealed partial class SecurityBaselineTests
         async Task<decimal> Due() => Assert.Single(await client.GetFromJsonAsync<JsonElement[]>(balance) ?? [])
             .GetProperty("dueIRR").GetDecimal();
         Assert.Equal(6000m,await Due());
+        var position=ReceiptApi+"/customer-position?customerId="+f.Sale.CustomerId+"&documentDate="+f.Sale.SaleDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)+"&centerId=";
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(position+other.Id)).StatusCode);
+        Assert.Equal("-6000",(await client.GetFromJsonAsync<JsonElement>(position+center.Id)).GetProperty("balanceIRR").GetString());
+        var lookup="/api/finance/treasury/lookup?kind=Cashbox&currency=IRR&centerId=";
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(lookup+other.Id)).StatusCode);
+        Assert.Equal(1,(await client.GetFromJsonAsync<JsonElement>(lookup+center.Id)).GetProperty("total").GetInt32());
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"/balances/"+other.Id)).StatusCode);
         Assert.Equal(0,(await Query(hidden)).GetProperty("total").GetInt32());
         Assert.Equal(1,(await Query(search:"1234567890")).GetProperty("total").GetInt32());
@@ -93,8 +114,13 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(5500m,header.GetProperty("confirmed").GetDecimal());
         Assert.Equal(0m,header.GetProperty("remaining").GetDecimal());
         Assert.Equal(500m,await Due());
-        center.SettlementPersonId=null;
+        var person = new Person {PersonCode="NEW-PARTY",DisplayName="New party"};
+        db.Add(person);
         await db.SaveChangesAsync();
+        center.SettlementPersonId=person.Id;
+        var blocked=await Assert.ThrowsAsync<DbUpdateException>(()=>db.SaveChangesAsync());
+        Assert.Contains("Settlement party", blocked.InnerException!.Message);
+        await db.Entry(center).ReloadAsync();
         Assert.Equal(500m,await Due());
         var cashDoc=await responseCash.Content.ReadFromJsonAsync<JsonElement>();
         var reverse=ReceiptApi+"/"+cashDoc.GetProperty("id").GetGuid()+"/reversal";
@@ -104,6 +130,53 @@ public sealed partial class SecurityBaselineTests
         client.DefaultRequestHeaders.Authorization=clerkToken;
         (await client.PostAsJsonAsync(reverse,input)).EnsureSuccessStatusCode();
         Assert.Equal(-5500m,await Due());
+        var original=await new YarnTrade.Api.Services.PersonAccountService(db).GetBalanceAsync(f.Sale.CustomerId);
+        var cheque=await client.PostAsJsonAsync(ReceiptApi,new { requestId=Guid.NewGuid(),customerId=f.Sale.CustomerId,
+            salesCenterId=center.Id,documentDate=f.Sale.SaleDate,lines=new[]{new {method="Check",amountIRR=800,
+            treasuryAccountId=cash.Id,checkNumber="CENT-800",bankName="Test Bank",dueDate=f.Sale.SaleDate.AddDays(10)}} });
+        Assert.True(cheque.IsSuccessStatusCode,await cheque.Content.ReadAsStringAsync());
+        var checkId=(await cheque.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lines")[0].GetProperty("checkId").GetGuid();
+        async Task<HttpResponseMessage> Move(CheckStatus? state=null) {
+            var token=await db.Checks.Where(x=>x.Id==checkId).Select(x=>x.RowVersion).SingleAsync();
+            return await client.PostAsJsonAsync(A4Version($"/api/finance/checks/{checkId}/"+(state==null?"handover":"transition"),token),new {toStatus=state});
+        }
+        (await Move(CheckStatus.InCashbox)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden,(await Move(CheckStatus.TransferredToThirdParty)).StatusCode);
+        (await Move()).EnsureSuccessStatusCode();
+        Assert.Equal(-4700m,await Due());
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        (await Move()).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await Move()).StatusCode);
+        Assert.Equal(-5500m,await Due());
+        (await Move(CheckStatus.Deposited)).EnsureSuccessStatusCode();
+        (await Move(CheckStatus.Bounced)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await Move(CheckStatus.Bounced)).StatusCode);
+        Assert.Equal(original,await new YarnTrade.Api.Services.PersonAccountService(db).GetBalanceAsync(f.Sale.CustomerId));
+        Assert.Equal(-4700m,await Due());
+        var risk=await client.GetStringAsync(api+"/customers/"+center.Id+"/"+customerLink.AnonymousCode);
+        Assert.DoesNotContain("A5 Customer",risk);
+        Assert.DoesNotContain(f.Sale.CustomerId.ToString(),risk);
+        Assert.Equal(800m,JsonDocument.Parse(risk).RootElement.GetProperty("bouncedIRR").GetDecimal());
+        var party=await client.GetFromJsonAsync<JsonElement[]>(api+"/party/"+center.SettlementPersonId);
+        Assert.Equal(-4700m,Assert.Single(party!).GetProperty("dueIRR").GetDecimal());
+        client.DefaultRequestHeaders.Authorization=clerkToken;
+        const string pay="/api/finance/payments";
+        var documentId=Guid.NewGuid();
+        var approval=new {documentId,centerId=center.Id,recipientId=person.Id,amountIRR=125};
+        Task<HttpResponseMessage> Spend(Guid recipient,int amount) => client.PostAsJsonAsync(pay,new {
+            requestId=documentId,personId=recipient,date=f.Sale.SaleDate,salesCenterId=center.Id,
+            lines=new[]{new {method="Cash",amountIRR=amount,treasuryAccountId=cash.Id}} });
+        Assert.Equal(HttpStatusCode.Forbidden,(await Spend(person.Id,125)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsJsonAsync(pay+"/center-approval",approval)).StatusCode);
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        (await client.PostAsJsonAsync(pay+"/center-approval",approval)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden,(await Spend(person.Id,125)).StatusCode);
+        client.DefaultRequestHeaders.Authorization=clerkToken;
+        Assert.Equal(HttpStatusCode.Forbidden,(await Spend(contractor.Id,125)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await Spend(person.Id,126)).StatusCode);
+        var executions=await Task.WhenAll(Spend(person.Id,125),Spend(person.Id,125));
+        foreach(var r in executions) Assert.True(r.IsSuccessStatusCode,await r.Content.ReadAsStringAsync());
+        Assert.Equal(1,await db.MoneyDocumentLines.CountAsync(l=>l.MoneyDocumentId==documentId));
         db.Remove(membership);
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(balance)).StatusCode);

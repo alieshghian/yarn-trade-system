@@ -57,7 +57,7 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
 
     private static string FormatReceiptNumber(long sequence) => FormattableString.Invariant($"D{sequence}");
 
-    [HttpGet("next-number"), RequirePermission("finance.view"), RequirePermission("finance.create"), RequirePermission("finance.post")]
+    [CenterScoped, HttpGet("next-number"), RequirePermission("finance.view"), RequirePermission("finance.create"), RequirePermission("finance.post")]
     public async Task<IActionResult> NextNumber(CancellationToken ct)
     {
         Response.Headers.CacheControl = "private, no-store";
@@ -86,8 +86,18 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
         public string? Description { get; init; }
     }
 
-    private IQueryable<Header> Headers() =>
-        from d in db.MoneyDocuments.AsNoTracking()
+    private async Task<IQueryable<Header>> Headers(CancellationToken ct, Guid? centerId=null)
+    {
+        var access=await CurrentUserDataScope.Resolve(scope,User,ct);
+        var source=db.MoneyDocuments.AsNoTracking();
+        if (centerId.HasValue) source=source.Where(d=>d.SalesCenterId==centerId);
+        if (access.Access!=BusinessAccess.AllCenters)
+        {
+            var members=access.Memberships(db);
+            source=source.Where(d=>members.Any(m=>m.CenterId==d.SalesCenterId && (m.ViewTeam || d.CreatedBy==access.UserId)) &&
+                db.Set<SalesCenterCustomer>().Any(link=>link.CenterId==d.SalesCenterId && link.CustomerId==d.PersonId && link.ShowIdentity));
+        }
+        return from d in source
         join p in db.Persons on d.PersonId equals p.Id
         join sale in db.Sales on d.ReceiptSaleId equals sale.Id into sales
         from sale in sales.DefaultIfEmpty()
@@ -96,12 +106,13 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
             CustomerId = p.Id, CustomerName = p.DisplayName, SaleId = d.ReceiptSaleId,
             SaleNumber = sale == null ? null : sale.SaleNumber, TotalIRR = d.TotalIRR,
             BaseDate = d.ReceiptBaseDate ?? d.DocumentDate, Description = d.Description };
+    }
 
     [HttpGet, RequirePermission("finance.view")]
     public async Task<object> List([StringLength(256)] string? search, Guid? customerId, Guid? saleId, int page = 1, int pageSize = 25,
         CancellationToken ct = default)
     {
-        var query = Headers();
+        var query = await Headers(ct);
         if (customerId.HasValue) query = query.Where(x => x.CustomerId == customerId);
         if (saleId.HasValue) query = query.Where(x => x.SaleId == saleId);
         foreach (var token in (search ?? "").Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -110,21 +121,21 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
         return await ListPage.ReadAsync(query.OrderByDescending(x => x.DocumentDate).ThenByDescending(x => x.Id), page, pageSize, ct);
     }
 
-    [HttpGet("latest"), RequirePermission("finance.view")]
-    public async Task<IActionResult> Latest(Guid? saleId, CancellationToken ct)
+    [CenterScoped, HttpGet("latest"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Latest(Guid? saleId, CancellationToken ct, Guid? centerId=null)
     {
         Response.Headers.CacheControl = "private, no-store";
-        var id = await Headers().Where(doc => doc.Status == "Posted" && (!saleId.HasValue || doc.SaleId == saleId))
+        var id = await (await Headers(ct,centerId)).Where(doc => doc.Status == "Posted" && (!saleId.HasValue || doc.SaleId == saleId))
             .OrderByDescending(doc => doc.PostedAtUtc).ThenByDescending(doc => doc.Id)
             .Select(doc => (Guid?)doc.Id).FirstOrDefaultAsync(ct);
         return id.HasValue ? await Get(id.Value, ct) : NoContent();
     }
 
-    [HttpGet("{id:guid}"), RequirePermission("finance.view")]
+    [CenterScoped, HttpGet("{id:guid}"), RequirePermission("finance.view")]
     public async Task<IActionResult> Get(Guid id, CancellationToken ct)
     {
-        var doc = await Headers().SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (doc is null) return NotFound();
+        var doc = await (await Headers(ct)).SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (doc is null) return (await CurrentUserDataScope.Resolve(scope,User,ct)).Access==BusinessAccess.AllCenters ? NotFound() : Forbid();
         var rows = await (from line in db.MoneyDocumentLines.AsNoTracking()
             join ch in db.Checks on line.CheckId equals ch.Id into checks
             from ch in checks.DefaultIfEmpty()
@@ -165,13 +176,20 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
             WeightedDays = days, WeightedDate = BusinessCalculations.CalculateWeightedDueDate(doc.BaseDate, days), lines });
     }
 
-    [HttpGet("customer-position"), RequirePermission("finance.view")]
-    public async Task<IActionResult> CustomerPosition(Guid customerId, DateOnly documentDate, CancellationToken ct)
+    [CenterScoped, HttpGet("customer-position"), RequirePermission("finance.view")]
+    public async Task<IActionResult> CustomerPosition(Guid customerId, DateOnly documentDate, CancellationToken ct, Guid? centerId=null)
     {
+        var access=await CurrentUserDataScope.Resolve(scope,User,ct);
+        if (access.Access!=BusinessAccess.AllCenters)
+        {
+            var members=access.Memberships(db);
+            if(!centerId.HasValue || !await db.Set<SalesCenterCustomer>().AnyAsync(l=>l.ShowIdentity && l.CenterId==centerId &&
+                l.CustomerId==customerId && members.Any(m=>m.CenterId==l.CenterId),ct)) return Forbid();
+        }
         if (!await db.Persons.AsNoTracking().AnyAsync(person => person.Id == customerId && person.IsActive &&
             (person.Job!.Code == "CUSTOMER" || person.Roles.Any(role => role.Role == "Customer")), ct)) return NotFound();
         Response.Headers.CacheControl = "private, no-store";
-        var balance = await new PersonAccountService(db).GetBalanceAsync(customerId, documentDate, ct);
+        var balance = await new PersonAccountService(db).GetBalanceAsync(customerId, documentDate, ct, centerId);
         return Ok(new { BalanceIRR = balance.ToString("0", CultureInfo.InvariantCulture) });
     }
 
@@ -223,14 +241,15 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
                 if (scope?.BusinessEnabled != true || access.Access != BusinessAccess.Centers ||
                     input.Lines.Any(l => !l.TreasuryAccountId.HasValue || l.DepositRecipientId.HasValue ||
                         !string.IsNullOrWhiteSpace(l.CashOrBankAccount))) return Forbid();
-                settlement = await db.Database.SqlQuery<Guid>($"""
-                    SELECT p.Id AS Value FROM dbo.SalesCenters c WITH (HOLDLOCK)
-                    JOIN dbo.Persons p WITH (HOLDLOCK) ON p.Id=c.SettlementPersonId AND p.IsActive=1
+                var authorized = await db.Set<SalesCenter>().FromSqlInterpolated($"""
+                    SELECT c.* FROM dbo.SalesCenters c WITH (HOLDLOCK)
+                    LEFT JOIN dbo.Persons p WITH (HOLDLOCK) ON p.Id=c.SettlementPersonId AND p.IsActive=1
                     JOIN dbo.SalesCenterMembers m WITH (HOLDLOCK) ON m.CenterId=c.Id AND m.UserId={actor}
                     JOIN dbo.SalesCenterCustomers b WITH (HOLDLOCK) ON b.CenterId=c.Id AND b.CustomerId={input.CustomerId} AND b.ShowIdentity=1
-                    WHERE c.Id={centerId} AND c.IsActive=1
-                    """).SingleOrDefaultAsync(ct);
-                if (settlement == Guid.Empty || input.SaleId.HasValue &&
+                    WHERE c.Id={centerId} AND c.IsActive=1 AND (c.Kind='Internal' OR p.Id IS NOT NULL)
+                    """).AsNoTracking().SingleOrDefaultAsync(ct);
+                settlement = authorized?.SettlementPersonId;
+                if (authorized == null || input.SaleId.HasValue &&
                     !await access.Sales(db).AnyAsync(s => s.Id == input.SaleId && s.SalesCenterId == centerId && s.Status == DocumentStatus.Posted, ct))
                     return Forbid();
             }
@@ -266,7 +285,7 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
                 var id = row.TreasuryAccountId ?? (row.IsCheque ? defaults.Cheque : row.Method == "Cash" ? defaults.Cash :
                     row.Method == "BankTransfer" && string.IsNullOrWhiteSpace(row.CashOrBankAccount) ? defaults.Bank : null);
                 var selected = TreasuryAccounts.Match(destinations, id, isCashbox ? "Cashbox" : "Bank", "IRR");
-                if (selected == null && (settlement.HasValue || id.HasValue || isCashbox || row.Method == "BankTransfer" && string.IsNullOrWhiteSpace(row.CashOrBankAccount)))
+                if (selected == null && (input.SalesCenterId.HasValue || id.HasValue || isCashbox || row.Method == "BankTransfer" && string.IsNullOrWhiteSpace(row.CashOrBankAccount)))
                     return BadRequest(new { code = "INVALID_TREASURY_ACCOUNT", error = "یک حساب نقد یا بانک ریالی معتبر انتخاب کنید." });
                 selectedAccounts.Add(selected);
             }

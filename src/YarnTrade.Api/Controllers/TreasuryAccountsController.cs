@@ -89,9 +89,16 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
         }, ct);
     }
 
-    [HttpGet("accounts/{id:guid}"), RequirePermission("finance.view")]
-    public async Task<IActionResult> Account(Guid id, CancellationToken ct) =>
-        await db.TreasuryAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct) is { } row ? Ok(row) : NotFound();
+    [CenterScoped, HttpGet("accounts/{id:guid}"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Account(Guid id, CancellationToken ct)
+    {
+        var access = await HttpContext.RequestServices.GetRequiredService<IDataScope>().BusinessAsync(User, ct);
+        var source = db.TreasuryAccounts.AsNoTracking().Where(x=>x.Id==id);
+        if (access.Access==BusinessAccess.AllCenters) return await source.SingleOrDefaultAsync(ct) is { } row ? Ok(row) : NotFound();
+        var memberships=access.Memberships(db);
+        return await source.Where(x=>memberships.Any(m=>m.CenterId==x.SalesCenterId))
+            .Select(x=>new{x.Id,x.Code,x.Name}).SingleOrDefaultAsync(ct) is { } item ? Ok(item) : NotFound();
+    }
 
     [HttpPost("accounts/query"), RequirePermission("finance.view")]
     public async Task<IActionResult> Query(WarehouseGridRequest request, CancellationToken ct)
@@ -128,11 +135,13 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
         return result.Result ?? Ok(result.Value);
     }
 
-    [HttpGet("lookup"), RequirePermission("finance.view")]
-    public async Task<IActionResult> Lookup(string kind, string currency, string? q, int page = 1, CancellationToken ct = default)
+    [CenterScoped, HttpGet("lookup"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Lookup(string kind, string currency, string? q, int page = 1, CancellationToken ct = default, Guid? centerId = null)
     {
         if (kind is not ("Bank" or "Cashbox") || !TreasuryAccounts.IsCurrency(currency) || q?.Length > 150) return BadRequest();
-        var source = db.TreasuryAccounts.AsNoTracking().Where(x => x.SalesCenterId == null && x.Kind == kind &&
+        var access = await HttpContext.RequestServices.GetRequiredService<IDataScope>().BusinessAsync(User, ct);
+        if (access.Access!=BusinessAccess.AllCenters && !await access.Memberships(db).AnyAsync(m=>m.CenterId==centerId,ct)) return Forbid();
+        var source = db.TreasuryAccounts.AsNoTracking().Where(x => x.SalesCenterId == centerId && x.Kind == kind &&
             (x.Kind == "Cashbox" && x.CashboxCurrencies != null
                 ? x.CashboxCurrencies == "*" || x.CashboxCurrencies.Contains(currency)
                 : x.CurrencyCode == currency));

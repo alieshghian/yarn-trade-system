@@ -26,13 +26,14 @@ export function ReceiptPosition({customerName,balance,total,loading}:{customerNa
 }
 
 type Props = {
+  centerId?:string
   section:ReceiptSection; initial:ReceiptSectionDraft; language:Language; t:Translate
   customerId:string; customerName:string; balance?:string; otherTotal:bigint
   otherPhotos:File[]; validate:(row:Line, rows:Line[], field?:string)=>RowIssue|undefined
   cancel:()=>void; confirm:(rows:Line[])=>void; pause:(section:ReceiptSectionDraft)=>void
 }
 
-export function ReceiptLinesDialog({section,initial,language,t,customerId,customerName,balance,otherTotal,otherPhotos,validate,cancel,confirm,pause}:Props) {
+export function ReceiptLinesDialog({centerId,section,initial,language,t,customerId,customerName,balance,otherTotal,otherPhotos,validate,cancel,confirm,pause}:Props) {
   const [rows,setRows]=useState(()=>initial.rows.length?initial.rows:[newLine(rowMethod[section])])
   const rowsRef=useRef(rows)
   const [issue,setIssue]=useState<RowIssue>()
@@ -247,7 +248,7 @@ export function ReceiptLinesDialog({section,initial,language,t,customerId,custom
           <thead><tr><th scope="col">ردیف</th>
             {detailColumns.map(([column,label])=><th key={column} scope="col" data-receipt-column={column} title={label}>{label}</th>)}
             <th scope="col">پیوست</th><th scope="col">عملیات</th></tr></thead>
-          <tbody>{rows.map((row,index)=><ReceiptRow key={row.id} row={row} index={index}
+          <tbody>{rows.map((row,index)=><ReceiptRow centerId={centerId} key={row.id} row={row} index={index}
             language={language} t={t} disabled={false} customerId={customerId} issue={issue?.id===row.id?issue:undefined}
             patch={patch} commit={()=>{}} remove={remove} selectPhotos={attachments} onChequeScan={acceptChequeScan} focusCell={focus}/>)}</tbody>
         </table>

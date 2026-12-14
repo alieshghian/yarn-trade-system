@@ -161,6 +161,14 @@ function TreasuryDefaultsDialog({language,onClose}:{language:Language;onClose:()
 export default function TreasuryAccountsPage({language,onClose,fixedKind,onSaved,initialCurrency='IRR'}:{language:Language;onClose:()=>void;fixedKind?:TreasuryKind;onSaved?:PopupProps['onSaved'];initialCurrency?:string}) {
   const formId=useId()
   const form=useRef<HTMLFormElement>(null)
+  const [centers,setCenters]=useState<{id:string;name:string}[]>([])
+  useEffect(()=>{
+    if(fixedKind)return
+    const controller=new AbortController()
+    apiRequest<{company:boolean;centers:{id:string;name:string}[]}>('/api/finance/center-deposits/centers',{signal:controller.signal})
+      .then(r=>{if(!controller.signal.aborted&&r?.company)setCenters(r.centers)}).catch(()=>{})
+    return ()=>controller.abort()
+  },[fixedKind])
   const [account,setAccount]=useState(()=>emptyAccount(fixedKind??'',initialCurrency))
   const [company,setCompany]=useState<TreasuryCompany>()
   const [entry,setEntry]=useState(!!fixedKind)
@@ -238,6 +246,9 @@ export default function TreasuryAccountsPage({language,onClose,fixedKind,onSaved
     finally{setSaving(false)}
   }
   const editor=<form id={formId} ref={form} className={'person-editor panel treasury-editor'+(entry?' system-entry-mode':'')} onSubmit={save} onKeyDown={entryKeys}>
+    {centers.length>0&&<Field label="مالک منابع"><select disabled={!entry||!!account.id||saving} value={account.salesCenterId??''}
+      onChange={e=>setAccount({...account,salesCenterId:e.target.value||null})}><option value="">شرکت</option>
+      {centers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
     <AccountFields language={language} disabled={!entry||saving} account={account} company={company} fixedKind={fixedKind} advance={advance}
       set={(key,value)=>setAccount(current=>({...current,...(key==='ownerType'?{ownerName:'',ownerIdentifier:''}:{}),...(key==='kind'&&!current.id&&current.code===suggested.current?{code:''}:{}),[key]:value}))}/>
     <p className="treasury-message" role="alert">{error}</p>

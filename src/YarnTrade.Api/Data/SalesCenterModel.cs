@@ -32,6 +32,7 @@ public sealed class SalesCenterCustomer
 {
     public Guid CenterId { get; init; }
     public Guid CustomerId { get; init; }
+    public Guid AnonymousCode { get; init; } = Guid.NewGuid();
     public bool ShowIdentity { get; set; }
 }
 
@@ -40,7 +41,9 @@ internal static class SalesCenterModel
     internal static void Configure(ModelBuilder builder)
     {
         var center = builder.Entity<SalesCenter>();
-        center.ToTable("SalesCenters");
+        center.ToTable("SalesCenters", t => t.UseSqlOutputClause(false));
+        center.Property(x => x.ManagerPersonId).IsConcurrencyToken();
+        center.Property(x => x.SettlementPersonId).IsConcurrencyToken();
         center.Property(x => x.Kind).HasMaxLength(16);
         center.Property(x => x.Code).HasMaxLength(40);
         center.Property(x => x.Name).HasMaxLength(200);

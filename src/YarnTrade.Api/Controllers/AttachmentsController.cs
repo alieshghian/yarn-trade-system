@@ -216,6 +216,11 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
             if (!allowed) throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND", 404);
             return;
         }
+        if (db.MaskIndependentCustomers && (type == ReceiptBankParent || type == nameof(Check)) &&
+            !await db.MoneyDocumentLines.AnyAsync(l => (type == ReceiptBankParent ? l.Id==id : l.CheckId==id)
+                && db.MoneyDocuments.Any(d=>d.Id==l.MoneyDocumentId && d.DocumentType==MoneyDocumentType.Receipt &&
+                    db.Persons.Any(p=>p.Id==d.PersonId)),ct))
+            throw new AttachmentSecurityException("ATTACHMENT_ENTITY_NOT_FOUND",404);
         if (type == ReceiptBankParent)
         {
             var rights = permissions is null ? null : await permissions.GetEffectiveAsync(User, ct);

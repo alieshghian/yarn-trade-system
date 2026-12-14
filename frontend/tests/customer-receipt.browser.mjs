@@ -27,7 +27,7 @@ function installFixtures() {
     'persons.view', 'sales.view', 'sales.create', 'warehouses.view', 'dashboard.view', 'commerce.view']
   const payment = {id:'00000000-0000-4000-8000-000000000307', number:'PAY-307', date:'2026-01-01',
     person:'گیرنده آزمون', total:1200, rowVersion:'AAAAAAAAAAE=', reversed:false}
-  if (new URLSearchParams(location.search).get('form')==='payments') permissions.push('finance.edit')
+  if (new URLSearchParams(location.search).get('form')==='payments') permissions.push('finance.edit','center.approve')
   sessionStorage.setItem('accessToken', 'isolated-browser-test')
   sessionStorage.setItem('permissions', JSON.stringify(permissions))
   localStorage.setItem('language', 'fa')

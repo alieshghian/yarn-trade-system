@@ -93,6 +93,8 @@ public sealed class PermissionAuthorizationResultHandler : IAuthorizationMiddlew
             if (dataScope.BusinessEnabled)
             {
                 var scope = await dataScope.BusinessAsync(context.User, context.RequestAborted);
+                context.RequestServices.GetRequiredService<Data.AppDbContext>().MaskIndependentCustomers =
+                    scope.Access == Domain.BusinessAccess.AllCenters;
                 var area = scopedEndpoint.Metadata.GetMetadata<CenterScopedAttribute>();
                 var administration = scopedEndpoint.Metadata.GetMetadata<CenterAdministrationAttribute>() is not null;
                 if (scope.Access != Domain.BusinessAccess.AllCenters &&

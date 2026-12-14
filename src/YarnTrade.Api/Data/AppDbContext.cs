@@ -8,6 +8,7 @@ namespace YarnTrade.Api.Data;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options)
 {
+    internal bool MaskIndependentCustomers { get; set; }
     public DbSet<Person> Persons => Set<Person>();
     public DbSet<Brand> Brands => Set<Brand>();
     public DbSet<ProductGroup> ProductGroups => Set<ProductGroup>();
@@ -67,6 +68,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         ProductGroupModel.Configure(builder);
         WarehouseModel.Configure(builder);
         SalesCenterModel.Configure(builder);
+        builder.Entity<Person>().HasQueryFilter(person => !MaskIndependentCustomers ||
+            !Set<SalesCenterCustomer>().Any(link => link.CustomerId == person.Id &&
+                Set<SalesCenter>().Any(center => center.Id == link.CenterId && center.Kind == "Independent")));
         YarnDefinitionModel.Configure(builder);
 
         foreach (var property in builder.Model.GetEntityTypes().SelectMany(x => x.GetProperties()))

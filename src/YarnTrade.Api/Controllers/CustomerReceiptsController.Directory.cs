@@ -5,10 +5,10 @@ namespace YarnTrade.Api.Controllers;
 
 public sealed partial class CustomerReceiptsController
 {
-    [HttpPost("query"), RequirePermission("finance.view")]
-    public async Task<IActionResult> Query(WarehouseGridRequest request, Guid? saleId, CancellationToken ct)
+    [CenterScoped, HttpPost("query"), RequirePermission("finance.view")]
+    public async Task<IActionResult> Query(WarehouseGridRequest request, Guid? saleId, CancellationToken ct, Guid? centerId=null)
     {
-        var source = Headers();
+        var source = await Headers(ct,centerId);
         if (saleId.HasValue)
             source = source.Where(receipt => receipt.SaleId == saleId);
         var result = await ServerReportQuery.Run(source, request, ct,

@@ -11,8 +11,8 @@ export const receiptBuyers:SystemLookupSource = {
 }
 const path='/api/finance/customer-receipts'
 export const readReceipt=(id:string,signal?:AbortSignal)=>apiRequest<Receipt>(path+'/'+encodeURIComponent(id),{signal})
-export const postReceipt=(draft:Draft)=>apiRequest<Receipt>(path,{method:'POST',body:JSON.stringify({
-  requestId:draft.requestId,customerId:draft.customerId,saleId:draft.sale?.id??null,
+export const postReceipt=(draft:Draft,salesCenterId?:string)=>apiRequest<Receipt>(path,{method:'POST',body:JSON.stringify({
+  requestId:draft.requestId,salesCenterId,customerId:draft.customerId,saleId:draft.sale?.id??null,
   documentDate:draft.documentDate,description:draft.description,lines:draft.lines.map(row=>lineBody(draft.treasuryCashboxId&&!isBankTransfer(row.method)?{...row,treasuryAccountId:draft.treasuryCashboxId}:row))
 })})
 export const changePostedReceipt=(receipt:Receipt,reason:string,correction?:{documentDate:string;lines:{id:string;amountIRR:string}[]})=>

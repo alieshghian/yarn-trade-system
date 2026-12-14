@@ -34,7 +34,7 @@ public sealed partial class ReportsController
     public async Task<IActionResult> CheckCirculation(WarehouseGridRequest request, CancellationToken ct, [FromQuery] string? state)
     {
         if (IsScopedPartner) return Forbid();
-        var source = db.Checks.AsNoTracking();
+        var source = db.Checks.AsNoTracking().Where(c=>!db.MaskIndependentCustomers || db.Persons.Any(p=>p.Id==c.CustomerId));
         var status = state switch
         {
             "cashbox" => CheckStatus.InCashbox,
@@ -78,7 +78,7 @@ public sealed partial class ReportsController
     {
         if (IsScopedPartner) return Forbid();
         var rows = from operation in db.CheckOperations.AsNoTracking()
-                   where operation.CheckId == id
+                   where operation.CheckId == id && (!db.MaskIndependentCustomers || db.Checks.Any(c=>c.Id==id && db.Persons.Any(p=>p.Id==c.CustomerId)))
                    join person in db.Persons on operation.RelatedPersonId equals (Guid?)person.Id into people
                    from person in people.DefaultIfEmpty()
                    join doc in db.MoneyDocuments on operation.RelatedMoneyDocumentId equals (Guid?)doc.Id into documents

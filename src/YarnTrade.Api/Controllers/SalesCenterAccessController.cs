@@ -16,7 +16,7 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
     public sealed record MemberLink(Guid CenterId, bool ViewTeam);
     public sealed record UserAccess(BusinessAccess Access, MemberLink[] Memberships);
     public sealed record CenterSettings(Guid? Id, string Code, string Name, bool IsActive, WarehouseLink[] Warehouses, CustomerLink[] Customers,
-        string Kind = "Internal", Guid? ManagerPersonId = null, Guid? SettlementPersonId = null);
+        string Kind = "Internal", Guid? ManagerPersonId = null, Guid? SettlementPersonId = null, string? HandoverReference = null);
 
     [HttpGet, RequirePermission("users.permissions")]
     public async Task<IActionResult> List(CancellationToken ct)
@@ -49,20 +49,26 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
             input.Customers.Select(x => x.CustomerId).Distinct().Count() != input.Customers.Length)
             return BadRequest();
         var persons = new[] { input.ManagerPersonId, input.SettlementPersonId }.OfType<Guid>().Distinct().ToArray();
-        if (input.Kind is not ("Internal" or "Contractual" or "Commission") ||
+        if (input.Kind is not ("Internal" or "Independent") ||
+            (input.Kind == "Independent") != input.SettlementPersonId.HasValue ||
             await db.Persons.CountAsync(p => persons.Contains(p.Id) && p.IsActive, ct) != persons.Length) return BadRequest();
         var warehouseLinks = input.Warehouses.ToDictionary(x => x.WarehouseId);
         var customerLinks = input.Customers.ToDictionary(x => x.CustomerId);
         var warehouses = warehouseLinks.Keys.ToArray();
         var customers = customerLinks.Keys.ToArray();
+        // A previously assigned confidential customer stays valid without revealing their name.
+        var retained=db.Set<SalesCenterCustomer>().Where(l=>l.CenterId==input.Id).Select(l=>l.CustomerId);
         if (await db.Warehouses.CountAsync(x => warehouses.Contains(x.Id) && x.IsActive, ct) != warehouses.Length ||
-            await db.Persons.CountAsync(x => customers.Contains(x.Id) && x.IsActive &&
-                (x.Job!.Code == "CUSTOMER" || x.Roles.Any(role => role.Role == "Customer")), ct) != customers.Length)
+            await db.Persons.CountAsync(x => customers.Contains(x.Id) && !retained.Contains(x.Id) && x.IsActive &&
+                (x.Job!.Code == "CUSTOMER" || x.Roles.Any(role => role.Role == "Customer")), ct) + await retained.CountAsync(id=>customers.Contains(id),ct) != customers.Length)
             return BadRequest();
         var center = input.Id.HasValue
             ? await db.Set<SalesCenter>().SingleOrDefaultAsync(x => x.Id == input.Id, ct)
             : new SalesCenter { Id = Guid.NewGuid(), Code = code, Name = name };
         if (center is null) return NotFound();
+        if (center.Kind == "Internal" && center.ManagerPersonId.HasValue && center.ManagerPersonId != input.ManagerPersonId &&
+            (string.IsNullOrWhiteSpace(input.HandoverReference) || input.HandoverReference.Length > 200))
+            return Conflict(new { error = "مرجع صورتجلسه حسابرسی، تسویه تعهدات مدیر، تطبیق صندوق، بانک، چک، موجودی و تحویل رسمی لازم است." });
         var before = input.Id.HasValue ? await ReadCenter(center, ct) : null;
         if (!input.Id.HasValue) db.Add(center);
         center.Kind = input.Kind;
@@ -82,7 +88,11 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
         var customerRows = await db.Set<SalesCenterCustomer>().Where(x => x.CenterId == center.Id).ToArrayAsync(ct);
         foreach (var row in customerRows)
         {
-            if (!customerLinks.Remove(row.CustomerId, out var link)) db.Remove(row);
+            if (!customerLinks.Remove(row.CustomerId, out var link))
+            {
+                if (before?.Kind=="Independent") return Conflict(new { error="حذف ارتباط محرمانه مجاز نیست." });
+                db.Remove(row);
+            }
             else row.ShowIdentity = link.ShowIdentity;
         }
         db.AddRange(customerLinks.Values
