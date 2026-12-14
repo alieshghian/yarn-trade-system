@@ -1160,6 +1160,27 @@
       "sha256": "d183985fc9c108679ba8c0c44bd190ff4453b20eedd23e0165bf8e2de5367743",
       "previousSha256": "e4c43c7d4d1462957365bef05ed24c7f56568c5634bc38df300df392dc839178",
       "change": "Run the controlled acceptance on the compiled fixture and warm the same viewport for ten laps before the unchanged ten-lap acceptance window."
+    },
+    {
+      "file": "frontend/tests/shipment-container-report.browser.mjs",
+      "revision": 4,
+      "previousSha256": "8709975ff75bb462d2aaaa29e1e0949e0ae08e37084fcb40f66e2ac6540a1d84",
+      "sha256": "ef7d75d499f2d008cc2c52a9be89863be296ec0a96cf262b66d9552635d539fe",
+      "change": "Keep the existing grid, export, transition and Laboratory assertions, and require completed history to be loaded from the server on demand before returning to current freight. The committed browser test passed on 5175."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.browser.mjs",
+      "revision": 5,
+      "previousSha256": "b9e544288fe804f2d0c973b9cfd52a093cf84267ae50c6209880194bb2a17e7b",
+      "sha256": "00c2421f25f14f1d69bd71ad80b07c7f4174bcb45d290ca7a1c7fd87a7e54ba9",
+      "change": "Keep the browser screens and acceptance budgets; stream the compositor trace, reject incomplete captures and exercise the frame-opportunity method. The method probe passed."
+    },
+    {
+      "file": "frontend/tests/shipment-performance.scenarios.mjs",
+      "revision": 8,
+      "previousSha256": "d183985fc9c108679ba8c0c44bd190ff4453b20eedd23e0165bf8e2de5367743",
+      "sha256": "56fe6fd96f3999b9ccedf910bf2c225603cb83f8d033eac9452bdc5ef71b419b",
+      "change": "Keep the FPS, loss, interaction and heap budgets; verify compositor baseline and count unrendered frame opportunities. The method probe passed."
     }
   ]
 }
