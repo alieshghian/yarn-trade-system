@@ -6,6 +6,9 @@ namespace YarnTrade.Api.Data;
 public sealed class SalesCenter
 {
     public Guid Id { get; init; }
+    public string Kind { get; set; } = "Internal";
+    public Guid? ManagerPersonId { get; set; }
+    public Guid? SettlementPersonId { get; set; }
     public required string Code { get; set; }
     public required string Name { get; set; }
     public bool IsActive { get; set; } = true;
@@ -38,6 +41,7 @@ internal static class SalesCenterModel
     {
         var center = builder.Entity<SalesCenter>();
         center.ToTable("SalesCenters");
+        center.Property(x => x.Kind).HasMaxLength(16);
         center.Property(x => x.Code).HasMaxLength(40);
         center.Property(x => x.Name).HasMaxLength(200);
         center.HasIndex(x => x.Code).IsUnique();

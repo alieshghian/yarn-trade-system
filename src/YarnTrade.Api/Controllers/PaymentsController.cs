@@ -23,6 +23,8 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
         public DateOnly Date { get; init; }
         public required string Person { get; init; }
         public decimal Total { get; init; }
+        public byte[] RowVersion { get; init; } = [];
+        public bool Reversed { get; init; }
     }
 
     public sealed class CashboxCheck
@@ -49,20 +51,20 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                 Amount = check.AmountIRR, DueDate = check.DueDate, RowVersion = check.RowVersion
             });
         var result = await ServerReportQuery.Run(source, request, ct, ["Number", "SayadNumber", "Owner", "Bank", "Amount", "DueDate"],
-            defaultSortColumn: "DueDate");
+            defaultSortColumn: "DueDate", financialRowId: row => row.Id);
         return result.Result ?? Ok(result.Value);
     }
 
     private IQueryable<PaymentHeader> Documents() =>
         from doc in db.MoneyDocuments.AsNoTracking()
         join person in db.Persons on doc.PersonId equals person.Id
-        where doc.DocumentType == MoneyDocumentType.Payment && doc.Status == DocumentStatus.Posted
-        select new PaymentHeader { Id = doc.Id, Number = doc.DocumentNumber, Date = doc.DocumentDate, Person = person.DisplayName, Total = doc.TotalIRR };
+        where doc.DocumentType == MoneyDocumentType.Payment && doc.Status != DocumentStatus.Draft
+        select new PaymentHeader { Id = doc.Id, Number = doc.DocumentNumber, Date = doc.DocumentDate, Person = person.DisplayName, Total = doc.TotalIRR, RowVersion = doc.RowVersion, Reversed = doc.Status == DocumentStatus.Reversed };
 
     [HttpPost("query"), RequirePermission("finance.view")]
     public async Task<IActionResult> Query(WarehouseGridRequest request, CancellationToken ct)
     {
-        var result = await ServerReportQuery.Run(Documents(), request, ct, ["Number", "Person", "Date", "Total"], recencyColumn: "Date");
+        var result = await ServerReportQuery.Run(Documents().Where(doc => !doc.Reversed), request, ct, ["Number", "Person", "Date", "Total"], recencyColumn: "Date", financialRowId: row => row.Id);
         return result.Result ?? Ok(result.Value);
     }
 
@@ -111,10 +113,12 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
             var previous = await db.MoneyDocuments.Include(doc => doc.Lines).SingleOrDefaultAsync(doc => doc.Id == input.RequestId, ct);
             if (previous is not null)
             {
+                var stored = previous.Lines.OrderBy(line => line.LineNumber).Select(StoredIntent).ToArray();
                 if (previous.DocumentType != MoneyDocumentType.Payment || previous.Status != DocumentStatus.Posted
                     || previous.CreatedBy != actor || previous.PersonId != input.PersonId || previous.DocumentDate != input.Date
-                    || previous.Description != description || !previous.Lines.OrderBy(line => line.LineNumber)
-                        .Select(StoredIntent).SequenceEqual(lines.Select(line => line with { CheckVersion = null })))
+                    || previous.Description != description || stored.Length != lines.Length ||
+                    !stored.SequenceEqual(lines.Select((line, i) => line with { CheckVersion = null,
+                        TreasuryAccountId = line.Method == "Cash" ? line.TreasuryAccountId ?? stored[i].TreasuryAccountId : line.TreasuryAccountId })))
                     return Conflict(new { error = "شناسهٔ این ثبت قبلاً برای اطلاعات دیگری استفاده شده است." });
                 await tx.CommitAsync(ct);
                 return Ok(new { previous.Id, previous.DocumentNumber, previous.TotalIRR });
@@ -132,7 +136,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                 usdRate = rate[0];
             }
             var checks = checkIds.Length == 0 ? new Dictionary<Guid, Check>()
-                : await db.Checks.Where(check => checkIds.Contains(check.Id)).ToDictionaryAsync(check => check.Id, ct);
+                : await db.Checks.Where(check => checkIds.Contains(check.Id) && !db.TreasuryAccounts.Any(a => a.Id == check.TreasuryCashboxId && a.SalesCenterId != null)).ToDictionaryAsync(check => check.Id, ct);
             foreach (var line in lines.Where(row => row.CheckId.HasValue))
             {
                 if (!checks.TryGetValue(line.CheckId!.Value, out var check) || check.CurrentStatus != CheckStatus.InCashbox
@@ -147,7 +151,11 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                 return Conflict(new { error = "یکی از چک‌ها قبلاً به سند پرداخت دیگری واگذار شده است." });
 
             var treasury = new TreasuryAccounts(db);
-            var treasuryAccounts = await treasury.Find(lines.Select(line => line.TreasuryAccountId), ct);
+            var cashDefault = lines.Any(l => l.Method == "Cash" && !l.TreasuryAccountId.HasValue)
+                ? (await treasury.Defaults("IRR", ct)).Cash : null;
+            var treasuryAccounts = await treasury.Find(lines.Select(line => line.TreasuryAccountId).Append(cashDefault), ct);
+            if (cashDefault.HasValue && TreasuryAccounts.Match(treasuryAccounts, cashDefault, "Cashbox", "IRR") is null)
+                return BadRequest(new { error = "صندوق پیش‌فرض معتبر نیست." });
             if (lines.Any(line => line.TreasuryAccountId.HasValue && TreasuryAccounts.Match(treasuryAccounts, line.TreasuryAccountId,
                 line.Method == "BankTransfer" ? "Bank" : "Cashbox", line.Method == "USD" ? "USD" : "IRR") is null))
                 return BadRequest(new { error = "نوع یا ارز حساب پرداخت معتبر نیست." });
@@ -172,10 +180,13 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                     LineNumber = index + 1, PaymentMethod = Enum.Parse<PaymentMethod>(line.Method), AmountIRR = amounts[index],
                     AmountUSD = line.AmountUSD, ExchangeRate = line.Method == "USD" ? usdRate : 0,
                     CheckId = line.CheckId, DueDate = line.CheckId is Guid id ? checks[id].DueDate : null,
-                    TreasuryAccountId = line.TreasuryAccountId ?? (line.CheckId is Guid checkId ? checks[checkId].TreasuryCashboxId : null),
+                    TreasuryAccountId = line.TreasuryAccountId ?? (line.CheckId is Guid checkId ? checks[checkId].TreasuryCashboxId : line.Method == "Cash" ? cashDefault : null),
                     CashOrBankAccount = line.Account, Description = line.Description
                 }).ToList()
             };
+            if (!await permissions.CanCommitFinance(User, ct, checkIds.Length > 0
+                ? ["finance.view", "finance.create", "finance.post", "checks.view", "checks.edit"]
+                : ["finance.view", "finance.create", "finance.post"])) return Forbid();
             db.MoneyDocuments.Add(document);
             foreach (var check in checks.Values)
             {
@@ -191,6 +202,43 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return Ok(new { document.Id, document.DocumentNumber, document.TotalIRR });
+        });
+    }
+
+    [HttpPost("{id:guid}/reversal"), RequirePermission("finance.view"), RequirePermission("finance.edit"), RequirePermission("finance.post")]
+    public async Task<IActionResult> Reverse(Guid id, ReceiptReversal input, CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Unauthorized();
+        if (string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 500) return BadRequest();
+        if (AggregateConcurrency.Parse(input.RowVersion, out var version) is { } invalid) return invalid;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<IActionResult>(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var doc = await db.MoneyDocuments.Include(d => d.Lines).SingleOrDefaultAsync(d =>
+                d.Id == id && d.DocumentType == MoneyDocumentType.Payment, ct);
+            if (doc is null || doc.DocumentNumber != $"PAY-{id:N}") return NotFound();
+            if (doc.Status != DocumentStatus.Posted || !doc.RowVersion.SequenceEqual(version)) return Conflict();
+            await accounts.LockAccountAsync(doc.PersonId, ct);
+            var ids = doc.Lines.Where(l => l.CheckId.HasValue).Select(l => l.CheckId!.Value).ToArray();
+            if (ids.Length > 0)
+            {
+                if (!(await permissions.GetEffectiveAsync(User, ct, fresh: true)).IsSupersetOf(["checks.edit", "checks.view"])) return Forbid();
+                // Physical return is an explicit operation. Never put a transferred or collected check back in stock.
+                if (await db.Checks.CountAsync(c => ids.Contains(c.Id) && c.CurrentStatus == CheckStatus.Returned &&
+                    db.CheckOperations.Any(op => op.CheckId == c.Id && op.RelatedMoneyDocumentId == id &&
+                        op.ToStatus == CheckStatus.TransferredToThirdParty), ct) != ids.Length)
+                    return Conflict(new { error = "ابتدا عودت چک‌های واگذارشده را در گردش چک ثبت کنید." });
+            }
+            if (!await permissions.CanCommitFinance(User, ct, "finance.view", "finance.edit", "finance.post")) return Forbid();
+            AggregateConcurrency.Expect(db, doc, version);
+            doc.Status = DocumentStatus.Reversed;
+            db.AuditLogs.Add(new AuditLog { Action = "Reverse", EntityName = nameof(MoneyDocument), EntityId = id.ToString(),
+                UserId = actor, PreviousValueJson = System.Text.Json.JsonSerializer.Serialize(new { Status = DocumentStatus.Posted, doc.TotalIRR, doc.TotalUSD }),
+                NewValueJson = System.Text.Json.JsonSerializer.Serialize(new { doc.Status, Reason = input.Reason.Trim() }) });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return Ok(new { doc.Id, doc.RowVersion });
         });
     }
 

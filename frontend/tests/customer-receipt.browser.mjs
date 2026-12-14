@@ -25,6 +25,9 @@ function installFixtures() {
   const viewOnly = new URLSearchParams(location.search).has('receiptViewOnly')
   const permissions = viewOnly ? ['finance.view'] : ['finance.view', 'finance.create', 'finance.post', 'checks.view', 'checks.create',
     'persons.view', 'sales.view', 'sales.create', 'warehouses.view', 'dashboard.view', 'commerce.view']
+  const payment = {id:'00000000-0000-4000-8000-000000000307', number:'PAY-307', date:'2026-01-01',
+    person:'گیرنده آزمون', total:1200, rowVersion:'AAAAAAAAAAE=', reversed:false}
+  if (new URLSearchParams(location.search).get('form')==='payments') permissions.push('finance.edit')
   sessionStorage.setItem('accessToken', 'isolated-browser-test')
   sessionStorage.setItem('permissions', JSON.stringify(permissions))
   localStorage.setItem('language', 'fa')
@@ -49,6 +52,23 @@ function installFixtures() {
     const url = new URL(target instanceof Request ? target.url : target, location.href)
     const path = url.pathname
     const method = options.method || 'GET'
+    const centerPath='/api/finance/center-deposits'
+    if(path===centerPath+'/centers')return json({company:true,centers:[{id:'sample',code:'1',name:'مرکز نمونه'}]})
+    if(path===centerPath+'/query'){
+      const q=JSON.parse(options.body)
+      if(q.outputIds){window.verifiedExports=(window.verifiedExports??0)+1;return new Response(null,{status:204})}
+      const items=url.searchParams.has('orderId')?[{id:'payment',lineNumber:1,recipient:'گیرنده نمونه',nationalCode:'0123456789',amount:1200,paidOn:day(-1)}]:
+        [{id:'order',center:'مرکز نمونه',total:1200,count:1,confirmed:0,paid:1200,remaining:1200}]
+      return json({items,total:1,page:1,pageSize:25,outputPolicy:'finance:rows'})
+    }
+    const payments='/api/finance/payments'
+    if(path===payments+'/query')return json({items:[payment],total:1,page:1,pageSize:25})
+    if(path===payments+'/'+payment.id)return json({header:payment,lines:[{id:'cash',method:'Cash',amount:1200}]})
+    if(path===payments+'/'+payment.id+'/reversal'&&method==='POST'){
+      window.reversal=JSON.parse(options.body)
+      payment.reversed=true
+      return json({id:payment.id})
+    }
     if (path === '/api/user-access') return json({ id: customer.id, displayName: 'Receipt test',
       email: 'receipt@example.test', roles: ['Administrator'], preferredLanguage: 'fa', permissions })
     if (path === '/api/sales/entry-view') return json({ document: { id: saleId, saleNumber: 'S-TEST',
@@ -57,6 +77,9 @@ function installFixtures() {
     if (path === '/api/sales/reserve-number') return json({number:'S-TEST-NEXT',sellerId:null})
     if (path.startsWith('/api/master-data/persons/')) return json({id:customer.id, personCode:customer.code, displayName:customer.name})
     if (path.endsWith('/receipt-buyers/'+customer.id) || path.endsWith('/buyers/'+customer.id)) return json(customer)
+    if (path === receiptPath+'/latest') return json(documents.at(-1)??null)
+    if (path === receiptPath+'/customer-position') return json({balanceIRR:'0'})
+    if (path === receiptPath+'/next-number') return json({number:'D1001'})
     if (path === receiptPath+'/cheque-branches') return json([{branchCode:'1100101',branchName:'تهران مرکزی'}])
     if (path === receiptPath+'/cheque-accounts' || path === receiptPath+'/cheque-banks') return json([])
     if (path === '/api/system-lookups/persons' && url.searchParams.get('q')==='702') return json({items:[recipient],total:1})
@@ -297,6 +320,79 @@ verification: try {
   await send('Network.enable')
   await send('Network.setBlockedURLs',{urls:['*/api/*','*/health*']})
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`(${installFixtures.toString()})()`})
+  if(process.argv.includes('--shared-cash')){
+    for(const mode of ['finance','sales']){
+      await send('Page.navigate',{url:origin+'/?form='+mode})
+      if(mode==='sales'){
+        await click(button('حواله و صدور فاکتور'),'sale workflow')
+        await click(button('دریافت وجه','document.querySelector("[role=dialog]")'),'receipt from invoice')
+      }
+      const root=mode==='sales'?'document.querySelector("[role=dialog] [data-customer-receipt]")':'document.querySelector(".form-tab-pane.active [data-customer-receipt]")'
+      await click(button('دریافت جدید',root),'new receipt '+mode)
+      if(mode==='finance'){
+        const payer=root+'.querySelector("[data-field=receipt-customer-code]:not(:disabled)")'
+        await until('!!'+payer,'payer')
+        await evaluate(payer+'.focus()')
+        await send('Input.insertText',{text:'101'})
+        await until("Boolean(document.querySelector('[data-component-popup] [role=option]')) && !document.querySelector('[data-component-popup][aria-busy=true]')",'payer options')
+        await key('Enter')
+        await until("document.activeElement.dataset.receiptAmount==='cash'",'buyer chosen')
+      }
+      const amount=root+'.querySelector("[data-receipt-amount=cash]:not(:disabled)")'
+      await until('!!'+amount,'cash entry')
+      await evaluate(amount+'.focus()')
+      await send('Input.insertText',{text:'2000'})
+      await key('F3')
+      if(mode==='sales')await click(button('ادامهٔ ثبت',root),'retry lost response')
+      await until(root+".dataset.recordMode==='view' && window.receiptRequests.length>0",'posted receipt '+mode)
+      const requests=await evaluate('window.receiptRequests')
+      assert.equal(requests.length,mode==='sales'?2:1)
+      if(mode==='sales')assert.deepEqual(requests[1],requests[0])
+      assert.equal(requests[0].customerId,'00000000-0000-4000-8000-000000000101')
+      assert.equal(requests[0].saleId,mode==='sales'?'00000000-0000-4000-8000-000000000201':null)
+      assert.deepEqual(requests[0].lines.map(l=>[l.method,l.amountIRR]),[['Cash',2000]])
+      assert.deepEqual(errors,[])
+      console.log('PASS shared cash F3 '+mode+' synthetic API')
+    }
+    break verification
+  }
+  if(process.argv.includes('--payment-reversal')){
+    await send('Page.navigate',{url:origin+'/?form=payments'})
+    await click('document.querySelector(".action-icon.payment")?.closest("button:not(:disabled)")','open payment from dashboard')
+    await click(button('اسناد پرداخت'),'payment directory')
+    await click(button('PAY-307'),'select payment')
+    await click(button('ابطال پرداخت'),'open reversal')
+    const reason='document.querySelector("textarea[name=reason]")'
+    await until('Boolean('+reason+')','reversal reason')
+    await typeValue(reason,'عودت وجه')
+    await click(button('ابطال پرداخت','document.querySelector("form.cr-correction")'),'confirm payment reversal')
+    await until("document.body.innerText.includes('باطل‌شده')",'show reversed status')
+    assert.deepEqual(await evaluate('window.reversal'),{rowVersion:'AAAAAAAAAAE=',reason:'عودت وجه'})
+    assert.deepEqual(errors,[])
+    console.log('PASS payment reversal: real rendered form, version and reason, synthetic API')
+    await click(button('واریز مراکز'),'center deposits')
+    await evaluate(`{
+      window.outputs=[]
+      const create=URL.createObjectURL.bind(URL)
+      URL.createObjectURL=b=>{if(b.size)window.outputs.push(b.type);return create(b)}
+      new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)
+        if(node instanceof HTMLIFrameElement)node.contentWindow.print=()=>window.outputs.push('print')
+      }).observe(document,{subtree:true,childList:true})
+    }`)
+    for(const [grid,link] of [['orders','مرکز نمونه'],['lines','گیرنده نمونه']]){
+      const selector='document.querySelector("[data-grid-id=center-deposit-'+grid+']")'
+      await until('Boolean('+button(link,selector)+')',grid+' loaded')
+      for(const [label,type] of [['خروجی اکسل','spreadsheet'],['دریافت PDF','pdf'],['چاپ سند','print']]){
+        await click(selector+'.querySelector(\'[aria-label="'+label+'"]:not(:disabled)\')',label)
+        await until('window.outputs.filter(t=>t.includes("'+type+'")).length==='+ (grid==='orders'?1:2),grid+' '+type)
+      }
+      if(grid==='orders')await click(button(link,selector),'open deposit lines')
+    }
+    assert.equal(await evaluate('window.verifiedExports'),6)
+    assert.deepEqual(errors,[])
+    console.log('PASS order and line grids: verified Excel/PDF/print via synthetic API')
+    break verification
+  }
   if (process.argv.includes('--amount-preview')) {
     await send('Page.navigate',{url:origin+'/?form=finance'})
     const receipt = "document.querySelector('.form-tab-pane.active [data-customer-receipt]')"

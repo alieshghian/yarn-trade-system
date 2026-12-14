@@ -16,13 +16,14 @@ import {RialAmountPreview} from '../components/base-form/RialAmountPreview'
 import {SystemLookup} from '../components/base-form/SystemLookup'
 import {TreasuryAccountLookup} from './TreasuryAccountLookup'
 import {treasuryDefaults} from './TreasuryAccountModel'
+import {CenterDeposits,type CenterDepositAccess} from './CenterDeposits'
 import './invoiceWorkspace.css'
 
 const endpoint = '/api/finance/payments'
 type CashboxCheck = {id:string; number:string; sayadNumber?:string; owner:string; bank:string; amount:number; dueDate:string; rowVersion:string}
 type Row = {id:string; method:string; amount:string|number; amountUSD?:number; exchangeRate?:number;
   account?:string; treasuryAccountId?:string; description?:string; checkId?:string; check?:CashboxCheck}
-type Payment = {id:string; number:string; date:string; person:string; total:number}
+type Payment = {id:string; number:string; date:string; person:string; total:number; rowVersion:string; reversed:boolean}
 type Detail = {header:Payment; lines:Row[]}
 const newRow = ():Row => ({id:crypto.randomUUID(), method:'Cash', amount:''})
 const fieldsSelector = 'input:not(:disabled):not([readonly]), select:not(:disabled)'
@@ -56,6 +57,31 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
   const canPost=hasPermission('finance.create')&&hasPermission('finance.post')
   const canTransferCheck=hasPermission('checks.view')&&hasPermission('checks.edit')
   const [detail,setDetail]=useState<Detail>()
+  const [centers,setCenters]=useState<CenterDepositAccess>()
+  const [depositOpen,setDepositOpen]=useState(false)
+  useEffect(()=>{
+    const controller=new AbortController()
+    apiRequest<CenterDepositAccess>('/api/finance/center-deposits/centers',{signal:controller.signal}).then(result=>{
+      if(result?.centers?.length&&!controller.signal.aborted){
+        setCenters(result)
+        if(!result.company){setDirectory(false);setDepositOpen(true)}
+      }
+    }).catch(e=>{if(!controller.signal.aborted&&e.status!==403&&e.status!==404)setError(e.message)})
+    return ()=>controller.abort()
+  },[])
+  const [reversing,setReversing]=useState(false)
+  async function reverse(event:FormEvent<HTMLFormElement>){
+    event.preventDefault()
+    const reason=String(new FormData(event.currentTarget).get('reason')??'').trim()
+    if(!detail||locked.current||!reason)return
+    locked.current=true;setBusy(true);setError('')
+    try{
+      await apiRequest(endpoint+'/'+detail.header.id+'/reversal',{method:'POST',body:JSON.stringify({reason,rowVersion:detail.header.rowVersion})})
+      setReversing(false)
+      await open(detail.header.id)
+    }catch(cause){setError((cause as Error).message)}
+    finally{locked.current=false;setBusy(false)}
+  }
   const [postedNumber,setPostedNumber]=useState('')
   const [date,setDate]=useState(localTodayIso),[person,setPerson]=useState(''),[description,setDescription]=useState('')
   const [rows,setRows]=useState<Row[]>(()=>[newRow()]),[directory,setDirectory]=useState(!canPost)
@@ -128,6 +154,7 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
     const next=fields[fields.indexOf(event.target)+1]
     if(next){event.preventDefault();next.focus()}
   }
+  if(centers&&!centers.company)return <CenterDeposits language={language} access={centers} close={onClose}/>
   return <OperationalFormFrame formId="payments-preview" title={title} language={language} permissions={preferences} nativeLayout>
     {controls=><section className="invoice-sale-surface" aria-label={title}>
       <header className="invoice-sale-title"><strong>{title}</strong>{controls.actions}{controls.tools}</header>
@@ -185,9 +212,23 @@ export default function PaymentPage({language,onClose}:{language:Language;onClos
         {entering?<><Shortcut primary code="F3" label="ثبت پرداخت" disabled={busy} onClick={()=>form.current?.requestSubmit()}/>
           <Shortcut code="" label="افزودن ردیف" disabled={busy||rows.length>=100} onClick={add}/></>
           :canPost&&<Shortcut code="" label="جدید" disabled={busy} onClick={reset}/>}
+        {detail?.header.reversed?<strong>باطل‌شده</strong>:detail&&hasPermission('finance.edit')&&hasPermission('finance.post')&&
+          (!detail.lines.some(line=>line.checkId)||canTransferCheck)&&<Shortcut code="" label="ابطال پرداخت" disabled={busy} onClick={()=>{setError('');setReversing(true)}}/>}
+        {centers&&<Shortcut code="" label="واریز مراکز" disabled={busy} onClick={()=>setDepositOpen(true)}/>}
         <Shortcut code="" label="اسناد پرداخت" disabled={busy} onClick={()=>setDirectory(true)}/>
         <Shortcut code="Esc" label="خروج" disabled={busy} onClick={onClose}/>
       </footer>
+      {depositOpen&&centers&&<CenterDeposits language={language} access={centers} close={()=>setDepositOpen(false)}/>}
+      {reversing&&detail&&<FormDocumentDialog language={language} title={'ابطال پرداخت · '+detail.header.number} onClose={()=>{if(!busy)setReversing(false)}}>
+        <form className="cr-correction" onSubmit={reverse}>
+          <label>دلیل ابطال<textarea name="reason" required autoFocus maxLength={500} disabled={busy}/></label>
+          {error&&<p role="alert">{error}</p>}
+          <div className="form-document-settings-buttons">
+            <button className="primary" disabled={busy} type="submit">ابطال پرداخت</button>
+            <button type="button" disabled={busy} onClick={()=>setReversing(false)}>انصراف</button>
+          </div>
+        </form>
+      </FormDocumentDialog>}
       {directory&&<FormDocumentDialog title="اسناد پرداخت" language={language} onClose={()=>setDirectory(false)}>
         <BaseFormGridBoundary title="اسناد پرداخت" gridId="payment-directory" language={language} columns={directoryColumns}
           rows={[]} remoteQuery={query} operational={{allowColumnReordering:true}} columnPreferencesStorageKey={currentUserKey()+':payment-directory'}

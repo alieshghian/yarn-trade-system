@@ -61,7 +61,7 @@ public sealed partial class ReportsController
                 : check.CurrentStatus == CheckStatus.Replaced ? "جایگزین‌شده" : "دریافت‌شده"
         });
         var result = await ServerReportQuery.Run(rows, request, ct,
-            ["Number", "Sayad", "Owner", "Bank", "Amount", "Received", "Due", "State"], defaultSortColumn: "Due",
+            ["Number", "Sayad", "Owner", "Bank", "Amount", "Received", "Due", "State"], defaultSortColumn: "Due", financialRowId: row => row.Id,
             summarize: async (filtered, token) =>
             {
                 var totals = await filtered.GroupBy(_ => 1).Select(group => new
@@ -89,7 +89,7 @@ public sealed partial class ReportsController
                        Person = person == null ? "" : person.DisplayName, Document = doc == null ? "" : doc.DocumentNumber,
                        Note = operation.Description
                    };
-        var result = await ServerReportQuery.Run(rows, request, ct, ["Date", "Operation", "Person", "Document", "Note"], defaultSortColumn: "Date");
+        var result = await ServerReportQuery.Run(rows, request, ct, ["Date", "Operation", "Person", "Document", "Note"], defaultSortColumn: "Date", financialRowId: row => row.Id);
         return result.Result ?? Ok(result.Value);
     }
 }

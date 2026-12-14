@@ -19,7 +19,17 @@ internal static class ServerReportQuery {
         IQueryable<T>? totalScope = null,
         Func<IQueryable<T>, Expression<Func<T, bool>>, CancellationToken, Task<(IReadOnlyDictionary<string, decimal> Totals, IReadOnlyDictionary<string, decimal> Filtered, int Count)>>? summarizeAndCount = null,
         bool omitDecimalCellsForExactIdentifiers = false, bool skipUnneededSqlNormalization = false, bool exactSearchByKey = false,
-        Func<IQueryable<T>, CancellationToken, Task<T[]>>? readPage = null) where T : class {
+        Func<IQueryable<T>, CancellationToken, Task<T[]>>? readPage = null,
+        Expression<Func<T, Guid>>? financialRowId = null) where T : class {
+        // The same endpoint reauthorizes the caller before the shared grid publishes any output.
+        const string financialPolicy = "finance:rows";
+        if (financialRowId != null && request.OutputIds is { } ids)
+        {
+            if (request.OutputPolicy != financialPolicy || ids.Length == 0 ||
+                await query.Select(financialRowId).CountAsync(id => ids.Contains(id), ct) != ids.Length)
+                return new ForbidResult();
+            return new NoContentResult();
+        }
         string? Resolve(string id)=>searchable.FirstOrDefault(x=>string.Equals(x,id,StringComparison.OrdinalIgnoreCase));
         var page = Math.Clamp(request.Page, 1, 1000000); var size = Math.Clamp(request.PageSize, 1, 500);
         var unfiltered = totalScope ?? query;
@@ -108,7 +118,7 @@ internal static class ServerReportQuery {
                     var row = await query.Where(byId).ToArrayAsync(ct);
                     if (row.Length == 1)
                         return new OkObjectResult(new ServerGridPage<T>(row, 1, page, size,
-                            Totals: totals, FilteredTotals: filteredTotals));
+                            Totals: totals, FilteredTotals: filteredTotals, OutputPolicy: financialRowId == null ? null : financialPolicy));
                     summarizedCount = null;
                 }
             }
@@ -118,7 +128,7 @@ internal static class ServerReportQuery {
                 var matches = await query.Take(2).ToArrayAsync(ct);
                 if (matches.Length < 2)
                     return new OkObjectResult(new ServerGridPage<T>(page == 1 ? matches : [], matches.Length,
-                        page, size, Totals: totals, FilteredTotals: filteredTotals));
+                        page, size, Totals: totals, FilteredTotals: filteredTotals, OutputPolicy: financialRowId == null ? null : financialPolicy));
             }
         }
         var total = summarizedCount ?? await query.CountAsync(ct);
@@ -135,7 +145,7 @@ internal static class ServerReportQuery {
         var pageQuery = sorted.Skip((page-1)*size).Take(size);
         var items = readPage is null ? await pageQuery.ToArrayAsync(ct) : await readPage(pageQuery, ct);
         return new OkObjectResult(new ServerGridPage<T>(items, total, page, size,
-            Totals:totals, FilteredTotals:filteredTotals));
+            Totals:totals, FilteredTotals:filteredTotals, OutputPolicy: financialRowId == null ? null : financialPolicy));
     }
     internal static IQueryable<T> ApplySearch<T>(IQueryable<T> source, string? search, string? mode, bool reverse,
         ParameterExpression row, IReadOnlyList<Expression> searchable, bool cellsAlreadyNormalized = false,bool sqlServerIdentifiers=false,

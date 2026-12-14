@@ -42,9 +42,9 @@ public sealed class PersonAccountService(AppDbContext db)
 
     public async Task<decimal> GetBalanceAsync(Guid personId, DateOnly? asOf = null, CancellationToken ct = default)
     {
-        var creditSales = await db.Sales.AsNoTracking()
-            .Where(x => x.CustomerId == personId && (!asOf.HasValue || x.SaleDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.SaleMode == SaleMode.Credit)
-            .SumAsync(x => (decimal?)x.TotalCreditSaleIRR, ct) ?? 0m;
+        var postedSales = await db.Sales.AsNoTracking()
+            .Where(x => x.CustomerId == personId && (!asOf.HasValue || x.SaleDate <= asOf.Value) && x.Status == DocumentStatus.Posted && (x.SaleMode == SaleMode.Credit || x.SalesCenterId != null))
+            .SumAsync(x => (decimal?)(x.SaleMode == SaleMode.Credit ? x.TotalCreditSaleIRR : x.TotalCashEquivalentIRR), ct) ?? 0m;
         var receipts = await db.MoneyDocuments.AsNoTracking()
             .Where(x => x.PersonId == personId && (!asOf.HasValue || x.DocumentDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Receipt)
             .SumAsync(x => (decimal?)x.TotalIRR, ct) ?? 0m;
@@ -52,6 +52,6 @@ public sealed class PersonAccountService(AppDbContext db)
             .Where(x => x.PersonId == personId && (!asOf.HasValue || x.DocumentDate <= asOf.Value) && x.Status == DocumentStatus.Posted && x.DocumentType == MoneyDocumentType.Payment)
             .SumAsync(x => (decimal?)x.TotalIRR, ct) ?? 0m;
 
-        return creditSales + payments - receipts;
+        return postedSales + payments - receipts;
     }
 }

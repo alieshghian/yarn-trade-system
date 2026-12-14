@@ -15,7 +15,8 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
     public sealed record CustomerLink(Guid CustomerId, bool ShowIdentity);
     public sealed record MemberLink(Guid CenterId, bool ViewTeam);
     public sealed record UserAccess(BusinessAccess Access, MemberLink[] Memberships);
-    public sealed record CenterSettings(Guid? Id, string Code, string Name, bool IsActive, WarehouseLink[] Warehouses, CustomerLink[] Customers);
+    public sealed record CenterSettings(Guid? Id, string Code, string Name, bool IsActive, WarehouseLink[] Warehouses, CustomerLink[] Customers,
+        string Kind = "Internal", Guid? ManagerPersonId = null, Guid? SettlementPersonId = null);
 
     [HttpGet, RequirePermission("users.permissions")]
     public async Task<IActionResult> List(CancellationToken ct)
@@ -47,6 +48,9 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
             input.Warehouses.Select(x => x.WarehouseId).Distinct().Count() != input.Warehouses.Length ||
             input.Customers.Select(x => x.CustomerId).Distinct().Count() != input.Customers.Length)
             return BadRequest();
+        var persons = new[] { input.ManagerPersonId, input.SettlementPersonId }.OfType<Guid>().Distinct().ToArray();
+        if (input.Kind is not ("Internal" or "Contractual" or "Commission") ||
+            await db.Persons.CountAsync(p => persons.Contains(p.Id) && p.IsActive, ct) != persons.Length) return BadRequest();
         var warehouseLinks = input.Warehouses.ToDictionary(x => x.WarehouseId);
         var customerLinks = input.Customers.ToDictionary(x => x.CustomerId);
         var warehouses = warehouseLinks.Keys.ToArray();
@@ -61,6 +65,9 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
         if (center is null) return NotFound();
         var before = input.Id.HasValue ? await ReadCenter(center, ct) : null;
         if (!input.Id.HasValue) db.Add(center);
+        center.Kind = input.Kind;
+        center.ManagerPersonId = input.ManagerPersonId;
+        center.SettlementPersonId = input.SettlementPersonId;
         center.Name = name;
         center.Code = code;
         center.IsActive = input.IsActive;
@@ -137,7 +144,7 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
             await db.Set<SalesCenterWarehouse>().Where(x => x.CenterId == center.Id).OrderBy(x => x.WarehouseId)
                 .Select(x => new WarehouseLink(x.WarehouseId, x.CanSell)).ToArrayAsync(ct),
             await db.Set<SalesCenterCustomer>().Where(x => x.CenterId == center.Id).OrderBy(x => x.CustomerId)
-                .Select(x => new CustomerLink(x.CustomerId, x.ShowIdentity)).ToArrayAsync(ct));
+                .Select(x => new CustomerLink(x.CustomerId, x.ShowIdentity)).ToArrayAsync(ct), center.Kind, center.ManagerPersonId, center.SettlementPersonId);
 
     private void Audit(string entity, Guid id, object? before, object after) =>
         db.AuditLogs.Add(new AuditLog { UserId = scope.GetUserId(User), Action = "BusinessScopeChanged", EntityName = entity,

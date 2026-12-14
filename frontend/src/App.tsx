@@ -471,6 +471,12 @@ export default function App() {
   useEffect(() => {
     const implemented = ['persons', 'brands', 'warehouses', 'treasury', 'productGroups', 'yarns', 'purchaseOrders', 'commerce', 'dataBackup', 'businessContract', 'settings'] as MenuKey[]
     const escape = (event: KeyboardEvent) => {
+      if (event.key === 'F7' && active === 'dashboard' && !event.defaultPrevented && !demoMode && menu.includes('payments') &&
+          !document.querySelector('[role=dialog]')) {
+        event.preventDefault()
+        if (!event.repeat) openForm('payments')
+        return
+      }
       if (event.key !== 'Escape' || event.defaultPrevented || implemented.includes(active) ||
           (active === 'finance' && import.meta.env.DEV && !demoMode) ||
           (event.target instanceof Element && event.target.closest('[role="dialog"]'))) return
@@ -479,7 +485,7 @@ export default function App() {
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [active, closeActiveByEscape, demoMode])
+  }, [active, closeActiveByEscape, demoMode, menu])
 
   const refreshWorkItems = useCallback(() => {
     if (!authenticated) return
@@ -610,7 +616,7 @@ export default function App() {
             <button><span className="action-icon purchase">⇩</span><b>{t.newPurchase}</b><small>Ctrl + P</small></button>
             <button><span className="action-icon sale">↗</span><b>{t.newSale}</b><small>Ctrl + S</small></button>
             <button disabled={!import.meta.env.DEV || demoMode || !menu.includes('finance')} onClick={() => openForm('finance')}><span className="action-icon receipt">＋</span><b>{t.receipt}</b></button>
-            <button><span className="action-icon payment">−</span><b>{t.payment}</b><small>F7</small></button>
+            <button disabled={demoMode || !menu.includes('payments')} onClick={() => openForm('payments')}><span className="action-icon payment">−</span><b>{t.payment}</b><small>F7</small></button>
             <div className="due-card"><div className="ring"><b>{language === 'fa' ? '۷۵٪' : '75%'}</b></div><div><strong>{t.scheduledCollection}</strong><small>{t.thisMonth}</small></div></div>
           </aside>
           </div>

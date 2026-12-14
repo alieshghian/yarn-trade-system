@@ -3,6 +3,7 @@ namespace YarnTrade.Api.Domain;
 public sealed class TreasuryAccount : AuditedEntity
 {
     public static readonly Guid DefaultCashboxId = Guid.Parse("40000000-0000-0000-0000-000000000099");
+    public Guid? SalesCenterId { get; internal set; }
     public required string Code { get; init; }
     public required string Name { get; set; }
     public required string Kind { get; init; }

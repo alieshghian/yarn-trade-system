@@ -16,7 +16,7 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
     public sealed record AccountInput(string? Code, string? Name, string? Kind, string? CurrencyCode,
         string? BankName, string? BranchName, string? AccountNumber, string? BankAccountType,
         string? OwnerType, string? OwnerName, string? OwnerIdentifier, string? RowVersion = null,
-        string? CashboxCurrencies = null, string? BranchCode = null, string? BranchAddress = null);
+        string? CashboxCurrencies = null, string? BranchCode = null, string? BranchAddress = null, Guid? SalesCenterId = null);
 
     [HttpGet("banks"), RequirePermission("finance.view")]
     public IActionResult Banks(string? q) =>
@@ -97,7 +97,7 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
     public async Task<IActionResult> Query(WarehouseGridRequest request, CancellationToken ct)
     {
         var result = await ServerReportQuery.Run(db.TreasuryAccounts.AsNoTracking(), request, ct,
-            ["Code", "Name", "BankName", "BranchName", "AccountNumber", "OwnerName"], defaultSortColumn: "Code");
+            ["Code", "Name", "BankName", "BranchName", "AccountNumber", "OwnerName"], defaultSortColumn: "Code", financialRowId: row => row.Id);
         return result.Result ?? Ok(result.Value);
     }
 
@@ -124,7 +124,7 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
                          CurrencyCode = line.AmountUSD > 0 ? "USD" : "IRR",
                          Amount = (doc.DocumentType == MoneyDocumentType.Receipt ? 1 : -1) * (line.AmountUSD > 0 ? line.AmountUSD : line.AmountIRR)
                      };
-        var result = await ServerReportQuery.Run(source, request, ct, ["DocumentNumber","Date","Method","CurrencyCode","Amount"], recencyColumn:"Date");
+        var result = await ServerReportQuery.Run(source, request, ct, ["DocumentNumber","Date","Method","CurrencyCode","Amount"], recencyColumn:"Date", financialRowId: row => row.Id);
         return result.Result ?? Ok(result.Value);
     }
 
@@ -132,7 +132,7 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
     public async Task<IActionResult> Lookup(string kind, string currency, string? q, int page = 1, CancellationToken ct = default)
     {
         if (kind is not ("Bank" or "Cashbox") || !TreasuryAccounts.IsCurrency(currency) || q?.Length > 150) return BadRequest();
-        var source = db.TreasuryAccounts.AsNoTracking().Where(x => x.Kind == kind &&
+        var source = db.TreasuryAccounts.AsNoTracking().Where(x => x.SalesCenterId == null && x.Kind == kind &&
             (x.Kind == "Cashbox" && x.CashboxCurrencies != null
                 ? x.CashboxCurrencies == "*" || x.CashboxCurrencies.Contains(currency)
                 : x.CurrencyCode == currency));
@@ -155,6 +155,9 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
 
     private async Task<IActionResult> Save(Guid? id, AccountInput input, CancellationToken ct)
     {
+        if (input.SalesCenterId is Guid owner &&
+            (!HttpContext.RequestServices.GetRequiredService<IDataScope>().BusinessEnabled ||
+             !await db.Set<SalesCenter>().AnyAsync(x => x.Id == owner && x.IsActive, ct))) return Forbid();
         var code = Digits(input.Code);
         var name = Clean(input.Name);
         if (code == null || code.Length > 20 || !code.All(char.IsAsciiLetterOrDigit)
@@ -167,7 +170,7 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
             if (id.HasValue && account == null) return NotFound();
             if (account != null)
             {
-                if (account.Code != code || account.Kind != input.Kind || account.CurrencyCode != input.CurrencyCode)
+                if (account.SalesCenterId != input.SalesCenterId || account.Code != code || account.Kind != input.Kind || account.CurrencyCode != input.CurrencyCode)
                     return BadRequest(new { error = "کد، نوع و ارز حساب هنگام ویرایش ثابت هستند." });
                 if (AggregateConcurrency.Apply(db, account, input.RowVersion) is { } conflict) return conflict;
             }
@@ -232,7 +235,7 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
                 else if (owner == null || owner.Length > 160 || !ValidIdentifier(identifier, 10))
                     return BadRequest(new { error = "نام و کد ملی ده‌رقمی صاحب حساب را وارد کنید." });
             }
-            account ??= new TreasuryAccount { Code = code, Name = name, Kind = input.Kind!, CurrencyCode = input.CurrencyCode! };
+            account ??= new TreasuryAccount { SalesCenterId = input.SalesCenterId, Code = code, Name = name, Kind = input.Kind!, CurrencyCode = input.CurrencyCode! };
             account.Name = name;
             if (account.Kind == "Cashbox") account.CashboxCurrencies = allowed;
             if (account.Kind == "Bank")

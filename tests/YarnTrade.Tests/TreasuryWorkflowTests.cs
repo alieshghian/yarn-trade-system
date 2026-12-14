@@ -87,6 +87,22 @@ public sealed partial class SecurityBaselineTests
         Assert.True(movement.IsSuccessStatusCode, await movement.Content.ReadAsStringAsync());
         var report = await movement.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(3000, Assert.Single(report.GetProperty("items").EnumerateArray()).GetProperty("amount").GetDecimal());
+        var actor = await db.Users.SingleAsync(u => u.Id == fixture.ActorId);
+        actor.BusinessAccess = BusinessAccess.AllCenters;
+        await db.SaveChangesAsync();
+        fixture.Host.App.Configuration["DB09:Enabled"] = "true";
+        var verify = new { outputIds = new[] { rows[1].Id }, outputPolicy = report.GetProperty("outputPolicy").GetString() };
+        var url = treasury + $"/accounts/{bankId}/movements";
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(url, verify)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(url,
+            new { outputIds = new[] { rows[0].Id }, verify.outputPolicy })).StatusCode);
+        actor.BusinessAccess = BusinessAccess.Centers;
+        actor.PersonId = customerId;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(url, verify)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(ReceiptApi + "/" + rows[0].MoneyDocumentId)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/finance/payments/query", new { page = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/reports/checks/circulation/query", new { page = 1 })).StatusCode);
     }
 }
 

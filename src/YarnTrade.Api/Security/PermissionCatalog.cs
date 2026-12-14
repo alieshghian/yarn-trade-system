@@ -78,8 +78,14 @@ public static class PermissionCatalog
     private static PermissionDefinition P(string key, string menu, string action, string fa, string en) => new(key, menu, action, fa, en);
 }
 
-public sealed class PermissionService(AppDbContext db, UserManager<AppUser> userManager, IHttpContextAccessor? accessor = null)
+public sealed class PermissionService(AppDbContext db, UserManager<AppUser> userManager, IHttpContextAccessor? accessor = null,
+    IDataScope? scope = null)
 {
+    // Unassigned financial documents are company-wide. Re-read both grants after transaction locks.
+    public async Task<bool> CanCommitFinance(ClaimsPrincipal user, CancellationToken ct, params string[] required) =>
+        (scope?.BusinessEnabled != true || (await scope.BusinessAsync(user, ct, fresh: true)).Access == BusinessAccess.AllCenters)
+        && (await GetEffectiveAsync(user, ct, fresh: true)).IsSupersetOf(required);
+
     private Guid? cachedUserId;
     private Task<HashSet<string>>? cachedPermissions;
     public async Task<HashSet<string>> GetEffectiveAsync(ClaimsPrincipal principal, CancellationToken ct = default, bool fresh = false)

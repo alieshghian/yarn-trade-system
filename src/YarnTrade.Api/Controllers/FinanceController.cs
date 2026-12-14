@@ -28,6 +28,8 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
     public async Task<ActionResult<MoneyDocument>> CreateDocument(MoneyDocument document, CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == Guid.Empty) return Unauthorized();
+        var ids = document.Lines.Select(l => l.TreasuryAccountId).OfType<Guid>().ToArray();
+        if (ids.Length > 0 && await db.TreasuryAccounts.AnyAsync(a => ids.Contains(a.Id) && a.SalesCenterId != null, ct)) return Forbid();
         document.CreatedBy = actorId;
         document.Id = Guid.NewGuid(); document.Status = DocumentStatus.Draft;
         foreach (var line in document.Lines) { line.Id = Guid.NewGuid(); line.MoneyDocumentId = document.Id; }
@@ -59,6 +61,10 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
             current.BusinessContractVersionId = (await contracts.ResolveForDateAsync(current.DocumentDate, ct)).Id;
             if (current.DocumentType is MoneyDocumentType.Receipt or MoneyDocumentType.Payment)
                 await personAccounts.LockAccountAsync(current.PersonId, ct);
+            // A payment check must be transferred by the versioned payments endpoint.
+            if (current.DocumentType == MoneyDocumentType.Payment &&
+                current.Lines.Any(l => l.CheckId.HasValue || l.PaymentMethod is PaymentMethod.Check or PaymentMethod.ThirdPartyCheck))
+                return Conflict(new { code = "PAYMENT_CHECK_TRANSFER_REQUIRED" });
             if (current.DocumentType == MoneyDocumentType.Receipt)
             {
                 var ids = current.Lines.Where(l => l.CheckId.HasValue).Select(l => l.CheckId!.Value).ToArray();
@@ -68,7 +74,7 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
                         d.DocumentType == MoneyDocumentType.Receipt && d.Status == DocumentStatus.Posted &&
                         d.Lines.Any(l => l.CheckId.HasValue && ids.Contains(l.CheckId.Value)), ct))
                         return Conflict(new { code = "DUPLICATE_CHECK", error = "این چک قبلاً در سند دریافت ثبت شده است." });
-                    if (await db.Checks.CountAsync(c => ids.Contains(c.Id) && c.CustomerId == current.PersonId, ct) != ids.Length)
+                    if (await db.Checks.CountAsync(c => ids.Contains(c.Id) && c.CustomerId == current.PersonId && c.CurrentStatus == CheckStatus.Received && !db.TreasuryAccounts.Any(a => a.Id == c.TreasuryCashboxId && a.SalesCenterId != null), ct) != ids.Length)
                         return BadRequest(new { code = "RECEIPT_CHECK_CUSTOMER_MISMATCH" });
                 }
             }
@@ -96,6 +102,8 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
     {
         if (string.IsNullOrWhiteSpace(item.CheckNumber) || item.CheckNumber.Trim().Length > 450 || item.SayadNumber?.Trim().Length > 450)
             return BadRequest(new { code = "INVALID_CHECK_NUMBER" });
+        if (item.TreasuryCashboxId.HasValue && !await db.TreasuryAccounts.AnyAsync(a =>
+            a.Id == item.TreasuryCashboxId && a.SalesCenterId == null, ct)) return Forbid();
         item.Id = Guid.NewGuid();
         item.CurrentStatus = CheckStatus.Received;
         db.Checks.Add(item);
@@ -112,8 +120,13 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == Guid.Empty) return Unauthorized();
         var check = await db.Checks.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (check is null) return NotFound();
+        if (await db.TreasuryAccounts.AnyAsync(a => a.Id == check.TreasuryCashboxId && a.SalesCenterId != null, ct)) return Forbid();
         if (AggregateConcurrency.Apply(db, check, rowVersion) is { } concurrencyError) return concurrencyError;
         if (!CheckTransitions.IsAllowed(check.CurrentStatus, input.ToStatus)) return Conflict(new { error = "Invalid check status transition." });
+        if (input.ToStatus == CheckStatus.Cancelled && await db.MoneyDocumentLines.AnyAsync(l => l.CheckId == id &&
+            db.MoneyDocuments.Any(d => d.Id == l.MoneyDocumentId && d.Status == DocumentStatus.Posted &&
+                d.DocumentType == MoneyDocumentType.Receipt), ct))
+            return Conflict(new { code = "REVERSE_LINKED_RECEIPT", error = "چک را از مسیر ابطال سند دریافت مرتبط پیگیری کنید." });
         var from = check.CurrentStatus; check.CurrentStatus = input.ToStatus;
         db.CheckOperations.Add(new CheckOperation { CheckId = id, OperationDateUtc = DateTime.UtcNow, OperationType = input.ToStatus.ToString(), FromStatus = from, ToStatus = input.ToStatus, Description = input.Description, CreatedBy = actorId });
         db.AuditLogs.Add(new AuditLog { UserId = actorId, Action = "CheckStatusChanged", EntityName = nameof(Check), EntityId = id.ToString(), PreviousValueJson = $"\"{from}\"", NewValueJson = $"\"{input.ToStatus}\"" });

@@ -20,7 +20,7 @@ public sealed partial class CustomerReceiptsController
     public Task<IActionResult> Correct(Guid id, ReceiptCorrection input, CancellationToken ct) =>
         ChangePostedReceipt(id, input.RowVersion, input.Reason, input, ct);
 
-    [HttpPost("{id:guid}/reversal"), RequirePermission("finance.view"), RequirePermission("finance.edit"), RequirePermission("finance.post")]
+    [CenterScoped, HttpPost("{id:guid}/reversal"), RequirePermission("finance.view"), RequirePermission("finance.edit"), RequirePermission("finance.post")]
     public Task<IActionResult> Reverse(Guid id, ReceiptReversal input, CancellationToken ct) =>
         ChangePostedReceipt(id, input.RowVersion, input.Reason, null, ct);
 
@@ -52,6 +52,10 @@ public sealed partial class CustomerReceiptsController
             var doc = await db.MoneyDocuments.Include(item => item.Lines).SingleOrDefaultAsync(item =>
                 item.Id == id && item.ReceiptRequestId != null && item.DocumentType == MoneyDocumentType.Receipt, ct);
             if (doc is null) return NotFound();
+            if (!await AuthorizedReceipt(doc.SalesCenterId, ct, "finance.edit", "finance.post", "finance.view")) return Forbid();
+            if (doc.SalesCenterId.HasValue && (doc.CreatedBy != actor ||
+                !await db.Set<SalesCenterCustomer>().AnyAsync(link => link.CenterId == doc.SalesCenterId &&
+                    link.CustomerId == doc.PersonId && link.ShowIdentity, ct))) return Forbid();
             if (!doc.RowVersion.AsSpan().SequenceEqual(expected)) return AggregateConcurrency.Conflict(doc.RowVersion);
             if (doc.Status != DocumentStatus.Posted) return Conflict(new { error = "این سند در وضعیت ثبت قطعی نیست." });
             if (amounts is not null && (doc.Lines.Count != amounts.Count || doc.Lines.Any(line => !amounts.ContainsKey(line.Id))))
@@ -99,6 +103,9 @@ public sealed partial class CustomerReceiptsController
                     OperationDateUtc = DateTime.UtcNow, FromStatus = from, ToStatus = check.CurrentStatus,
                     RelatedPersonId = doc.PersonId, RelatedMoneyDocumentId = doc.Id, Description = reason.Trim() });
             }
+            if (!await AuthorizedReceipt(doc.SalesCenterId, ct, changedCheckIds.Any()
+                ? ["finance.view", "finance.edit", "finance.post", "checks.edit"]
+                : ["finance.view", "finance.edit", "finance.post"])) return Forbid();
             AggregateConcurrency.Expect(db, doc, expected);
             db.AuditLogs.Add(new AuditLog { Action = correction is null ? "Reverse" : "Correct",
                 EntityName = nameof(MoneyDocument), EntityId = id.ToString(), UserId = actor,

@@ -113,6 +113,11 @@ public sealed partial class SecurityBaselineTests
         var version = posted.GetProperty("rowVersion").GetString();
         var line = Assert.Single(posted.GetProperty("lines").EnumerateArray());
         var checkId = line.GetProperty("checkId").GetGuid();
+        var token = await db.Checks.Where(c => c.Id == checkId).Select(c => c.RowVersion).SingleAsync();
+        using var bypass = await client.PostAsJsonAsync(A4Version($"/api/finance/checks/{checkId}/transition", token),
+            new { toStatus = CheckStatus.Cancelled });
+        Assert.Equal(HttpStatusCode.Conflict, bypass.StatusCode);
+        Assert.Equal(before - 1000, await balance.GetBalanceAsync(customer));
         var change = new { rowVersion = version, reason = "correct amount", documentDate = f.Sale.SaleDate,
             lines = new[] { new { id = line.GetProperty("id").GetGuid(), amountIRR = 1800 } } };
         using var correction = await client.PutAsJsonAsync($"{ReceiptApi}/{id}/correction", change);

@@ -394,5 +394,27 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(100m,Assert.Single(saved.Lines,row=>row.PaymentMethod==PaymentMethod.USD).ExchangeRate);
         Assert.Equal(CheckStatus.TransferredToThirdParty,await db.Checks.Where(row=>row.Id==check.Id).Select(row=>row.CurrentStatus).SingleAsync());
         Assert.Single(await db.CheckOperations.Where(row=>row.CheckId==check.Id&&row.RelatedMoneyDocumentId==saved.Id).ToListAsync());
+        var balances = new YarnTrade.Api.Services.PersonAccountService(db);
+        Assert.Equal(1650m, await balances.GetBalanceAsync(saved.PersonId));
+        var legacy = new MoneyDocument { DocumentNumber="LEGACY-PAY", DocumentDate=A5Date,
+            DocumentType=MoneyDocumentType.Payment, PersonId=saved.PersonId,
+            Lines=[new MoneyDocumentLine { PaymentMethod=PaymentMethod.ThirdPartyCheck, AmountIRR=650, CheckId=check.Id }] };
+        using var created = await client.PostAsJsonAsync("/api/finance/money-documents", legacy);
+        var draft = (await created.Content.ReadFromJsonAsync<MoneyDocument>())!;
+        using var duplicate = await client.PostAsync(A4Version($"/api/finance/money-documents/{draft.Id}/post", draft.RowVersion), null);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        var reverse = endpoint + "/" + saved.Id + "/reversal";
+        var request = new { rowVersion=saved.RowVersion, reason="cashbox return" };
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(reverse, request)).StatusCode);
+        await db.Entry(check).ReloadAsync();
+        using var returned = await client.PostAsJsonAsync(A4Version($"/api/finance/checks/{check.Id}/transition", check.RowVersion),
+            new CheckTransitionRequest(CheckStatus.Returned, "returned"));
+        returned.EnsureSuccessStatusCode();
+        var attempts = await Task.WhenAll(client.PostAsJsonAsync(reverse, request), client.PostAsJsonAsync(reverse, request));
+        Assert.Single(attempts, a => a.IsSuccessStatusCode);
+        Assert.Single(attempts, a => a.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(0m, await balances.GetBalanceAsync(saved.PersonId));
+        Assert.Equal(1, await db.AuditLogs.CountAsync(a => a.Action=="Reverse" && a.EntityId==saved.Id.ToString()));
+        Assert.Equal(CheckStatus.Returned, await db.Checks.Where(c => c.Id==check.Id).Select(c=>c.CurrentStatus).SingleAsync());
     }
 }

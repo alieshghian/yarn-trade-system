@@ -474,9 +474,11 @@ Keep one check identity and append check operations/custody history.
 Do not duplicate a check per handoff.
 
 ## DB-09 — Customer/sales-center confidentiality
-Introduce explicit data-scope model before external sales-center rollout.
-External commission centers may have anonymized customer identity from company users depending on configured policy.
-The restriction applies to APIs, reports, exports, search, attachments, and logs—not only UI.
+Owner contract, 2026-12-15. An internal, contractual or commission center is an independent operating and financial unit within one application and database. Reuse SalesCenter, Persons, Users, Permissions, IDataScope and common product definitions. Scope people, customers, warehouse access, movements, invoices, receipts, payments, cashboxes, banks, checks, expenses and balances to their center. A manager may be an employee or a natural or legal contracting party. Select the settlement party independently from existing persons. One person may hold both roles or represent several centers. Preserve historical center, manager, seller and settlement attribution on changes. Never backfill unknown ownership by guesswork.
+
+Company oversight requires permission and current figures for sales, stock, funds, checks, receivables, expenses and turnover. Separate view, create, withdraw, approve and transfer authority. Company users cannot consume center funds or checks directly. Require a documented transfer. A center needs explicit company approval before spending or assigning company-sale proceeds to third parties. Account separately for independent funds, expenses and commission under the applicable contract.
+
+Contractual and commission centers can require customer confidentiality. Preserve sales in company totals and present amounts, movements, outstanding amounts, maturities and risk under an anonymous code. Enforce row and field scope server-side before filtering, totals, paging, reports, searches, attachments, logs, Excel, PDF and print. Deny undefined paths. External rollout requires verifying every disclosure surface. See E5 for posting and docs/GOODS_FINANCE_PROGRESS.fa.md for implementation status.
 
 ## DB-10 — Investor identity and commercial-account separation (2026-10-07)
 - `Investor` is the capital identity, with dedicated unique `InvestorCode`, legal name, existing `PersonType` convention and optional phone/address. New contracts require a registered primary investor even for sole ownership; partnerships require a distinct registered second investor. The existing optional `PartnerPersonId` remains a legacy commercial reference and is not synthesized from the investor code.
@@ -566,7 +568,7 @@ Reference basis: NIST SP 800-63-4 / 800-63B-4.
 - Every mapped endpoint declares permission-based access, an intentional anonymous exception, or an authenticated own-account/session exception with a reason. Default/fallback policies and the authorization result handler deny unclassified application routes, including role-only routes and Administrator. Startup validation rejects missing or conflicting classifications on all mapped endpoints. Coverage tests enumerate real endpoint metadata and fail when permission metadata is removed even if `[Authorize]` remains. Framework routing rejection endpoints execute no application action and retain normal 405/415 responses; unmatched URLs retain 404 behavior.
 - Effective permissions are loaded once per user within the scoped request service; callers receive copies. A later request reloads current active-user roles and overrides, so permission revocation is not hidden behind a cross-request cache. Existing A2 session/security-stamp revocation remains intact. Server 401/403 controls access independently of menus.
 - `IDataScope` / `CurrentUserDataScope` provides authenticated identity and an explicit own-user decision. Own settings/password and access-profile operations enforce matching authenticated user identity; presence and work-item state derive actor identity from that same seam. Work-item queries retain `UserTaskStates.UserId` filtering and existing Commerce/WarehouseOperator routing, now also requiring `dashboard.view` and the applicable `commerce.view` / `inventory.view`. Starting a commerce-order action additionally requires `commerce.accept` before any task or order state is changed. Administrator access to forms does not imply operational inbox membership.
-- **Not activated:** customer, sales-center, seller, partner, warehouse and business-record ownership restrictions. Existing relationships do not define a complete approved ownership model. `BusinessRecord` decisions return false, but this undefined scope is deliberately not applied to business queries: existing permission-authorized broad business visibility remains. This baseline must not be represented as completed customer/center/partner isolation or sufficient external portal confidentiality. Owner decisions and later scoped-query work remain required under DB-09 and the relevant roadmap stages.
+- **Historical baseline before DB-09 (superseded by the 2026-12-15 contract):** customer, sales-center, seller, partner, warehouse and business-record ownership restrictions. Existing relationships do not define a complete approved ownership model. `BusinessRecord` decisions return false, but this undefined scope is deliberately not applied to business queries: existing permission-authorized broad business visibility remains. This baseline must not be represented as completed customer/center/partner isolation or sufficient external portal confidentiality. Owner decisions and later scoped-query work remain required under DB-09 and the relevant roadmap stages.
 - Attachments keep `commerce.view` for list/download and `commerce.upload` for upload/delete. A7 now adds supported existing parent checks and file hardening; unresolved customer/partner row ownership remains deferred rather than guessed. Backup endpoints keep their existing Administrator/Manager role boundary plus `dataBackup.view/create/restore`; A8 backup behavior is unchanged. User creation, invitation reissue, security reset and email/Administrator-role management remain Administrator-only; permission/role changes still require the existing `users.permissions` guard.
 - Seven fixed sequence-suggestion actions preserve all supported URLs and numbering logic while making each permission explicit. Unknown scope URLs now return 404. No schema migration, runtime dependency, frontend change or later work package is introduced.
 
@@ -1139,7 +1141,7 @@ The existing sale creation endpoint accepts an entity graph. A5 preserves that c
 - status history.
 
 ### E3 — Bounce/return
-- center becomes debtor according to final owner decision;
+- E5 governs original recognition. A bounced check and a final reversal are distinct. Apply only approved recourse terms.
 - notifications;
 - configurable deadline/late charge.
 
@@ -1149,11 +1151,10 @@ The existing sale creation endpoint accepts an entity graph. A5 preserves that c
 - payment/offset;
 - returned-check offset only against actual remaining amount.
 
-### E5 — Simple sales-center operational account
-- receivable/customer balance;
-- due to company;
-- commission receivable;
-- no full GL.
+### E5 — Sales-center operational account (2026-12-15)
+- Posted sale increases the customer receivable. A posted customer collection by the center (cash, check or another approved method) reduces it and increases that center's obligation by the same amount. Only company confirmation of the center payment reduces this obligation. Preserve partial amounts, overpayments and signed debit or credit balances.
+- Use the common financial engine. Receipt, payment, deposit instruction, check delivery, return and settlement each have one source document reviewed by the counterparty. Count every confirmed line once. Keep one check identity with full history. Enforce atomic posting, duplicate prevention, reconciliation and auditable reversal.
+- Handle bounced checks, sales returns, voids and reciprocal payments under approved terms only. Keep commission receivable separate. No full GL.
 
 ---
 
@@ -1328,7 +1329,7 @@ First approved operational form becomes the reference form; changes are versione
 These are business decisions. Codex must not invent them.
 
 1. **FX risk between sale and USD purchase:** Chinese partner or company?
-2. **Primary debtor for commission sales center transactions:** sales center or anonymized end customer?
+2. **RESOLVED 2026-12-15 — Center debtor and independence.** Apply DB-09 and E5 to all center types. Customer anonymity never changes liability. Posting, collection and confirmed settlement are separate events. This decision supersedes conflicting preliminary proposals.
 3. **Accounting boundary:** accounting-document export only (recommended current direction) or internal GL?
 4. **Partner claim maximum wait after customer maturity/nonpayment:** exact number of days?
 5. **Inventory loss/shortage/damage bearer:** partner capital, company, supplier, or rule by cause?

@@ -522,6 +522,8 @@ public sealed class MoneyDocument : AuditedEntity
 {
     [System.Text.Json.Serialization.JsonIgnore] public Guid? ReceiptRequestId { get; internal set; }
     [System.Text.Json.Serialization.JsonIgnore] public string? ReceiptRequestHash { get; internal set; }
+    public Guid? SalesCenterId { get; internal set; }
+    public Guid? SettlementPersonId { get; internal set; }
     public Guid? ReceiptSaleId { get; internal set; }
     public DateOnly? ReceiptBaseDate { get; internal set; }
     public Guid? BusinessContractVersionId { get; set; }

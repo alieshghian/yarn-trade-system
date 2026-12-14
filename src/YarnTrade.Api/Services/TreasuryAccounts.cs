@@ -36,13 +36,13 @@ public sealed class TreasuryAccounts(AppDbContext db)
         await Read<TreasuryDefaults>(DefaultsKey(currency), ct) ??
         (currency == "IRR" ? new(TreasuryAccount.DefaultCashboxId, TreasuryAccount.DefaultCashboxId, null) : new(null, null, null));
 
-    public Task<Dictionary<Guid, TreasuryAccount>> Find(IEnumerable<Guid?> ids, CancellationToken ct)
+    public Task<Dictionary<Guid, TreasuryAccount>> Find(IEnumerable<Guid?> ids, CancellationToken ct, Guid? centerId = null)
     {
         var unique = ids.OfType<Guid>().Distinct().ToArray();
         var source = db.Database.CurrentTransaction == null
             ? db.TreasuryAccounts
             : db.TreasuryAccounts.FromSqlRaw("SELECT * FROM dbo.TreasuryAccounts WITH (HOLDLOCK)");
-        return source.AsNoTracking().Where(x => unique.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        return source.AsNoTracking().Where(x => x.SalesCenterId == centerId && unique.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
     }
 
     public static TreasuryAccount? Match(IReadOnlyDictionary<Guid, TreasuryAccount> accounts, Guid? id, string kind, string currency) =>

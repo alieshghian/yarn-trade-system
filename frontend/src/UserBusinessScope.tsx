@@ -11,6 +11,7 @@ type Access = "None" | "Centers" | "AllCenters" | "Partner"
 type Profile = { access: Access, memberships: Member[] }
 type CenterForm = Omit<Center, 'id'> & {
   id?: string,
+  kind?: string, managerPersonId?: string | null, settlementPersonId?: string | null,
   warehouses: { warehouseId: string, canSell: boolean }[],
   customers: { customerId: string, showIdentity: boolean }[]
 }
@@ -91,6 +92,15 @@ export default function UserBusinessScope({ userId, persons, language, onClose }
         <div className="person-form-grid">
           <label>{fa ? 'کد مرکز' : 'Center code'}<input required value={center.code} onChange={e => updateCenter({ ...center, code: e.target.value })} /></label>
           <label>{fa ? 'نام مرکز' : 'Center name'}<input required value={center.name} onChange={e => updateCenter({ ...center, name: e.target.value })} /></label>
+          <label>{fa ? 'نوع مرکز' : 'Center type'}<select value={center.kind ?? 'Internal'} onChange={e => updateCenter({...center, kind:e.target.value})}>
+            <option value="Internal">{fa?'داخلی':'Internal'}</option><option value="Contractual">{fa?'قراردادی':'Contractual'}</option><option value="Commission">{fa?'پورسانتی':'Commission'}</option>
+          </select></label>
+          {(['managerPersonId','settlementPersonId'] as const).map(key => <label key={key}>
+            {key === 'managerPersonId' ? (fa?'مدیر مرکز':'Manager') : (fa?'طرف تسویه':'Settlement party')}
+            <select value={center[key] ?? ''} onChange={e => updateCenter({...center,[key]:e.target.value || null})}>
+              <option value="">—</option>
+              {persons.map(p => <option key={p.id} value={p.id}>{p.personCode} · {p.displayName}</option>)}
+            </select></label>)}
           <label><input type="checkbox" checked={center.isActive} onChange={e => updateCenter({ ...center, isActive: e.target.checked })} />{fa ? 'فعال' : 'Active'}</label>
         </div>
         <fieldset><legend>{fa ? 'انبارهای مجاز' : 'Allowed warehouses'}</legend>

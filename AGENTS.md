@@ -17,6 +17,8 @@
 
 ## DB-09 sales-center scope
 
+- Follow the 2026-12-15 owner contract in YARN_TRADE_CODEX_MASTER.md DB-09, E5 and §12. Retain document ownership, separate manager from settlement party, reconcile each center from the same postings, and never infer custody or spending rights from visibility.
+
 - Use the existing action permission and request-scoped `IDataScope` together. With DB-09 enabled, every business endpoint available to a restricted account must explicitly declare and apply its scope. Unclassified business paths fail closed. Never grant access from a route parameter, country, or job title.
 - Apply the same row and field scope before search, counts, summaries, pagination, writes, attachments and exports. Verify permission removal again on the next request. Keep the center and seller on historical documents, and never infer the center of a legacy record.
 - Keep DB-09 activation separate from deployment. Review all affected routes for the intended accounts, calibrate data scopes, and retain the performance and release gates before any production cutover. Keep approved financial, commission, reservation and transfer rules.

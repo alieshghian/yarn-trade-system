@@ -39,11 +39,22 @@ public sealed record CustomerReceiptLine(string Method, decimal AmountIRR, strin
 }
 
 public sealed record CustomerReceiptInput(Guid RequestId, Guid CustomerId, DateOnly DocumentDate,
-    List<CustomerReceiptLine> Lines, Guid? SaleId = null, string? Description = null);
+    List<CustomerReceiptLine> Lines, Guid? SaleId = null, string? Description = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? SalesCenterId = null);
 
 [ApiController, Route("api/finance/customer-receipts"), Authorize]
-public sealed partial class CustomerReceiptsController(AppDbContext db, PermissionService permissions) : ControllerBase
+public sealed partial class CustomerReceiptsController(AppDbContext db, PermissionService permissions, IDataScope? scope = null) : ControllerBase
 {
+    private async Task<bool> AuthorizedReceipt(Guid? center, CancellationToken ct, params string[] required)
+    {
+        if (!center.HasValue) return await permissions.CanCommitFinance(User, ct, required);
+        if (scope?.BusinessEnabled != true) return false;
+        var current = await scope.BusinessAsync(User, ct, fresh:true);
+        return current.Access == BusinessAccess.Centers && await current.Memberships(db).AnyAsync(m=>m.CenterId == center, ct)
+            && (await permissions.GetEffectiveAsync(User, ct, fresh:true)).IsSupersetOf(required);
+    }
+
     private static string FormatReceiptNumber(long sequence) => FormattableString.Invariant($"D{sequence}");
 
     [HttpGet("next-number"), RequirePermission("finance.view"), RequirePermission("finance.create"), RequirePermission("finance.post")]
@@ -164,7 +175,7 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
         return Ok(new { BalanceIRR = balance.ToString("0", CultureInfo.InvariantCulture) });
     }
 
-    [HttpPost, RequirePermission("finance.create"), RequirePermission("finance.post"), RequirePermission("finance.view")]
+    [CenterScoped, HttpPost, RequirePermission("finance.create"), RequirePermission("finance.post"), RequirePermission("finance.view")]
     public async Task<IActionResult> Post(CustomerReceiptInput input, CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty)
@@ -205,6 +216,25 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
                 EXEC @result = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=15000;
                 IF @result < 0 THROW 51000, 'Receipt is busy.', 1;
                 """, ct);
+            var access = await CurrentUserDataScope.Resolve(scope, User, ct);
+            Guid? settlement = null;
+            if (input.SalesCenterId is Guid centerId)
+            {
+                if (scope?.BusinessEnabled != true || access.Access != BusinessAccess.Centers ||
+                    input.Lines.Any(l => !l.TreasuryAccountId.HasValue || l.DepositRecipientId.HasValue ||
+                        !string.IsNullOrWhiteSpace(l.CashOrBankAccount))) return Forbid();
+                settlement = await db.Database.SqlQuery<Guid>($"""
+                    SELECT p.Id AS Value FROM dbo.SalesCenters c WITH (HOLDLOCK)
+                    JOIN dbo.Persons p WITH (HOLDLOCK) ON p.Id=c.SettlementPersonId AND p.IsActive=1
+                    JOIN dbo.SalesCenterMembers m WITH (HOLDLOCK) ON m.CenterId=c.Id AND m.UserId={actor}
+                    JOIN dbo.SalesCenterCustomers b WITH (HOLDLOCK) ON b.CenterId=c.Id AND b.CustomerId={input.CustomerId} AND b.ShowIdentity=1
+                    WHERE c.Id={centerId} AND c.IsActive=1
+                    """).SingleOrDefaultAsync(ct);
+                if (settlement == Guid.Empty || input.SaleId.HasValue &&
+                    !await access.Sales(db).AnyAsync(s => s.Id == input.SaleId && s.SalesCenterId == centerId && s.Status == DocumentStatus.Posted, ct))
+                    return Forbid();
+            }
+            else if (access.Access != BusinessAccess.AllCenters) return Forbid();
             var previous = await db.MoneyDocuments.AsNoTracking().Where(d => d.ReceiptRequestId == input.RequestId)
                 .Select(d => new { d.Id, d.CreatedBy, d.ReceiptRequestHash }).SingleOrDefaultAsync(ct);
             if (previous != null)
@@ -228,7 +258,7 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
             var treasury = new TreasuryAccounts(db);
             var defaults = await treasury.Defaults("IRR", ct);
             var destinations = await treasury.Find(input.Lines.Select(line => line.TreasuryAccountId)
-                .Concat([defaults.Cash, defaults.Cheque, defaults.Bank]), ct);
+                .Concat([defaults.Cash, defaults.Cheque, defaults.Bank]), ct, input.SalesCenterId);
             var selectedAccounts = new List<TreasuryAccount?>();
             foreach (var row in input.Lines)
             {
@@ -236,7 +266,7 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
                 var id = row.TreasuryAccountId ?? (row.IsCheque ? defaults.Cheque : row.Method == "Cash" ? defaults.Cash :
                     row.Method == "BankTransfer" && string.IsNullOrWhiteSpace(row.CashOrBankAccount) ? defaults.Bank : null);
                 var selected = TreasuryAccounts.Match(destinations, id, isCashbox ? "Cashbox" : "Bank", "IRR");
-                if (selected == null && (id.HasValue || isCashbox || row.Method == "BankTransfer" && string.IsNullOrWhiteSpace(row.CashOrBankAccount)))
+                if (selected == null && (settlement.HasValue || id.HasValue || isCashbox || row.Method == "BankTransfer" && string.IsNullOrWhiteSpace(row.CashOrBankAccount)))
                     return BadRequest(new { code = "INVALID_TREASURY_ACCOUNT", error = "یک حساب نقد یا بانک ریالی معتبر انتخاب کنید." });
                 selectedAccounts.Add(selected);
             }
@@ -246,7 +276,7 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
             {
                 var saleDate = await db.Sales.FromSqlInterpolated($"""
                     SELECT * FROM dbo.Sales WITH (HOLDLOCK) WHERE Id={saleId}
-                    """).Where(s => s.CustomerId == input.CustomerId && s.Status != DocumentStatus.Reversed)
+                    """).Where(s => s.CustomerId == input.CustomerId && s.SalesCenterId == input.SalesCenterId && s.Status != DocumentStatus.Reversed)
                     .Select(s => (DateOnly?)s.SaleDate).SingleOrDefaultAsync(ct);
                 if (!saleDate.HasValue) return BadRequest(new { code = "INVALID_RECEIPT_SALE", error = "فاکتور فعال متعلق به این مشتری را انتخاب کنید." });
                 baseDate = saleDate.Value;
@@ -260,9 +290,14 @@ public sealed partial class CustomerReceiptsController(AppDbContext db, Permissi
             var doc = new MoneyDocument { DocumentNumber = FormatReceiptNumber(sequence),
                 DocumentType = MoneyDocumentType.Receipt, DocumentDate = input.DocumentDate, PersonId = input.CustomerId,
                 ReceiptRequestId = input.RequestId, ReceiptRequestHash = fingerprint, ReceiptBaseDate = baseDate,
+                SalesCenterId = input.SalesCenterId, SettlementPersonId = settlement,
                 ReceiptSaleId = input.SaleId, TotalIRR = total, Description = input.Description?.Trim(), CreatedBy = actor,
                 Status = DocumentStatus.Posted, PostedAtUtc = DateTime.UtcNow,
                 BusinessContractVersionId = contract.Id };
+            string[] required = checkNumbers.Count != 0
+                ? ["finance.view", "finance.create", "finance.post", "checks.create"]
+                : ["finance.view", "finance.create", "finance.post"];
+            if (!await AuthorizedReceipt(input.SalesCenterId, ct, required)) return Forbid();
             db.MoneyDocuments.Add(doc);
             for (var index = 0; index < input.Lines.Count; index++)
             {
