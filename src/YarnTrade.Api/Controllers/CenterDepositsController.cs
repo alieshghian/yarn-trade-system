@@ -71,7 +71,7 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
         var funds=new List<object>();
         foreach(var account in accounts)
         {
-            var amounts=await TreasuryAccountsController.Ledger(db,account).Where(m=>m.Method!="چک")
+            var amounts=await TreasuryAccountsController.Ledger(db,account,true)
                 .GroupBy(m=>m.CurrencyCode).Select(g=>new{Currency=g.Key,Amount=g.Sum(m=>m.Amount),Count=g.Count()})
                 .OrderBy(x=>x.Currency).ToArrayAsync(ct);
             if(close && amounts.Any(x=>x.Amount!=0)) return null;
@@ -81,14 +81,14 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
         var stock=await db.InventoryLayers.Where(l=>warehouses.Contains(l.WarehouseId) && l.RemainingQuantity!=0)
             .OrderBy(l=>l.Id).Select(l=>new{l.Id,l.WarehouseId,l.YarnItemId,l.YarnColorId,l.RemainingQuantity}).ToArrayAsync(ct);
         if(close && stock.Length>0) return null;
-        var physical=await db.InventoryMovements.Where(m=>warehouses.Contains(m.WarehouseId))
-            .GroupBy(m=>new{m.WarehouseId,m.YarnItemId})
-            .Select(g=>new{g.Key.WarehouseId,g.Key.YarnItemId,Quantity=g.Sum(m=>m.Quantity),Count=g.Count()})
-            .OrderBy(x=>x.WarehouseId).ThenBy(x=>x.YarnItemId).ToArrayAsync(ct);
-        var remaining=stock.GroupBy(l=>(l.WarehouseId,l.YarnItemId)).ToDictionary(g=>g.Key,g=>g.Sum(l=>l.RemainingQuantity));
+        var physical=await ReportsController.InventoryFacts(db,db.InventoryMovements.Where(m=>warehouses.Contains(m.WarehouseId)))
+            .GroupBy(f=>new{f.Movement.WarehouseId,f.Movement.YarnItemId,f.ColorId})
+            .Select(g=>new{g.Key.WarehouseId,g.Key.YarnItemId,g.Key.ColorId,Quantity=g.Sum(f=>f.Movement.Quantity),Count=g.Count()})
+            .OrderBy(x=>x.WarehouseId).ThenBy(x=>x.YarnItemId).ThenBy(x=>x.ColorId).ToArrayAsync(ct);
+        var remaining=stock.GroupBy(l=>(l.WarehouseId,l.YarnItemId,l.YarnColorId)).ToDictionary(g=>g.Key,g=>g.Sum(l=>l.RemainingQuantity));
         foreach(var item in physical)
         {
-            remaining.Remove((item.WarehouseId,item.YarnItemId),out var quantity);
+            remaining.Remove((item.WarehouseId,item.YarnItemId,item.ColorId),out var quantity);
             if(quantity!=item.Quantity) return null;
         }
         if(remaining.Count!=0) return null;
@@ -172,6 +172,33 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
         catch(Microsoft.Data.SqlClient.SqlException e) when(e.Number is 2627 or 2601 or 51001) { return Conflict(); }
     }
 
+    private async Task<IActionResult> ApplySettlement(Guid id,bool reverse,BusinessScope actor,FormattableString command,CancellationToken ct)
+    {
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<IActionResult>(async () =>
+        {
+            await using var tx=await db.Database.BeginTransactionAsync(ct);
+            var orderIds=Orders(actor).Select(o=>o.Id);
+            var company=actor.Access==BusinessAccess.AllCenters;
+            var line=await db.Database.SqlQuery<SettlementDebit>($"""
+                SELECT OrderId,Amount,CASE WHEN {reverse}=0 THEN SourceAccountId
+                    WHEN ConfirmedAt IS NOT NULL AND ReversalRequestedBy IS NOT NULL THEN DestinationAccountId END AS AccountId
+                FROM dbo.CenterDeposits WITH(UPDLOCK,HOLDLOCK) WHERE Id={id} AND ReversedAt IS NULL
+                    AND ((ReversalRequestedBy IS NULL AND ToCenter<>{company} AND
+                        ({reverse}=1 OR (ConfirmedAt IS NULL AND PaidOn IS NOT NULL AND ReportedBy<>{actor.UserId})))
+                      OR ({reverse}=1 AND ReversalRequestedBy<>{actor.UserId} AND ToCenter={company}))
+                """).Where(l=>orderIds.Contains(l.OrderId)).SingleOrDefaultAsync(ct);
+            if(line==null) return Conflict();
+            if(line.AccountId.HasValue && !await TreasuryAccountsController.CanDebit(db,
+                [new MoneyDocumentLine{TreasuryAccountId=line.AccountId,AmountIRR=line.Amount}],ct))
+                return Conflict(TreasuryAccountsController.Insufficient);
+            if(await db.Database.ExecuteSqlInterpolatedAsync(command,ct)!=1) return Conflict();
+            await tx.CommitAsync(ct);
+            return NoContent();
+        });
+    }
+
+    private sealed record SettlementDebit(Guid OrderId,decimal Amount,Guid? AccountId);
+
     public sealed record Reversal(string Reason);
 
     [CenterScoped, HttpPost("{id:guid}/reverse"), RequirePermission("finance.view"), RequirePermission("finance.post"),
@@ -184,7 +211,7 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
         var company=actor.Access==BusinessAccess.AllCenters;
         if(!company && actor.Access!=BusinessAccess.Centers) return Forbid();
         // Receiver requests the reversal. The original paying side must independently accept it.
-        var changed=await db.Database.ExecuteSqlInterpolatedAsync($"""
+        return await ApplySettlement(id,true,actor,$"""
             UPDATE l SET ReversalRequestedBy=COALESCE(l.ReversalRequestedBy,{actor.UserId}),
                 ReversalReason=COALESCE(l.ReversalReason,{input.Reason.Trim()}),
                 ReversedAt=CASE WHEN l.ReversalRequestedBy IS NOT NULL OR l.PaidOn IS NULL THEN SYSUTCDATETIME() END,
@@ -196,7 +223,6 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
                  (l.ReversalRequestedBy IS NOT NULL AND l.ReversalRequestedBy<>{actor.UserId} AND l.ToCenter={company}))
                 AND ({company}=1 OR EXISTS(SELECT 1 FROM dbo.SalesCenterMembers WHERE CenterId=c.Id AND UserId={actor.UserId}))
             """,ct);
-        return changed==1 ? NoContent() : Conflict();
     }
 
     public sealed record Destination(string Recipient, string NationalCode, string Bank, string Account, decimal Amount);
@@ -220,14 +246,24 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
         """);
 
     [CenterScoped, HttpGet("centers"), RequirePermission("finance.view")]
-    public async Task<IActionResult> Centers(CancellationToken ct)
+    public async Task<IActionResult> Centers(CancellationToken ct,Guid? centerId=null)
     {
         if (!scope.BusinessEnabled) return Forbid();
         var access = await scope.BusinessAsync(User, ct);
         var memberships = access.Memberships(db);
         var centers = await db.Set<SalesCenter>().Where(c => c.IsActive &&
             (access.Access == BusinessAccess.AllCenters || memberships.Any(m => m.CenterId == c.Id)))
-            .Select(c => new { c.Id, c.Name, c.Code }).ToArrayAsync(ct);
+            .Select(c => new { c.Id, c.Name, c.Code,c.Kind,c.ShareCustomerIdentity,
+                manager=c.Kind=="Independent" && access.Access==BusinessAccess.Centers && access.PersonId!=null && c.ManagerPersonId==access.PersonId }).ToArrayAsync(ct);
+        Response.Headers.CacheControl="private, no-store";
+        if(centerId.HasValue)
+        {
+            if(!centers.Any(c=>c.Id==centerId) || !(await HttpContext.RequestServices.GetRequiredService<PermissionService>()
+                .GetEffectiveAsync(User,ct,true)).IsSupersetOf(["center.withdraw","center.transfer"])) return Forbid();
+            return Ok(await db.TreasuryAccounts.Where(a=>(a.SalesCenterId==centerId || a.SalesCenterId==null) && a.CurrencyCode=="IRR" &&
+                (a.Kind!="Cashbox" || a.CashboxCurrencies==null || a.CashboxCurrencies=="*" || (","+a.CashboxCurrencies+",").Contains(",IRR,")))
+                .OrderBy(a=>a.Code).Select(a=>new{a.Id,a.Code,a.Name,company=a.SalesCenterId==null}).ToArrayAsync(ct));
+        }
         return Ok(new { company = access.Access == BusinessAccess.AllCenters, centers });
     }
 
@@ -293,7 +329,7 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
         var actor = await scope.BusinessAsync(User, ct, fresh: true);
         var company=actor.Access==BusinessAccess.AllCenters;
         if(!company && actor.Access!=BusinessAccess.Centers) return Forbid();
-        var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        return await ApplySettlement(id,false,actor,$"""
             UPDATE l SET ConfirmedAt=SYSUTCDATETIME(),ConfirmedBy={actor.UserId}
             FROM dbo.CenterDeposits l JOIN dbo.CenterDepositOrders o ON o.Id=l.OrderId
             JOIN dbo.SalesCenters c ON c.Id=o.CenterId AND c.IsActive=1
@@ -301,7 +337,6 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
               AND l.ReportedBy<>{actor.UserId} AND l.ToCenter<>{company}
               AND ({company}=1 OR EXISTS(SELECT 1 FROM dbo.SalesCenterMembers WHERE CenterId=c.Id AND UserId={actor.UserId}))
             """, ct);
-        return changed == 1 ? NoContent() : Conflict();
     }
 
     [HttpGet("customers/{centerId:guid}/{code:guid}"), RequirePermission("finance.view"), RequirePermission("sales.view")]
@@ -389,7 +424,7 @@ public sealed class CenterDepositsController(AppDbContext db, IDataScope scope) 
                 Paid=g.Sum(l=>l.ReversedAt==null && l.PaidOn.HasValue ? l.Amount : 0m), Confirmed=g.Sum(l=>l.ReversedAt==null && l.ConfirmedAt.HasValue ? l.Amount : 0m) };
         var rows = from o in orders join c in db.Set<SalesCenter>() on o.CenterId equals c.Id
             join t in totals on o.Id equals t.Id
-            select new { o.Id, Center=c.Name, o.OrderedAt, t.Count,t.Total,t.Paid,t.Confirmed,Remaining=t.Total-t.Confirmed };
+            select new { o.Id, o.CenterId, Center=c.Name, o.OrderedAt, t.Count,t.Total,t.Paid,t.Confirmed,Remaining=t.Total-t.Confirmed };
         var result = await ServerReportQuery.Run(rows, request with { Search="" }, ct,
             ["Center","OrderedAt","Count","Total","Paid","Confirmed","Remaining"], recencyColumn:"OrderedAt", financialRowId:o=>o.Id);
         return result.Result ?? Ok(result.Value);

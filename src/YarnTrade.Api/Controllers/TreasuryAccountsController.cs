@@ -126,7 +126,33 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
         return result.Result ?? Ok(result.Value);
     }
 
-    internal static IQueryable<Movement> Ledger(AppDbContext db,Guid id)
+    internal static async Task<bool> CanDebit(AppDbContext db, IEnumerable<MoneyDocumentLine> lines,
+        CancellationToken ct, IReadOnlyDictionary<Guid,decimal>? replacement=null)
+    {
+        if(db.Database.CurrentTransaction==null) throw new InvalidOperationException("Treasury debit requires a transaction.");
+        var groups=lines.Where(l=>l.CheckId==null && l.TreasuryAccountId!=null)
+            .GroupBy(l=>new{Account=l.TreasuryAccountId!.Value,Usd=l.AmountUSD>0})
+            .OrderBy(g=>g.Key.Account).ThenBy(g=>g.Key.Usd);
+        foreach(var group in groups)
+        {
+            var debit=group.Sum(l=>group.Key.Usd ? l.AmountUSD : l.AmountIRR-(replacement?[l.Id]??0m));
+            if(debit<=0) continue;
+            var id=group.Key.Account;
+            // Serialize withdrawals before starting the balance statement, including under RCSI.
+            var kind=await db.Database.SqlQuery<string>($"SELECT Kind AS [Value] FROM dbo.TreasuryAccounts WITH(UPDLOCK,HOLDLOCK) WHERE Id={id}")
+                .SingleOrDefaultAsync(ct);
+            if(kind==null) return false;
+            if(kind!="Cashbox") continue;
+            var currency=group.Key.Usd?"USD":"IRR";
+            var available=await Ledger(db,id,true).Where(m=>m.CurrencyCode==currency).SumAsync(m=>m.Amount,ct);
+            if(debit>available) return false;
+        }
+        return true;
+    }
+
+    internal static readonly object Insufficient=new {code="INSUFFICIENT_CASH",error="مانده صندوق برای این برداشت کافی نیست."};
+
+    internal static IQueryable<Movement> Ledger(AppDbContext db,Guid id,bool fundsOnly=false)
     {
         return db.Database.SqlQuery<Movement>($"""
             SELECT l.Id,d.DocumentNumber,d.DocumentDate AS [Date],
@@ -136,7 +162,7 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
                 CASE WHEN d.DocumentType={(int)MoneyDocumentType.Receipt} THEN 1 ELSE -1 END *
                     CASE WHEN l.AmountUSD>0 THEN l.AmountUSD ELSE l.AmountIRR END AS Amount
             FROM dbo.MoneyDocumentLines l JOIN dbo.MoneyDocuments d ON d.Id=l.MoneyDocumentId
-            WHERE l.TreasuryAccountId={id} AND d.Status={(int)DocumentStatus.Posted}
+            WHERE l.TreasuryAccountId={id} AND ({fundsOnly}=0 OR l.CheckId IS NULL) AND d.Status={(int)DocumentStatus.Posted}
             UNION ALL
             SELECT Id,CONVERT(nvarchar(36),OrderId) AS DocumentNumber,PaidOn AS [Date],N'انتقال مرکز' AS Method,
                 N'IRR' AS CurrencyCode,CASE WHEN SourceAccountId={id} THEN -Amount ELSE Amount END AS Amount

@@ -62,6 +62,11 @@ public sealed class FinanceController(AppDbContext db, PersonAccountService pers
             current.BusinessContractVersionId = (await contracts.ResolveForDateAsync(current.DocumentDate, ct)).Id;
             if (current.DocumentType is MoneyDocumentType.Receipt or MoneyDocumentType.Payment)
                 await personAccounts.LockAccountAsync(current.PersonId, ct);
+            if(current.DocumentType==MoneyDocumentType.Payment && db.MaskIndependentCustomers &&
+                current.Lines.Any(l=>!l.CheckId.HasValue && !l.TreasuryAccountId.HasValue &&
+                    l.PaymentMethod is PaymentMethod.Cash or PaymentMethod.USD)) return BadRequest();
+            if(current.DocumentType==MoneyDocumentType.Payment && !await TreasuryAccountsController.CanDebit(db,current.Lines,ct))
+                return Conflict(TreasuryAccountsController.Insufficient);
             // A payment check must be transferred by the versioned payments endpoint.
             if (current.DocumentType == MoneyDocumentType.Payment &&
                 current.Lines.Any(l => l.CheckId.HasValue || l.PaymentMethod is PaymentMethod.Check or PaymentMethod.ThirdPartyCheck))

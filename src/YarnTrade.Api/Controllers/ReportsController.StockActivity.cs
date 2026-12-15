@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using YarnTrade.Api.Data;
 using YarnTrade.Api.Domain;
 using YarnTrade.Api.Security;
 
@@ -207,14 +208,16 @@ public sealed partial class ReportsController
         return result.Result ?? Ok(result.Value);
     }
 
-    private sealed class InventoryFact
+    internal sealed class InventoryFact
     {
         public required InventoryMovement Movement { get; init; }
         public Guid? ColorId { get; init; }
         public Guid? PurchaseId { get; init; }
     }
 
-    private IQueryable<InventoryFact> InventoryFacts(IQueryable<InventoryMovement> movements) =>
+    private IQueryable<InventoryFact> InventoryFacts(IQueryable<InventoryMovement> movements) => InventoryFacts(db,movements);
+
+    internal static IQueryable<InventoryFact> InventoryFacts(AppDbContext db,IQueryable<InventoryMovement> movements) =>
         from movement in movements
         join part in db.PurchaseInvoiceItems on movement.PurchaseInvoiceItemId equals (Guid?)part.Id into parts
         from part in parts.DefaultIfEmpty()

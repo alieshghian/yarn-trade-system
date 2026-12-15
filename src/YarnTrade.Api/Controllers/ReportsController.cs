@@ -31,6 +31,7 @@ public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRunti
         if (to.HasValue) query = query.Where(x => x.MovementDateUtc < to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue));
         if (personId.HasValue)
         {
+            if(db.MaskIndependentCustomers && !await db.Persons.AnyAsync(p=>p.Id==personId,ct)) return NotFound();
             var counterpartyPurchases = db.PurchaseInvoices.Where(invoice => invoice.SupplierId == personId).Select(invoice => invoice.Id);
             var counterpartyLines = db.PurchaseInvoiceItems.Where(item => counterpartyPurchases.Contains(item.PurchaseInvoiceId)).Select(item => item.Id);
             var counterpartySales = db.Sales.Where(sale => sale.CustomerId == personId).Select(sale => sale.Id);
@@ -48,7 +49,11 @@ public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRunti
             .Concat(purchaseItems.Values.Select(x => x.PurchaseInvoiceId)).Distinct().ToArray();
         var saleIds = movements.Where(x => x.SourceDocumentType is nameof(Sale) or "SaleReversal").Select(x => x.SourceDocumentId).Distinct().ToArray();
         var purchases = await db.PurchaseInvoices.AsNoTracking().Where(x => purchaseIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var sales = await db.Sales.AsNoTracking().Where(x => saleIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var sales = await db.Sales.AsNoTracking().Where(x => saleIds.Contains(x.Id))
+            .Select(s=>new{s.Id,s.SaleNumber,s.SaleDate,Hidden=db.MaskIndependentCustomers && !db.Persons.Any(p=>p.Id==s.CustomerId),
+                CustomerId=db.MaskIndependentCustomers && !db.Persons.Any(p=>p.Id==s.CustomerId)
+                    ? db.Set<SalesCenterCustomer>().Where(l=>l.CenterId==s.SalesCenterId && l.CustomerId==s.CustomerId)
+                        .Select(l=>l.AnonymousCode).FirstOrDefault() : s.CustomerId}).ToDictionaryAsync(x => x.Id, ct);
         var saleItemIds = movements.Where(x => x.SaleItemId.HasValue).Select(x => x.SaleItemId!.Value).Distinct().ToArray();
         var saleItems = await db.SaleItems.AsNoTracking().Where(x => saleItemIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var containers = (await db.PurchaseContainers.AsNoTracking().Where(x => purchaseIds.Contains(x.PurchaseInvoiceId))
@@ -82,7 +87,7 @@ public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRunti
                 QuantityIn = m.Quantity > 0 ? m.Quantity : 0, QuantityOut = m.Quantity < 0 ? -m.Quantity : 0,
                 Unit = purchaseItem?.Unit ?? "KG", PurchaseUnitPriceUSD = purchaseItem?.UnitPriceUSD,
                 PurchaseAmountUSD = purchaseItem?.GoodsAmountUSD, SaleUnitPriceIRR = saleItem?.CreditUnitPriceIRR,
-                SaleAmountIRR = saleItem?.CreditTotalIRR, m.UnitCostUSD, m.UnitCostIRR, m.PostedAtUtc, m.Notes
+                SaleAmountIRR = saleItem?.CreditTotalIRR, m.UnitCostUSD, m.UnitCostIRR, m.PostedAtUtc, Notes=sale?.Hidden==true ? null : m.Notes
             };
         }).Where(x => !personId.HasValue || x.PersonId == personId).ToList();
         if (format == "csv")
@@ -169,8 +174,17 @@ public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRunti
     public async Task<IActionResult> ChecksDue([FromQuery] DateOnly through, CancellationToken ct)
     {
         if (IsScopedPartner) return Forbid();
-        return Ok(await db.Checks.AsNoTracking().Where(x => x.DueDate <= through && x.CurrentStatus != CheckStatus.Collected
-            && x.CurrentStatus != CheckStatus.Cancelled && x.CurrentStatus != CheckStatus.Returned).OrderBy(x => x.DueDate).ToListAsync(ct));
+        var checks=db.Checks.AsNoTracking().Where(x => x.DueDate <= through && x.CurrentStatus != CheckStatus.Collected
+            && x.CurrentStatus != CheckStatus.Cancelled && x.CurrentStatus != CheckStatus.Returned).OrderBy(x => x.DueDate);
+        if(!db.MaskIndependentCustomers) return Ok(await checks.ToListAsync(ct));
+        Response.Headers.CacheControl="private, no-store";
+        return Ok(await checks.Select(c=>db.Persons.Any(p=>p.Id==c.CustomerId)?c:new Check{
+            Id=c.Id,CheckNumber=c.Id.ToString(),BankName=c.BankName,OwnerName="",
+            CustomerId=db.Set<SalesCenterCustomer>().Where(l=>l.CustomerId==c.CustomerId &&
+                db.TreasuryAccounts.Any(a=>a.Id==c.TreasuryCashboxId && a.SalesCenterId==l.CenterId))
+                .Select(l=>l.AnonymousCode).FirstOrDefault(),
+            DueDate=c.DueDate,ReceivedDate=c.ReceivedDate,AmountIRR=c.AmountIRR,CurrentStatus=c.CurrentStatus
+        }).ToListAsync(ct));
     }
 
     [RequirePermission("reports.view")]
@@ -187,7 +201,10 @@ public sealed partial class ReportsController(AppDbContext db, YarnPurchaseRunti
         if (to.HasValue) q = q.Where(x => x.s.SaleDate <= to);
         return await q.Select(x => new
         {
-            x.s.SaleDate, x.s.SaleNumber, x.s.CustomerId, x.s.SellerId, x.s.WarehouseId, x.i.YarnItemId, x.i.Quantity,
+            x.s.SaleDate, x.s.SaleNumber,
+            CustomerId=db.MaskIndependentCustomers && !db.Persons.Any(p=>p.Id==x.s.CustomerId)
+                ? db.Set<SalesCenterCustomer>().Where(l=>l.CenterId==x.s.SalesCenterId && l.CustomerId==x.s.CustomerId)
+                    .Select(l=>l.AnonymousCode).FirstOrDefault() : x.s.CustomerId, x.s.SellerId, x.s.WarehouseId, x.i.YarnItemId, x.i.Quantity,
             x.i.CashUnitPriceSnapshotIRR, x.s.ContractCreditDays, x.s.WeightedCreditDays, x.i.CreditUnitPriceIRR,
             CashEquivalentIRR = x.i.CashTotalIRR, CreditSaleIRR = x.i.CreditTotalIRR, x.i.CreditIncreaseIRR,
             CostUSD = x.i.CostUSD, x.i.ExchangeRateSnapshot, CostIRR = x.i.CostIRR, x.i.CashProfitOrLossIRR

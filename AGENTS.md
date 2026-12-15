@@ -21,7 +21,7 @@
 
 - Use the existing action permission and request-scoped `IDataScope` together. With DB-09 enabled, every business endpoint available to a restricted account must explicitly declare and apply its scope. Unclassified business paths fail closed. Never grant access from a route parameter, country, or job title.
 - Apply the same row and field scope before search, counts, summaries, pagination, writes, attachments and exports. Verify permission removal again on the next request. Keep the center and seller on historical documents, and never infer the center of a legacy record.
-- Follow the owner decisions in YARN_TRADE_CODEX_MASTER.md DB-09 and E5 for signed handover, independent financial reconciliation, counterparty confirmation and confidential-by-default customer identity. Test revocation before publishing outputs.
+- Follow the owner decisions in YARN_TRADE_CODEX_MASTER.md DB-09 and E5 for signed handover, independent financial reconciliation, counterparty confirmation and confidential-by-default customer identity. Test revocation before publishing outputs. Apply E5 cashbox locks through commit, test competing payments and reconcile each warehouse, item and color independently.
 - Keep DB-09 activation separate from deployment. Review all affected routes for the intended accounts, calibrate data scopes, and retain the performance and release gates before any production cutover. Keep approved financial, commission, reservation and transfer rules.
 
 ## CodeGraph workflow

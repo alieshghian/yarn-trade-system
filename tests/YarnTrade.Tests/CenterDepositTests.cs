@@ -29,9 +29,10 @@ public sealed partial class SecurityBaselineTests
         await db.SaveChangesAsync();
         f.Host.App.Configuration["DB09:Enabled"]="true";
         var client=f.Host.Client;
+        object[] linked=[];
         Task<HttpResponseMessage> Change(string? reference)=>client.PutAsJsonAsync("/api/users/business-scope/center",
             new {center.Id,center.Code,center.Name,center.IsActive,kind="Internal",managerPersonId=second.Id,
-                warehouses=Array.Empty<object>(),customers=Array.Empty<object>(),handoverReference=reference});
+                warehouses=linked,customers=Array.Empty<object>(),handoverReference=reference});
         Assert.Equal(HttpStatusCode.Conflict,(await Change(null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await Change("HANDOVER-INT-1")).StatusCode);
         using var form=new MultipartFormDataContent();
@@ -53,6 +54,16 @@ public sealed partial class SecurityBaselineTests
         db.Add(new UserPermission{UserId=finance.Id,PermissionKey="center.approve",IsGranted=true});
         await db.SaveChangesAsync();
         await SignIn(f.Host,reviewer);
+        linked=[new{warehouseId=f.Sale.WarehouseId,canSell=false}];
+        var yarn=f.Sale.Items[0].YarnItemId;
+        var red=new YarnColor{YarnId=yarn,Value="1400",NormalizedValue="1400"};
+        db.AddRange(red,new SalesCenterWarehouse{CenterId=center.Id,WarehouseId=f.Sale.WarehouseId},
+            new InventoryMovement{WarehouseId=f.Sale.WarehouseId,YarnItemId=yarn,Quantity=6,SaleItemId=f.Sale.Items[0].Id,
+                MovementType=MovementType.ReturnIn,SourceDocumentType="Test",SourceDocumentId=f.Sale.Id});
+        await db.SaveChangesAsync();
+        await db.InventoryLayers.Where(l=>l.Id==f.FirstLayerId).ExecuteUpdateAsync(x=>x.SetProperty(l=>l.YarnColorId,red.Id));
+        Assert.Equal(HttpStatusCode.Conflict,(await Review(null)).StatusCode);
+        await db.InventoryLayers.Where(l=>l.Id==f.FirstLayerId).ExecuteUpdateAsync(x=>x.SetProperty(l=>l.YarnColorId,(Guid?)null));
         var preview=await Review(null);
         Assert.True(preview.IsSuccessStatusCode,await preview.Content.ReadAsStringAsync());
         var digest=(await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("digest").GetString();
@@ -137,6 +148,12 @@ public sealed partial class SecurityBaselineTests
         f.Host.App.Configuration["DB09:Enabled"]="true";
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync("/api/system-lookups/buyers/"+f.Sale.CustomerId)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync("/api/sales/"+f.Sale.Id)).StatusCode);
+        var settings=await client.GetStringAsync("/api/users/business-scope/center/"+center.Id);
+        Assert.DoesNotContain(f.Sale.CustomerId.ToString(),settings);
+        Assert.Contains(customerLink.AnonymousCode.ToString(),settings);
+        using var roundTrip=await client.PutAsJsonAsync("/api/users/business-scope/center",JsonDocument.Parse(settings).RootElement);
+        Assert.True(roundTrip.IsSuccessStatusCode,await roundTrip.Content.ReadAsStringAsync());
+        Assert.Equal(f.Sale.CustomerId,(await db.Set<SalesCenterCustomer>().AsNoTracking().SingleAsync(s=>s.CenterId==center.Id)).CustomerId);
         using var sales=await client.PostAsJsonAsync("/api/sales/query",new{page=1,pageSize=20});
         var saleReport=await sales.Content.ReadAsStringAsync();
         Assert.True(sales.IsSuccessStatusCode,saleReport);
@@ -251,17 +268,32 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(5900m,await Fund(cash.Id));
         Assert.Equal(100m,await Fund(main));
         var back=Guid.NewGuid();
+        var competing=Guid.NewGuid();
+        (await MoveFunds(competing,main,cash.Id)).EnsureSuccessStatusCode();
         (await MoveFunds(back,main,cash.Id)).EnsureSuccessStatusCode();
         client.DefaultRequestHeaders.Authorization=clerkToken;
-        (await Confirm(back)).EnsureSuccessStatusCode();
+        var competingResults=await Task.WhenAll(Confirm(back),Confirm(competing));
+        Assert.Single(competingResults,r=>r.IsSuccessStatusCode);
+        var insufficient=Assert.Single(competingResults,r=>r.StatusCode==HttpStatusCode.Conflict);
+        Assert.Contains("INSUFFICIENT_CASH",await insufficient.Content.ReadAsStringAsync());
+        if(!competingResults[0].IsSuccessStatusCode) (back,competing)=(competing,back);
         Assert.Equal(500m,await Due());
         Task<HttpResponseMessage> Undo(Guid key)=>client.PostAsJsonAsync(api+"/"+key+"/reverse",new{reason="refund"});
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        (await Undo(transfer)).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=clerkToken;
+        var spent=await Undo(transfer);
+        Assert.Equal(HttpStatusCode.Conflict,spent.StatusCode);
+        Assert.Contains("INSUFFICIENT_CASH",await spent.Content.ReadAsStringAsync());
+        Assert.Equal(500m,await Due());
+        (await Undo(competing)).EnsureSuccessStatusCode();
         (await Undo(back)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict,(await Undo(back)).StatusCode);
         client.DefaultRequestHeaders.Authorization=adminToken;
         (await Undo(back)).EnsureSuccessStatusCode();
         Assert.Equal(400m,await Due());
-        (await Undo(transfer)).EnsureSuccessStatusCode();
+        (await Undo(competing)).EnsureSuccessStatusCode();
+        Assert.Equal(100m,await Fund(main));
         client.DefaultRequestHeaders.Authorization=clerkToken;
         (await Undo(transfer)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict,(await Undo(transfer)).StatusCode);
@@ -307,6 +339,11 @@ public sealed partial class SecurityBaselineTests
         var json=await reportChecks.Content.ReadAsStringAsync();
         Assert.True(reportChecks.IsSuccessStatusCode,json);
         Assert.Contains(customerLink.AnonymousCode.ToString(),json,StringComparison.OrdinalIgnoreCase);
+        var dueChecks=await client.GetStringAsync("/api/reports/checks-due?through=2027-01-01");
+        Assert.Contains(customerLink.AnonymousCode.ToString(),dueChecks,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("CENT-800",dueChecks);
+        Assert.DoesNotContain(f.Sale.CustomerId.ToString(),dueChecks);
+        Assert.DoesNotContain("A5 Customer",dueChecks);
         Assert.DoesNotContain("CENT-800",json);
         Assert.DoesNotContain("A5 Customer",json);
         Assert.Contains("Company",json);
@@ -338,9 +375,27 @@ public sealed partial class SecurityBaselineTests
         client.DefaultRequestHeaders.Authorization=clerkToken;
         Assert.Equal(HttpStatusCode.Forbidden,(await Spend(contractor.Id,125)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Spend(person.Id,126)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Spend(person.Id,125)).StatusCode);
+        requestId=Guid.NewGuid();
+        (await Collect(center.Id,cash.Id)).EnsureSuccessStatusCode();
         var executions=await Task.WhenAll(Spend(person.Id,125),Spend(person.Id,125));
         foreach(var r in executions) Assert.True(r.IsSuccessStatusCode,await r.Content.ReadAsStringAsync());
         Assert.Equal(1,await db.MoneyDocumentLines.CountAsync(l=>l.MoneyDocumentId==documentId));
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        await db.Sales.Where(s=>s.Id==f.Sale.Id).ExecuteUpdateAsync(set=>set.SetProperty(s=>s.Status,DocumentStatus.Posted));
+        db.InventoryMovements.Add(new InventoryMovement{WarehouseId=f.Sale.WarehouseId,YarnItemId=f.Sale.Items[0].YarnItemId,
+            Quantity=-1,MovementType=MovementType.SaleIssue,SourceDocumentType=nameof(Sale),SourceDocumentId=f.Sale.Id,
+            SaleItemId=f.Sale.Items[0].Id,Notes="A5 Customer"});
+        await db.SaveChangesAsync();
+        foreach(var route in new[]{"yarn-transactions","partnership"})
+        {
+            var report=await client.GetStringAsync("/api/reports/"+route);
+            Assert.Contains(customerLink.AnonymousCode.ToString(),report,StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(f.Sale.CustomerId.ToString(),report);
+            Assert.DoesNotContain("A5 Customer",report);
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync("/api/reports/yarn-transactions?personId="+f.Sale.CustomerId)).StatusCode);
+        client.DefaultRequestHeaders.Authorization=clerkToken;
         db.Remove(membership);
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(balance)).StatusCode);

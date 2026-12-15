@@ -77,6 +77,8 @@ public sealed partial class CustomerReceiptsController
                     return Conflict(new { code = "RECEIPT_CHECK_ALREADY_PROCESSED", error = "چک مرتبط از مرحلهٔ دریافت عبور کرده است. ابتدا گردش چک را بررسی کنید." });
             }
 
+            if(!await TreasuryAccountsController.CanDebit(db,doc.Lines,ct,amounts))
+                return Conflict(TreasuryAccountsController.Insufficient);
             var before = Snapshot(doc, checks);
             if (correction is null) doc.Status = DocumentStatus.Reversed;
             else

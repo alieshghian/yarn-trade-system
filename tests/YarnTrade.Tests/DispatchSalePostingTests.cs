@@ -331,6 +331,12 @@ public sealed partial class SecurityBaselineTests
                 new { method="BankTransfer",amountIRR=850m,account=(string?)"TR-101" } } };
         var client = fixture.Host.Client;
         const string endpoint = "/api/finance/payments";
+        await using var seed=fixture.Sql.Context();
+        seed.Add(new PersonRole{PersonId=fixture.Sale.CustomerId,Role="Customer"});
+        await seed.SaveChangesAsync();
+        var opening=await client.PostAsJsonAsync(ReceiptApi,new { requestId=Guid.NewGuid(),customerId=fixture.Sale.CustomerId,
+            documentDate=A5Date,lines=new[]{new {method="Cash",amountIRR=300,treasuryAccountId=TreasuryAccount.DefaultCashboxId}} });
+        opening.EnsureSuccessStatusCode();
         var results = await Task.WhenAll(client.PostAsJsonAsync(endpoint,input),client.PostAsJsonAsync(endpoint,input));
         foreach (var response in results)
         {
@@ -350,6 +356,22 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(MoneyDocumentType.Payment,saved.DocumentType);
         Assert.Equal(DocumentStatus.Posted,saved.Status);
         Assert.Single(await db.AuditLogs.Where(log=>log.EntityId==input.requestId.ToString()).ToListAsync());
+        var other=new Person{PersonCode="CASH-RACE",DisplayName="Concurrent recipient"};
+        db.Add(other);
+        await db.SaveChangesAsync();
+        var attempts=new[]{input.personId,other.Id}.Select(personId=>input with{requestId=Guid.NewGuid(),personId=personId,
+            lines=[input.lines[0] with{amountIRR=75m},input.lines[0] with{amountIRR=75m}]}).ToArray();
+        var race=await Task.WhenAll(attempts.Select(a=>client.PostAsJsonAsync(endpoint,a)));
+        Assert.Single(race,r=>r.IsSuccessStatusCode);
+        var rejected=Assert.Single(race,r=>r.StatusCode==HttpStatusCode.Conflict);
+        Assert.Contains("INSUFFICIENT_CASH",await rejected.Content.ReadAsStringAsync());
+        var keys=attempts.Select(a=>a.requestId).ToArray();
+        Assert.Equal(1,await db.MoneyDocuments.CountAsync(d=>keys.Contains(d.Id)));
+        var receipt=await opening.Content.ReadFromJsonAsync<JsonElement>();
+        var undo=await client.PostAsJsonAsync(ReceiptApi+"/"+receipt.GetProperty("id").GetGuid()+"/reversal",
+            new{rowVersion=receipt.GetProperty("rowVersion").GetString(),reason="spent"});
+        Assert.Equal(HttpStatusCode.Conflict,undo.StatusCode);
+        Assert.Contains("INSUFFICIENT_CASH",await undo.Content.ReadAsStringAsync());
     }
 
     [Fact]

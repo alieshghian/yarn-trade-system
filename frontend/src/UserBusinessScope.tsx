@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { apiRequest } from './api'
+import { apiRequest, hasPermission } from './api'
 import type { Language } from './i18n'
 import { FormDocumentDialog } from './components/base-form/FormDocumentDialog'
 
@@ -55,6 +55,20 @@ export default function UserBusinessScope({ userId, persons, language, onClose }
     finally { setBusy(false) }
   }
 
+  const [uploaded,setUploaded]=useState('')
+  async function attach(file?:File) {
+    if(!file||!center?.id)return
+    const close=center.kind==='Independent'
+    if(!center.handoverReference?.trim()||(!close&&!center.managerPersonId)){setError('مرجع صورتجلسه و مدیر بعدی را بررسی کنید.');return}
+    const data=new FormData()
+    data.append('file',file);data.append('entityType','CenterHandover');data.append('entityId',center.id);data.append('documentType','Signed')
+    data.append('description',JSON.stringify({reference:center.handoverReference,close,nextManager:close?null:center.managerPersonId,
+      managerName:close?null:persons.find(p=>p.id===center.managerPersonId)?.displayName}))
+    setBusy(true);setError('');setUploaded('')
+    try{await apiRequest('/api/attachments',{method:'POST',body:data});setUploaded(center.id)}
+    catch(e){reportError(e)}finally{setBusy(false)}
+  }
+
   async function save() {
     if (busy || !profile) return false
     setBusy(true)
@@ -101,8 +115,11 @@ export default function UserBusinessScope({ userId, persons, language, onClose }
               <option value="">—</option>
               {persons.map(p => <option key={p.id} value={p.id}>{p.personCode} · {p.displayName}</option>)}
             </select></label>)}
-          {center.id && center.kind==='Internal' && <label>{fa?'مرجع صورتجلسه حسابرسی، تسویه و تحویل رسمی هنگام تغییر مدیر':'Audited handover reference on manager change'}
+          {center.id && (center.kind==='Internal'||!center.isActive) && <label>{fa?'مرجع صورتجلسه حسابرسی، تسویه و تحویل رسمی هنگام تغییر مدیر':'Audited handover reference on manager change'}
             <input maxLength={200} value={center.handoverReference??''} onChange={e=>updateCenter({...center,handoverReference:e.target.value})}/></label>}
+          {center.id&&center.handoverReference&&hasPermission('commerce.upload')&&<label>صورتجلسه امضاشده
+            <input type="file" accept=".jpg,.jpeg,.png,.pdf" disabled={busy} onChange={e=>void attach(e.target.files?.[0])}/>
+            {uploaded===center.id&&<span>پیوست ثبت شد. تأیید مستقل مالی لازم است.</span>}</label>}
           <label><input type="checkbox" checked={center.isActive} onChange={e => updateCenter({ ...center, isActive: e.target.checked })} />{fa ? 'فعال' : 'Active'}</label>
         </div>
         <fieldset><legend>{fa ? 'انبارهای مجاز' : 'Allowed warehouses'}</legend>

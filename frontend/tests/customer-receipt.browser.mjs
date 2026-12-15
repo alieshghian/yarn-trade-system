@@ -27,7 +27,7 @@ function installFixtures() {
     'persons.view', 'sales.view', 'sales.create', 'warehouses.view', 'dashboard.view', 'commerce.view']
   const payment = {id:'00000000-0000-4000-8000-000000000307', number:'PAY-307', date:'2026-01-01',
     person:'گیرنده آزمون', total:1200, rowVersion:'AAAAAAAAAAE=', reversed:false}
-  if (new URLSearchParams(location.search).get('form')==='payments') permissions.push('finance.edit','center.approve')
+  if (new URLSearchParams(location.search).get('form')==='payments') permissions.push('finance.edit','center.approve','center.transfer','center.withdraw')
   sessionStorage.setItem('accessToken', 'isolated-browser-test')
   sessionStorage.setItem('permissions', JSON.stringify(permissions))
   localStorage.setItem('language', 'fa')
@@ -53,12 +53,17 @@ function installFixtures() {
     const path = url.pathname
     const method = options.method || 'GET'
     const centerPath='/api/finance/center-deposits'
+    if(path===centerPath+'/centers'&&url.searchParams.has('centerId'))return json([
+      {id:'company',company:true,name:'صندوق شرکت',code:'99'},{id:'agent',company:false,name:'صندوق مرکز',code:'10'}])
+    if(path===centerPath+'/balances/sample')return json([{dueIRR:-1200}])
+    if(path===centerPath+'/payment/confirm'&&method==='POST'){window.received=true;return new Response(null,{status:204})}
     if(path===centerPath+'/centers')return json({company:true,centers:[{id:'sample',code:'1',name:'مرکز نمونه'}]})
     if(path===centerPath+'/query'){
       const q=JSON.parse(options.body)
+      if(q.outputIds&&window.revoke){window.denials++;return new Response(null,{status:403})}
       if(q.outputIds){window.verifiedExports=(window.verifiedExports??0)+1;return new Response(null,{status:204})}
       const items=url.searchParams.has('orderId')?[{id:'payment',lineNumber:1,recipient:'گیرنده نمونه',nationalCode:'0123456789',amount:1200,paidOn:day(-1)}]:
-        [{id:'order',center:'مرکز نمونه',total:1200,count:1,confirmed:0,paid:1200,remaining:1200}]
+        [{id:'order',centerId:'sample',center:'مرکز نمونه',total:1200,count:1,confirmed:0,paid:1200,remaining:1200}]
       return json({items,total:1,page:1,pageSize:25,outputPolicy:'finance:rows'})
     }
     const payments='/api/finance/payments'
@@ -371,6 +376,12 @@ verification: try {
     assert.deepEqual(errors,[])
     console.log('PASS payment reversal: real rendered form, version and reason, synthetic API')
     await click(button('واریز مراکز'),'center deposits')
+    await click(button('مانده مرکز'),'center balance')
+    await until("document.querySelector('form.cr-correction bdi[dir=ltr]')?.innerText==='-1,200'",'signed center balance')
+    await click(button('بازگشت','document.querySelector("form.cr-correction")'),'return to orders')
+    await click(button('پرداخت به مرکز'),'transfer')
+    await until("document.body.innerText.includes('حساب مبدأ')&&document.body.innerText.includes('حساب مقصد')",'transfer accounts')
+    await click(button('بازگشت','document.querySelector("form.cr-correction")'),'return from transfer')
     await evaluate(`{
       window.outputs=[]
       const create=URL.createObjectURL.bind(URL)
@@ -386,9 +397,21 @@ verification: try {
         await click(selector+'.querySelector(\'[aria-label="'+label+'"]:not(:disabled)\')',label)
         await until('window.outputs.filter(t=>t.includes("'+type+'")).length==='+ (grid==='orders'?1:2),grid+' '+type)
       }
+      const published=await evaluate('window.outputs.length')
+      await evaluate('window.denials=0;window.revoke=true')
+      let blocked=0
+      for(const label of ['خروجی اکسل','دریافت PDF','چاپ سند']){
+        await click(selector+'.querySelector(\'[aria-label="'+label+'"]:not(:disabled)\')',label+' revoked')
+        await until('window.denials==='+ (++blocked)+' && !'+selector+'.querySelector(\'[aria-busy="true"]\')',grid+' rejected '+label)
+        assert.equal(await evaluate('window.outputs.length'),published,'no output on revoked '+label)
+      }
+      await evaluate('window.revoke=false')
       if(grid==='orders')await click(button(link,selector),'open deposit lines')
     }
     assert.equal(await evaluate('window.verifiedExports'),6)
+    await click(button('گیرنده نمونه'),'review incoming payment')
+    await click(button('تأیید واریز','document.querySelector("form.cr-correction")'),'confirm incoming payment')
+    await until("window.received===true",'confirm route')
     assert.deepEqual(errors,[])
     console.log('PASS order and line grids: verified Excel/PDF/print via synthetic API')
     break verification

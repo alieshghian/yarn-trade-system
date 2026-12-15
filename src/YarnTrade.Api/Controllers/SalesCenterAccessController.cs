@@ -57,7 +57,7 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
         var warehouses = warehouseLinks.Keys.ToArray();
         var customers = customerLinks.Keys.ToArray();
         // A previously assigned confidential customer stays valid without revealing their name.
-        var retained=db.Set<SalesCenterCustomer>().Where(l=>l.CenterId==input.Id).Select(l=>l.CustomerId);
+        var retained=CustomerLinks(input.Id).Select(l=>l.Key);
         if (await db.Warehouses.CountAsync(x => warehouses.Contains(x.Id) && x.IsActive, ct) != warehouses.Length ||
             await db.Persons.CountAsync(x => customers.Contains(x.Id) && !retained.Contains(x.Id) && x.IsActive &&
                 (x.Job!.Code == "CUSTOMER" || x.Roles.Any(role => role.Role == "Customer")), ct) + await retained.CountAsync(id=>customers.Contains(id),ct) != customers.Length)
@@ -112,8 +112,8 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
             if (!warehouseLinks.Remove(row.WarehouseId, out var link))
             {
                 if(center.Kind=="Independent" && (await db.InventoryLayers.AnyAsync(l=>l.WarehouseId==row.WarehouseId && l.RemainingQuantity!=0,ct)
-                    || await db.InventoryMovements.Where(m=>m.WarehouseId==row.WarehouseId).GroupBy(m=>m.YarnItemId)
-                        .AnyAsync(g=>g.Sum(m=>m.Quantity)!=0,ct))) return Conflict();
+                    || await ReportsController.InventoryFacts(db,db.InventoryMovements.Where(m=>m.WarehouseId==row.WarehouseId)).GroupBy(f=>new{f.Movement.YarnItemId,f.ColorId})
+                        .AnyAsync(g=>g.Sum(f=>f.Movement.Quantity)!=0,ct))) return Conflict();
                 db.Remove(row);
             }
             else row.CanSell = link.CanSell;
@@ -123,7 +123,7 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
         var customerRows = await db.Set<SalesCenterCustomer>().Where(x => x.CenterId == center.Id).ToArrayAsync(ct);
         foreach (var row in customerRows)
         {
-            if (!customerLinks.Remove(row.CustomerId, out var link))
+            if (!customerLinks.Remove(row.CustomerId, out var link) && !customerLinks.Remove(row.AnonymousCode, out link))
             {
                 if (before?.Kind=="Independent") return Conflict(new { error="حذف ارتباط محرمانه مجاز نیست." });
                 db.Remove(row);
@@ -186,12 +186,23 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
         db.Set<SalesCenterMember>().Where(x => x.UserId == id).OrderBy(x => x.CenterId)
             .Select(x => new MemberLink(x.CenterId, x.ViewTeam)).ToArrayAsync(ct);
 
+    private IQueryable<ExposedLink> CustomerLinks(Guid? centerId) =>
+        db.Set<SalesCenterCustomer>().Where(x=>x.CenterId==centerId)
+            .Select(x=>new ExposedLink { Key=db.MaskIndependentCustomers && !db.Persons.Any(p=>p.Id==x.CustomerId)
+                ? x.AnonymousCode : x.CustomerId, ShowIdentity=x.ShowIdentity });
+
+    private sealed class ExposedLink
+    {
+        public Guid Key { get; init; }
+        public bool ShowIdentity { get; init; }
+    }
+
     private async Task<CenterSettings> ReadCenter(SalesCenter center, CancellationToken ct) =>
         new(center.Id, center.Code, center.Name, center.IsActive,
             await db.Set<SalesCenterWarehouse>().Where(x => x.CenterId == center.Id).OrderBy(x => x.WarehouseId)
                 .Select(x => new WarehouseLink(x.WarehouseId, x.CanSell)).ToArrayAsync(ct),
-            await db.Set<SalesCenterCustomer>().Where(x => x.CenterId == center.Id).OrderBy(x => x.CustomerId)
-                .Select(x => new CustomerLink(x.CustomerId, x.ShowIdentity)).ToArrayAsync(ct), center.Kind, center.ManagerPersonId, center.SettlementPersonId);
+            await CustomerLinks(center.Id).OrderBy(x=>x.Key)
+                .Select(x => new CustomerLink(x.Key, x.ShowIdentity)).ToArrayAsync(ct), center.Kind, center.ManagerPersonId, center.SettlementPersonId);
 
     private void Audit(string entity, Guid id, object? before, object after) =>
         db.AuditLogs.Add(new AuditLog { UserId = scope.GetUserId(User), Action = "BusinessScopeChanged", EntityName = entity,

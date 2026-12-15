@@ -43,6 +43,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
     public async Task<IActionResult> QueryCashbox(WarehouseGridRequest request, CancellationToken ct)
     {
         var source = db.Checks.AsNoTracking().Where(check => check.CurrentStatus == CheckStatus.InCashbox
+            && (!db.MaskIndependentCustomers || db.Persons.Any(p=>p.Id==check.CustomerId))
             && !db.TreasuryAccounts.Any(a=>a.Id==check.TreasuryCashboxId && a.SalesCenterId!=null)
             && !db.MoneyDocumentLines.Any(line => line.CheckId == check.Id && db.MoneyDocuments.Any(doc =>
                 doc.Id == line.MoneyDocumentId && doc.DocumentType == MoneyDocumentType.Payment && doc.Status == DocumentStatus.Posted)))
@@ -228,6 +229,8 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                     CashOrBankAccount = line.Account, Description = line.Description
                 }).ToList()
             };
+            if(document.Lines.Any(l=>l.PaymentMethod==PaymentMethod.Cash && !l.TreasuryAccountId.HasValue))
+                return BadRequest(new {error="صندوق پرداخت را مشخص کنید."});
             string[] required=checkIds.Length>0
                 ? ["finance.view","finance.create","finance.post","checks.view","checks.edit"]
                 : ["finance.view","finance.create","finance.post"];
@@ -263,6 +266,7 @@ public sealed class PaymentsController(AppDbContext db, PersonAccountService acc
                 });
             }
             db.AuditLogs.Add(new AuditLog { Action = "Post", EntityName = nameof(MoneyDocument), EntityId = document.Id.ToString(), UserId = actor });
+            if(!await TreasuryAccountsController.CanDebit(db,document.Lines,ct)) return Conflict(TreasuryAccountsController.Insufficient);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return Ok(new { document.Id, document.DocumentNumber, document.TotalIRR });
