@@ -152,6 +152,7 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
         if (item is null) return NotFound();
         if (Actor() is not { } actor) return Unauthorized();
         await ValidateParent(item.EntityType, item.EntityId, ct, write: true);
+        if (item.EntityType == "CenterHandover") return Conflict();
         if (item.EntityType == nameof(Check)) return Conflict(new { code = "POSTED_RECEIPT_EVIDENCE" });
         if (item.EntityType == DispatchIssueParent) return Conflict(new { code = "POSTED_DISPATCH_EVIDENCE" });
         if (item.EntityType == SignedSaleParent) return Conflict(new { code = "SIGNED_SALE_EVIDENCE" });
@@ -188,6 +189,15 @@ public sealed class AttachmentsController(AppDbContext db, AttachmentSecuritySer
     // Both current commerce parents share the explicit action permissions above. No guessed row ownership.
     private async Task ValidateParent(string type, Guid id, CancellationToken ct, bool write = false)
     {
+        if (type == "CenterHandover")
+        {
+            if (dataScope?.BusinessEnabled != true || permissions == null ||
+                (await dataScope.BusinessAsync(User,ct,true)).Access != BusinessAccess.AllCenters ||
+                !(await permissions.GetEffectiveAsync(User,ct,fresh:true)).Contains("finance.view") ||
+                !await db.Set<SalesCenter>().AnyAsync(c=>c.Id==id,ct))
+                throw new AttachmentSecurityException("ATTACHMENT_FORBIDDEN",403);
+            return;
+        }
         if (type == SignedSaleParent)
         {
             var rights = permissions is null ? null : await permissions.GetEffectiveAsync(User, ct);

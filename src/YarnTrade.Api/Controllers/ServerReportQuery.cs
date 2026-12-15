@@ -20,9 +20,9 @@ internal static class ServerReportQuery {
         Func<IQueryable<T>, Expression<Func<T, bool>>, CancellationToken, Task<(IReadOnlyDictionary<string, decimal> Totals, IReadOnlyDictionary<string, decimal> Filtered, int Count)>>? summarizeAndCount = null,
         bool omitDecimalCellsForExactIdentifiers = false, bool skipUnneededSqlNormalization = false, bool exactSearchByKey = false,
         Func<IQueryable<T>, CancellationToken, Task<T[]>>? readPage = null,
-        Expression<Func<T, Guid>>? financialRowId = null) where T : class {
+        Expression<Func<T, Guid>>? financialRowId = null, string financialPolicy = "finance:rows") where T : class {
         // The same endpoint reauthorizes the caller before the shared grid publishes any output.
-        const string financialPolicy = "finance:rows";
+
         if (financialRowId != null && request.OutputIds is { } ids)
         {
             if (request.OutputPolicy != financialPolicy || ids.Length == 0 ||

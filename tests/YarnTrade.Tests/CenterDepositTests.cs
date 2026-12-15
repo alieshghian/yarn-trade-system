@@ -33,6 +33,42 @@ public sealed partial class SecurityBaselineTests
             new {center.Id,center.Code,center.Name,center.IsActive,kind="Internal",managerPersonId=second.Id,
                 warehouses=Array.Empty<object>(),customers=Array.Empty<object>(),handoverReference=reference});
         Assert.Equal(HttpStatusCode.Conflict,(await Change(null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Change("HANDOVER-INT-1")).StatusCode);
+        using var form=new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(A7Png()),"file","minutes.png");
+        form.Add(new StringContent("CenterHandover"),"entityType");
+        form.Add(new StringContent(center.Id.ToString()),"entityId");
+        form.Add(new StringContent("Signed"),"documentType");
+        var upload=await client.PostAsync("/api/attachments",form);
+        Assert.True(upload.IsSuccessStatusCode,await upload.Content.ReadAsStringAsync());
+        var attachmentId=(await upload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var admin=client.DefaultRequestHeaders.Authorization;
+        Task<HttpResponseMessage> Review(string? digest)=>client.PostAsJsonAsync($"/api/finance/center-deposits/{center.Id}/reconcile",
+            new{attachmentId,reference="HANDOVER-INT-1",nextManager=second.Id,close=false,signedAndObligationsCleared=true,digest});
+        Assert.Equal(HttpStatusCode.Forbidden,(await Review(null)).StatusCode);
+        const string reviewer="audit@example.test";
+        await CreateUser(f.Host.App,reviewer,"FinanceOperator");
+        var finance=await db.Users.SingleAsync(u=>u.Email==reviewer);
+        finance.BusinessAccess=BusinessAccess.AllCenters;
+        db.Add(new UserPermission{UserId=finance.Id,PermissionKey="center.approve",IsGranted=true});
+        await db.SaveChangesAsync();
+        await SignIn(f.Host,reviewer);
+        var preview=await Review(null);
+        Assert.True(preview.IsSuccessStatusCode,await preview.Content.ReadAsStringAsync());
+        var digest=(await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("digest").GetString();
+        Assert.Equal(HttpStatusCode.Conflict,(await Review("stale")).StatusCode);
+        (await Review(digest)).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=admin;
+        var box=new TreasuryAccount{Code="AUDIT",Name="Cashbox",Kind="Cashbox",CurrencyCode="IRR"};
+        db.Add(box);
+        db.Entry(box).Property(a=>a.SalesCenterId).CurrentValue=center.Id;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict,(await Change("HANDOVER-INT-1")).StatusCode);
+        await SignIn(f.Host,reviewer);
+        var updated=await Review(null);
+        Assert.True(updated.IsSuccessStatusCode,await updated.Content.ReadAsStringAsync());
+        (await Review((await updated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("digest").GetString())).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=admin;
         var changed=await Change("HANDOVER-INT-1");
         Assert.True(changed.IsSuccessStatusCode,await changed.Content.ReadAsStringAsync());
         await db.Entry(center).ReloadAsync();
@@ -45,6 +81,30 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(0m,await accounts.GetBalanceAsync(second.Id));
         var listing=await client.GetStringAsync("/api/system-lookups/persons?q=A5");
         Assert.Contains("A5 Customer",listing);
+        var agent=new SalesCenter{Id=Guid.NewGuid(),Kind="Independent",SettlementPersonId=second.Id,Code="AG",Name="Agent"};
+        db.Add(agent);
+        await db.SaveChangesAsync();
+        Task<HttpResponseMessage> Close()=>client.PutAsJsonAsync("/api/users/business-scope/center",
+            new{agent.Id,agent.Code,agent.Name,agent.Kind,agent.SettlementPersonId,isActive=false,
+                warehouses=Array.Empty<object>(),customers=Array.Empty<object>(),handoverReference="CLOSE-1"});
+        Assert.Equal(HttpStatusCode.Conflict,(await Close()).StatusCode);
+        using var minutes=new MultipartFormDataContent();
+        minutes.Add(new ByteArrayContent(A7Jpeg()),"file","minutes.jpg");
+        minutes.Add(new StringContent("CenterHandover"),"entityType");
+        minutes.Add(new StringContent(agent.Id.ToString()),"entityId");
+        minutes.Add(new StringContent("Signed"),"documentType");
+        var proof=await client.PostAsync("/api/attachments",minutes);
+        proof.EnsureSuccessStatusCode();
+        var proofId=(await proof.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await SignIn(f.Host,reviewer);
+        Task<HttpResponseMessage> Terminate(string? hash)=>client.PostAsJsonAsync($"/api/finance/center-deposits/{agent.Id}/reconcile",
+            new{attachmentId=proofId,reference="CLOSE-1",close=true,signedAndObligationsCleared=true,digest=hash});
+        var statement=await Terminate(null);
+        statement.EnsureSuccessStatusCode();
+        (await Terminate((await statement.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("digest").GetString())).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=admin;
+        (await Close()).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await Close()).StatusCode);
     }
 
     [Fact]
@@ -152,6 +212,61 @@ public sealed partial class SecurityBaselineTests
         Assert.Equal(5500m,header.GetProperty("confirmed").GetDecimal());
         Assert.Equal(0m,header.GetProperty("remaining").GetDecimal());
         Assert.Equal(500m,await Due());
+        var privacy=api+"/"+center.Id+"/privacy";
+        Task<HttpResponseMessage> Share(bool share,string reference)=>client.PutAsJsonAsync(privacy,new{share,reference});
+        Assert.Equal(HttpStatusCode.Forbidden,(await Share(true,"contract")).StatusCode);
+        center.ManagerPersonId=clerk.PersonId;
+        db.Add(new UserPermission{UserId=clerk.Id,PermissionKey="center.approve",IsGranted=true});
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.BadRequest,(await Share(true," ")).StatusCode);
+        (await Share(true,"contract-1")).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        Assert.Contains("A5 Customer",await client.GetStringAsync("/api/system-lookups/persons?q=A5"));
+        Assert.Equal(HttpStatusCode.Forbidden,(await Share(true,"contract")).StatusCode);
+        var shared=await client.PostAsJsonAsync("/api/sales/query",new{page=1,pageSize=20});
+        var sharedPolicy=(await shared.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("outputPolicy").GetString();
+        client.DefaultRequestHeaders.Authorization=clerkToken;
+        (await Share(false,"revoked")).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsJsonAsync("/api/sales/query",
+            new{outputIds=new[]{f.Sale.Id},outputPolicy=sharedPolicy})).StatusCode);
+        client.DefaultRequestHeaders.Authorization=clerkToken;
+        Assert.Equal(2,await db.AuditLogs.CountAsync(a=>a.Action=="CustomerIdentityConsent"));
+        var transfer=Guid.NewGuid();
+        var main=TreasuryAccount.DefaultCashboxId;
+        Task<HttpResponseMessage> MoveFunds(Guid key,Guid from,Guid to)=>client.PostAsJsonAsync(api+"/transfer/"+key,
+            new{centerId=center.Id,source=from,destination=to,amount=100,paidOn=A5Date,tracking=key.ToString()});
+        (await MoveFunds(transfer,cash.Id,main)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await MoveFunds(transfer,cash.Id,main)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await Confirm(transfer)).StatusCode);
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        Assert.DoesNotContain("A5 Customer",await client.GetStringAsync("/api/system-lookups/persons?q=A5"));
+        (await Confirm(transfer)).EnsureSuccessStatusCode();
+        Assert.Equal(400m,await Due());
+        async Task<decimal> Fund(Guid account) {
+            var r=await client.PostAsJsonAsync("/api/finance/treasury/accounts/"+account+"/movements",new{page=1,pageSize=20});
+            Assert.True(r.IsSuccessStatusCode,await r.Content.ReadAsStringAsync());
+            return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().Sum(x=>x.GetProperty("amount").GetDecimal());
+        }
+        Assert.Equal(5900m,await Fund(cash.Id));
+        Assert.Equal(100m,await Fund(main));
+        var back=Guid.NewGuid();
+        (await MoveFunds(back,main,cash.Id)).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=clerkToken;
+        (await Confirm(back)).EnsureSuccessStatusCode();
+        Assert.Equal(500m,await Due());
+        Task<HttpResponseMessage> Undo(Guid key)=>client.PostAsJsonAsync(api+"/"+key+"/reverse",new{reason="refund"});
+        (await Undo(back)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await Undo(back)).StatusCode);
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        (await Undo(back)).EnsureSuccessStatusCode();
+        Assert.Equal(400m,await Due());
+        (await Undo(transfer)).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=clerkToken;
+        (await Undo(transfer)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await Undo(transfer)).StatusCode);
+        Assert.Equal(500m,await Due());
+        db.Remove(await db.Set<UserPermission>().SingleAsync(p=>p.UserId==clerk.Id && p.PermissionKey=="center.approve"));
         var person = new Person {PersonCode="NEW-PARTY",DisplayName="New party"};
         db.Add(person);
         await db.SaveChangesAsync();
@@ -161,6 +276,10 @@ public sealed partial class SecurityBaselineTests
         await db.Entry(center).ReloadAsync();
         Assert.Equal(500m,await Due());
         var cashDoc=await responseCash.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization=adminToken;
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(ReceiptApi+"/"+cashDoc.GetProperty("id").GetGuid())).StatusCode);
+        Assert.False((await client.GetAsync("/api/sales/"+f.Sale.Id+"/signed-invoice")).IsSuccessStatusCode);
+        client.DefaultRequestHeaders.Authorization=clerkToken;
         var reverse=ReceiptApi+"/"+cashDoc.GetProperty("id").GetGuid()+"/reversal";
         var input=new {rowVersion=cashDoc.GetProperty("rowVersion").GetString(), reason="center test"};
         client.DefaultRequestHeaders.Authorization=adminToken;

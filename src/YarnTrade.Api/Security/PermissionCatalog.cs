@@ -107,6 +107,12 @@ public sealed class PermissionService(AppDbContext db, UserManager<AppUser> user
     {
         var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!Guid.TryParse(rawId, out var userId)) return [];
+        return await EffectiveForUser(userId,ct);
+    }
+
+    internal async Task<HashSet<string>> EffectiveForUser(Guid userId,CancellationToken ct)
+    {
+        var rawId=userId.ToString();
         AppUser? user;
         using (PerformanceRequestTiming.Stage(accessor?.HttpContext, "permission-user"))
             user = await userManager.FindByIdAsync(rawId);

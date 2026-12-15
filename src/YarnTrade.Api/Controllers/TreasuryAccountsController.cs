@@ -121,18 +121,28 @@ public sealed class TreasuryAccountsController(AppDbContext db) : ControllerBase
     [HttpPost("accounts/{id:guid}/movements"), RequirePermission("finance.view")]
     public async Task<IActionResult> Movements(Guid id, WarehouseGridRequest request, CancellationToken ct)
     {
-        var source = from line in db.MoneyDocumentLines.AsNoTracking()
-                     join doc in db.MoneyDocuments on line.MoneyDocumentId equals doc.Id
-                     where line.TreasuryAccountId == id && doc.Status == DocumentStatus.Posted
-                     select new Movement
-                     {
-                         Id = line.Id, DocumentNumber = doc.DocumentNumber, Date = doc.DocumentDate,
-                         Method = line.CheckId.HasValue ? "چک" : line.PaymentMethod == PaymentMethod.BankTransfer ? "واریز بانکی" : "نقد",
-                         CurrencyCode = line.AmountUSD > 0 ? "USD" : "IRR",
-                         Amount = (doc.DocumentType == MoneyDocumentType.Receipt ? 1 : -1) * (line.AmountUSD > 0 ? line.AmountUSD : line.AmountIRR)
-                     };
+        var source = Ledger(db,id);
         var result = await ServerReportQuery.Run(source, request, ct, ["DocumentNumber","Date","Method","CurrencyCode","Amount"], recencyColumn:"Date", financialRowId: row => row.Id);
         return result.Result ?? Ok(result.Value);
+    }
+
+    internal static IQueryable<Movement> Ledger(AppDbContext db,Guid id)
+    {
+        return db.Database.SqlQuery<Movement>($"""
+            SELECT l.Id,d.DocumentNumber,d.DocumentDate AS [Date],
+                CASE WHEN l.CheckId IS NOT NULL THEN N'چک' WHEN l.PaymentMethod={(int)PaymentMethod.BankTransfer}
+                    THEN N'واریز بانکی' ELSE N'نقد' END AS Method,
+                CASE WHEN l.AmountUSD>0 THEN N'USD' ELSE N'IRR' END AS CurrencyCode,
+                CASE WHEN d.DocumentType={(int)MoneyDocumentType.Receipt} THEN 1 ELSE -1 END *
+                    CASE WHEN l.AmountUSD>0 THEN l.AmountUSD ELSE l.AmountIRR END AS Amount
+            FROM dbo.MoneyDocumentLines l JOIN dbo.MoneyDocuments d ON d.Id=l.MoneyDocumentId
+            WHERE l.TreasuryAccountId={id} AND d.Status={(int)DocumentStatus.Posted}
+            UNION ALL
+            SELECT Id,CONVERT(nvarchar(36),OrderId) AS DocumentNumber,PaidOn AS [Date],N'انتقال مرکز' AS Method,
+                N'IRR' AS CurrencyCode,CASE WHEN SourceAccountId={id} THEN -Amount ELSE Amount END AS Amount
+            FROM dbo.CenterDeposits WHERE ConfirmedAt IS NOT NULL AND ReversedAt IS NULL
+                AND (SourceAccountId={id} OR DestinationAccountId={id})
+            """);
     }
 
     [CenterScoped, HttpGet("lookup"), RequirePermission("finance.view")]

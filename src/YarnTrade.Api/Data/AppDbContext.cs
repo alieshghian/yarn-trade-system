@@ -21,6 +21,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IConfig
         }
     }
 
+    internal async Task<string> OutputPrivacy(string policy,CancellationToken ct)
+    {
+        if (!MaskIndependentCustomers) return policy;
+        var shared=await Set<SalesCenter>().Where(c=>c.ShareCustomerIdentity).OrderBy(c=>c.Id).Select(c=>c.Id).ToArrayAsync(ct);
+        return shared.Length==0 ? policy : policy+":"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(shared)));
+    }
+
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {
         base.OnConfiguring(options);
@@ -92,7 +100,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IConfig
         SalesCenterModel.Configure(builder);
         if (centerScope) builder.Entity<Person>().HasQueryFilter(person => !MaskIndependentCustomers ||
             !Set<SalesCenterCustomer>().Any(link => link.CustomerId == person.Id &&
-                Set<SalesCenter>().Any(center => center.Id == link.CenterId && center.Kind == "Independent")));
+                Set<SalesCenter>().Any(center => center.Id == link.CenterId && center.Kind == "Independent" && !center.ShareCustomerIdentity)));
         YarnDefinitionModel.Configure(builder);
 
         foreach (var property in builder.Model.GetEntityTypes().SelectMany(x => x.GetProperties()))

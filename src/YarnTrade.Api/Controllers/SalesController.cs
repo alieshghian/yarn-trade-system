@@ -188,7 +188,7 @@ public sealed partial class SalesController(AppDbContext db, PostingService post
     public async Task<IActionResult> Report(WarehouseGridRequest request,CancellationToken ct,bool issuedOnly=false)
     {
         var scope = await Scope(ct);
-        var outputPolicy = dataScope?.BusinessEnabled == true ? scope.Access.ToString() : null;
+        var outputPolicy = dataScope?.BusinessEnabled == true ? await db.OutputPrivacy(scope.Access.ToString(),ct) : null;
         var reporting = db.MaskIndependentCustomers ? db.Sales : scope.Sales(db);
         var source=from s in reporting.AsNoTracking()
                    join p in db.Persons on s.CustomerId equals p.Id into buyers

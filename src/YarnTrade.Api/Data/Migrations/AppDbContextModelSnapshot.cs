@@ -210,6 +210,7 @@ namespace YarnTrade.Api.Data.Migrations
             {
                     b.Property<string>("Kind").IsRequired().HasMaxLength(16).HasColumnType("nvarchar(16)");
                     b.Property<Guid?>("ManagerPersonId").IsConcurrencyToken().HasColumnType("uniqueidentifier");
+                    b.Property<bool>("ShareCustomerIdentity").IsConcurrencyToken().HasColumnType("bit");
                     b.Property<Guid?>("SettlementPersonId").IsConcurrencyToken().HasColumnType("uniqueidentifier");
                     b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
                     b.Property<string>("Code").IsRequired().HasMaxLength(40).HasColumnType("nvarchar(40)");

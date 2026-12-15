@@ -62,14 +62,43 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
             await db.Persons.CountAsync(x => customers.Contains(x.Id) && !retained.Contains(x.Id) && x.IsActive &&
                 (x.Job!.Code == "CUSTOMER" || x.Roles.Any(role => role.Role == "Customer")), ct) + await retained.CountAsync(id=>customers.Contains(id),ct) != customers.Length)
             return BadRequest();
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<IActionResult>(async () =>
+        {
+        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
         var center = input.Id.HasValue
             ? await db.Set<SalesCenter>().SingleOrDefaultAsync(x => x.Id == input.Id, ct)
             : new SalesCenter { Id = Guid.NewGuid(), Code = code, Name = name };
         if (center is null) return NotFound();
-        if (center.Kind == "Internal" && center.ManagerPersonId.HasValue && center.ManagerPersonId != input.ManagerPersonId &&
-            (string.IsNullOrWhiteSpace(input.HandoverReference) || input.HandoverReference.Length > 200))
-            return Conflict(new { error = "مرجع صورتجلسه حسابرسی، تسویه تعهدات مدیر، تطبیق صندوق، بانک، چک، موجودی و تحویل رسمی لازم است." });
+        var close=center.Kind=="Independent" && center.IsActive && !input.IsActive;
+        if(input.Id.HasValue && (center.Kind!=input.Kind || center.Kind=="Independent" &&
+            (!center.IsActive || center.SettlementPersonId!=input.SettlementPersonId))) return Conflict();
         var before = input.Id.HasValue ? await ReadCenter(center, ct) : null;
+        if(close || center.Kind=="Internal" && center.ManagerPersonId.HasValue && center.ManagerPersonId!=input.ManagerPersonId)
+        {
+            if(before==null || string.IsNullOrWhiteSpace(input.HandoverReference) ||
+                !before.Warehouses.ToHashSet().SetEquals(input.Warehouses) || !before.Customers.ToHashSet().SetEquals(input.Customers) ||
+                (close ? center.ManagerPersonId!=input.ManagerPersonId : !input.ManagerPersonId.HasValue)) return Conflict();
+            var events=db.AuditLogs.Where(a=>a.EntityName==nameof(SalesCenter) && a.EntityId==center.Id.ToString());
+            var approval=await events.Where(a=>a.Action=="CenterReconciled" || a.Action=="BusinessScopeChanged")
+                .OrderByDescending(a=>a.TimestampUtc).FirstOrDefaultAsync(ct);
+            if(approval?.Action!="CenterReconciled" || approval.UserId==scope.GetUserId(User)) return Conflict();
+            if(approval.UserId is not Guid reviewer ||
+                !await db.Users.AnyAsync(u=>u.Id==reviewer && u.IsActive && u.BusinessAccess==BusinessAccess.AllCenters,ct) ||
+                !(await HttpContext.RequestServices.GetRequiredService<PermissionService>().EffectiveForUser(reviewer,ct))
+                    .IsSupersetOf(["finance.view","finance.post","center.approve"])) return Conflict();
+            var clearance=JsonSerializer.Deserialize<CenterDepositsController.Clearance>(approval.NewValueJson!)!;
+            var review=clearance.Review;
+            if(review.Reference!=input.HandoverReference || review.Close!=close || review.NextManager!=(close?null:input.ManagerPersonId)) return Conflict();
+            var file=await CenterDepositsController.Evidence(db,center.Id,review.AttachmentId,ct);
+            if(file==null || file.FileHash!=clearance.FileHash ||
+                await events.AnyAsync(a=>a.Action=="CenterHandoverConsumed" && a.NewValueJson==file.FileHash,ct)) return Conflict();
+            await using var stream=await HttpContext.RequestServices.GetRequiredService<YarnTrade.Api.Services.AttachmentSecurityService>().OpenVerifiedAsync(file,ct);
+            var state=await new CenterDepositsController(db,scope).Reconciliation(center,ct);
+            if(state==null || CenterDepositsController.Digest(state)!=review.Digest) return Conflict();
+            db.AuditLogs.Add(new AuditLog{Action="CenterHandoverConsumed",EntityName=nameof(SalesCenter),
+                EntityId=center.Id.ToString(),UserId=scope.GetUserId(User),NewValueJson=file.FileHash});
+        }
+        if(close || center.ManagerPersonId!=input.ManagerPersonId) center.ShareCustomerIdentity=false;
         if (!input.Id.HasValue) db.Add(center);
         center.Kind = input.Kind;
         center.ManagerPersonId = input.ManagerPersonId;
@@ -80,7 +109,13 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
         var warehouseRows = await db.Set<SalesCenterWarehouse>().Where(x => x.CenterId == center.Id).ToArrayAsync(ct);
         foreach (var row in warehouseRows)
         {
-            if (!warehouseLinks.Remove(row.WarehouseId, out var link)) db.Remove(row);
+            if (!warehouseLinks.Remove(row.WarehouseId, out var link))
+            {
+                if(center.Kind=="Independent" && (await db.InventoryLayers.AnyAsync(l=>l.WarehouseId==row.WarehouseId && l.RemainingQuantity!=0,ct)
+                    || await db.InventoryMovements.Where(m=>m.WarehouseId==row.WarehouseId).GroupBy(m=>m.YarnItemId)
+                        .AnyAsync(g=>g.Sum(m=>m.Quantity)!=0,ct))) return Conflict();
+                db.Remove(row);
+            }
             else row.CanSell = link.CanSell;
         }
         db.AddRange(warehouseLinks.Values
@@ -100,7 +135,9 @@ public sealed class SalesCenterAccessController(AppDbContext db, IDataScope scop
         Audit(nameof(SalesCenter), center.Id, before, input with { Id = center.Id, Code = code, Name = name });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) { return Conflict(); }
+        await tx.CommitAsync(ct);
         return Ok(new { center.Id });
+        });
     }
 
     [HttpGet("{id:guid}"), RequirePermission("users.permissions")]
